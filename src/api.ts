@@ -270,7 +270,8 @@ export type PreviewAudio ={ firstTitle: string; extra: { index: number; title: s
 /** The NAS app adding All audio tracks to older clips (server/src/mixtracks.js). */
 export type MixTracksStatus = { running: boolean; checked: number; total: number; added: number; failed: number; lastError: string | null; finishedAt: number | null };
 
-export type DupeSet = { paths: string[]; kind: "copy" | "remux" | "smaller" };
+/** "lookalike": the same clip by its pictures, under another name or in another folder. */
+export type DupeSet = { paths: string[]; kind: "copy" | "remux" | "smaller" | "lookalike" };
 
 export type DeleteResult ={ deleted: string[]; failed: [string, string][] };
 

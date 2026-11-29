@@ -22,6 +22,7 @@ mod prepare;
 mod game_icons;
 mod duplicates;
 mod trim_match;
+mod lookalike;
 mod camera;
 mod segment;
 mod ramp;
@@ -2112,15 +2113,18 @@ struct DupeSet {
     paths: Vec<String>,
     /// "copy": byte for byte the same. "remux": the same recording in another format
     /// (OBS keeps the MKV next to the MP4 it remuxes to). "smaller": the same recording
-    /// re-encoded smaller (an export next to its original).
+    /// re-encoded smaller (an export next to its original). "lookalike": the same clip
+    /// by its pictures under another name or in another folder (lookalike.rs).
     kind: &'static str,
 }
 
-/// Sets of library paths that hold the same clip: copies (checked byte for byte)
-/// and remuxes (same name and recording, another format).
+/// Sets of library paths that hold the same clip: copies (checked byte for byte),
+/// remuxes (same name and recording, another format), and the same clip by its
+/// pictures whatever it's called. A clip is in one set at most.
 #[tauri::command]
 async fn find_duplicates(app: AppHandle) -> Result<Vec<DupeSet>, String> {
     let s = settings_of(&app);
+    let look_file = data_file(&app, "lookalikes.json")?;
     // It reads and probes every clip: never while you play (Cleanup says so and tries later).
     if games::game_running() {
         return Err("game".into());
@@ -2172,11 +2176,34 @@ async fn find_duplicates(app: AppHandle) -> Result<Vec<DupeSet>, String> {
             .into_iter()
             .filter(|s| !s.iter().any(|p| in_copies.contains(p) || in_remuxes.contains(p)))
             .collect();
+        // The same clip under another name or in another folder, by its pictures (clips
+        // on this PC, of the same length). Clips already in a set above stay out, so each
+        // clip is in one set and removing the extras never takes every copy.
+        let taken: std::collections::HashSet<String> = copies.iter().chain(&remuxes).chain(&smaller).flatten().map(|p| p.to_lowercase()).collect();
+        let lens: Vec<(String, f64)> = list
+            .iter()
+            .filter(|(p, _)| !taken.contains(&p.to_lowercase()))
+            .filter_map(|(p, _)| Some((p.clone(), prepare::probe(p).ok()?.duration)))
+            .collect();
+        let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
+        let lookalikes = lookalike::find(
+            &look_file,
+            &lens,
+            &|_, _| false,
+            &mut |done, total| {
+                if done == total || last.elapsed() >= std::time::Duration::from_millis(150) {
+                    last = std::time::Instant::now();
+                    let _ = app.emit("dupes-progress", (done, total));
+                }
+            },
+            &games::game_running,
+        );
         Ok(copies
             .into_iter()
             .map(|paths| DupeSet { paths, kind: "copy" })
             .chain(remuxes.into_iter().map(|paths| DupeSet { paths, kind: "remux" }))
             .chain(smaller.into_iter().map(|paths| DupeSet { paths, kind: "smaller" }))
+            .chain(lookalikes.into_iter().map(|paths| DupeSet { paths, kind: "lookalike" }))
             .collect())
     })
     .await

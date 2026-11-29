@@ -143,6 +143,14 @@ function placeOf(c: ClipFile) {
  *  For a smaller re-encode, the original (the biggest): it's the full quality. */
 function bestCopy(set: ClipFile[], kind: DupeSet["kind"] = "copy") {
   if (kind === "smaller") return [...set].sort((a, b) => b.size - a.size)[0];
+  // The same clip saved under another name: the biggest is the best quality; about the
+  // same size (another copy of it), Hindsight's own.
+  if (kind === "lookalike") {
+    const big = Math.max(...set.map((c) => c.size));
+    const near = set.filter((c) => c.size >= big * 0.97);
+    if (near.length === 1) return near[0];
+    set = near;
+  }
   const rank = (c: ClipFile) => (c.location === "local" ? 0 : c.location === "nas" ? 1 : 2);
   const mp4 = (c: ClipFile) => (kind === "remux" && /\.mp4$/i.test(c.path) ? 0 : 1);
   return [...set].sort((a, b) => mp4(a) - mp4(b) || rank(a) - rank(b) || a.path.length - b.path.length)[0];
@@ -159,6 +167,7 @@ const DUPE_GROUPS: { kind: DupeSet["kind"]; title: string; keeps: string }[] = [
   { kind: "remux", title: "Same recording in two formats", keeps: "keeps the MP4, which plays everywhere" },
   { kind: "smaller", title: "Next to a smaller re-encode", keeps: "keeps the original, at full quality" },
   { kind: "copy", title: "Exact copies", keeps: "keeps Hindsight's own copy" },
+  { kind: "lookalike", title: "Same clip under another name", keeps: "found by its pictures, keeps the best-quality copy" },
 ];
 
 type Dupe = { id: string; kind: DupeSet["kind"]; clips: ClipFile[] };
@@ -167,6 +176,8 @@ type Dupe = { id: string; kind: DupeSet["kind"]; clips: ClipFile[] };
 function copyLabel(c: ClipFile, d: Dupe) {
   if (d.kind === "remux") return extOf(c.path);
   if (d.kind === "smaller") return c.size === Math.max(...d.clips.map((x) => x.size)) ? `Original ${extOf(c.path)}` : `Re-encode ${extOf(c.path)}`;
+  // Another name: which folder (or recorder) each copy is in, and its format.
+  if (d.kind === "lookalike") return `${c.location === "linked" ? c.source || "Other recorder" : c.folder} · ${extOf(c.path)}`;
   return placeOf(c);
 }
 

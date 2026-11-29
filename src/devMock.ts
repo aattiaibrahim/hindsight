@@ -205,6 +205,7 @@ export function installDevMock() {
             { kind: "remux", paths: [clips[2].path, clips[3].path] },
             { kind: "remux", paths: [clips[4].path, clips[5].path] },
             { kind: "smaller", paths: [clips[6].path, clips[7].path] },
+            ...(clips.length > 9 ? [{ kind: "lookalike", paths: [clips[8].path, clips[9].path] }] : []),
           ]
         : [],
     edited_clips: () => [],
