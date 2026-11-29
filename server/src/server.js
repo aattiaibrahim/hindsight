@@ -125,7 +125,7 @@ async function jsonBody(req) {
   return text ? JSON.parse(text) : {};
 }
 
-export async function createServer({ library, media, cleanup = null, shares = null, montages = null, store = null, logos = null, edits = null, pairing = null, mixTracks = null }) {
+export async function createServer({ library, media, cleanup = null, shares = null, montages = null, store = null, logos = null, edits = null, pairing = null, mixTracks = null, lookalikes = null }) {
   const withMeta = (c) => {
     const out = { ...c, ...(media.meta(c) ?? {}) };
     if (store) {
@@ -163,6 +163,10 @@ export async function createServer({ library, media, cleanup = null, shares = nu
       } catch (e) {
         return fail(res, e);
       }
+    }
+    // The same clip under another name (lookalike.js): the sets found, or look again.
+    if (lookalikes && url.pathname === "/api/lookalikes") {
+      return send(res, 200, post(req) ? lookalikes.start() : lookalikes.status(), { "cache-control": "no-cache" });
     }
     if (cleanup && url.pathname === "/api/trash") return send(res, 200, cleanup.trashList(), { "cache-control": "no-cache" });
     if (cleanup && url.pathname === "/api/trash/empty" && post(req)) {

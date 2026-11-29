@@ -2198,6 +2198,45 @@ async fn find_duplicates(app: AppHandle) -> Result<Vec<DupeSet>, String> {
             },
             &games::game_running,
         );
+        // Clips on the NAS: the NAS app looks for them itself (no video over the network)
+        // and says what it found last; asked to look again if that was a while ago.
+        let mut lookalikes = lookalikes;
+        if !s.nas_server.trim().is_empty() {
+            if let Ok(st) = nas::app_get(&s.nas_server, "/api/lookalikes") {
+                let running = st["running"].as_bool().unwrap_or(false);
+                let at = st["checkedAt"].as_f64().unwrap_or(0.0);
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
+                if !running && now - at > 10.0 * 60.0 * 1000.0 {
+                    let _ = nas::ask_app(&s.nas_server, "/api/lookalikes", serde_json::json!({}));
+                }
+                // The NAS's paths (in its clips folder) as the library has them: the NAS
+                // copy, or this PC's copy of the same clip.
+                let nas_dir = PathBuf::from(&s.nas_dir);
+                let clips_dir = PathBuf::from(&s.clips_dir);
+                let by_rel: std::collections::HashMap<String, String> = all
+                    .iter()
+                    .filter_map(|c| {
+                        let rel = if c.location == "nas" { library::rel_in(&nas_dir, &c.path) } else { library::rel_in(&clips_dir, &c.path) }?;
+                        Some((rel.to_lowercase(), c.path.clone()))
+                    })
+                    .collect();
+                let mut used: std::collections::HashSet<String> = taken.clone();
+                used.extend(lookalikes.iter().flatten().map(|p| p.to_lowercase()));
+                for set in st["sets"].as_array().into_iter().flatten() {
+                    let paths: Vec<String> = set
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|r| by_rel.get(&r.as_str()?.to_lowercase()).cloned())
+                        .filter(|p| !used.contains(&p.to_lowercase()))
+                        .collect();
+                    if paths.len() > 1 {
+                        used.extend(paths.iter().map(|p| p.to_lowercase()));
+                        lookalikes.push(paths);
+                    }
+                }
+            }
+        }
         Ok(copies
             .into_iter()
             .map(|paths| DupeSet { paths, kind: "copy" })

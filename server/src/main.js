@@ -24,6 +24,7 @@ import { Logos } from "./logos.js";
 import { Store } from "./store.js";
 import { Pairing } from "./pairing.js";
 import { MixTracks } from "./mixtracks.js";
+import { Lookalikes } from "./lookalike.js";
 
 const env = process.env;
 const clipsDir = env.CLIPS_DIR || "/clips";
@@ -67,7 +68,13 @@ const shares = new Shares(cacheDir);
 const montages = new Montages(cacheDir, { encoder: env.H264_ENCODER || "libx264" });
 const pairing = new Pairing({ root: clipsDir, store });
 const mixTracks = new MixTracks({ library, cleanup });
-const server = await createServer({ library, media, cleanup, shares, montages, store, logos, edits, pairing, mixTracks });
+const lookalikes = new Lookalikes({ library, cacheDir, meta: (c) => media.meta(c) });
+await lookalikes.init();
+// The same clip under another name: looked for every few hours (and when the desktop
+// app's Cleanup asks), reading only new clips that have another of their length.
+setTimeout(() => lookalikes.start(), 10 * 60 * 1000).unref();
+setInterval(() => lookalikes.start(), 6 * 3600 * 1000).unref();
+const server = await createServer({ library, media, cleanup, shares, montages, store, logos, edits, pairing, mixTracks, lookalikes });
 server.listen(port, () => {
   console.log(`Hindsight Server ${VERSION}: ${library.clips.length} clips in ${clipsDir}, listening on :${port}`);
 });

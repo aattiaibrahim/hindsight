@@ -566,7 +566,7 @@ export default function App() {
     ["totrim", "To trim"],
     ["damaged", "Damaged"],
     ["cleanup", "Cleanup"],
-    ["montage", "Montage (beta)"],
+    ["montage", "Montage"],
     ["notifications", "Notifications"],
     ...(settings?.benchmarkMode ? ([["performance", "Performance"]] as [View, string][]) : []),
     ["settings", "Settings"],
