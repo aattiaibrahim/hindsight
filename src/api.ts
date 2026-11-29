@@ -792,10 +792,15 @@ export function fmtDb(db: number) {
   return db === 0 ? "0 dB" : `${db > 0 ? "+" : ""}${db.toFixed(1).replace(/\.0$/, "")} dB`;
 }
 
-export function fmtTime(sec: number) {
-  const m = Math.floor(sec / 60);
-  const s = sec - m * 60;
-  return `${m.toString().padStart(2, "0")}:${s.toFixed(2).padStart(5, "0")}`;
+/** A time as people read it: 0:07, 2:00, 1:02:05. `fine` adds tenths (0:07.4) for placing a handle exactly. */
+export function fmtTime(sec: number, fine = false) {
+  if (!isFinite(sec) || sec < 0) sec = 0;
+  const whole = fine ? Math.floor(sec * 10) / 10 : Math.floor(sec);
+  const h = Math.floor(whole / 3600);
+  const m = Math.floor((whole % 3600) / 60);
+  const s = Math.floor(whole % 60);
+  const ss = s.toString().padStart(2, "0") + (fine ? "." + Math.round((whole % 1) * 10) % 10 : "");
+  return h ? `${h}:${m.toString().padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
 export function fmtSize(bytes: number) {

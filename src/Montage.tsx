@@ -610,12 +610,12 @@ function Editor({
               <label className="me-field">
                 In
                 <Slider value={selected.start} min={0} max={selected.length} step={0.1} onValue={(v) => update(selected.id, (q) => ({ ...q, start: Math.min(v, q.end - 0.5) }))} />
-                <span className="mono">{fmtTime(selected.start)}</span>
+                <span className="mono">{fmtTime(selected.start, true)}</span>
               </label>
               <label className="me-field">
                 Out
                 <Slider value={selected.end} min={0} max={selected.length} step={0.1} onValue={(v) => update(selected.id, (q) => ({ ...q, end: Math.max(v, q.start + 0.5) }))} />
-                <span className="mono">{fmtTime(selected.end)}</span>
+                <span className="mono">{fmtTime(selected.end, true)}</span>
               </label>
               <label className="me-field">
                 Volume

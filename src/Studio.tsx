@@ -807,6 +807,11 @@ export function Studio({
   const razorRef = useRef(false);
   razorRef.current = razor;
   const [razorAt, setRazorAt] = useState<number | null>(null);
+  // The split tool turns the mouse into scissors across the app (and back when it's off or Studio closes).
+  useEffect(() => {
+    document.body.classList.toggle("razor-on", razor);
+    return () => document.body.classList.remove("razor-on");
+  }, [razor]);
   // Keyboard: Space play, I / O set points, arrows step.
   useEffect(() => {
     if (!path) return;
@@ -1585,18 +1590,18 @@ export function Studio({
           >
             {razor && razorAt != null && (
               <div className="tl-razor" style={{ left: pct(razorAt) }}>
-                <span className="mono">{fmtTime(razorAt)}</span>
+                <span className="mono">{fmtTime(razorAt, true)}</span>
               </div>
             )}
             {razor && <div className="tl-razor-tag">Split tool: click to split · V to stop</div>}
             <div className="tl-range" style={{ left: pct(a), width: `calc(${pct(b)} - ${pct(a)})` }}>
               <div className="tl-handle in" onPointerDown={drag("in")} title="Drag to set where the clip starts (I)">
                 <span className="tl-grip" />
-                <span className="tl-time mono">Start {fmtTime(a)}</span>
+                <span className="tl-time mono">Start {fmtTime(a, true)}</span>
               </div>
               <div className="tl-handle out" onPointerDown={drag("out")} title="Drag to set where the clip ends (O)">
                 <span className="tl-grip" />
-                <span className="tl-time mono">End {fmtTime(b)}</span>
+                <span className="tl-time mono">End {fmtTime(b, true)}</span>
               </div>
             </div>
             {parts.length > 1 &&
