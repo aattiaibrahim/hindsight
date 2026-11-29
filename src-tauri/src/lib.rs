@@ -493,6 +493,34 @@ fn list_monitors() -> Vec<monitors::Monitor> {
 
 /// A live picture of the screen that gets recorded, for picking the recording
 /// area in Settings. Refused while a game runs, so it never costs game FPS.
+/// The live preview's frame as raw pixels: width and height (4 bytes each, little-endian),
+/// then RGBA. For the screen Settings shows (`name` / `id`, so a new pick shows at
+/// once), else the one recorded. Refused while a game runs, so it never costs game FPS.
+#[tauri::command]
+async fn screen_frame(app: AppHandle, name: Option<String>, id: Option<String>) -> Result<tauri::ipc::Response, String> {
+    let s = settings_of(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(g) = games::current_game() {
+            return Err(format!("game:{g}"));
+        }
+        let mons = monitors::list();
+        let m = name
+            .as_deref()
+            .filter(|n| !n.is_empty())
+            .and_then(|n| monitors::find_fixed(n, id.as_deref().unwrap_or(""), &mons).cloned())
+            .or_else(|| monitors::pick(&s.monitor_mode, &s.fixed_monitor, &s.fixed_monitor_id, &mons))
+            .ok_or("No screen found")?;
+        let (w, h, px) = monitors::preview_rgba(&m, 960)?;
+        let mut out = Vec::with_capacity(8 + px.len());
+        out.extend_from_slice(&w.to_le_bytes());
+        out.extend_from_slice(&h.to_le_bytes());
+        out.extend_from_slice(&px);
+        Ok(tauri::ipc::Response::new(out))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn screen_preview(app: AppHandle) -> Result<tauri::ipc::Response, String> {
     let s = settings_of(&app);
@@ -1511,9 +1539,18 @@ async fn cut_clip(
     audio: Option<audio_edit::AudioEdit>,
     crop: Option<library::Crop>,
     ramp: Option<String>,
+    fast: Option<Vec<bool>>,
 ) -> Result<Vec<String>, String> {
     let audio = audio.unwrap_or_default();
     let total: f64 = pieces.iter().map(|(a, b)| (b - a).max(0.0)).sum();
+    // Some parts sped through instead of played normally (with or without ramps at the cuts).
+    let fast = fast.unwrap_or_default();
+    if join && fast.iter().any(|f| *f) && fast.len() == pieces.len() {
+        let segs: Vec<(f64, f64, bool)> = pieces.iter().zip(&fast).map(|(&(a, b), &f)| (a, b, f)).collect();
+        let shape = ramp.as_deref().and_then(ramp::shape);
+        let out = edit(app, path, replace, Some(library::segments_len(&segs, shape)), move |p| library::cut_segments(p, &segs, &audio, crop, shape)).await?;
+        return Ok(vec![out]);
+    }
     if join {
         // Joins as speed ramps ("subtle" / "medium" / "strong"): a little shorter than the pieces.
         if let Some(shape) = ramp.as_deref().and_then(ramp::shape)
@@ -2812,6 +2849,7 @@ smooth_copy,
 get_settings,
             set_settings,
             screen_preview,
+            screen_frame,
             list_cameras,
             camera_preview,
             camera_note,

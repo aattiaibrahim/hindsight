@@ -599,6 +599,8 @@ export const api = {
   nasForgetLogin: (host: string) => invoke<void>("nas_forget_login", { host }),
   /** A small PNG of the screen being recorded (refused while a game runs). */
   screenPreview: () => invoke<ArrayBuffer>("screen_preview"),
+  /** The live preview's frame: width, height (u32 LE each), then RGBA. For this screen, else the one recorded. */
+  screenFrame: (name?: string, id?: string) => invoke<ArrayBuffer>("screen_frame", { name: name ?? null, id: id ?? null }),
   listCameras: () => invoke<CameraInfo[]>("list_cameras"),
   /** The camera box as it will look (PNG); fails with "starting" while the camera opens. */
   cameraPreview: () => invoke<ArrayBuffer>("camera_preview"),
@@ -648,8 +650,9 @@ export const api = {
     invoke<string>("trim_clip", { path, start, end, exact, replace, audio: audio ?? null, crop: crop ?? null }),
   /** Cut parts out: `pieces` are the parts kept. `join`: one clip; else each piece on its own. */
   /** `ramp`: join the pieces with speed ramps ("subtle" / "medium" / "strong") instead of hard cuts. */
-  cutClip: (path: string, pieces: [number, number][], join: boolean, replace = false, audio?: TrackEdit[], crop?: CropRect, ramp?: string | null) =>
-    invoke<string[]>("cut_clip", { path, pieces, join, replace, audio: audio ?? null, crop: crop ?? null, ramp: ramp ?? null }),
+  /** `fast`: which pieces are sped through (played fast, about 1.5 s) instead of normally. */
+  cutClip: (path: string, pieces: [number, number][], join: boolean, replace = false, audio?: TrackEdit[], crop?: CropRect, ramp?: string | null, fast?: boolean[]) =>
+    invoke<string[]>("cut_clip", { path, pieces, join, replace, audio: audio ?? null, crop: crop ?? null, ramp: ramp ?? null, fast: fast ?? null }),
   clipWaveforms: (path: string) => invoke<Waveform[]>("clip_waveforms", { path }),
   exportH264: (path: string, replace = false, audio?: TrackEdit[], crop?: CropRect) =>
     invoke<string>("export_h264", { path, replace, audio: audio ?? null, crop: crop ?? null }),

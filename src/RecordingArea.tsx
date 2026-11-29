@@ -3,8 +3,8 @@ import { api, CropRect, Monitor, Settings } from "./api";
 import { CameraBox } from "./CameraSettings";
 import { CropBox, cropPixels, fitRatio, isWhole, WHOLE } from "./CropBox";
 
-/** How often the preview refreshes while it's on screen. */
-const EVERY_MS = 100;
+/** The gap between preview frames (it's raw pixels drawn on a canvas: about 25-30 a second). */
+const EVERY_MS = 15;
 
 const SHAPES: [string, number | null][] = [
   ["Free", null],
@@ -32,15 +32,18 @@ export function RecordingArea({
   camera?: { s: Settings; set: (p: Partial<Settings>) => void };
 }) {
   const [camTools, setCamTools] = useState<HTMLDivElement | null>(null);
-  const [frame, setFrame] = useState<string | null>(null);
+  const [frame, setFrame] = useState(false);
+  const canvas = useRef<HTMLCanvasElement>(null);
   const [paused, setPaused] = useState<string>(""); // "", "error" or "game:<name>"
   const [draft, setDraft] = useState<CropRect>(area ?? WHOLE);
   const [ratio, setRatio] = useState<number | null>(null);
-  const urlRef = useRef<string | null>(null);
 
   // A saved change elsewhere (or a reset) shows up in the box.
   useEffect(() => setDraft(area ?? WHOLE), [area?.x, area?.y, area?.w, area?.h]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The screen picked in Settings: a new pick shows at once (it doesn't wait for the save).
+  const screenName = screen?.name ?? "";
+  const screenId = screen?.id ?? "";
   useEffect(() => {
     let stop = false;
     let timer = 0;
@@ -51,12 +54,20 @@ export function RecordingArea({
         return;
       }
       try {
-        const bytes = await api.screenPreview();
+        const buf = await api.screenFrame(screenName, screenId);
         if (stop) return;
-        const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
-        if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-        urlRef.current = url;
-        setFrame(url);
+        const dv = new DataView(buf);
+        const w = dv.getUint32(0, true);
+        const h = dv.getUint32(4, true);
+        const c = canvas.current;
+        if (c && w && h) {
+          if (c.width !== w || c.height !== h) {
+            c.width = w;
+            c.height = h;
+          }
+          c.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(buf, 8, w * h * 4), w, h), 0, 0);
+          setFrame(true);
+        }
         setPaused("");
         timer = window.setTimeout(tick, EVERY_MS);
       } catch (e) {
@@ -71,10 +82,8 @@ export function RecordingArea({
     return () => {
       stop = true;
       clearTimeout(timer);
-      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-      urlRef.current = null;
     };
-  }, []);
+  }, [screenName, screenId]);
 
   const sw = screen?.width || 1920;
   const sh = screen?.height || 1080;
@@ -85,7 +94,8 @@ export function RecordingArea({
   return (
     <div className="rec-area">
       <div className="rec-area-view" style={{ aspectRatio: `${sw} / ${sh}` }}>
-        {frame ? <img src={frame} alt="" draggable={false} /> : <div className="rec-area-blank" />}
+        <canvas ref={canvas} className="rec-area-canvas" style={{ visibility: frame ? "visible" : "hidden" }} />
+        {!frame && <div className="rec-area-blank" />}
         <CropBox value={draft} onChange={setDraft} ratio={ratio} videoAr={ar} editing label={isWhole(draft) ? "Whole screen" : `${pw} × ${ph}`} />
         {camera && <CameraBox s={camera.s} set={camera.set} area={area ?? WHOLE} tools={camTools} />}
         {paused && (

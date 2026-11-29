@@ -1608,6 +1608,121 @@ pub fn cut_ramped(path: &str, pieces: &[(f64, f64)], audio: &AudioEdit, crop: Op
     made
 }
 
+/// The kept parts joined, some of them sped through (`fast`, ramp.rs Through) instead of
+/// played normally, and, with `shape`, speed ramps at the joins between two normal parts.
+/// Every sound track kept (with its name). Re-encoded in the clip's codec.
+pub fn cut_segments(path: &str, segs: &[(f64, f64, bool)], audio: &AudioEdit, crop: Option<Crop>, shape: Option<crate::ramp::Shape>) -> Result<String, String> {
+    let mut segs: Vec<(f64, f64, bool)> = segs.to_vec();
+    segs.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let pieces = check_pieces(path, &segs.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>())?;
+    if pieces.len() != segs.len() {
+        return Err("A part is too short to keep.".into());
+    }
+    let src = Path::new(path);
+    let mut parts: Vec<String> = Vec::new();
+    let made = (|| {
+        for &(a, b) in &pieces {
+            parts.push(cut_piece(path, a, b, audio, crop)?);
+        }
+        let info = probe(&parts[0])?;
+        let titles = track_titles(&parts[0]);
+        let tracks = info.audio_tracks as usize;
+        let fps = if info.fps > 1.0 { info.fps } else { 60.0 };
+        let n = parts.len();
+        let mut args = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y"]);
+        for p in &parts {
+            args.push("-i".into());
+            args.push(p.into());
+        }
+        let mut g = Vec::new();
+        let mut total = 0.0;
+        for (i, p) in parts.iter().enumerate() {
+            let len = probe(p).map(|x| x.duration).unwrap_or(pieces[i].1 - pieces[i].0);
+            g.push(format!("[{i}:v:0]setpts=PTS-STARTPTS[pv{i}]"));
+            let through = if segs[i].2 { crate::ramp::Through::new(len) } else { None };
+            match through {
+                Some(t) => {
+                    total += t.out_len();
+                    g.push(t.video(&format!("pv{i}"), &format!("v{i}"), fps));
+                    for k in 0..tracks {
+                        g.push(format!("[{i}:a:{k}]asetpts=PTS-STARTPTS[pa{i}x{k}]"));
+                        g.extend(t.audio(&format!("pa{i}x{k}"), &format!("a{i}x{k}"), &format!("p{i}t{k}")));
+                    }
+                }
+                None => {
+                    // Ramps at the joins between two normal parts (as without sped-through parts),
+                    // not into or out of a sped-through one.
+                    let ramp_in = i > 0 && !segs[i - 1].2;
+                    let ramp_out = i + 1 < n && !segs[i + 1].2;
+                    let s = match shape {
+                        Some(sh) => crate::ramp::Sides::new(len, ramp_in, ramp_out, sh),
+                        None => crate::ramp::Sides { len, a: 0.0, b: 0.0, peak: 1.0, blur: false },
+                    };
+                    total += s.out_len();
+                    if s.a > 0.0 || s.b > 0.0 {
+                        g.push(s.video(&format!("pv{i}"), &format!("v{i}"), fps));
+                    } else {
+                        // Normal speed: an even frame rate like the others, so they join cleanly.
+                        g.push(format!("[pv{i}]fps={fps:.5}[v{i}]"));
+                    }
+                    for k in 0..tracks {
+                        g.push(format!("[{i}:a:{k}]asetpts=PTS-STARTPTS[pa{i}x{k}]"));
+                        g.extend(s.audio(&format!("pa{i}x{k}"), &format!("a{i}x{k}"), &format!("p{i}t{k}")));
+                    }
+                }
+            }
+        }
+        let ins: String = (0..n).map(|i| format!("[v{i}]") + &(0..tracks).map(|t| format!("[a{i}x{t}]")).collect::<String>()).collect();
+        let outs: String = "[vout]".to_string() + &(0..tracks).map(|t| format!("[aout{t}]")).collect::<String>();
+        g.push(format!("{ins}concat=n={n}:v=1:a={tracks}{outs}"));
+        args.extend(ffmpeg::args(&["-filter_complex", &g.join(";"), "-map", "[vout]"]));
+        for t in 0..tracks {
+            args.extend(ffmpeg::args(&["-map", &format!("[aout{t}]")]));
+        }
+        let codec = if ["h264", "hevc", "av1"].contains(&info.codec.as_str()) { info.codec.clone() } else { "h264".into() };
+        args.extend(venc(&codec, crate::encoders::Rate::Quality(21), &["-preset", "p5", "-cq", "21", "-b:v", "0"]));
+        if tracks > 0 {
+            args.extend(ffmpeg::args(&["-c:a", "aac", "-b:a", "192k"]));
+        }
+        for (t, title) in titles.iter().enumerate().take(tracks) {
+            if !title.is_empty() {
+                args.push(format!("-metadata:s:a:{t}").into());
+                args.push(format!("title={title}").into());
+            }
+        }
+        let out = unique(src, " (cut)", &ext_of(Path::new(&parts[0])));
+        let part = part_of(&out);
+        args.push(part.clone().into());
+        ffmpeg::run("ffmpeg", &args).map_err(|e| format!("The sped-up parts couldn't be made: {e}"))?;
+        if let Err(e) = verify_output(&part, Some(total)) {
+            let _ = fs::remove_file(&part);
+            return Err(e);
+        }
+        publish(&part, &out)
+    })();
+    for p in &parts {
+        let _ = fs::remove_file(p);
+    }
+    made
+}
+
+/// How long `cut_segments` makes it: parts, sped-through parts and ramps counted.
+pub fn segments_len(segs: &[(f64, f64, bool)], shape: Option<crate::ramp::Shape>) -> f64 {
+    let n = segs.len();
+    (0..n)
+        .map(|i| {
+            let len = (segs[i].1 - segs[i].0).max(0.0);
+            if segs[i].2 && let Some(t) = crate::ramp::Through::new(len) {
+                return t.out_len();
+            }
+            match shape {
+                Some(sh) => crate::ramp::Sides::new(len, i > 0 && !segs[i - 1].2, i + 1 < n && !segs[i + 1].2, sh).out_len(),
+                None => len,
+            }
+        })
+        .sum()
+}
+
 /// Each kept piece as a clip of its own: "… (part 1).ext", "… (part 2).ext"…
 pub fn cut_separately(path: &str, pieces: &[(f64, f64)], audio: &AudioEdit, crop: Option<Crop>) -> Result<Vec<String>, String> {
     let pieces = check_pieces(path, pieces)?;

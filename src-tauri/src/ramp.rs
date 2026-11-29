@@ -186,6 +186,105 @@ pub fn joined_len(lens: &[f64], s: Shape) -> f64 {
     lens.iter().enumerate().map(|(i, l)| Sides::new(*l, i > 0, i + 1 < n, s).out_len()).sum()
 }
 
+/// A part played fast instead of cut out ("speed through"): it speeds up smoothly,
+/// runs at its top speed, and slows back down, lasting about 1.5 s whatever its length.
+/// The top speed is worked out to fit. Its sound follows the speed, dipping down while
+/// it flies through.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Through {
+    pub len: f64,
+    /// Source seconds each side takes to get up to (or down from) the top speed
+    pub s: f64,
+    pub peak: f64,
+}
+
+/// How long a sped-through part lasts (shorter parts: half their length).
+pub const THROUGH_SECS: f64 = 1.5;
+
+impl Through {
+    /// None when the part is too short to be worth it (it plays normally).
+    pub fn new(len: f64) -> Option<Through> {
+        if len < 1.0 {
+            return None;
+        }
+        let want = THROUGH_SECS.min(len / 2.0);
+        let s = 0.6_f64.min(len * 0.2);
+        let out = |p: f64| Through { len, s, peak: p }.out_len();
+        // Faster means shorter: find the top speed that makes it `want` long.
+        let (mut lo, mut hi) = (1.0_f64, 400.0_f64);
+        for _ in 0..60 {
+            let mid = (lo + hi) / 2.0;
+            if out(mid) > want { lo = mid } else { hi = mid }
+        }
+        Some(Through { len, s, peak: hi })
+    }
+
+    fn k(&self) -> f64 {
+        1.0 - 1.0 / self.peak
+    }
+
+    /// Where source time `t` (0..len) plays.
+    pub fn out_time(&self, t: f64) -> f64 {
+        let (s, k, len, p) = (self.s, self.k(), self.len, self.peak);
+        let up = s * (1.0 - k / 2.0);
+        if t < s {
+            let u = t / s;
+            return s * (u - k * (u / 2.0 - (PI * u).sin() / (2.0 * PI)));
+        }
+        if t < len - s {
+            return up + (t - s) / p;
+        }
+        let w = (t - (len - s)) / s;
+        up + (len - 2.0 * s) / p + s * (w - k * (w / 2.0 + (PI * w).sin() / (2.0 * PI)))
+    }
+
+    pub fn out_len(&self) -> f64 {
+        self.out_time(self.len)
+    }
+
+    fn setpts_expr(&self) -> String {
+        let (s, k, len, p) = (self.s, self.k(), self.len, self.peak);
+        let up = s * (1.0 - k / 2.0);
+        let e = len - s;
+        let mid_end = up + (len - 2.0 * s) / p;
+        format!(
+            "if(lt(T,{s:.6}),{s:.6}*(T/{s:.6}-{k:.6}*(T/{s:.6}/2-sin(PI*T/{s:.6})/(2*PI))),if(lt(T,{e:.6}),{up:.6}+(T-{s:.6})/{p:.6},{mid_end:.6}+{s:.6}*((T-{e:.6})/{s:.6}-{k:.6}*((T-{e:.6})/{s:.6}/2+sin(PI*(T-{e:.6})/{s:.6})/(2*PI)))))"
+        )
+    }
+
+    /// The picture: `[from]` (the part, starting at 0) sped through, at `fps`, as `[to]`,
+    /// with a light motion trail where it's fastest.
+    pub fn video(&self, from: &str, to: &str, fps: f64) -> String {
+        let out = self.out_len();
+        format!(
+            "[{from}]setpts='({})/TB',fps={fps:.5},trim=duration={out:.4},setpts=PTS-STARTPTS,split[{to}_a][{to}_b];[{to}_b]tmix=frames=3[{to}_t];[{to}_a][{to}_t]blend=all_expr='A+(B-A)*0.7*(1-cos(2*PI*T/{out:.4}))/2'[{to}]",
+            self.setpts_expr()
+        )
+    }
+
+    /// The sound: sped up with the picture (in steps, pitch kept), dipping down while fast.
+    pub fn audio(&self, from: &str, to: &str, tag: &str) -> Vec<String> {
+        const STEPS: usize = 8;
+        let (s, len) = (self.s, self.len);
+        let mut cuts: Vec<f64> = (0..=STEPS).map(|i| s * i as f64 / STEPS as f64).collect();
+        cuts.extend((0..=STEPS).map(|i| len - s + s * i as f64 / STEPS as f64));
+        cuts.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
+        let n = cuts.len() - 1;
+        let out = self.out_len();
+        let mut g = vec![format!("[{from}]asplit={n}{}", (0..n).map(|i| format!("[{tag}s{i}]")).collect::<String>())];
+        for i in 0..n {
+            let (t0, t1) = (cuts[i], cuts[i + 1]);
+            let speed = (t1 - t0) / (self.out_time(t1) - self.out_time(t0)).max(1e-6);
+            g.push(format!("[{tag}s{i}]atrim=start={t0:.5}:end={t1:.5},asetpts=PTS-STARTPTS{}[{tag}c{i}]", atempo(speed)));
+        }
+        let ins: String = (0..n).map(|i| format!("[{tag}c{i}]")).collect();
+        g.push(format!(
+            "{ins}concat=n={n}:v=0:a=1,apad,atrim=duration={out:.4},volume='1-0.85*(1-cos(2*PI*t/{out:.4}))/2':eval=frame[{to}]"
+        ));
+        g
+    }
+}
+
 /// `atempo` for any speed (one filter only goes from 0.5 to 2 on older FFmpegs).
 fn atempo(mut f: f64) -> String {
     if (f - 1.0).abs() < 0.001 {
@@ -202,6 +301,28 @@ fn atempo(mut f: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speed_through_lasts_about_a_second_and_a_half() {
+        for len in [2.0, 5.0, 12.0, 40.0] {
+            let t = Through::new(len).unwrap();
+            let want = THROUGH_SECS.min(len / 2.0);
+            assert!((t.out_len() - want).abs() < 0.01, "{len}: {}", t.out_len());
+            // Normal speed at both ends, its top speed in the middle, never backwards.
+            let speed = |x: f64| 0.0002 / (t.out_time(x + 0.0001) - t.out_time(x - 0.0001));
+            assert!((speed(0.0001) - 1.0).abs() < 0.05);
+            assert!((speed(len - 0.0001) - 1.0).abs() < 0.05);
+            assert!((speed(len / 2.0) - t.peak).abs() / t.peak < 0.01);
+            let mut last = -1.0;
+            for i in 0..=400 {
+                let o = t.out_time(len * i as f64 / 400.0);
+                assert!(o >= last);
+                last = o;
+            }
+        }
+        assert!(Through::new(0.6).is_none(), "too short to bother");
+        assert!(Through::new(40.0).unwrap().peak > 20.0);
+    }
 
     fn medium() -> Shape {
         shape("medium").unwrap()
@@ -332,7 +453,30 @@ mod real {
         assert!(after >= 3.5, "fast out of the join");
         assert!((at(join + 3.0) - 1.0).abs() < 0.3, "back to normal after");
         let _ = std::fs::remove_file(&out);
-        // Strong: with motion blur where it's fast. Same length; the frames right at the
+        // Speed through: the middle 6 s flies by in 1.5 s, with normal parts either side.
+        let segs = [(0.0, 3.0, false), (3.0, 9.0, true), (9.0, 12.0, false)];
+        let out = crate::library::cut_segments(&src.to_string_lossy(), &segs, &Default::default(), None, None).unwrap();
+        let p = crate::library::probe(&out).unwrap();
+        let want = crate::library::segments_len(&segs, None);
+        eprintln!("speed through: {:.3}s (expected {want:.3}), {} tracks", p.duration, p.audio_tracks);
+        assert!((want - 7.5).abs() < 0.05, "{want}");
+        assert!((p.duration - want).abs() < 0.12, "{}", p.duration);
+        assert_eq!(p.audio_tracks, 2);
+        let raw = crate::ffmpeg::cmd("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-i", &out, "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        let ys: Vec<f64> = raw.chunks_exact(fsz).map(|f| f[..320 * 180].iter().map(|v| *v as f64).sum::<f64>() / (320.0 * 180.0)).collect();
+        // Where the fast part starts (3 s out) it shows source frame 180, and right after it
+        // (4.5 s out) frame 540: the 6 s really went by in 1.5 s. Brightness = 20 + frame mod 200,
+        // read where the motion trail is off (its ends).
+        let frame_at = |sec: f64| ((ys[(sec * 60.0).round() as usize] - 20.0).round() as i64).rem_euclid(200);
+        eprintln!("speed through: frame at 3.0 s {}, at 4.55 s {}", frame_at(3.0), frame_at(4.55));
+        assert!((frame_at(3.0) - 180).abs() <= 3);
+        assert!((frame_at(4.55) - (543 % 200)).abs() <= 4);
+        let _ = std::fs::remove_file(&out);
+                // Strong: with motion blur where it's fast. Same length; the frames right at the
         // join are a blend (in between two brightness levels), the ones far from it aren't.
         let strong = super::shape("strong").unwrap();
         let t0 = std::time::Instant::now();

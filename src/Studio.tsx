@@ -1,5 +1,5 @@
 import { Select } from "./Select";
-import { JoinStyle, RAMPS, joinedLen, outLen, sides, speedAt } from "./ramp";
+import { JoinStyle, RAMPS, outLen, segmentsLen, sides, speedAt, through, throughLen, throughOutAt, throughSourceAt, throughSpeedAt } from "./ramp";
 import { useSpoiler } from "./spoiler";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -128,12 +128,17 @@ function rulerLabel(t: number) {
 
 /** Where a moment of the clip lands once the kept parts are joined (in a part left out:
  *  the start of the next kept one). Inside a ramped part, spread evenly: close enough. */
-function cutTime(pieces: [number, number][], style: JoinStyle) {
+function cutTime(pieces: [number, number][], style: JoinStyle, fast: boolean[] = []) {
   return (t: number) => {
     let at = 0;
     for (let i = 0; i < pieces.length; i++) {
       const [x, y] = pieces[i];
-      const len = style === "cut" ? y - x : outLen(sides(y - x, i > 0, i < pieces.length - 1, style));
+      const th = fast[i] ? through(y - x) : null;
+      const len = th
+        ? throughLen(th)
+        : style === "cut"
+          ? y - x
+          : outLen(sides(y - x, i > 0 && !fast[i - 1], i < pieces.length - 1 && !fast[i + 1], style));
       if (t < y) return at + Math.max(0, t - x) * (len / Math.max(0.001, y - x));
       at += len;
     }
@@ -504,7 +509,9 @@ export function Studio({
   // (by index, 0 = before the first split), and the steps back for Undo.
   const [splits, setSplits] = useState<number[]>([]);
   const [cutOut, setCutOut] = useState<number[]>([]);
-  const cutHistory = useRef<[number[], number[]][]>([]);
+  const cutHistory = useRef<[number[], number[], number[]][]>([]);
+  // Parts sped through (played fast, about 1.5 s) instead of cut out.
+  const [fastOut, setFastOut] = useState<number[]>([]);
   const [saveApart, setSaveApart] = useState(false);
   // The kept parts joined with hard cuts, or with speed ramps (ramp.ts).
   const [joinStyle, setJoinStyleState] = useState<JoinStyle>(() => lastJoin);
@@ -564,6 +571,7 @@ export function Studio({
     setRange(was?.range ?? [0, 0]);
     setSplits([]);
     setCutOut([]);
+    setFastOut([]);
     cutHistory.current = [];
     setDuration(0);
     setTracks(null);
@@ -959,14 +967,18 @@ export function Studio({
 
   // While playing, the ramps play as they'll be saved: the speed follows the curve next to
   // each join, and the jump over a cut part happens on the frame (not at the next time update).
-  const rampPlay = useRef({ on: false, pieces: [] as [number, number][], style: "cut" as JoinStyle });
+  const rampPlay = useRef({ on: false, pieces: [] as [number, number][], fast: [] as boolean[], style: "cut" as JoinStyle });
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
     let lastRate = 0;
+    // In a sped-through part: when it got there and how far in, so where it should be is
+    // worked out from the clock (smooth even if frames come late).
+    let entry: { k: number; wall: number; out0: number } | null = null;
     const tick = () => {
       const v = video.current;
-      const { on, pieces, style } = rampPlay.current;
+      const { on, pieces, fast, style } = rampPlay.current;
+      const now = performance.now();
       if (v && !on && lastRate) {
         // Ramps turned off while playing: back to the chosen speed.
         v.playbackRate = speedRef.current;
@@ -979,9 +991,24 @@ export function Studio({
         if (k >= 0) {
           const [x, y] = pieces[k];
           const n = pieces.length;
+          const th = fast[k] ? through(y - x) : null;
+          if (!th) entry = null;
           if (k < n - 1 && t >= y - 0.004 && pieces[k + 1][0] - y > 0.01) v.currentTime = pieces[k + 1][0];
-          else {
-            const r = speedRef.current * speedAt(t - x, sides(y - x, k > 0, k < n - 1, style));
+          else if (th) {
+            if (entry?.k !== k) entry = { k, wall: now, out0: throughOutAt(t - x, th) };
+            // Where it should be by now, on the curve: put it there if it drifted (the player
+            // tops out at 16×, and frames can come late).
+            const target = x + throughSourceAt(entry.out0 + ((now - entry.wall) / 1000) * speedRef.current, th);
+            if (Math.abs(target - t) > 0.2) v.currentTime = Math.min(y - 0.01, target);
+            const want = speedRef.current * throughSpeedAt(target - x, th);
+            const r = Math.min(16, want);
+            if (Math.abs(r - lastRate) > 0.01) {
+              v.playbackRate = r;
+              lastRate = r;
+              syncExtra();
+            }
+          } else {
+            const r = speedRef.current * speedAt(t - x, sides(y - x, k > 0 && !fast[k - 1], k < n - 1 && !fast[k + 1], style));
             if (Math.abs(r - lastRate) > 0.01) {
               v.playbackRate = Math.min(16, r);
               lastRate = r;
@@ -1033,24 +1060,27 @@ export function Studio({
   const wholeFile = a <= 0.01 && duration - b <= 0.05;
   // The parts the splits make, which are cut out, and what's kept inside Start..End.
   const bounds = [0, ...splits, duration || 0];
-  const parts = bounds.slice(0, -1).map((s, i) => ({ i, s, e: bounds[i + 1], cut: cutOut.includes(i) }));
+  const parts = bounds.slice(0, -1).map((s, i) => ({ i, s, e: bounds[i + 1], cut: cutOut.includes(i), fast: fastOut.includes(i) && !cutOut.includes(i) }));
   const partIndexAt = (t: number) => Math.max(0, parts.findIndex((p) => t >= p.s && t < p.e) === -1 ? parts.length - 1 : parts.findIndex((p) => t >= p.s && t < p.e));
-  const keptPieces: [number, number][] = parts
+  const keptParts = parts
     .filter((p) => !p.cut)
-    .map((p): [number, number] => [Math.max(p.s, a), Math.min(p.e, b)])
-    .filter(([x, y]) => y - x >= 0.1);
+    .map((p) => ({ s: Math.max(p.s, a), e: Math.min(p.e, b), fast: p.fast }))
+    .filter((p) => p.e - p.s >= 0.1);
+  const keptPieces: [number, number][] = keptParts.map((p): [number, number] => [p.s, p.e]);
+  const keptFast = keptParts.map((p) => p.fast);
+  // Any part sped through (and long enough to be: a second or more)?
+  const speeding = keptParts.some((p) => p.fast && through(p.e - p.s));
   const cutting = parts.some((p) => p.cut && p.e > a + 0.01 && p.s < b - 0.01);
   // Joined with speed ramps: the parts next to each join play faster, so it's a little shorter.
   // Ramps at every join: where a part was cut out, or at a plain split (nothing removed).
   const ramping = !(cutting && saveApart) && joinStyle !== "cut" && keptPieces.length > 1;
-  const keptLength = ramping
-    ? joinedLen(keptPieces.map(([x, y]) => y - x), joinStyle)
-    : keptPieces.reduce((n, [x, y]) => n + (y - x), 0);
-  rampPlay.current = { on: ramping, pieces: keptPieces, style: joinStyle };
+  const joining = !(cutting && saveApart) && (ramping || speeding);
+  const keptLength = joining ? segmentsLen(keptParts, ramping ? joinStyle : "cut") : keptPieces.reduce((n, [x, y]) => n + (y - x), 0);
+  rampPlay.current = { on: joining, pieces: keptPieces, fast: keptFast, style: ramping ? joinStyle : "cut" };
   const currentPart = parts[partIndexAt(time)];
   cutRef.current = parts.filter((p) => p.cut);
   const remember = () => {
-    cutHistory.current.push([splits, cutOut]);
+    cutHistory.current.push([splits, cutOut, fastOut]);
     if (cutHistory.current.length > 50) cutHistory.current.shift();
   };
   const splitAt = (t: number) => {
@@ -1060,24 +1090,36 @@ export function Studio({
     setSplits([...splits, t].sort((x, y) => x - y));
     // The part split in two: both halves keep whether it was cut out; later parts move up one.
     setCutOut(cutOut.flatMap((i) => (i < at ? [i] : i === at ? [i, i + 1] : [i + 1])));
+    setFastOut(fastOut.flatMap((i) => (i < at ? [i] : i === at ? [i, i + 1] : [i + 1])));
+  };
+  // Speed through the part the playhead is in (or back to normal); it can't be cut out too.
+  const toggleFast = () => {
+    if (!splits.length) return;
+    remember();
+    const i = partIndexAt(time);
+    setFastOut(fastOut.includes(i) ? fastOut.filter((x) => x !== i) : [...fastOut, i]);
+    setCutOut(cutOut.filter((x) => x !== i));
   };
   const toggleCut = () => {
     if (!splits.length) return;
     remember();
     const i = partIndexAt(time);
     setCutOut(cutOut.includes(i) ? cutOut.filter((x) => x !== i) : [...cutOut, i]);
+    setFastOut(fastOut.filter((x) => x !== i));
   };
   const undoCut = () => {
     const last = cutHistory.current.pop();
     if (!last) return;
     setSplits(last[0]);
     setCutOut(last[1]);
+    setFastOut(last[2] ?? []);
   };
   const clearCuts = () => {
     if (!splits.length) return;
     remember();
     setSplits([]);
     setCutOut([]);
+    setFastOut([]);
   };
   cutKeys.current = { split: splitAt, toggle: toggleCut, undo: undoCut };
   const cropped = !isWhole(crop);
@@ -1138,24 +1180,31 @@ export function Studio({
         <button
           className={`btn primary ${job ? "saving" : ""}`}
           style={job?.pct != null ? ({ "--pct": `${job.pct}%` } as React.CSSProperties) : undefined}
-          disabled={busy || (wholeFile && !audioEdited && !cropped && !cutting && !ramping) || (cutting && keptPieces.length === 0)}
+          disabled={busy || (wholeFile && !audioEdited && !cropped && !cutting && !joining) || (cutting && keptPieces.length === 0)}
           title="Cuts exactly at your start and end frames, with your audio changes. Only the moment before the first keyframe is re-encoded (under a second for Hindsight's clips); the rest of the video is copied untouched, so it's quick and keeps full quality."
           onClick={() =>
-            cutting || ramping
+            cutting || joining
               ? cutting && saveApart
                 ? run("Saving parts…", () => api.cutClip(path, keptPieces, false, false, editsForSave, cropForSave).then((made) => made[0]))
-                : run(ramping ? "Making the speed ramps…" : "Cutting…", () => api.cutClip(path, keptPieces, true, replace, editsForSave, cropForSave, ramping ? joinStyle : null).then((made) => made[0]), replace, cutTime(keptPieces, ramping ? joinStyle : "cut"))
+                : run(
+                    speeding ? "Speeding up parts…" : ramping ? "Making the speed ramps…" : "Cutting…",
+                    () => api.cutClip(path, keptPieces, true, replace, editsForSave, cropForSave, ramping ? joinStyle : null, speeding ? keptFast : undefined).then((made) => made[0]),
+                    replace,
+                    cutTime(keptPieces, ramping ? joinStyle : "cut", keptFast),
+                  )
               : run(wholeFile ? (cropped ? "Saving crop…" : "Saving audio changes…") : "Saving trim…", () => api.trim(path, a, b, true, replace, editsForSave, cropForSave), replace, (t) => Math.min(Math.max(t - a, 0), b - a))
           }
         >
           {job
             ? `${job.label.replace("…", "")}${job.pct != null ? ` ${job.pct}%` : "…"}`
-            : cutting || ramping
+            : cutting || joining
               ? cutting && saveApart
                 ? `Save ${keptPieces.length} part${keptPieces.length === 1 ? "" : "s"}`
                 : cutting
                   ? "Save cut"
-                  : "Save with ramps"
+                  : speeding
+                    ? "Save sped up"
+                    : "Save with ramps"
               : wholeFile && cropped ? "Save crop" : wholeFile && audioEdited ? "Save audio changes" : "Save trim"}
         </button>
       </div>
@@ -1484,6 +1533,23 @@ export function Studio({
                 <Eraser size={15} strokeWidth={2} aria-hidden="true" />
                 <span className="pill-label">{currentPart?.cut ? "Keep part" : "Cut out part"}</span>
               </button>
+              <button
+                className={`btn pill fast-part ${currentPart?.fast ? "on" : ""}`}
+                aria-label={currentPart?.fast ? "Normal speed" : "Speed through part"}
+                aria-pressed={!!currentPart?.fast}
+                title={
+                  !splits.length
+                    ? "Split the clip first, then speed through a part instead of cutting it out"
+                    : currentPart?.fast
+                      ? "Play this part at normal speed again"
+                      : "Speed through the part the playhead is in: it speeds up smoothly and flies by in about 1.5 s, instead of being cut out"
+                }
+                disabled={!splits.length}
+                onClick={toggleFast}
+              >
+                <FastForward size={15} strokeWidth={2} aria-hidden="true" />
+                <span className="pill-label">{currentPart?.fast ? "Normal speed" : "Speed through"}</span>
+              </button>
               <button className="round icon" aria-label="Undo cut" title="Undo the last split or cut (Ctrl+Z)" disabled={!cutHistory.current.length} onClick={undoCut}>
                 <Undo2 size={15} strokeWidth={2} aria-hidden="true" />
               </button>
@@ -1524,12 +1590,24 @@ export function Studio({
             )}
             {razor && <div className="tl-razor-tag">Split tool: click to split · V to stop</div>}
             <div className="tl-range" style={{ left: pct(a), width: `calc(${pct(b)} - ${pct(a)})` }}>
-              <div className="tl-handle in" onPointerDown={drag("in")} />
-              <div className="tl-handle out" onPointerDown={drag("out")} />
+              <div className="tl-handle in" onPointerDown={drag("in")} title="Drag to set where the clip starts (I)">
+                <span className="tl-grip" />
+                <span className="tl-time mono">Start {fmtTime(a)}</span>
+              </div>
+              <div className="tl-handle out" onPointerDown={drag("out")} title="Drag to set where the clip ends (O)">
+                <span className="tl-grip" />
+                <span className="tl-time mono">End {fmtTime(b)}</span>
+              </div>
             </div>
             {parts.length > 1 &&
               parts.map((p) =>
-                p.cut ? <div key={`c${p.i}`} className="tl-cut" style={{ left: pct(p.s), width: `calc(${pct(p.e)} - ${pct(p.s)})` }} title="Cut out" /> : null,
+                p.cut ? (
+                  <div key={`c${p.i}`} className="tl-cut" style={{ left: pct(p.s), width: `calc(${pct(p.e)} - ${pct(p.s)})` }} title="Cut out" />
+                ) : p.fast ? (
+                  <div key={`f${p.i}`} className="tl-fast" style={{ left: pct(p.s), width: `calc(${pct(p.e)} - ${pct(p.s)})` }} title="Sped through">
+                    <span className="mono">{through(p.e - p.s) ? `⏩ ${fmtTime(p.e - p.s)} → ${throughLen(through(p.e - p.s)!).toFixed(1)} s` : "too short to speed up"}</span>
+                  </div>
+                ) : null,
               )}
             {parts.length > 1 && currentPart && (
               <div className="tl-part-on" style={{ left: pct(currentPart.s), width: `calc(${pct(currentPart.e)} - ${pct(currentPart.s)})` }} />
@@ -1545,6 +1623,7 @@ export function Studio({
                 {keptPieces.length} part{keptPieces.length === 1 ? "" : "s"} kept
               </span>
               {cutting && <span className="cut-chip out">{parts.filter((p) => p.cut).length} cut out</span>}
+              {speeding && <span className="cut-chip fast">{keptParts.filter((p) => p.fast).length} sped through</span>}
               <span className="muted">
                 New length <b>{fmtTime(keptLength)}</b> of {fmtTime(Math.max(0, b - a))}
               </span>

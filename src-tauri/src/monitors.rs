@@ -35,6 +35,52 @@ impl Monitor {
 /// A small PNG of what's on a monitor right now (for the recording-area preview
 /// in Settings): scaled to `max_w` wide on the GPU-free GDI path, cheap enough
 /// for a few frames a second while that page is open.
+/// The screen as RGBA pixels, at most `max_w` wide: (width, height, pixels). For the live
+/// preview in Settings, drawn straight onto a canvas: no PNG to make and read (that took
+/// most of the time), and a quick scaling (the picture is small anyway).
+#[cfg(windows)]
+pub fn preview_rgba(m: &Monitor, max_w: i32) -> Result<(u32, u32, Vec<u8>), String> {
+    use windows::Win32::Graphics::Gdi::*;
+    if m.width <= 0 || m.height <= 0 {
+        return Err("No screen".into());
+    }
+    let w = max_w.min(m.width).max(16);
+    let h = ((m.height as f64 * w as f64 / m.width as f64).round() as i32).max(9);
+    let mut px = vec![0u8; (w * h * 4) as usize];
+    unsafe {
+        let screen = GetDC(None);
+        let mem = CreateCompatibleDC(Some(screen));
+        let bmp = CreateCompatibleBitmap(screen, w, h);
+        let old = SelectObject(mem, bmp.into());
+        SetStretchBltMode(mem, COLORONCOLOR);
+        let ok = StretchBlt(mem, 0, 0, w, h, Some(screen), m.x, m.y, m.width, m.height, SRCCOPY);
+        let mut info = BITMAPINFO::default();
+        info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+        info.bmiHeader.biWidth = w;
+        info.bmiHeader.biHeight = -h;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        SelectObject(mem, old);
+        let rows = GetDIBits(mem, bmp, 0, h as u32, Some(px.as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS);
+        let _ = DeleteObject(bmp.into());
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        if !ok.as_bool() || rows == 0 {
+            return Err("Couldn't read the screen".into());
+        }
+    }
+    for p in px.chunks_exact_mut(4) {
+        p.swap(0, 2);
+        p[3] = 255;
+    }
+    Ok((w as u32, h as u32, px))
+}
+
+#[cfg(not(windows))]
+pub fn preview_rgba(_m: &Monitor, _max_w: i32) -> Result<(u32, u32, Vec<u8>), String> {
+    Err("No screen preview on this system yet".into())
+}
+
 #[cfg(windows)]
 pub fn preview_png(m: &Monitor, max_w: i32) -> Result<Vec<u8>, String> {
     use windows::Win32::Graphics::Gdi::*;
@@ -239,5 +285,35 @@ mod preview_tests {
         println!("preview {} KB in {took:?} for {}x{}", png.len() / 1024, m.width, m.height);
         assert_eq!(&png[1..4], b"PNG");
         assert!(took.as_millis() < 400, "{took:?}");
+    }
+}
+
+#[cfg(all(test, windows))]
+mod preview_check {
+    /// Each display's preview: its size and how bright it is on average (the pictures
+    /// themselves aren't kept), and how long one takes.
+    #[test]
+    #[ignore]
+    fn preview_every_display() {
+        for m in super::list() {
+            let t = std::time::Instant::now();
+            let r = super::preview_png(&m, 960);
+            let took = t.elapsed();
+            match r {
+                Ok(png) => {
+                    let dec = png::Decoder::new(std::io::Cursor::new(png));
+                    let mut rd = dec.read_info().unwrap();
+                    let mut buf = vec![0; rd.output_buffer_size().unwrap()];
+                    let info = rd.next_frame(&mut buf).unwrap();
+                    let px = &buf[..info.buffer_size()];
+                    let mean = px.iter().map(|v| *v as f64).sum::<f64>() / px.len() as f64;
+                    eprintln!("{} id={:?} {}x{} at ({},{}) primary={} -> {}x{} mean {mean:.1} in {took:?}", m.name, m.id, m.width, m.height, m.x, m.y, m.primary, info.width, info.height);
+                }
+                Err(e) => eprintln!("{} -> error {e}", m.name),
+            }
+            let t = std::time::Instant::now();
+            let (w, h, px) = super::preview_rgba(&m, 960).unwrap();
+            eprintln!("   raw {w}x{h} ({} bytes) in {:?}", px.len(), t.elapsed());
+        }
     }
 }

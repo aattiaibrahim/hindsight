@@ -372,8 +372,30 @@ export function installDevMock() {
       throw "Preview mode: nothing to install.";
     },
     list_clips: () => clips.map((c) => ({ ...c })), // fresh objects, like the real app
-    list_monitors: () => [],
+    // Two screens like a common setup: the main one, and a bigger one to its right.
+    list_monitors: () => [
+      { index: 0, name: "\\.\DISPLAY1", id: "mock-1", x: 0, y: 0, width: 1920, height: 1080, primary: true },
+      { index: 1, name: "\\.\DISPLAY2", id: "mock-2", x: 1920, y: 0, width: 2560, height: 1440, primary: false },
+    ],
     screen_preview: () => fetch("/thumb-cs2a.jpg").then((r) => r.arrayBuffer()),
+    // A made-up screen: a colour that drifts, so the preview can be seen updating (and which screen it is).
+    screen_frame: (a) => {
+      const w = 320;
+      const h = 180;
+      const out = new Uint8Array(8 + w * h * 4);
+      new DataView(out.buffer).setUint32(0, w, true);
+      new DataView(out.buffer).setUint32(4, h, true);
+      const t = performance.now() / 20;
+      const two = String(a.name ?? "").includes("2");
+      for (let i = 0; i < w * h; i++) {
+        const x = i % w;
+        out[8 + i * 4] = (x + t) % 255;
+        out[8 + i * 4 + 1] = two ? 40 : 160;
+        out[8 + i * 4 + 2] = two ? 200 : 60;
+        out[8 + i * 4 + 3] = 255;
+      }
+      return out.buffer;
+    },
     camera_note: () => null,
     list_cameras: () => [{ id: "cam1", name: "Insta360 Link 2C" }, { id: "cam2", name: "OBS Virtual Camera" }],
     // A made-up camera picture in the box's shape, rounded like the real one.
