@@ -24,6 +24,15 @@ import {
   Sparkles,
   Gauge,
   X,
+  Info,
+  LayoutGrid,
+  Palette,
+  Power,
+  Search,
+  Share2,
+  Video,
+  Volume2,
+  Wrench,
   type LucideProps,
 } from "lucide-react";
 
@@ -49,6 +58,16 @@ export const Icons = {
   download: Download,
   game: Gamepad2,
   warn: AlertTriangle,
+  // Settings sections
+  basics: Power,
+  capture: Video,
+  sound: Volume2,
+  share: Share2,
+  look: Palette,
+  deck: LayoutGrid,
+  advanced: Wrench,
+  about: Info,
+  search: Search,
 } as const;
 
 export type IconName = keyof typeof Icons;

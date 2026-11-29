@@ -2044,3 +2044,49 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .cut-bar b { font-weight: 600; color: var(--text); }
 .cut-chip { padding: 2px 8px; border-radius: 6px; font-weight: 600; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
 .cut-chip.out { background: color-mix(in srgb, #ff6b5e 18%, transparent); color: #ff8a7f; }
+
+/* ---------- Settings: sections down the side, search, and a plain summary on top ---------- */
+.settings-summary {
+  margin: -6px 0 0; max-width: 880px; font-size: 14px; line-height: 1.75; color: var(--text-2);
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border));
+  border-radius: 10px; padding: 12px 16px;
+}
+.sum-link {
+  display: inline; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--accent);
+  border-bottom: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 0; cursor: pointer;
+}
+.sum-link:hover { border-bottom-style: solid; }
+.settings-layout { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: 20px; align-items: start; }
+.settings-nav { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; }
+.settings-nav-item {
+  display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; text-align: left;
+  transition: color var(--fast) var(--ease), background-color var(--fast) var(--ease);
+}
+.settings-nav-item:hover:not(.on) { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.settings-nav-item.on { color: var(--text); font-weight: 600; }
+.settings-nav > .slide-pill { background: var(--pill-on); }
+.settings-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.settings-search { width: auto; max-width: 520px; }
+.search-clear { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+.search-clear:hover { color: var(--text); background: var(--raised); }
+.settings-none { margin: 0; font-size: 13px; }
+/* While searching: only what matches. */
+.settings-grid [data-miss] { display: none !important; }
+.settings-grid.searching > .about { order: 99; }
+/* A summary link points at its setting for a moment. */
+.setting[data-flash] { animation: setting-flash 1.6s ease-out; border-radius: 8px; }
+@keyframes setting-flash {
+  0%, 30% { background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 18%, transparent); }
+  100% { background: transparent; box-shadow: 0 0 0 6px transparent; }
+}
+:root[data-motion="reduce"] .setting[data-flash] { animation: none; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="on"]) .setting[data-flash] { animation: none; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+}
+/* Narrow window: the sections become a row on top. */
+@media (max-width: 860px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); }
+  .settings-nav { position: static; flex-direction: row; flex-wrap: wrap; }
+  .settings-nav-item { height: 32px; }
+}

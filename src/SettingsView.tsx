@@ -4,7 +4,9 @@ import { listen } from "@tauri-apps/api/event";
 import { RecordingArea } from "./RecordingArea";
 import { CameraSettings } from "./CameraSettings";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Icon, IconName } from "./icons";
+import { moving } from "./activity";
 import { Accent, api, bufferEstimateMb, errText, fmtDb, GpuEncoders, Monitor, Settings, Theme } from "./api";
 import { ConfirmDialog } from "./ConfirmUpdate";
 import { LibrarySettings } from "./LibrarySettings";
@@ -147,18 +149,57 @@ const MONITOR_MODE_HINT: Record<Settings["monitorMode"], string> = {
     "Stays on the screen you pick below, whatever Win+P does. If that screen is unplugged it records the main display until it's back.",
 };
 
+/** Sections named for what you're doing (the ids stay the same, so saved and linked tabs still open). */
 const TABS = [
-  ["general", "General"],
-  ["appearance", "Appearance"],
-  ["recording", "Recording"],
-  ["audio", "Audio"],
-  ["library", "Library"],
-  ["sharing", "Sharing"],
-  ["integrations", "Stream Deck"],
-  ["advanced", "Advanced"],
-  ["about", "About"],
-] as const;
+  ["general", "Basics", "basics"],
+  ["recording", "Capturing", "capture"],
+  ["audio", "Sound", "sound"],
+  ["library", "Where clips go", "folder"],
+  ["sharing", "Sharing", "share"],
+  ["appearance", "Look", "look"],
+  ["integrations", "Stream Deck", "deck"],
+  ["advanced", "Advanced", "advanced"],
+  ["about", "About", "about"],
+] as const satisfies readonly (readonly [string, string, IconName])[];
 type TabId = (typeof TABS)[number][0];
+
+const norm = (t: string) => t.toLowerCase().replace(/\s+/g, " ");
+
+/**
+ * Search: every section shows, and inside each only the settings whose words match
+ * (a section whose title matches shows whole). Marks what to hide with data-miss, so
+ * it works the same for the settings other files draw. Returns how many settings match.
+ */
+function markMatches(grid: HTMLElement, query: string): number {
+  const q = norm(query.trim());
+  let hits = 0;
+  grid.querySelectorAll("[data-miss]").forEach((el) => el.removeAttribute("data-miss"));
+  if (!q) return 0;
+  const has = (el: Element) => norm(`${el.textContent ?? ""} ${el.getAttribute("aria-label") ?? ""} ${el.getAttribute("title") ?? ""}`).includes(q);
+  for (const section of Array.from(grid.children)) {
+    const title = section.querySelector("h2");
+    if (title && has(title)) {
+      hits += Math.max(1, section.querySelectorAll(".setting").length);
+      continue;
+    }
+    let any = false;
+    for (const part of Array.from(section.children)) {
+      if (part === title || part.contains(title)) continue;
+      const settings = part.matches(".setting") ? [part] : Array.from(part.querySelectorAll(".setting"));
+      const matching = settings.filter(has);
+      if (matching.length) {
+        for (const st of settings) if (!matching.includes(st)) st.setAttribute("data-miss", "");
+        hits += matching.length;
+        any = true;
+      } else if (!settings.length && has(part)) {
+        hits++;
+        any = true;
+      } else part.setAttribute("data-miss", "");
+    }
+    if (!any) section.setAttribute("data-miss", "");
+  }
+  return hits;
+}
 
 export function SettingsView({
   settings,
@@ -188,12 +229,52 @@ export function SettingsView({
   });
   const pickTab = (t: TabId) => {
     setTab(t);
+    setQuery("");
     try {
       localStorage.setItem("rewind.settingsTab", t);
     } catch {
       /* private mode: just don't remember */
     }
   };
+  const [query, setQuery] = useState("");
+  const searching = query.trim() !== "";
+  const shown = (id: TabId) => searching || tab === id;
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [hits, setHits] = useState(0);
+  // Re-marked after every change, and while settings drawn elsewhere load in.
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const mark = () => setHits(markMatches(grid, query));
+    mark();
+    if (!searching) return;
+    const mo = new MutationObserver(mark);
+    mo.observe(grid, { childList: true, subtree: true, characterData: true });
+    return () => mo.disconnect();
+  });
+  // A summary link opens its section and points at the setting.
+  const [flash, setFlash] = useState<{ tab: TabId; label: string } | null>(null);
+  const jump = (t: TabId, label: string) => {
+    pickTab(t);
+    setFlash({ tab: t, label });
+  };
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!flash || !grid) return;
+    const target =
+      tab === flash.tab &&
+      Array.from(grid.querySelectorAll<HTMLElement>("section:not([hidden]) .setting")).find((el) =>
+        norm(el.textContent ?? "").trim().startsWith(norm(flash.label)),
+      );
+    if (!target) return setFlash(null);
+    target.scrollIntoView({ block: "center", behavior: moving() ? "smooth" : "auto" });
+    target.setAttribute("data-flash", "");
+    const t = setTimeout(() => setFlash(null), 1600);
+    return () => {
+      clearTimeout(t);
+      target.removeAttribute("data-flash");
+    };
+  }, [flash, tab]);
   const [askRamOff, setAskRamOff] = useState(false);
   const keepRam = useCallback(() => setAskRamOff(false), []);
   const checkNow = async () => {
@@ -247,6 +328,48 @@ export function SettingsView({
         ? "Upscaled: no extra detail and bigger files, but YouTube gives 1440p+ uploads better quality."
         : "Scaled down: smaller files, and about 1–5% CPU for the resize.";
 
+  // The plain summary on top: what Hindsight does right now, each part a link to its setting.
+  const link = (t: TabId, label: string, text: string) => (
+    <button className="sum-link" onClick={() => jump(t, label)}>
+      {text}
+    </button>
+  );
+  const replayLen = s.bufferSeconds < 60 ? `${s.bufferSeconds} seconds` : `${s.bufferSeconds / 60} minute${s.bufferSeconds === 60 ? "" : "s"}`;
+  const screenName =
+    s.monitorMode === "cursor"
+      ? "the screen your mouse is on"
+      : s.monitorMode === "fixed" && fixedScreen
+        ? fixedScreen.name.replace("\\\\.\\", "")
+        : "your main display";
+  const resName = s.outputHeight ? (s.outputHeight === 2160 ? "4K" : `${s.outputHeight}p`) : screenH ? `${screenH}p` : "full resolution";
+  const preset = QUALITY_PRESETS.find(([, cq]) => cq === s.quality)?.[0];
+  const qualityName = preset ? `${preset.toLowerCase()} quality` : `quality CQ ${s.quality}`;
+  const soundName =
+    s.desktopAudio && s.micEnabled ? "desktop audio and your mic" : s.desktopAudio ? "desktop audio, no mic" : s.micEnabled ? "only your mic" : "no sound";
+  const folderName = s.clipsDir.split(/[\\/]/).filter(Boolean).slice(-2).join("\\") || s.clipsDir;
+  const summary = (
+    <p className="settings-summary">
+      {s.bufferEnabled ? (
+        <>
+          Hindsight keeps the last {link("recording", "Replay length", replayLen)} of {link("recording", "Which monitor", screenName)} at{" "}
+          {link("recording", "Clip resolution", `${resName} ${s.fps} fps, ${qualityName}`)}, with{" "}
+          {link("audio", "Desktop audio", soundName)}.{" "}
+        </>
+      ) : (
+        <>The replay buffer is {link("general", "Replay buffer", "off")}, so nothing is kept until you turn it on. </>
+      )}
+      {s.hotkey ? (
+        <>
+          Press {link("general", "Save clip hotkey", s.hotkey)} to save a clip
+        </>
+      ) : (
+        <>Save a clip from the tray ({link("general", "Save clip hotkey", "no hotkey set")})</>
+      )}{" "}
+      into {link("library", "Clips folder", folderName)}
+      {s.nasDir ? <>, and it copies to your {link("library", "NAS folder", "NAS")} once you close your game.</> : "."}
+    </p>
+  );
+
   const pickFolder = async () => {
     const dir = await open({ directory: true, title: "Where should clips be saved?", defaultPath: s.clipsDir });
     if (typeof dir === "string") set({ clipsDir: dir });
@@ -255,18 +378,44 @@ export function SettingsView({
   return (
     <div className="page">
       <h1>Settings</h1>
-      <div className="tabs" role="tablist" aria-label="Settings sections">
-        <SlidingPill />
-        {TABS.map(([id, label]) => (
-          <button key={id} role="tab" aria-selected={tab === id} className={`tab ${tab === id ? "on" : ""}`} onClick={() => pickTab(id)}>
+      {summary}
+      <div className="settings-layout">
+      <nav className="settings-nav" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
+        <SlidingPill glideFar />
+        {TABS.map(([id, label, icon]) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={!searching && tab === id}
+            className={`settings-nav-item ${!searching && tab === id ? "on" : ""}`}
+            onClick={() => pickTab(id)}
+          >
+            <Icon name={icon} size={16} />
             {label}
           </button>
         ))}
-      </div>
-      <div className="settings-grid" key={tab}>
+      </nav>
+      <div className="settings-main">
+      <label className="search settings-search">
+        <Icon name="search" size={15} className="muted" />
+        <input
+          placeholder="Search settings: mic, NAS, AV1, hotkey…"
+          aria-label="Search settings"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && setQuery("")}
+        />
+        {searching && (
+          <button className="search-clear" aria-label="Clear search" onClick={() => setQuery("")}>
+            <Icon name="close" size={14} />
+          </button>
+        )}
+      </label>
+      {searching && hits === 0 && <p className="muted settings-none">No setting matches “{query.trim()}”.</p>}
+      <div className={`settings-grid${searching ? " searching" : ""}`} key={searching ? "search" : tab} ref={gridRef}>
         <About
           version={upd?.current ?? null}
-          hidden={tab !== "about"}
+          hidden={!shown("about")}
           logSetting={
             <label className="setting">
               <span>
@@ -285,7 +434,7 @@ export function SettingsView({
             </label>
           }
         />
-        <section className="group" hidden={tab !== "advanced"}>
+        <section className="group" hidden={!shown("advanced")}>
           <h2>Advanced</h2>
           <label className="setting">
             <span>
@@ -298,7 +447,7 @@ export function SettingsView({
             <Toggle label="Benchmark mode" checked={s.benchmarkMode} onChange={(v) => set({ benchmarkMode: v })} />
           </label>
         </section>
-        <section className="group" hidden={tab !== "appearance"}>
+        <section className="group" hidden={!shown("appearance")}>
           <h2>Appearance</h2>
           {[HINDSIGHT_THEMES, EDITOR_THEMES].map((list, i) => (
             <div key={i}>
@@ -410,7 +559,7 @@ export function SettingsView({
           </div>
         </section>
 
-        <section className="group" hidden={tab !== "general"}>
+        <section className="group" hidden={!shown("general")}>
           <h2>General</h2>
           <label className="setting">
             <span>Launch with Windows</span>
@@ -459,7 +608,7 @@ export function SettingsView({
           )}
         </section>
 
-        <section className="group" hidden={tab !== "general"}>
+        <section className="group" hidden={!shown("general")}>
           <h2>Updates</h2>
           <div className="setting">
             <span>
@@ -496,7 +645,7 @@ export function SettingsView({
           </label>
         </section>
 
-        <section className="group" hidden={tab !== "recording"}>
+        <section className="group" hidden={!shown("recording")}>
           <h2>Recording</h2>
           <label className="setting">
             <span>
@@ -637,7 +786,7 @@ export function SettingsView({
           </label>
         </section>
 
-        <section className="group" hidden={tab !== "integrations"}>
+        <section className="group" hidden={!shown("integrations")}>
           <h2>Stream Deck &amp; other tools</h2>
           <div className="setting">
             <span>
@@ -667,7 +816,7 @@ export function SettingsView({
           </div>
         </section>
 
-        <section className="group" hidden={tab !== "audio"}>
+        <section className="group" hidden={!shown("audio")}>
           <h2>Audio</h2>
           <label className="setting">
             <span>
@@ -751,7 +900,7 @@ export function SettingsView({
           </span>
         </section>
 
-        <section className="group" hidden={tab !== "recording"}>
+        <section className="group" hidden={!shown("recording")}>
           <h2>Display &amp; capture</h2>
           <label className="setting">
             <span>
@@ -824,7 +973,7 @@ export function SettingsView({
                 {s.captureArea ? " Clips are the size of the area." : ""}
               </small>
             </span>
-            {tab === "recording" && (
+            {tab === "recording" && !searching && (
               <RecordingArea
                 area={s.captureArea}
                 screen={screen}
@@ -851,7 +1000,7 @@ export function SettingsView({
           </div>
         </section>
 
-        <section className="group" hidden={tab !== "library"}>
+        <section className="group" hidden={!shown("library")}>
           <h2>Files</h2>
           <div className="setting">
             <span>
@@ -920,8 +1069,10 @@ export function SettingsView({
           </div>
         </section>
 
-        <LibrarySettings s={s} set={set} Toggle={Toggle} hidden={tab !== "library"} />
-        <SharingSettings s={s} set={set} Toggle={Toggle} hidden={tab !== "sharing"} onError={onError} />
+        <LibrarySettings s={s} set={set} Toggle={Toggle} hidden={!shown("library")} />
+        <SharingSettings s={s} set={set} Toggle={Toggle} hidden={!shown("sharing")} onError={onError} />
+      </div>
+      </div>
       </div>
     </div>
   );
