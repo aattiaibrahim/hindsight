@@ -21,6 +21,10 @@ const N: usize = W * H;
 const SAME: f64 = 12.0;
 /// Frames flatter than this (black, a fade, a plain loading screen) say nothing.
 const FLAT: f64 = 6.0;
+/// And the same picture has the same shapes in the same places: its light and dark
+/// line up (correlation). Two different dark scenes are close in brightness, so they
+/// pass SAME, but their shapes don't line up at all (about 0); copies are 0.64 and up.
+const SHAPES: f64 = 0.6;
 /// The moments looked at, in seconds from the start (those before the clip's end).
 const MOMENTS: [f64; 12] = [1.0, 3.0, 6.0, 10.0, 15.0, 21.0, 28.0, 36.0, 45.0, 60.0, 80.0, 110.0];
 
@@ -72,9 +76,27 @@ fn diff(a: &[u8], b: &[u8]) -> f64 {
     a.iter().zip(b).map(|(x, y)| (*x as i32 - *y as i32).unsigned_abs() as u64).sum::<u64>() as f64 / N as f64
 }
 
+fn mean(a: &[u8]) -> f64 {
+    a.iter().map(|x| *x as f64).sum::<f64>() / a.len() as f64
+}
+
 fn spread(a: &[u8]) -> f64 {
-    let m = a.iter().map(|x| *x as f64).sum::<f64>() / a.len() as f64;
+    let m = mean(a);
     (a.iter().map(|x| (*x as f64 - m).powi(2)).sum::<f64>() / a.len() as f64).sqrt()
+}
+
+/// How well the light and dark of two frames line up: 1 the same shapes, 0 unrelated.
+fn correlation(a: &[u8], b: &[u8]) -> f64 {
+    let (ma, mb, sa, sb) = (mean(a), mean(b), spread(a), spread(b));
+    if sa == 0.0 || sb == 0.0 {
+        return 0.0;
+    }
+    a.iter().zip(b).map(|(x, y)| (*x as f64 - ma) * (*y as f64 - mb)).sum::<f64>() / a.len() as f64 / sa / sb
+}
+
+/// The same picture: close in brightness and the same shapes.
+fn same_picture(a: &[u8], b: &[u8]) -> bool {
+    diff(a, b) < SAME && correlation(a, b) >= SHAPES
 }
 
 /// The same pictures at the moments both have: at least three with something on
@@ -87,7 +109,7 @@ pub(crate) fn same_pictures(a: &Frames, b: &Frames) -> bool {
             continue;
         }
         telling += 1;
-        if diff(fa, fb) < SAME {
+        if same_picture(fa, fb) {
             alike += 1;
         }
     }
@@ -250,6 +272,22 @@ mod tests {
         assert!(!same_pictures(&clip(&[1, 2, 3, 4, 5, 6]), &clip(&[11, 12, 13, 14, 15, 16])));
         // Half the same (the same lobby at the start) isn't enough.
         assert!(!same_pictures(&clip(&[1, 2, 3, 4, 5, 6]), &clip(&[1, 2, 3, 14, 15, 16])));
+    }
+
+    /// Some detail, but dark: values 0-23, so two different scenes are close in brightness.
+    fn dark(seed: u32) -> Vec<u8> {
+        frame(seed).iter().map(|x| x % 24).collect()
+    }
+
+    #[test]
+    fn different_dark_scenes_dont_match() {
+        let a: Frames = MOMENTS.iter().take(8).zip(1..).map(|(t, s)| (*t, dark(s))).collect();
+        let b: Frames = MOMENTS.iter().take(8).zip(40..).map(|(t, s)| (*t, dark(s))).collect();
+        assert!(spread(&a[0].1) > FLAT && diff(&a[0].1, &b[0].1) < SAME, "dark, and close in brightness");
+        assert!(!same_pictures(&a, &b));
+        // The same dark clip re-encoded still matches.
+        let c: Frames = a.iter().map(|(t, f)| (*t, f.iter().map(|x| x + 1).collect())).collect();
+        assert!(same_pictures(&a, &c));
     }
 
     #[test]

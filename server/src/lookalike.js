@@ -24,6 +24,9 @@ const N = W * H;
 const SAME = 12;
 /** Frames flatter than this (black, a fade, a plain loading screen) say nothing. */
 const FLAT = 6;
+/** And the same picture has the same shapes in the same places (correlation): two
+ *  different dark scenes are close in brightness but don't line up (about 0). */
+const SHAPES = 0.6;
 export const MOMENTS = [1, 3, 6, 10, 15, 21, 28, 36, 45, 60, 80, 110];
 const FFMPEG = () => process.env.FFMPEG || "ffmpeg";
 
@@ -36,13 +39,26 @@ function diff(a, b) {
   return s / N;
 }
 
-function spread(a) {
+function mean(a) {
   let m = 0;
   for (let i = 0; i < a.length; i++) m += a[i];
-  m /= a.length;
+  return m / a.length;
+}
+
+function spread(a) {
+  const m = mean(a);
   let v = 0;
   for (let i = 0; i < a.length; i++) v += (a[i] - m) ** 2;
   return Math.sqrt(v / a.length);
+}
+
+/** How well the light and dark of two frames line up: 1 the same shapes, 0 unrelated. */
+function correlation(a, b) {
+  const ma = mean(a), mb = mean(b), sa = spread(a), sb = spread(b);
+  if (!sa || !sb) return 0;
+  let c = 0;
+  for (let i = 0; i < N; i++) c += (a[i] - ma) * (b[i] - mb);
+  return c / N / sa / sb;
 }
 
 /** Two clips' frames ([[moment, bytes]]): the same pictures at the moments both have. */
@@ -54,7 +70,7 @@ export function samePictures(a, b) {
     if (!fb) continue;
     if (spread(fa) < FLAT && spread(fb) < FLAT) continue;
     telling++;
-    if (diff(fa, fb) < SAME) alike++;
+    if (diff(fa, fb) < SAME && correlation(fa, fb) >= SHAPES) alike++;
   }
   return telling >= 3 && alike * 5 >= telling * 4;
 }

@@ -28,6 +28,14 @@ test("different clips don't, nor half the same, nor black screens", () => {
   assert.equal(samePictures(black, black), false);
 });
 
+test("different dark scenes don't match, the same dark clip does", () => {
+  const dark = (seed) => Buffer.from(frame(seed).map((x) => x % 24));
+  const a = MOMENTS.slice(0, 8).map((t, i) => [t, dark(i + 1)]);
+  const b = MOMENTS.slice(0, 8).map((t, i) => [t, dark(i + 40)]);
+  assert.equal(samePictures(a, b), false);
+  assert.equal(samePictures(a, a.map(([t, f]) => [t, Buffer.from(f.map((x) => x + 1))])), true);
+});
+
 test("only clips of the same length are paired, and pairs join into sets", () => {
   assert.equal(sameLength(120, 120.4), true);
   assert.equal(sameLength(120, 121), false);
