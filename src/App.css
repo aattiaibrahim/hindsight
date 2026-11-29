@@ -842,6 +842,9 @@ body.razor-on, body.razor-on * { cursor: url("data:image/svg+xml,%3Csvg xmlns='h
 }
 .nav-item:hover .nav-label, .nav-item:focus-visible .nav-label { opacity: 1; transform: translate(0, -50%); }
 /* Counts sit on the icon's corner. */
+/* "Beta" on a part of the app that doesn't fully work yet. */
+h1 .beta-tag { margin-left: 10px; font-size: 11px; position: relative; top: -2px; }
+.nav .nav-badge.beta-tag { top: auto; bottom: 0; right: -3px; height: 12px; min-width: 0; padding: 0 3px; font-size: 7.5px; line-height: 12px; border-radius: 4px; letter-spacing: .04em; color: #10140a; background: var(--accent); }
 .nav .nav-badge {
   position: absolute; top: 3px; right: 1px; margin: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
   font-size: 10px; line-height: 16px; font-weight: 700; text-align: center;
@@ -2019,6 +2022,15 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 /* Cutting parts out of a clip: split marks, cut-out parts struck through, the part the
    playhead is in outlined, and a bar under the timeline with what's kept. */
 .tl-split { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text); opacity: 0.8; pointer-events: none; z-index: 2; }
+/* A split's blade slice: a line drops through the clip, the halves spring a few pixels apart and settle. */
+.tl-slice { position: absolute; top: 0; bottom: 0; width: 0; pointer-events: none; z-index: 4; }
+.tl-slice-gap { position: absolute; top: 0; bottom: 0; left: 0; width: 0; transform: translateX(-50%); background: var(--bg); animation: tl-slice-gap 520ms cubic-bezier(.2, 1.6, .4, 1) 110ms both; }
+.tl-slice-blade { position: absolute; top: -10px; bottom: -10px; left: -1px; width: 2px; background: var(--text); transform-origin: top; animation: tl-slice-blade 420ms ease-out both; }
+@keyframes tl-slice-blade { 0% { transform: scaleY(0); opacity: 1; } 35% { transform: scaleY(1); opacity: 1; } 100% { transform: scaleY(1); opacity: 0; } }
+@keyframes tl-slice-gap { 0% { width: 0; } 45% { width: 6px; } 100% { width: 0; } }
+/* With Windows animations off: no movement, the cut line just fades. */
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="on"]) .tl-slice-gap { display: none; } :root:not([data-motion="on"]) .tl-slice-blade { animation: tl-slice-fade 450ms ease-out both; } }
+@keyframes tl-slice-fade { 0%, 40% { opacity: 1; } 100% { opacity: 0; } }
 .tl-split::after { content: ""; position: absolute; top: -5px; left: 50%; width: 8px; height: 8px; transform: translateX(-50%) rotate(45deg); background: var(--text); border-radius: 1px; }
 .tl-cut {
   position: absolute; top: 0; bottom: 0; pointer-events: none; z-index: 1;

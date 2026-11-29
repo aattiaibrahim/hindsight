@@ -807,6 +807,13 @@ export function Studio({
   const razorRef = useRef(false);
   razorRef.current = razor;
   const [razorAt, setRazorAt] = useState<number | null>(null);
+  // The blade slice drawn where a split just happened (gone once it has played).
+  const [slice, setSlice] = useState<{ t: number; n: number } | null>(null);
+  useEffect(() => {
+    if (!slice) return;
+    const id = window.setTimeout(() => setSlice(null), 600);
+    return () => clearTimeout(id);
+  }, [slice]);
   // The split tool turns the mouse into scissors across the app (and back when it's off or Studio closes).
   useEffect(() => {
     document.body.classList.toggle("razor-on", razor);
@@ -1091,6 +1098,7 @@ export function Studio({
   const splitAt = (t: number) => {
     if (!duration || t < 0.1 || t > duration - 0.1 || splits.some((s) => Math.abs(s - t) < 0.1)) return;
     remember();
+    setSlice({ t, n: Date.now() });
     const at = partIndexAt(t);
     setSplits([...splits, t].sort((x, y) => x - y));
     // The part split in two: both halves keep whether it was cut out; later parts move up one.
@@ -1620,6 +1628,12 @@ export function Studio({
             {splits.map((s) => (
               <div key={s} className="tl-split" style={{ left: pct(s) }} />
             ))}
+            {slice && (
+              <div key={slice.n} className="tl-slice" style={{ left: pct(slice.t) }} aria-hidden="true">
+                <i className="tl-slice-gap" />
+                <i className="tl-slice-blade" />
+              </div>
+            )}
             <div className="tl-head" style={{ left: pct(time) }} />
           </div>
           {splits.length > 0 && (

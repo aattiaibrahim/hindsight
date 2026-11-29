@@ -891,7 +891,10 @@ export function MontageView({ clips, untrimmed, onOpen }: { clips: ClipFile[] | 
             ← Back
           </button>
         )}
-        <h1 style={{ flex: 1 }}>Montage</h1>
+        <h1 style={{ flex: 1 }}>
+          Montage
+          <span className="beta-tag" title="Montage doesn't fully work yet: some clips or effects may not come out right">BETA</span>
+        </h1>
       </div>
       {!clips ? null : pieces ? (
         <Editor pieces={pieces} setPieces={setPieces} clips={clips} onBack={() => setLeaving(true)} onOpen={onOpen} />

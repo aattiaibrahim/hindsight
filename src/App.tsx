@@ -566,7 +566,7 @@ export default function App() {
     ["totrim", "To trim"],
     ["damaged", "Damaged"],
     ["cleanup", "Cleanup"],
-    ["montage", "Montage"],
+    ["montage", "Montage (beta)"],
     ["notifications", "Notifications"],
     ...(settings?.benchmarkMode ? ([["performance", "Performance"]] as [View, string][]) : []),
     ["settings", "Settings"],
@@ -684,6 +684,7 @@ export default function App() {
                 {noticeState.shown.length}
               </span>
             )}
+            {id === "montage" && <span className="nav-badge beta-tag" title="Montage is in beta: it doesn't fully work yet">BETA</span>}
             {id === "damaged" && !!damagedClips?.length && (
               <span className="nav-badge" title={`${damagedClips.length} damaged clip${damagedClips.length === 1 ? "" : "s"}`}>
                 {damagedClips.length}
