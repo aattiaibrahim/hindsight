@@ -1406,7 +1406,7 @@ mod tests {
 
     #[test]
     fn output_size_keeps_aspect_and_even_numbers() {
-        let mon = |w, h| monitors::Monitor { index: 0, name: "d".into(), id: String::new(), x: 0, y: 0, width: w, height: h, primary: true };
+        let mon = |w, h| monitors::Monitor { index: 0, name: "d".into(), id: String::new(), friendly: String::new(), x: 0, y: 0, width: w, height: h, primary: true };
         assert_eq!(output_size(&mon(1920, 1080), 0), (1920, 1080));
         assert_eq!(output_size(&mon(1920, 1080), 1080), (1920, 1080));
         assert_eq!(output_size(&mon(1920, 1080), 720), (1280, 720));

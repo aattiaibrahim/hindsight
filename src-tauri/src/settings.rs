@@ -65,8 +65,9 @@ pub struct Settings {
     /// Animations: "system" (follow Windows' Animation effects), "on" (always, even
     /// when Windows has them off) or "off". Empty: from `reduce_motion` (older settings).
     pub animations: String,
-    /// The sidebar: "icons" (names on hover of each icon), "hover" (opens with names
-    /// when the cursor is on it) or "names" (always open with names)
+    /// The sidebar: "names" (always open with names, the default) or "icons" (names on
+    /// hover of each icon). "hover" (opening when the cursor was on it) was removed: it
+    /// becomes "names".
     pub sidebar: String,
     /// Play a short chime when a clip or recording is saved (and a low one if it fails)
     pub save_sound: bool,
@@ -227,7 +228,7 @@ impl Default for Settings {
             accent: "winblue".into(),
             reduce_motion: false,
             animations: String::new(),
-            sidebar: "icons".into(),
+            sidebar: "names".into(),
             save_sound: true,
             file_name_template: crate::naming::DEFAULT_TEMPLATE.into(),
             file_name_pc: false,
@@ -289,6 +290,9 @@ impl Settings {
         let d = Settings::default();
         if !["auto", "av1", "hevc", "h264"].contains(&self.encoder.as_str()) {
             self.encoder = d.encoder;
+        }
+        if self.sidebar != "icons" {
+            self.sidebar = "names".into();
         }
         if !["native", "ffmpeg"].contains(&self.capture_engine.as_str()) {
             self.capture_engine = d.capture_engine.clone();
@@ -395,6 +399,15 @@ mod tests {
         assert!(s.is_spoiler(r"\\nas\clips\Valorant\ACE 2026-11-28 21-00-00.mp4"), "the NAS copy, any case");
         assert!(s.is_spoiler("D:/Moved/Ace 2026-11-28 21-00-00.mp4"), "after a move");
         assert!(!s.is_spoiler(r"C:\Clips\Valorant\Ace 2026-11-28 21-00-00 (trim).mp4"));
+    }
+
+    #[test]
+    fn open_on_hover_sidebar_becomes_always_names() {
+        let hover: Settings = serde_json::from_str(r#"{"sidebar":"hover"}"#).unwrap();
+        assert_eq!(hover.sanitized().sidebar, "names");
+        let icons: Settings = serde_json::from_str(r#"{"sidebar":"icons"}"#).unwrap();
+        assert_eq!(icons.sanitized().sidebar, "icons");
+        assert_eq!(Settings::default().sidebar, "names");
     }
 
     #[test]

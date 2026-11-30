@@ -7,7 +7,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon, IconName } from "./icons";
 import { moving } from "./activity";
-import { Accent, api, bufferEstimateMb, errText, fmtDb, GpuEncoders, Monitor, Settings, Theme } from "./api";
+import { Accent, api, bufferEstimateMb, errText, fmtDb, GpuEncoders, Monitor, monitorLabel, Settings, Theme } from "./api";
 import { ConfirmDialog } from "./ConfirmUpdate";
 import { LibrarySettings } from "./LibrarySettings";
 import { SharingSettings } from "./Share";
@@ -339,7 +339,7 @@ export function SettingsView({
     s.monitorMode === "cursor"
       ? "the screen your mouse is on"
       : s.monitorMode === "fixed" && fixedScreen
-        ? fixedScreen.name.replace("\\\\.\\", "")
+        ? monitorLabel(fixedScreen)
         : "your main display";
   const resName = s.outputHeight ? (s.outputHeight === 2160 ? "4K" : `${s.outputHeight}p`) : screenH ? `${screenH}p` : "full resolution";
   const preset = QUALITY_PRESETS.find(([, cq]) => cq === s.quality)?.[0];
@@ -505,22 +505,17 @@ export function SettingsView({
             <span>
               Sidebar
               <small>
-                {(s.sidebar ?? "icons") === "icons"
-                  ? "Icons only: each one's name shows when you point at it."
-                  : s.sidebar === "hover"
-                    ? "Opens with the names when you move the cursor onto it, and closes when you move away."
-                    : "Always open, with the names next to the icons."}
+                {s.sidebar === "icons" ? "Icons only: each one's name shows when you point at it." : "Always open, with the names next to the icons."}
               </small>
             </span>
             <div className="seg" role="radiogroup" aria-label="Sidebar">
               {(
                 [
-                  ["icons", "Icons only"],
-                  ["hover", "Open on hover"],
                   ["names", "Always names"],
+                  ["icons", "Icons only"],
                 ] as const
               ).map(([v, label]) => (
-                <button key={v} role="radio" aria-checked={(s.sidebar ?? "icons") === v} className={(s.sidebar ?? "icons") === v ? "on" : ""} onClick={() => set({ sidebar: v })}>
+                <button key={v} role="radio" aria-checked={(s.sidebar === "icons" ? "icons" : "names") === v} className={(s.sidebar === "icons" ? "icons" : "names") === v ? "on" : ""} onClick={() => set({ sidebar: v })}>
                   {label}
                 </button>
               ))}
@@ -956,7 +951,7 @@ export function SettingsView({
                 )}
                 {monitors.map((m) => (
                   <option key={m.name} value={m.name}>
-                    {m.name.replace("\\\\.\\", "")} · {m.width}×{m.height}
+                    {monitorLabel(m)} · {m.width}×{m.height}
                     {m.primary ? " (primary)" : ""}
                   </option>
                 ))}
@@ -990,7 +985,7 @@ export function SettingsView({
             <span>
               Detected monitors
               <small>
-                {monitors.map((m) => `${m.name.replace("\\\\.\\", "")} ${m.width}×${m.height}${m.primary ? " (main)" : ""}`).join(" · ") ||
+                {monitors.map((m) => `${monitorLabel(m)} ${m.width}×${m.height}${m.primary ? " (main)" : ""}`).join(" · ") ||
                   "—"}
               </small>
             </span>

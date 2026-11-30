@@ -511,7 +511,7 @@ async fn screen_frame(app: AppHandle, name: Option<String>, id: Option<String>) 
             .and_then(|n| monitors::find_fixed(n, id.as_deref().unwrap_or(""), &mons).cloned())
             .or_else(|| monitors::pick(&s.monitor_mode, &s.fixed_monitor, &s.fixed_monitor_id, &mons))
             .ok_or("No screen found")?;
-        let (w, h, px) = monitors::preview_rgba(&m, 960)?;
+        let (w, h, px) = monitors::preview_rgba(&m, 960, s.draw_cursor)?;
         let mut out = Vec::with_capacity(8 + px.len());
         out.extend_from_slice(&w.to_le_bytes());
         out.extend_from_slice(&h.to_le_bytes());

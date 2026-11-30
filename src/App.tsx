@@ -77,9 +77,6 @@ export default function App() {
   const [view, setView] = useState<View>("clips");
   const [studioPath, setStudioPath] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  // Sidebar "Open on hover": open or not, and what's animating it.
-  const [navOpen, setNavOpen] = useState(false);
-  const navTimer = useRef<number | undefined>(undefined);
   const navRef = useRef<HTMLElement>(null);
   const nextId = useRef(1);
   const status = useStatus();
@@ -671,29 +668,11 @@ export default function App() {
     else if (view === "studio" && !studioPath) setView(backTo);
   }, [view, settings, studioPath, backTo]);
 
-  // "Open on hover": the sidebar widens over a fixed column while the page slides
-  // right by the same amount, both in one CSS transition (App.css). The page keeps its
-  // size, so nothing is laid out again: its right edge passes the window's edge while
-  // the sidebar is open. A short wait first, so passing over the sidebar doesn't open it.
-  const hoverNav = (open: boolean, now = false) => {
-    if (settings?.sidebar !== "hover") return;
-    window.clearTimeout(navTimer.current);
-    navTimer.current = window.setTimeout(() => setNavOpen(open), now ? 0 : open ? 90 : 140);
-  };
-
   return (
-    <div className={`shell side-${settings?.sidebar ?? "icons"} ${navOpen ? "side-open" : ""}`}>
-      {/* A slim rail of icons; each one's name shows on hover or keyboard focus. Settings →
-          Appearance can open it with the names when the cursor is on it, or keep it open. */}
-      <nav
-        className="nav"
-        aria-label="Hindsight"
-        ref={navRef}
-        onMouseEnter={() => hoverNav(true)}
-        onMouseLeave={() => hoverNav(false)}
-        onFocus={(e) => e.target.matches(":focus-visible") && hoverNav(true, true)}
-        onBlur={(e) => !navRef.current?.contains(e.relatedTarget as Node) && hoverNav(false, true)}
-      >
+    <div className={`shell side-${settings?.sidebar === "icons" ? "icons" : "names"}`}>
+      {/* The sidebar, open with the names next to the icons; or (Settings → Look) a slim
+          rail of icons, each one's name showing on hover or keyboard focus. */}
+      <nav className="nav" aria-label="Hindsight" ref={navRef}>
         <SlidingPill selector=".nav-item.on" glideFar />
         <div className="brand" title={`Hindsight${upd?.current ? ` ${upd.current}` : ""} (beta)`}>
           <img src={logo} alt="Hindsight" width={28} height={28} />

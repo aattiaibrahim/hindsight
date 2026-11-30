@@ -18,6 +18,9 @@ pub struct Monitor {
     /// The screen's own hardware path (maker, model and the port it's plugged
     /// into). It stays the same when Windows renumbers DISPLAY1, DISPLAY2…
     pub id: String,
+    /// The monitor's own name, as Windows Settings shows it ("DELL S2721DGF"); "" if
+    /// Windows doesn't know it. DISPLAY6 / DISPLAY7 are only Windows' internal numbers.
+    pub friendly: String,
     pub x: i32,
     pub y: i32,
     pub width: i32,
@@ -27,7 +30,11 @@ pub struct Monitor {
 
 impl Monitor {
     pub fn label(&self) -> String {
-        let short = self.name.trim_start_matches(r"\\.\").replace("DISPLAY", "Display ");
+        let short = if self.friendly.is_empty() {
+            self.name.trim_start_matches(r"\\.\").replace("DISPLAY", "Display ")
+        } else {
+            self.friendly.clone()
+        };
         format!("{short} · {}×{}", self.width, self.height)
     }
 }
@@ -39,7 +46,7 @@ impl Monitor {
 /// preview in Settings, drawn straight onto a canvas: no PNG to make and read (that took
 /// most of the time), and a quick scaling (the picture is small anyway).
 #[cfg(windows)]
-pub fn preview_rgba(m: &Monitor, max_w: i32) -> Result<(u32, u32, Vec<u8>), String> {
+pub fn preview_rgba(m: &Monitor, max_w: i32, with_cursor: bool) -> Result<(u32, u32, Vec<u8>), String> {
     use windows::Win32::Graphics::Gdi::*;
     if m.width <= 0 || m.height <= 0 {
         return Err("No screen".into());
@@ -54,6 +61,11 @@ pub fn preview_rgba(m: &Monitor, max_w: i32) -> Result<(u32, u32, Vec<u8>), Stri
         let old = SelectObject(mem, bmp.into());
         SetStretchBltMode(mem, COLORONCOLOR);
         let ok = StretchBlt(mem, 0, 0, w, h, Some(screen), m.x, m.y, m.width, m.height, SRCCOPY);
+        // A screen copy has no mouse pointer: draw it in (scaled like the picture), as
+        // the clips will have it when "Show mouse cursor in clips" is on.
+        if with_cursor {
+            draw_cursor(mem, m, w as f64 / m.width as f64);
+        }
         let mut info = BITMAPINFO::default();
         info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
         info.bmiHeader.biWidth = w;
@@ -76,8 +88,44 @@ pub fn preview_rgba(m: &Monitor, max_w: i32) -> Result<(u32, u32, Vec<u8>), Stri
     Ok((w as u32, h as u32, px))
 }
 
+/// The mouse pointer onto a preview of `m` drawn at `scale`, if it's on that screen.
+#[cfg(windows)]
+fn draw_cursor(dc: windows::Win32::Graphics::Gdi::HDC, m: &Monitor, scale: f64) {
+    use windows::Win32::Graphics::Gdi::DeleteObject;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CURSOR_SHOWING, CURSORINFO, DI_NORMAL, DrawIconEx, GetCursorInfo, GetIconInfo, GetSystemMetrics, HICON, ICONINFO, SM_CXCURSOR, SM_CYCURSOR,
+    };
+    unsafe {
+        let mut ci = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
+        if GetCursorInfo(&mut ci).is_err() || ci.flags.0 & CURSOR_SHOWING.0 == 0 || ci.hCursor.is_invalid() {
+            return;
+        }
+        let (x, y) = (ci.ptScreenPos.x - m.x, ci.ptScreenPos.y - m.y);
+        if x < 0 || y < 0 || x >= m.width || y >= m.height {
+            return;
+        }
+        let icon = HICON(ci.hCursor.0);
+        let mut ii = ICONINFO::default();
+        let (hx, hy) = if GetIconInfo(icon, &mut ii).is_ok() {
+            let _ = DeleteObject(ii.hbmMask.into());
+            if !ii.hbmColor.is_invalid() {
+                let _ = DeleteObject(ii.hbmColor.into());
+            }
+            (ii.xHotspot as f64, ii.yHotspot as f64)
+        } else {
+            (0.0, 0.0)
+        };
+        // Never smaller than 12 px, or it's lost in a small preview.
+        let (sw, sh) = (GetSystemMetrics(SM_CXCURSOR).max(1) as f64, GetSystemMetrics(SM_CYCURSOR).max(1) as f64);
+        let s = scale.max(12.0 / sw);
+        let px = (x as f64 * scale - hx * s).round() as i32;
+        let py = (y as f64 * scale - hy * s).round() as i32;
+        let _ = DrawIconEx(dc, px, py, icon, (sw * s).round() as i32, (sh * s).round() as i32, 0, None, DI_NORMAL);
+    }
+}
+
 #[cfg(not(windows))]
-pub fn preview_rgba(_m: &Monitor, _max_w: i32) -> Result<(u32, u32, Vec<u8>), String> {
+pub fn preview_rgba(_m: &Monitor, _max_w: i32, _with_cursor: bool) -> Result<(u32, u32, Vec<u8>), String> {
     Err("No screen preview on this system yet".into())
 }
 
@@ -144,6 +192,7 @@ pub fn list() -> Vec<Monitor> {
         let Ok(adapter) = factory.EnumAdapters1(0) else {
             return out;
         };
+        let names = friendly_names();
         let mut i = 0;
         while let Ok(output) = adapter.EnumOutputs(i) {
             if let Ok(d) = output.GetDesc() {
@@ -152,10 +201,12 @@ pub fn list() -> Vec<Monitor> {
                     .trim_end_matches('\0')
                     .to_string();
                 let id = hardware_id(&name);
+                let friendly = names.get(&name.to_lowercase()).cloned().unwrap_or_default();
                 out.push(Monitor {
                     index: i,
                     name,
                     id,
+                    friendly,
                     x: r.left,
                     y: r.top,
                     width: r.right - r.left,
@@ -172,6 +223,50 @@ pub fn list() -> Vec<Monitor> {
 /// Linux / macOS: monitors come with screen capture (phase 3).
 pub fn list() -> Vec<Monitor> {
     Vec::new()
+}
+
+/// Each active display (\\.\DISPLAY7, lower case) and its monitor's own name, read
+/// from the monitor itself (its EDID), as Windows Settings → Display shows it.
+#[cfg(windows)]
+fn friendly_names() -> std::collections::HashMap<String, String> {
+    use windows::Win32::Devices::Display::{
+        DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO,
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME, DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes,
+        QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
+    };
+    let mut out = std::collections::HashMap::new();
+    unsafe {
+        let (mut np, mut nm) = (0u32, 0u32);
+        if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut np, &mut nm).is_err() {
+            return out;
+        }
+        let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize];
+        let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); nm as usize];
+        if QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), None).is_err() {
+            return out;
+        }
+        for p in &paths[..np as usize] {
+            let mut src = DISPLAYCONFIG_SOURCE_DEVICE_NAME::default();
+            src.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+            src.header.size = size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32;
+            src.header.adapterId = p.sourceInfo.adapterId;
+            src.header.id = p.sourceInfo.id;
+            let mut tgt = DISPLAYCONFIG_TARGET_DEVICE_NAME::default();
+            tgt.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+            tgt.header.size = size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32;
+            tgt.header.adapterId = p.targetInfo.adapterId;
+            tgt.header.id = p.targetInfo.id;
+            if DisplayConfigGetDeviceInfo(&mut src.header) != 0 || DisplayConfigGetDeviceInfo(&mut tgt.header) != 0 {
+                continue;
+            }
+            let text = |w: &[u16]| String::from_utf16_lossy(w).trim_end_matches('\0').trim().to_string();
+            let (gdi, name) = (text(&src.viewGdiDeviceName), text(&tgt.monitorFriendlyDeviceName));
+            if !gdi.is_empty() && !name.is_empty() {
+                out.insert(gdi.to_lowercase(), name);
+            }
+        }
+    }
+    out
 }
 
 /// The monitor's device path for a display like \\.\DISPLAY1, e.g.
@@ -243,7 +338,7 @@ pub fn pick(mode: &str, fixed: &str, fixed_id: &str, mons: &[Monitor]) -> Option
 mod pick_tests {
     use super::*;
     fn m(i: u32, name: &str, id: &str, primary: bool) -> Monitor {
-        Monitor { index: i, name: name.into(), id: id.into(), x: i as i32 * 1920, y: 0, width: 1920, height: 1080, primary }
+        Monitor { index: i, name: name.into(), id: id.into(), friendly: String::new(), x: i as i32 * 1920, y: 0, width: 1920, height: 1080, primary }
     }
 
     /// This PC's screens and their ids: cargo test --lib live_monitor_ids -- --ignored --nocapture
@@ -252,7 +347,7 @@ mod pick_tests {
     fn live_monitor_ids() {
         let mons = list();
         for m in &mons {
-            println!("{} {}x{} primary={} id={}", m.name, m.width, m.height, m.primary, m.id);
+            println!("{} \"{}\" {}x{} primary={} id={}", m.name, m.friendly, m.width, m.height, m.primary, m.id);
         }
         assert!(mons.iter().all(|m| !m.id.is_empty()));
     }
@@ -312,8 +407,32 @@ mod preview_check {
                 Err(e) => eprintln!("{} -> error {e}", m.name),
             }
             let t = std::time::Instant::now();
-            let (w, h, px) = super::preview_rgba(&m, 960).unwrap();
+            let (w, h, px) = super::preview_rgba(&m, 960, true).unwrap();
             eprintln!("   raw {w}x{h} ({} bytes) in {:?}", px.len(), t.elapsed());
         }
+    }
+
+    /// The mouse pointer is drawn into the preview of the screen it's on: compare a
+    /// preview with and without it around the pointer.
+    #[test]
+    #[ignore]
+    fn preview_shows_the_mouse_pointer() {
+        let (cx, cy) = super::cursor().unwrap();
+        let m = super::list().into_iter().find(|m| cx >= m.x && cy >= m.y && cx < m.x + m.width && cy < m.y + m.height).unwrap();
+        let (w, h, with) = super::preview_rgba(&m, 960, true).unwrap();
+        let (_, _, without) = super::preview_rgba(&m, 960, false).unwrap();
+        let s = w as f64 / m.width as f64;
+        let (px, py) = (((cx - m.x) as f64 * s) as i64, ((cy - m.y) as f64 * s) as i64);
+        let mut changed = 0;
+        for y in (py - 2).max(0)..(py + 16).min(h as i64) {
+            for x in (px - 2).max(0)..(px + 16).min(w as i64) {
+                let i = ((y * w as i64 + x) * 4) as usize;
+                if with[i..i + 3] != without[i..i + 3] {
+                    changed += 1;
+                }
+            }
+        }
+        eprintln!("{} at ({px},{py}): {changed} pixels differ near the pointer", m.label());
+        assert!(changed > 10, "no pointer drawn");
     }
 }

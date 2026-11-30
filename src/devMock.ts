@@ -78,7 +78,7 @@ export function installDevMock() {
     bufferInRam: true, captureEngine: "native", monitorMode: "primary", fixedMonitor: "", fixedMonitorId: "", drawCursor: true, captureArea: new URLSearchParams(location.search).has("area") ? { x: 0, y: 0, w: 1, h: 0.952 } : null, hotkey: "Alt+F10",
     recordHotkey: "Alt+F9", recordingEnabled: true, bufferEnabled: true, launchOnStartup: false, autoUpdate: true, startMinimized: true,
     keepOriginalAfterRemux: true, replaceOriginalOnEdit: true, detailedLog: true, cameraEnabled: false, cameraId: "", cameraName: "", cameraX: 0.76, cameraY: 0.71, cameraSize: 0.22, cameraMirror: false, cameraBorder: false, cameraFill: false, cameraBackground: "off", externalFiles: [], desktopAudio: true, discordTrack: true,
-    micEnabled: true, micMono: true, micDevice: "", micGainDb: 0, theme: "tinted", accent: "winblue", keepWhole: [], spoilers: new URLSearchParams(location.search).has("spoiler") ? clips.slice(0, 2).map((c) => (c.path.split(/[\\/]/).pop() ?? "").toLowerCase()) : [], reduceMotion: false, sidebar: "icons",
+    micEnabled: true, micMono: true, micDevice: "", micGainDb: 0, theme: "tinted", accent: "winblue", keepWhole: [], spoilers: new URLSearchParams(location.search).has("spoiler") ? clips.slice(0, 2).map((c) => (c.path.split(/[\\/]/).pop() ?? "").toLowerCase()) : [], reduceMotion: false, sidebar: "names",
     saveSound: true, fileNameTemplate: "{game} {date} {time}", fileNamePc: false, nasDir: "\\\\nas\\clips", nasLibraryId: "mock", nasServer: "", nasRemoveLocal: false, nasSyncWhileGaming: false, linkedFolders: [] as string[], benchmarkMode: false, uploadHost: "catbox", litterboxTime: "72h", autoUpload: false, postLinkToDiscord: false, streamableEmail: "", discordWebhookName: "", confirmUploads: true, healthCheck: true, prepareThumbnails: true, gameDetect: true, detectDismissed: [] as string[], notGameFolders: [] as string[],
     folderNames: {} as Record<string, string>, similarDismissed: [] as string[], cleanupKept: {} as Record<string, number>,
   };
@@ -375,7 +375,7 @@ export function installDevMock() {
     list_clips: () => clips.map((c) => ({ ...c })), // fresh objects, like the real app
     // Two screens like a common setup: the main one, and a bigger one to its right.
     list_monitors: () => [
-      { index: 0, name: "\\.\DISPLAY1", id: "mock-1", x: 0, y: 0, width: 1920, height: 1080, primary: true },
+      { index: 0, name: "\\.\DISPLAY1", id: "mock-1", friendly: "ROG PG248QP", x: 0, y: 0, width: 1920, height: 1080, primary: true },
       { index: 1, name: "\\.\DISPLAY2", id: "mock-2", x: 1920, y: 0, width: 2560, height: 1440, primary: false },
     ],
     screen_preview: () => fetch("/thumb-cs2a.jpg").then((r) => r.arrayBuffer()),

@@ -299,6 +299,10 @@ mod tests {
 
     #[test]
     fn output_tied_runs_and_captures_like_output() {
+        init(None);
+        if skip_media_tests() {
+            return;
+        }
         let o = cmd("ffmpeg").arg("-version").output_tied().expect("ffmpeg runs");
         assert!(o.status.success());
         assert!(String::from_utf8_lossy(&o.stdout).contains("ffmpeg version"));

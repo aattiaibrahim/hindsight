@@ -154,8 +154,8 @@ export type Settings = {
   reduceMotion: boolean;
   /** "system" (follow Windows), "on" (always, even if Windows has them off), "off". Empty: from reduceMotion. */
   animations?: "" | "system" | "on" | "off";
-  /** "icons" (names on hover of each icon), "hover" (opens with names on hover), "names" (always open) */
-  sidebar?: "icons" | "hover" | "names";
+  /** "names" (always open, the default) or "icons" (names on hover of each icon). "Open on hover" is gone: it reads as "names". */
+  sidebar?: "icons" | "names";
 };
 
 export type Theme = "tinted" | "midnight" | "graphite" | "oled" | "darkmodern" | "dracula" | "onedark" | "monokai" | "nord" | "tokyonight" | "catppuccin" | "githubdark" | "solarized" | "gruvbox";
@@ -427,11 +427,17 @@ export type Probe = {
   container: string;
 };
 
+/** A screen as people know it: its model name ("ROG PG248QP"), else "Display 7". */
+export const monitorLabel = (m: { name: string; friendly?: string }) =>
+  m.friendly || m.name.replace(/^\\\\\.\\/, "").replace(/^DISPLAY/i, "Display ");
+
 export type Monitor = {
   index: number;
   name: string;
   /** The screen's hardware id: stays the same when Windows renumbers the displays. */
   id: string;
+  /** The monitor's own name ("ROG PG248QP"), "" if Windows doesn't know it */
+  friendly?: string;
   x: number;
   y: number;
   width: number;
