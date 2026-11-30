@@ -155,16 +155,22 @@ pub struct ReleaseNotes {
 
 static NOTES: Mutex<Option<ReleaseNotes>> = Mutex::new(None);
 
+fn release_notes_client() -> Result<reqwest::blocking::Client, String> {
+    // Also initialise here so this operation is safe when used independently.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .user_agent("Hindsight")
+        .build()
+        .map_err(|e| e.to_string())
+}
+
 /// The release notes for `version` (the one installed), read once from GitHub and kept.
 pub fn whats_new(version: &str) -> Result<ReleaseNotes, String> {
     if let Some(n) = NOTES.lock().unwrap().as_ref().filter(|n| n.version == version) {
         return Ok(n.clone());
     }
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .user_agent("Hindsight")
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = release_notes_client()?;
     let url = format!("https://api.github.com/repos/aattiaibrahim/hindsight/releases/tags/v{version}");
     let r = client.get(url).header("Accept", "application/vnd.github+json").send().map_err(|e| e.to_string())?;
     if !r.status().is_success() {
@@ -191,6 +197,11 @@ fn changes_only(body: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_notes_can_create_an_https_client() {
+        assert!(release_notes_client().is_ok());
+    }
 
     #[test]
     fn release_notes_without_the_install_part() {

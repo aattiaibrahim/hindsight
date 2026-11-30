@@ -1610,19 +1610,19 @@ p.small { font-size: 12px; margin: 0; }
    whole length that lights up under the pointer. */
 .crop-h { position: absolute; touch-action: none; z-index: 1; }
 .crop-h.nw, .crop-h.ne, .crop-h.se, .crop-h.sw { width: 26px; height: 26px; z-index: 2; }
-.crop-h.nw::before, .crop-h.ne::before, .crop-h.se::before, .crop-h.sw::before {
-  content: ""; position: absolute; width: 18px; height: 18px; border: 0 solid var(--accent);
-  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.8)); transition: width var(--fast), height var(--fast);
+.crop-h svg {
+  position: absolute; inset: 4px; width: 18px; height: 18px; pointer-events: none;
+  fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.8)); transition: filter var(--fast);
 }
+.crop-h:hover svg { filter: drop-shadow(0 0 3px var(--accent)); }
+.crop-h.ne svg { transform: rotate(90deg); }
+.crop-h.se svg { transform: rotate(180deg); }
+.crop-h.sw svg { transform: rotate(270deg); }
 .crop-h.nw { left: 0; top: 0; cursor: nwse-resize; }
-.crop-h.nw::before { left: 0; top: 0; border-left-width: 4px; border-top-width: 4px; border-top-left-radius: 3px; }
 .crop-h.ne { right: 0; top: 0; cursor: nesw-resize; }
-.crop-h.ne::before { right: 0; top: 0; border-right-width: 4px; border-top-width: 4px; border-top-right-radius: 3px; }
 .crop-h.se { right: 0; bottom: 0; cursor: nwse-resize; }
-.crop-h.se::before { right: 0; bottom: 0; border-right-width: 4px; border-bottom-width: 4px; border-bottom-right-radius: 3px; }
 .crop-h.sw { left: 0; bottom: 0; cursor: nesw-resize; }
-.crop-h.sw::before { left: 0; bottom: 0; border-left-width: 4px; border-bottom-width: 4px; border-bottom-left-radius: 3px; }
-.crop-h.nw:hover::before, .crop-h.ne:hover::before, .crop-h.se:hover::before, .crop-h.sw:hover::before { width: 24px; height: 24px; }
 .crop-h.n, .crop-h.s { left: 26px; right: 26px; height: 10px; cursor: ns-resize; }
 .crop-h.n { top: 0; } .crop-h.s { bottom: 0; }
 .crop-h.e, .crop-h.w { top: 26px; bottom: 26px; width: 10px; cursor: ew-resize; }

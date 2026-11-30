@@ -129,7 +129,13 @@ export function CropBox({
           <>
             {dragging && <div className="crop-grid" />}
             {HANDLES.map((h) => (
-              <div key={h} className={`crop-h ${h}`} onPointerDown={start(h)} />
+              <div key={h} className={`crop-h ${h}`} onPointerDown={start(h)}>
+                {h.length === 2 && (
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M 3 21 V 3 H 21" />
+                  </svg>
+                )}
+              </div>
             ))}
           </>
         )}

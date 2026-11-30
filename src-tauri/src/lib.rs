@@ -2622,6 +2622,9 @@ mod tests {
 pub fn run() {
     // Logged before anything else, so a start that fails (at sign-in especially) leaves a trace.
     startup::begin();
+    // Release notes and other network requests can start as soon as the UI loads.
+    // Install the TLS provider before any of them creates an HTTP client.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let built = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // A retry of a start at sign-in that found Hindsight running after all: nothing to do.

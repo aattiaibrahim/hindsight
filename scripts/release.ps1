@@ -19,6 +19,9 @@ $version = $conf.version
 $tag = "v$version"
 $repo = "aattiaibrahim/hindsight"
 if (-not (Test-Path $KeyPath)) { throw "Signing key not found at $KeyPath" }
+if (Get-Process -Name Hindsight -ErrorAction SilentlyContinue) {
+    throw "Close Hindsight before releasing so the newly built app can be tested at startup."
+}
 $ErrorActionPreference = "Continue"
 gh release view $tag --repo $repo *> $null
 $exists = ($LASTEXITCODE -eq 0)
@@ -35,6 +38,28 @@ if (-not $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) { $buildArgs += "--ci" }
 pnpm @buildArgs
 if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 Remove-Item Env:\TAURI_SIGNING_PRIVATE_KEY, Env:\TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+
+# Build success alone does not mean the app starts. Run the actual newly built
+# app, wait for its interface to trigger startup work, and fail closed if it
+# exits or reports a panic. Leave a successful test running for the operator.
+Write-Host "Checking the built app starts and stays running..."
+$appExe = Join-Path $root "src-tauri\target\release\Hindsight.exe"
+$app = Start-Process -FilePath $appExe -WindowStyle Hidden -PassThru
+Start-Sleep -Seconds 15
+$app.Refresh()
+$startupLog = Join-Path $env:APPDATA "com.rewind.app\logs\startup.log"
+$lines = @(Get-Content -LiteralPath $startupLog -Tail 120 -ErrorAction SilentlyContinue)
+$startLine = -1
+for ($i = 0; $i -lt $lines.Count; $i++) {
+    if ($lines[$i].Contains("starting Hindsight $version (pid $($app.Id),")) { $startLine = $i }
+}
+if ($startLine -lt 0) { throw "Startup check failed: the new app did not write its startup entry." }
+$sessionLines = $lines[$startLine..($lines.Count - 1)]
+if ($app.HasExited -or -not ($sessionLines | Where-Object { $_ -match ' ready$' }) -or
+    ($sessionLines | Where-Object { $_ -match 'stopped with an error|couldn.t start:' })) {
+    throw "Startup check failed: the newly built app exited or reported a startup error. Release was not published."
+}
+Write-Host "Startup check passed; Hindsight is running."
 
 # The build is "Hindsight_<ver>_x64-setup.exe" (builds before 0.1.32 were
 # named "Rewind_…" and are copied to the new name; the signature covers the
