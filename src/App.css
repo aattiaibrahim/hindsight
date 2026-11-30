@@ -910,6 +910,11 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .card-over .card-meta { color: rgba(255, 255, 255, 0.75); font-size: 11px; }
 .card-tags { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 4px; flex-wrap: wrap; max-width: 70%; transition: opacity var(--fast); }
 .lib .card:hover .card-tags { opacity: 0; }
+/* The game's logo, bottom left (the tags move over to make room). */
+.card-game { position: absolute; left: 7px; bottom: 7px; z-index: 2; display: flex; padding: 3px; border-radius: 7px; background: rgba(14, 16, 20, 0.72); backdrop-filter: blur(4px); transition: opacity var(--fast); }
+.card-game .game-icon { border-radius: 4px; }
+.thumb.has-game .card-tags { left: 38px; max-width: calc(70% - 30px); }
+.lib .card:hover .card-game, .lib .card:focus-visible .card-game { opacity: 0; }
 .card-tags .src-tag { margin: 0; background: rgba(0, 0, 0, 0.6); border-color: rgba(255, 255, 255, 0.18); color: #fff; backdrop-filter: blur(4px); }
 .card-tags .src-tag.ok { color: var(--accent); }
 .card-tags .src-tag.bad { color: #ff9a8a; }

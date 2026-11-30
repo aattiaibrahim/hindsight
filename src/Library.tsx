@@ -253,7 +253,7 @@ function ClipCard({
       title={clip.path}
       data-path={clip.path}
     >
-      <div className={`thumb ${nasState ? "has-nas" : ""} ${loading && !soundOnly ? "loading" : ""} ${soundOnly ? "sound-only" : ""}`}>
+      <div className={`thumb ${nasState ? "has-nas" : ""} ${clip.folder ? "has-game" : ""} ${loading && !soundOnly ? "loading" : ""} ${soundOnly ? "sound-only" : ""}`}>
         {thumb && <img src={thumb} alt="" decoding="async" />}
         {/* A file with sound but no picture (an audio recording): nothing to show, so say so. */}
         {soundOnly && !thumb && (
@@ -392,6 +392,12 @@ function ClipCard({
           )}
           {clip.location === "linked" && <span className="src-tag">{clip.source}</span>}
         </div>
+        {/* Which game it's from, at a glance (its folder; on hover the name and folder show instead). */}
+        {clip.folder && (
+          <span className="card-game" title={clip.folder}>
+            <GameIcon name={clip.folder} size={18} />
+          </span>
+        )}
         {/* Stays put on hover: at a glance, which clips are safely on the NAS. */}
         {nasState && (
           <span className="card-nas">
