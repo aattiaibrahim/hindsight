@@ -429,7 +429,7 @@ export type Probe = {
 
 /** A screen as people know it: its model name ("ROG PG248QP"), else "Display 7". */
 export const monitorLabel = (m: { name: string; friendly?: string }) =>
-  m.friendly || m.name.replace(/^\\\\\.\\/, "").replace(/^DISPLAY/i, "Display ");
+  m.friendly || m.name.replace(/^.*?DISPLAY/i, "Display ");
 
 export type Monitor = {
   index: number;

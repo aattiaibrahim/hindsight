@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 /** Part of the picture to keep, as fractions of the frame (0..1). */
 export type Crop = { x: number; y: number; w: number; h: number };
@@ -39,6 +39,10 @@ const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 /**
  * A box over the video: drag it to move, drag its edges or corners to resize.
  * With a shape picked (`ratio`), it keeps that shape. Outside the box is dimmed.
+ * The corners are thick accent brackets, and every edge can be grabbed along its
+ * whole length (it lights up under the pointer). Handles sit inside the box, so
+ * they're never cut off when it fills the frame. The thirds grid shows only while
+ * dragging, and the size sits in a pill at the bottom.
  */
 export function CropBox({
   value,
@@ -56,6 +60,7 @@ export function CropBox({
   label?: string;
 }) {
   const root = useRef<HTMLDivElement>(null);
+  const [dragging, setDragging] = useState(false);
 
   const start = (handle: Handle) => (e: React.PointerEvent) => {
     if (!editing || e.button !== 0) return;
@@ -67,6 +72,7 @@ export function CropBox({
     const k = ratio ? ratio / videoAr : null; // w / h in fractions when the shape is locked
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
+    setDragging(true);
     const move = (ev: PointerEvent) => {
       const dx = (ev.clientX - p0[0]) / rect.width;
       const dy = (ev.clientY - p0[1]) / rect.height;
@@ -101,6 +107,7 @@ export function CropBox({
       onChange({ x: l, y: t, w: r - l, h: b - t });
     };
     const up = () => {
+      setDragging(false);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
       el.removeEventListener("pointercancel", up);
@@ -112,7 +119,7 @@ export function CropBox({
 
   const pc = (v: number) => `${v * 100}%`;
   return (
-    <div ref={root} className={`crop-layer ${editing ? "editing" : ""}`}>
+    <div ref={root} className={`crop-layer ${editing ? "editing" : ""} ${dragging ? "dragging" : ""}`}>
       <div
         className="crop-box"
         style={{ left: pc(value.x), top: pc(value.y), width: pc(value.w), height: pc(value.h) }}
@@ -120,7 +127,7 @@ export function CropBox({
       >
         {editing && (
           <>
-            <div className="crop-grid" />
+            {dragging && <div className="crop-grid" />}
             {HANDLES.map((h) => (
               <div key={h} className={`crop-h ${h}`} onPointerDown={start(h)} />
             ))}
