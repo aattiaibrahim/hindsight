@@ -880,6 +880,8 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .lib-page { padding-right: 8px; gap: 22px; scrollbar-width: none; overflow-x: hidden; }
 /* The date timeline replaces the scrollbar (wheel and keys still scroll). */
 .lib-page::-webkit-scrollbar { width: 0; height: 0; }
+.lib-view-content { display: flex; flex-direction: column; gap: 22px; min-width: 0; animation: lib-view-in 0.18s ease-out; }
+@keyframes lib-view-in { from { opacity: 0; } to { opacity: 1; } }
 .lib .grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
 .day { display: flex; flex-direction: column; gap: 10px; }
 .day-head { display: flex; align-items: baseline; gap: 10px; }

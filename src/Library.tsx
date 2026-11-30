@@ -1241,7 +1241,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
         )
       )}
 
-      {cards}
+      <div className="lib-view-content" key={viewMode}>{cards}</div>
     </div>
     <Timeline scroller={scroller} days={days} />
     </div>

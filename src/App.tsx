@@ -14,7 +14,7 @@ import { Cleanup } from "./Cleanup";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { ConfirmUpdate, updateInterrupts } from "./ConfirmUpdate";
 import { MergeDialog, spellings, useSimilarFolders } from "./FolderMerge";
-import { Notice, NotificationsPage, useNoticeState } from "./Notifications";
+import { Notice, NotificationsPage, useNoticeState, useWhatsNew } from "./Notifications";
 import { GameSortDialog, useGameSuggestions } from "./GameSort";
 import { useNasState } from "./NasProgress";
 import type { MoveOutcome, OldFolder } from "./api";
@@ -92,6 +92,7 @@ export default function App() {
   const health = useHealth(clips);
   const [shareReq, setShareReq] = useState<ShareRequest | null>(null);
   const upd = useUpdate();
+  const whatsNew = useWhatsNew();
   const [installing, setInstalling] = useState(false);
   // Hiding an update notice is remembered by the notification center.
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
@@ -775,7 +776,7 @@ export default function App() {
           />
         )}
         {view === "montage" && <MontageView clips={clips} untrimmed={trimClips} onOpen={openInStudio} />}
-        {view === "notifications" && <NotificationsPage state={noticeState} />}
+        {view === "notifications" && <NotificationsPage state={noticeState} whatsNew={whatsNew} />}
         {view === "studio" && (
           <Studio
             path={studioPath}

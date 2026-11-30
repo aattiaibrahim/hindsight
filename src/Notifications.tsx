@@ -124,7 +124,25 @@ function KindIcon({ kind }: { kind: NoticeKind }) {
  * Notifications, as a page of their own (there can be a lot of them). One row
  * per notice with its action and an × to hide it; filters along the top.
  */
-export function NotificationsPage({ state }: { state: ReturnType<typeof useNoticeState> }) {
+type News = { version: string; date: string; notes: string };
+
+/** Load once when the app starts, not every time the notifications page opens. */
+export function useWhatsNew() {
+  const [news, setNews] = useState<News | null>(null);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let alive = true;
+    api.whatsNew().then((n) => {
+      if (alive && n.notes) setNews(n);
+    }).catch(() => {}).finally(() => {
+      if (alive) setLoading(false);
+    });
+    return () => { alive = false; };
+  }, []);
+  return { news, loading };
+}
+
+export function NotificationsPage({ state, whatsNew }: { state: ReturnType<typeof useNoticeState>; whatsNew: ReturnType<typeof useWhatsNew> }) {
   const [group, setGroup] = useState<Group>("all");
   const { shown, hiddenCount, hide, hideAll, showHidden, seen } = state;
   // Newest first, so the timestamps read top to bottom.
@@ -136,18 +154,8 @@ export function NotificationsPage({ state }: { state: ReturnType<typeof useNotic
     return () => window.clearInterval(t);
   }, []);
   // What's new in the version you have: its release notes, until you close them.
-  const [news, setNews] = useState<{ version: string; date: string; notes: string } | null>(null);
+  const { news, loading } = whatsNew;
   const [newsHidden, setNewsHidden] = useState<string>(() => loadJson(NEWS_KEY, ""));
-  useEffect(() => {
-    let alive = true;
-    api
-      .whatsNew()
-      .then((n) => alive && n.notes && setNews(n))
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, []);
   const showNews = !!news && newsHidden !== news.version && (group === "all" || group === "updates");
   const list = byTime.filter((n) => group === "all" || GROUP_OF[n.kind] === group);
   const count = (g: Group) => shown.filter((n) => g === "all" || GROUP_OF[n.kind] === g).length;
@@ -209,12 +217,12 @@ export function NotificationsPage({ state }: { state: ReturnType<typeof useNotic
           </button>
         </div>
       )}
-      {list.length === 0 ? (
+      {list.length === 0 && !showNews ? (
         <div className="notif-empty">
-          <strong>You're all caught up</strong>
-          <span className="muted">New things to look at show up here.</span>
+          <strong>{loading && (group === "all" || group === "updates") ? "Checking for release notes…" : "You're all caught up"}</strong>
+          {!loading && <span className="muted">New things to look at show up here.</span>}
         </div>
-      ) : (
+      ) : list.length > 0 ? (
         <div className="notif-list">
           {list.map((n) => (
             <div key={n.id} className={`notif-row ${n.tone ?? "info"}`}>
@@ -241,7 +249,7 @@ export function NotificationsPage({ state }: { state: ReturnType<typeof useNotic
             </div>
           ))}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
