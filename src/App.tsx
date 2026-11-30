@@ -6,7 +6,7 @@ import { useHealth } from "./Health";
 import type { UploadProgress } from "./api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
-import { api, ClipFile, errText, forDesktop, GameSuggestion } from "./api";
+import { api, ClipFile, errText, forDesktop, GameSuggestion, logUi } from "./api";
 import { finished, leave, started, stay } from "./activity";
 import { StatusBar } from "./StatusBar";
 import { Icon, IconName } from "./icons";
@@ -75,6 +75,9 @@ function wholeFoldersOf(paths: string[], clips: ClipFile[]): string[] {
 
 export default function App() {
   const [view, setView] = useState<View>("clips");
+  useEffect(() => {
+    logUi(`navigation: section rendered: ${view}`);
+  }, [view]);
   const [studioPath, setStudioPath] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const navRef = useRef<HTMLElement>(null);
@@ -681,7 +684,11 @@ export default function App() {
           <button
             key={id}
             className={`nav-item ${sub ? "nav-sub" : ""} ${navOn(id) ? "on" : ""} ${id === "settings" ? "nav-bottom" : ""}`}
-            onClick={() => (id === view && isList(id) ? window.dispatchEvent(new Event("rewind-top")) : setView(id))}
+            onClick={() => {
+              logUi(`navigation: section clicked: ${id}`);
+              if (id === view && isList(id)) window.dispatchEvent(new Event("rewind-top"));
+              else setView(id);
+            }}
             aria-label={label}
             aria-current={navOn(id) ? "page" : undefined}
           >

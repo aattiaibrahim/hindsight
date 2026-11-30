@@ -20,6 +20,62 @@ use std::sync::Mutex;
 static LINES: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 const KEEP: usize = 400;
 
+/// Collect only a small allowlisted set of compatibility clues and crash fields.
+/// No event message, command line, full executable path, or unrelated app list is exported.
+#[cfg(windows)]
+fn windows_crash_context() -> String {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    let script = r#"
+$ErrorActionPreference = 'SilentlyContinue'
+$os = Get-CimInstance Win32_OperatingSystem
+if ($os) { 'Memory: {0} MB free of {1} MB' -f [math]::Round($os.FreePhysicalMemory / 1024), [math]::Round($os.TotalVisibleMemorySize / 1024) } else { 'System memory: unavailable' }
+$p = Get-Process -Id $env:HS_DIAG_PID
+if ($p) { 'Hindsight memory: {0} MB working set' -f [math]::Round($p.WorkingSet64 / 1MB) }
+$names = @('discord','obs64','medal','nvidia app','nvidia share','gamebar','steam','wallpaper64','rtss','overwolf')
+$running = @(Get-Process | Where-Object { $names -contains $_.ProcessName.ToLowerInvariant() } | Select-Object -ExpandProperty ProcessName -Unique)
+if ($running.Count) { 'Relevant running apps: ' + ($running -join ', ') } else { 'Relevant running apps: none detected' }
+$wv = Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F1E7E1A5-588B-47CB-BB0D-111D2A825A18}','HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F1E7E1A5-588B-47CB-BB0D-111D2A825A18}' | Select-Object -First 1
+if ($wv.pv) { 'WebView2 runtime: ' + $wv.pv } else { 'WebView2 runtime: unavailable' }
+'Recent Windows application errors (WebView2 entries may belong to other apps):'
+$events = @()
+try { $events = @(Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error'; Id=1000; StartTime=(Get-Date).AddDays(-7)} -MaxEvents 300 -ErrorAction Stop) } catch { }
+$count = 0
+foreach ($e in $events) {
+  $x = [xml]$e.ToXml()
+  $data = @{}
+  foreach ($d in $x.Event.EventData.Data) { if ($d.Name) { $data[$d.Name] = $d.'#text' } }
+  $app = [IO.Path]::GetFileName([string]$data['AppName'])
+  if ($app -notin @('Hindsight.exe','rewind.exe','msedgewebview2.exe')) { continue }
+  $module = [IO.Path]::GetFileName([string]$data['ModuleName'])
+  '{0} app={1} module={2} exception={3}' -f $e.TimeCreated.ToString('yyyy-MM-dd HH:mm:ss'), $app, $module, $data['ExceptionCode']
+  $count++
+  if ($count -ge 10) { break }
+}
+if (!$count) { 'No matching events found (or Windows event log unavailable).' }
+"#;
+    let mut child = match Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .env("HS_DIAG_PID", std::process::id().to_string())
+        .creation_flags(0x08000000)
+        .stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
+        Ok(child) => child,
+        Err(_) => return "Windows compatibility and crash details unavailable.".into(),
+    };
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return child.wait_with_output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Windows compatibility and crash details unavailable.".into()),
+            Ok(None) if start.elapsed() < Duration::from_secs(8) => std::thread::sleep(Duration::from_millis(100)),
+            _ => { let _ = child.kill(); let _ = child.wait(); return "Windows compatibility and crash details timed out or were unavailable.".into(); }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn windows_crash_context() -> String { "Available on Windows only.".into() }
+
 /// The detailed log file, when Settings → Detailed log is on (None = off).
 static LOG_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
 /// A log file is started over (the old one kept as hindsight.old.log) past this size.
@@ -51,7 +107,9 @@ fn append(line: &str) {
     use std::io::Write;
     let Some(f) = log_file() else { return };
     if std::fs::metadata(&f).map(|m| m.len() > LOG_MAX).unwrap_or(false) {
-        let _ = std::fs::rename(&f, f.with_file_name("hindsight.old.log"));
+        let old = f.with_file_name("hindsight.old.log");
+        let _ = std::fs::remove_file(&old);
+        let _ = std::fs::rename(&f, old);
     }
     if let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(&f) {
         let _ = writeln!(out, "{}", anonymize(line));
@@ -287,6 +345,8 @@ pub fn report(version: &str, extra: &[(&str, String)], clip: Option<&str>) -> St
     for m in crate::monitors::list() {
         let _ = writeln!(out, "Screen: {} {}x{} at {},{}{}", m.name, m.width, m.height, m.x, m.y, if m.primary { " (primary)" } else { "" });
     }
+    section(&mut out, "Compatibility and Windows errors");
+    let _ = writeln!(out, "{}", windows_crash_context());
     section(&mut out, "Audio");
     let (speakers, mic) = crate::audio::default_devices();
     let _ = writeln!(out, "Default output: {}", speakers.unwrap_or_else(|| "none".into()));
@@ -310,12 +370,23 @@ pub fn report(version: &str, extra: &[(&str, String)], clip: Option<&str>) -> St
         let _ = writeln!(out, "{l}");
     }
     // The detailed log reaches back past restarts.
-    if let Some(text) = log_file().and_then(|f| std::fs::read_to_string(f).ok()) {
-        section(&mut out, "Detailed log (last 1500 lines)");
-        let lines: Vec<&str> = text.lines().collect();
-        for l in &lines[lines.len().saturating_sub(1500)..] {
-            let _ = writeln!(out, "{l}");
+    if let Some(file) = log_file() {
+        for (title, path) in [
+            ("Previous detailed log (last 1500 lines)", file.with_file_name("hindsight.old.log")),
+            ("Detailed log (last 1500 lines)", file),
+        ] {
+            if let Ok(text) = std::fs::read_to_string(path) {
+                section(&mut out, title);
+                let lines: Vec<&str> = text.lines().collect();
+                for l in &lines[lines.len().saturating_sub(1500)..] {
+                    let _ = writeln!(out, "{l}");
+                }
+            }
         }
+    }
+    if let Some(text) = crate::startup::startup_log() {
+        section(&mut out, "Startup and shutdown log");
+        let _ = writeln!(out, "{text}");
     }
     anonymize(&out)
 }

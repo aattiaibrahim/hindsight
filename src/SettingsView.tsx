@@ -421,8 +421,8 @@ export function SettingsView({
               <span>
                 Detailed log
                 <small>
-                  Keeps a log file of everything Hindsight does and every error it shows (uploads, edits, syncing, the game
-                  finder), so a problem can be traced afterwards. It stays on this PC; diagnostics reports include it.
+                  Keeps a local log of app activity, errors and navigation so problems can be traced after a restart.
+                  Diagnostics reports include recent logs, system details, relevant running apps and available Windows crash details.
                 </small>
               </span>
               <span className="row" style={{ gap: 8, flexWrap: "nowrap", flexShrink: 0 }}>

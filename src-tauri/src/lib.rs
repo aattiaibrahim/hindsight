@@ -3035,6 +3035,7 @@ get_settings,
                 }
                 // Finishes an active recording before quitting.
                 app.state::<AppState>().engine.shutdown();
+                startup::clean_exit();
             }
         });
 }

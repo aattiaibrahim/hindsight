@@ -341,7 +341,7 @@ export type HealthProgress = { checked: number; total: number; damaged: number; 
 
 export type UploadHost = "catbox" | "litterbox" | "discord" | "streamable";
 export const UPLOAD_HOSTS: { id: UploadHost; label: string; hint: string }[] = [
-  { id: "catbox", label: "Catbox", hint: "Free, no account, keeps the clip. Plays inside Discord. Up to 200 MB." },
+  { id: "catbox", label: "Catbox", hint: "Free, no account, keeps the clip. Discord previews may not always load. Up to 200 MB." },
   { id: "litterbox", label: "Litterbox", hint: "Free, no account, deletes the clip after a while. Up to 1 GB." },
   { id: "discord", label: "Discord webhook", hint: "Posts the clip into your channel. Compressed under Discord's 10 MB." },
   { id: "streamable", label: "Streamable", hint: "Clip page with a player. Needs a Streamable account." },

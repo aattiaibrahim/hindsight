@@ -4,7 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useSpoiler } from "./spoiler";
 import { listen } from "@tauri-apps/api/event";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, ClipFile, codecLabel, errText, fmtDuration, fmtSize, forDesktop, GameSuggestion, Health, Probe, Upload, UploadProgress, NOT_NEEDED, VIDEO_EXTENSIONS, want } from "./api";
+import { api, ClipFile, codecLabel, errText, fmtDuration, fmtSize, forDesktop, GameSuggestion, Health, Probe, Upload, UploadProgress, NOT_NEEDED, VIDEO_EXTENSIONS, want, logUi } from "./api";
 import { activityOf, ghost, LEAVE_MS, moving, slide, snapshot, useActivity, useJob } from "./activity";
 import { flushSync } from "react-dom";
 import { RETRY_MS, useNearView, useOnScreen, useSettings, useThumb, useThumbStatus } from "./hooks";
@@ -496,11 +496,15 @@ function LibraryView({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const anchor = useRef<string | null>(null);
   // Gallery / Folders / List, the sort, and filters (view and sort remembered for every list).
-  const [viewMode, setViewModeState] = useState<ViewMode>(() => remembered<ViewMode>("viewMode", "gallery"));
+  const [viewMode, setViewModeState] = useState<ViewMode>(() => remembered<ViewMode>("viewMode", "gallery") === "folders" ? "folders" : "gallery");
+  useEffect(() => {
+    logUi(`navigation: ${mode} view rendered: ${viewMode}`);
+  }, [mode, viewMode]);
   const [sort, setSortState] = useState<Sort>(() => remembered<Sort>("sort", "new"));
   const [filters, setFiltersState] = useState<Filters>(memory.filters ?? NO_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
   const setViewMode = (v: ViewMode) => {
+    logUi(`navigation: ${mode} view clicked: ${v}`);
     remember("viewMode", v);
     setViewModeState(v);
     // A game opened from Folders belongs to that view: Gallery or List shows every clip again.
@@ -1046,7 +1050,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
         </label>
         <div className="seg" role="group" aria-label="View">
           <SlidingPill />
-          {(["gallery", "folders", "list"] as ViewMode[]).map((v) => (
+          {(["gallery", "folders"] as ViewMode[]).map((v) => (
             <button key={v} className={viewMode === v ? "on" : ""} onClick={() => setViewMode(v)}>
               {v === "gallery" ? "Gallery" : v === "folders" ? "Folders" : "List"}
             </button>

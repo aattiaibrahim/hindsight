@@ -21,6 +21,10 @@ fn log_file() -> Option<PathBuf> {
     Some(PathBuf::from(base).join("com.rewind.app").join("logs").join("startup.log"))
 }
 
+fn session_file() -> Option<PathBuf> {
+    log_file().map(|p| p.with_file_name("session.txt"))
+}
+
 /// One line in the startup log (kept small: it starts over past 64 KB).
 pub fn note(msg: &str) {
     let Some(f) = log_file() else { return };
@@ -64,7 +68,26 @@ pub fn begin() {
 
 /// Up and running.
 pub fn ready() {
+    if let Some(path) = session_file() {
+        if std::fs::read_to_string(&path).is_ok_and(|s| s.starts_with("running")) {
+            note("previous session did not record a clean exit (cause unknown)");
+            crate::log!("previous session did not record a clean exit (cause unknown)");
+        }
+        let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
+        let _ = std::fs::write(path, format!("running {}\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S")));
+    }
     note("ready");
+}
+
+pub fn clean_exit() {
+    note("clean exit");
+    if let Some(path) = session_file() {
+        let _ = std::fs::write(path, format!("clean exit {}\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S")));
+    }
+}
+
+pub fn startup_log() -> Option<String> {
+    log_file().and_then(|p| std::fs::read_to_string(p).ok())
 }
 
 /// A start at sign-in that failed: start again in 15 s (a fresh copy, which waits

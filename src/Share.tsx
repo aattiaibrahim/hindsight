@@ -131,7 +131,8 @@ export function ShareConfirm({
       <ul className="modal-list wrap">
         {refused && <li className="err-text">{refused}</li>}
         <li>{UPLOAD_HOSTS.find((h) => h.id === host)?.hint}</li>
-        <li>Hindsight makes an MP4 that plays inside Discord, uploads it, and copies the link.</li>
+        <li>Hindsight prepares an MP4 for sharing, uploads it, and copies the link. Discord previews depend on the hosting service and Discord.</li>
+        {host === "catbox" && <li>If a Catbox preview fails, try the Discord webhook option to upload the clip directly to your channel. It compresses the clip to fit.</li>}
         <li>Anyone who has the link can watch the clip.</li>
         {needsSetup && (
           <li className="err-text">
@@ -395,7 +396,7 @@ export function SharingSettings({
         <label className="setting sub">
           <span>
             Also post the link to that channel
-            <small>A link plays inline in Discord whatever the clip's size, so no 10 MB squeeze.</small>
+            <small>Posts the link to your channel without the direct-upload size limit. Discord previews may not always load.</small>
           </span>
           <Toggle label="Post links to Discord" checked={s.postLinkToDiscord && have.discordWebhook} onChange={(v) => set({ postLinkToDiscord: v })} />
         </label>
