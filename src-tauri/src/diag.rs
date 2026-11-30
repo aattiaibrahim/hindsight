@@ -11,6 +11,7 @@
 //! - Recent messages come from `log!`, which keeps the last few hundred lines
 //!   the app printed (they also still go to the console).
 
+use crate::ffmpeg::OutputTied;
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -204,7 +205,7 @@ fn clip_report(out: &mut String, path: &str) {
     let mut a = crate::ffmpeg::args(&["-hide_banner", "-v", "error", "-hwaccel", "d3d11va", "-t", "20", "-i"]);
     a.push(path.into());
     a.extend(crate::ffmpeg::args(&["-map", "0:v:0", "-f", "null", "-"]));
-    if let Ok(o) = crate::ffmpeg::cmd("ffmpeg").args(&a).output() {
+    if let Ok(o) = crate::ffmpeg::cmd("ffmpeg").args(&a).output_tied() {
         let text = String::from_utf8_lossy(&o.stderr);
         let lines: Vec<&str> = text.lines().filter(|l| crate::health::is_decode_error(l)).collect();
         let _ = writeln!(out, "Decode errors in the first 20 s: {}", lines.len());
@@ -248,7 +249,7 @@ fn track_levels(out: &mut String, path: &str) {
         let mut a = crate::ffmpeg::args(&["-hide_banner", "-nostats", "-t", "60", "-i"]);
         a.push(path.into());
         a.extend(crate::ffmpeg::args(&["-map", &format!("0:a:{i}"), "-af", "volumedetect", "-f", "null", "-"]));
-        let Ok(o) = crate::ffmpeg::cmd("ffmpeg").args(&a).output() else { continue };
+        let Ok(o) = crate::ffmpeg::cmd("ffmpeg").args(&a).output_tied() else { continue };
         let (mean, max) = parse_volumedetect(&String::from_utf8_lossy(&o.stderr));
         let name = if title.is_empty() { format!("Track {}", i + 1) } else { title.clone() };
         let _ = match (mean, max) {

@@ -9,6 +9,7 @@
 //!   and stops between chunks the moment a game starts.
 //! - Each clip is checked once: results are cached by size and date.
 
+use crate::ffmpeg::OutputTied;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -64,7 +65,7 @@ fn decode_errors(path: &str, ss: f64, t: f64, gpu: bool) -> Result<usize, String
     a.extend(crate::ffmpeg::args(&["-ss", &format!("{ss:.3}"), "-t", &format!("{t:.3}"), "-i"]));
     a.push(path.into());
     a.extend(crate::ffmpeg::args(&["-map", "0:v:0", "-f", "null", "-"]));
-    let out = crate::ffmpeg::cmd("ffmpeg").args(&a).output().map_err(|e| e.to_string())?;
+    let out = crate::ffmpeg::cmd("ffmpeg").args(&a).output_tied().map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&out.stderr);
     if gpu && (text.contains("Failed setup") || text.contains("hwaccel initialisation returned error")) {
         return Err("gpu".into());

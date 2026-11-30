@@ -1,6 +1,7 @@
 //! Clip library: listing files, probing, thumbnails, and per-file tools
 //! (remux, trim, export, compress). Originals are never modified.
 
+use crate::ffmpeg::OutputTied;
 use crate::audio_edit::AudioEdit;
 use crate::ffmpeg;
 use serde::Serialize;
@@ -683,7 +684,7 @@ fn small_gray(thumb: &Path) -> Option<Vec<u8>> {
         .args(["-hide_banner", "-loglevel", "error", "-i"])
         .arg(thumb)
         .args(["-vf", &vf, "-frames:v", "1", "-f", "rawvideo", "-"])
-        .output()
+        .output_tied()
         .ok()?;
     (out.status.success() && out.stdout.len() == BAR_W * BAR_H).then_some(out.stdout)
 }

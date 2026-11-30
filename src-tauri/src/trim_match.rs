@@ -9,6 +9,7 @@
 //! so two clips of the same menu or loading screen don't pass. Results are kept in
 //! app data, so each original is read once (again only if new candidates turn up).
 
+use crate::ffmpeg::OutputTied;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -72,7 +73,7 @@ fn prints_with(path: &str, keyframes: bool, gpu: bool) -> Option<Prints> {
     }
     let vf = format!("{}scale={W}:{H}:flags=area,format=gray,showinfo", if keyframes { String::new() } else { format!("fps={RATE},") });
     c.arg("-i").arg(path).args(["-map", "0:v:0", "-an", "-sn", "-vf", &vf, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]);
-    let o = c.output().ok()?;
+    let o = c.output_tied().ok()?;
     let times: Vec<f64> = String::from_utf8_lossy(&o.stderr)
         .lines()
         .filter(|l| l.contains("Parsed_showinfo"))

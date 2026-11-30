@@ -190,6 +190,7 @@ pub fn run_limited<S: AsRef<std::ffi::OsStr>>(name: &str, args: &[S], limit: Opt
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Could not start {name}: {e}"))?;
+    adopt(&child);
     // Read both pipes on their own threads so a chatty ffmpeg can't block.
     let mut so = child.stdout.take().unwrap();
     let mut se = child.stderr.take().unwrap();
@@ -276,9 +277,32 @@ pub fn adopt(child: &Child) {
 /// on a crash, like Windows' job object, is phase 2).
 pub fn adopt(_child: &Child) {}
 
+/// `Command::output`, but the program dies with Hindsight (`adopt`). Every ffmpeg
+/// and ffprobe the app runs goes through this or `adopt`: one left running after
+/// Hindsight closed (say, a scrub copy being made) holds its DLLs open, and the
+/// next update can't replace them ("Error opening file for writing").
+pub trait OutputTied {
+    fn output_tied(&mut self) -> std::io::Result<std::process::Output>;
+}
+
+impl OutputTied for Command {
+    fn output_tied(&mut self) -> std::io::Result<std::process::Output> {
+        let child = self.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        adopt(&child);
+        child.wait_with_output()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_tied_runs_and_captures_like_output() {
+        let o = cmd("ffmpeg").arg("-version").output_tied().expect("ffmpeg runs");
+        assert!(o.status.success());
+        assert!(String::from_utf8_lossy(&o.stdout).contains("ffmpeg version"));
+    }
 
     #[test]
     fn every_aac_encode_gets_the_safe_coder() {

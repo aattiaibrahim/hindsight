@@ -234,6 +234,7 @@ pub fn render(m: &Montage, out: &Path, mut progress: impl FnMut(f64)) -> Result<
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
+    ffmpeg::adopt(&child);
     let stderr = child.stderr.take();
     let err_text = std::thread::spawn(move || {
         let mut s = String::new();

@@ -2,9 +2,14 @@
 
 !macro NSIS_HOOK_PREINSTALL
   ; Stop Hindsight's helper tools still running from this folder (for example an
-  ; ffmpeg left behind by a crash), or their files can't be replaced and the
-  ; update fails halfway. Clips cut off this way are finished on next start.
-  nsExec::Exec `powershell -NoProfile -NonInteractive -Command "Get-Process ffmpeg,ffprobe,PresentMon -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like '$INSTDIR\*' } | Stop-Process -Force"`
+  ; ffmpeg left behind by a crash, or one still making a scrub copy as the app
+  ; closed), or their files can't be replaced and the update fails halfway with
+  ; "Error opening file for writing". Clips cut off this way are finished on next start.
+  ;
+  ; The installer is 32-bit, so this PowerShell is too: Get-Process can't see a 64-bit
+  ; program's path from there (it comes back empty and nothing matched), so the path
+  ; comes from WMI. It looks for up to ~5 s, in case the closing app starts one more.
+  nsExec::Exec `powershell -NoProfile -NonInteractive -Command "for ($$i = 0; $$i -lt 10; $$i++) { $$left = @(Get-CimInstance Win32_Process | Where-Object { $$_.Name -in 'ffmpeg.exe','ffprobe.exe','PresentMon.exe' -and ($$_.ExecutablePath -like '$INSTDIR\*' -or $$_.ExecutablePath -like '\\?\$INSTDIR\*') }); if ($$left.Count -eq 0 -and $$i -ge 2) { break }; $$left | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 500 }"`
   Pop $0
 !macroend
 

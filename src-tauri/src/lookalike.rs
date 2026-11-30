@@ -10,6 +10,7 @@
 //! matches (black screens and fades say nothing). Each clip's pictures are kept in
 //! app data, so it's only read once.
 
+use crate::ffmpeg::OutputTied;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -68,7 +69,7 @@ fn frames_once(path: &str, times: &[f64]) -> Option<Vec<u8>> {
         format!("{};{ins}vstack=inputs={}[o]", parts.join(";"), times.len())
     };
     c.args(["-filter_complex", &graph, "-map", "[o]", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]);
-    let o = c.output().ok()?;
+    let o = c.output_tied().ok()?;
     (o.status.success() && o.stdout.len() == N * times.len()).then_some(o.stdout)
 }
 

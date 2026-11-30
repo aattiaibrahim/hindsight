@@ -11,6 +11,7 @@
 //!   leaves the PC.
 //! - It only suggests. The app shows the suggestions and you choose what moves.
 
+use crate::ffmpeg::OutputTied;
 use ort::session::Session;
 use ort::value::Tensor;
 use std::path::Path;
@@ -81,7 +82,7 @@ pub fn frames(path: &str, duration: f64, count: usize) -> Vec<Vec<u8>> {
             "rgb24",
             "pipe:1",
         ]);
-        if let Ok(o) = c.output()
+        if let Ok(o) = c.output_tied()
             && o.stdout.len() == SIDE * SIDE * 3
         {
             out.push(o.stdout);
