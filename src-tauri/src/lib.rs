@@ -27,6 +27,10 @@ mod camera;
 mod segment;
 mod ramp;
 mod montage;
+#[cfg(windows)]
+mod montage_ai_job;
+#[cfg(windows)]
+mod montage_ai;
 mod game_detect;
 #[macro_use]
 mod diag;
@@ -99,6 +103,8 @@ pub struct AppState {
     pub(crate) engine: engine::Engine,
     thumbs_dir: PathBuf,
     flyout_hidden_at: Mutex<Instant>,
+    #[cfg(windows)]
+    ai_gate: Mutex<montage_ai_job::Gate>,
 }
 
 fn settings_of(app: &AppHandle) -> Settings {
@@ -165,6 +171,8 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
 /// Start or stop a recording. Returns the saved file when stopping.
 fn toggle_record_now(app: &AppHandle) -> Result<Option<String>, String> {
     let st = app.state::<AppState>();
+    #[cfg(windows)]
+    let mut ai_gate = st.ai_gate.lock().map_err(|_| "AI safety lock failed".to_string())?;
     if !st.engine.is_recording() && !settings_of(app).recording_enabled {
         return Err("Recordings are off. Turn them on in Settings, General.".into());
     }
@@ -174,6 +182,8 @@ fn toggle_record_now(app: &AppHandle) -> Result<Option<String>, String> {
             if stopped.is_ok() { sound::saved() } else { sound::failed() }
         }
         let files = stopped?;
+        #[cfg(windows)]
+        ai_gate.recording_stopped();
         nas::clip_saved();
         for f in &files {
             let _ = app.emit("clip-saved", f);
@@ -181,8 +191,14 @@ fn toggle_record_now(app: &AppHandle) -> Result<Option<String>, String> {
         let _ = app.emit("recording-changed", false);
         Ok(files.into_iter().next())
     } else {
+        #[cfg(windows)]
+        ai_gate.recording_starting()?;
         let out = output_path(&settings_of(app), true);
-        st.engine.start_recording(&out)?;
+        if let Err(e) = st.engine.start_recording(&out) {
+            #[cfg(windows)]
+            ai_gate.recording_stopped();
+            return Err(e);
+        }
         let _ = app.emit("recording-changed", true);
         Ok(None)
     }
@@ -2689,6 +2705,8 @@ pub fn run() {
                 engine,
                 thumbs_dir: local.join("thumbs"),
                 flyout_hidden_at: Mutex::new(Instant::now() - Duration::from_secs(5)),
+                #[cfg(windows)]
+                ai_gate: Mutex::new(montage_ai_job::Gate::new()),
             });
 
             // A recording interrupted by a crash or power cut is rebuilt from its pieces.
@@ -2910,6 +2928,16 @@ pub fn run() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(windows)]
+            montage_ai::montage_prompt,
+            #[cfg(windows)]
+            montage_ai::cancel_montage_prompt,
+            #[cfg(windows)]
+            montage_ai::montage_ai_ready,
+            #[cfg(windows)]
+            montage_ai::setup_montage_ai,
+            #[cfg(windows)]
+            montage_ai::configure_montage_ai,
             find_game_in_folder,
 move_anyway,
 move_status,
@@ -3032,6 +3060,8 @@ get_settings,
     };
     app.run(|app, event| {
             if let RunEvent::Exit = event {
+                #[cfg(windows)]
+                if let Ok(mut gate) = app.state::<AppState>().ai_gate.lock() { let _ = gate.finish(); }
                 // A downloaded update installs on quit (after the engine stops).
                 if settings_of(app).auto_update && updater::has_ready_update(app) {
                     let _ = updater::install(app);

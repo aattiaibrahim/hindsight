@@ -689,6 +689,11 @@ export const api = {
   freeLocalCopy: (path: string) => invoke<void>("free_local_copy", { path }),
   runDiagnostics: (clip?: string) => invoke<string>("run_diagnostics", { clip: clip ?? null }),
   renderMontage: (montage: MontagePlan) => invoke<string>("render_montage", { montage }),
+  montagePrompt: (prompt: string, hasSong: boolean, songDb: number, clipDb: number) => invoke<string>("montage_prompt", { prompt, hasSong, songDb, clipDb }),
+  cancelMontagePrompt: () => invoke<void>("cancel_montage_prompt"),
+  montageAiReady: () => invoke<boolean>("montage_ai_ready"),
+  setupMontageAi: () => invoke<void>("setup_montage_ai"),
+  configureMontageAi: (runtime: string, models: string) => invoke<void>("configure_montage_ai", { runtime, models }),
   cancelMontage: () => invoke<void>("cancel_montage"),
   /** Clips changed in the app (trimmed, healed, exported) */
   editedClips: () => invoke<string[]>("edited_clips"),

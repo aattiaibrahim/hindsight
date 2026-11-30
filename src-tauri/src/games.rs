@@ -33,7 +33,7 @@ const NOT_GAMES: &[&str] = &[
     "chrome", "msedge", "firefox", "opera", "opera_gx", "brave", "vivaldi", "arc", "zen",
     "discord", "discordptb", "discordcanary", "slack", "teams", "ms-teams", "zoom", "telegram", "whatsapp",
     "spotify", "vlc", "mpc-hc64", "mpc-be64", "mpv", "potplayermini64", "wmplayer", "music.ui", "video.ui",
-    "steam", "steamwebhelper", "epicgameslauncher", "battle.net", "riotclientservices", "riotclientux",
+    "steam", "steamwebhelper", "epicgameslauncher", "battle.net", "riotclientservices", "riotclientux", "riot client", "riotclientuxrender", "riotclientcrashhandler",
     "eadesktop", "origin", "upc", "ubisoftconnect", "galaxyclient", "gamingservices", "xboxpcapp",
     "obs64", "medal", "nvidia app", "nvcontainer", "code", "devenv", "notepad", "notepad++",
     "windowsterminal", "powershell", "pwsh", "cmd", "winword", "excel", "powerpnt", "outlook",
@@ -445,6 +445,8 @@ mod tests {
         assert_eq!(classify(r"C:\Windows\SystemApps\MicrosoftWindows.Client.Core_cw5n1h2txyewy\ScreenClippingHost.exe", "Screen Snipping", true), None);
         assert_eq!(classify(r"C:\Users\x\AppData\Local\Discord\app-1.0\Discord.exe", "Discord", false), None);
         assert_eq!(classify(r"C:\Program Files (x86)\Steam\steam.exe", "Steam", true), None);
+        assert_eq!(classify(r"C:\Riot Games\Riot Client\RiotClientElectron\Riot Client.exe", "Riot Client", true), None);
+        assert_eq!(classify(r"C:\Riot Games\Riot Client\RiotClientUxRender.exe", "Riot Client", true), None);
     }
 
     #[test]

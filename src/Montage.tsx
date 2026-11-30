@@ -1,7 +1,8 @@
 import { Select } from "./Select";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api, ClipFile, errText, fmtDb, fmtTime, Waveform, mediaSrc } from "./api";
 import { dbToGain, mediaCors, setLevel } from "./boost";
@@ -11,6 +12,22 @@ import { GameIcon } from "./GameIcon";
 import { useThumb } from "./hooks";
 import { Slider } from "./Slider";
 import { Music } from "lucide-react";
+import { beatOffset, beatsFromWaveform, waveformPeak } from "./beatCandidates";
+import { reconcileMusicRequest, validateMontagePromptPlan } from "./montagePromptPlan";
+import type { MontagePromptPlan } from "./montagePromptPlan";
+const BeatSync = lazy(() => import("./BeatSync").then((m) => ({ default: m.BeatSync })));
+
+class BeatTrialBoundary extends Component<{ children: ReactNode; onClose: () => void }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    return this.state.failed ? createPortal(<div className="modal-backdrop"><div className="modal" role="alert">
+      <h2>Couldn't open the beat-sync trial</h2>
+      <p>You can continue editing your montage.</p>
+      <button className="btn" onClick={this.props.onClose}>Close</button>
+    </div></div>, document.body) : this.props.children;
+  }
+}
 
 /** One piece of the montage: part of a clip. */
 type Piece = { id: number; clip: ClipFile; start: number; end: number; length: number; volumeDb?: number };
@@ -256,11 +273,11 @@ function Block({
   );
 }
 
-function SongWave({ wave, width }: { wave: Waveform | null; width: number }) {
+function SongWave({ wave, width, songDuration, offset, timelineLength }: { wave: Waveform | null; width: number; songDuration: number; offset: number; timelineLength: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current;
-    if (!c || !wave || !width) return;
+    if (!c || !wave || !width || !Number.isFinite(wave.step) || wave.step <= 0 || songDuration <= 0 || timelineLength <= 0) return;
     const dpr = window.devicePixelRatio || 1;
     const h = c.clientHeight;
     c.width = Math.round(width * dpr);
@@ -268,14 +285,14 @@ function SongWave({ wave, width }: { wave: Waveform | null; width: number }) {
     const g = c.getContext("2d")!;
     g.scale(dpr, dpr);
     g.fillStyle = getComputedStyle(c).color;
-    const perPx = wave.levels.length / width;
     for (let x = 0; x < width; x += 3) {
-      let peak = 0;
-      for (let i = Math.floor(x * perPx); i < Math.floor((x + 2) * perPx) && i < wave.levels.length; i++) peak = Math.max(peak, wave.levels[i]);
+      const start = offset + (x / width) * timelineLength;
+      const end = offset + (Math.min(width, x + 3) / width) * timelineLength;
+      const peak = waveformPeak(wave.levels, wave.step, songDuration, start, end);
       const bh = Math.max(1, (peak / 255) * (h - 4));
       g.fillRect(x, (h - bh) / 2, 2, bh);
     }
-  }, [wave, width]);
+  }, [wave, width, songDuration, offset, timelineLength]);
   return <canvas ref={ref} className="song-wave" style={{ width }} />;
 }
 
@@ -296,10 +313,24 @@ function Editor({
   const [sel, setSel] = useState<number | null>(pieces[0]?.id ?? null);
   const [px, setPx] = useState(12); // pixels per second
   const [time, setTime] = useState(0);
+  const timeNow = useRef(0);
+  timeNow.current = time;
   const [playing, setPlaying] = useState(false);
   const [song, setSong] = useState<{ path: string; name: string; duration: number; wave: Waveform | null } | null>(null);
   const [songDb, setSongDb] = useState(-6);
   const [songOffset, setSongOffset] = useState(0);
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [prompt, setPrompt] = useState("");
+  const [promptBusy, setPromptBusy] = useState(false);
+  const [promptError, setPromptError] = useState("");
+  const [promptPlan, setPromptPlan] = useState<MontagePromptPlan | null>(null);
+  const [aiReady, setAiReady] = useState<boolean | null>(null);
+  const [promptChoices, setPromptChoices] = useState({ transition: false, clips: false, song: false });
+  const promptPending = useRef(false);
+  useEffect(() => () => { if (promptPending.current) void api.cancelMontagePrompt().catch(() => {}); }, []);
+  useEffect(() => { let alive = true; api.montageAiReady().then((ready) => { if (alive) setAiReady(ready); }).catch(() => { if (alive) setAiReady(false); }); return () => { alive = false; }; }, []);
+  const [songWaveState, setSongWaveState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const songRequest = useRef(0);
   const [clipDb, setClipDb] = useState(0);
   const [height, setHeight] = useState(1080);
   const [fps, setFps] = useState(60);
@@ -314,6 +345,12 @@ function Editor({
   const audio = useRef<HTMLAudioElement>(null);
   const playingIdx = useRef(-1);
   const length = total(pieces);
+  const songBeats = useMemo(() => song?.wave && song.duration > 0
+    ? beatsFromWaveform(song.wave.levels, song.wave.step, song.duration) : [], [song?.wave, song?.duration]);
+  const nearbyBeats = useMemo(() => songBeats
+    .filter((beat) => song && beatOffset(time, beat, song.duration) !== null)
+    .sort((a, b) => Math.abs(a - (songOffset + time)) - Math.abs(b - (songOffset + time)))
+    .slice(0, 12).sort((a, b) => a - b), [songBeats, song, time, songOffset]);
 
   // Where the playhead is: which piece, and how far into the clip.
   const locate = useCallback(
@@ -407,6 +444,20 @@ function Editor({
   useEffect(() => {
     if (audio.current) setLevel(audio.current, dbToGain(songDb), false);
   }, [songDb]);
+  // Changing the song start or adding a song must update the current preview,
+  // not wait for the next seek. Metadata may not be ready on the first render.
+  useEffect(() => {
+    const a = audio.current;
+    if (!a || !song || song.duration <= 0) return;
+    const sync = () => {
+      try { a.currentTime = (songOffset + timeNow.current) % song.duration; } catch { return; }
+      setLevel(a, dbToGain(songDb), false);
+      if (playing) void a.play().catch(() => {});
+    };
+    if (a.readyState >= 1) sync();
+    else a.addEventListener("loadedmetadata", sync, { once: true });
+    return () => a.removeEventListener("loadedmetadata", sync);
+  }, [song?.path, song?.duration, songOffset, songDb, playing]); // eslint-disable-line react-hooks/exhaustive-deps
   // The start of each piece on the montage's clock, for jumping clip to clip.
   const starts = useMemo(() => {
     let acc = 0;
@@ -428,7 +479,7 @@ function Editor({
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.code !== "Space" || /INPUT|TEXTAREA|SELECT/.test(t.tagName) || t.isContentEditable) return;
+      if (syncOpen || e.code !== "Space" || /INPUT|TEXTAREA|SELECT/.test(t.tagName) || t.isContentEditable) return;
       e.preventDefault();
       togglePlay();
     };
@@ -542,9 +593,49 @@ function Editor({
   const chooseSong = async () => {
     const f = await open({ title: "Choose a song", filters: [{ name: "Music", extensions: ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus"] }] });
     if (typeof f !== "string") return;
+    const request = ++songRequest.current;
+    setSongOffset(0);
+    setSongWaveState("loading");
     const info = await api.probe(f).catch(() => null);
+    if (request !== songRequest.current) return;
     setSong({ path: f, name: f.split("\\").pop() ?? f, duration: info?.duration ?? 0, wave: null });
-    api.clipWaveforms(f).then((w) => setSong((s) => (s && s.path === f ? { ...s, wave: w[0] ?? null } : s))).catch(() => {});
+    api.clipWaveforms(f).then((w) => {
+      if (request !== songRequest.current) return;
+      const wave = w[0] ?? null;
+      setSong((s) => (s && s.path === f ? { ...s, wave } : s));
+      setSongWaveState(wave ? "ready" : "error");
+    }).catch(() => { if (request === songRequest.current) setSongWaveState("error"); });
+  };
+
+  const suggestMontage = async () => {
+    if (promptPending.current) return;
+    promptPending.current = true; setPromptBusy(true); setPromptError(""); setPromptPlan(null);
+    try {
+      const raw = await api.montagePrompt(prompt, !!song, songDb, clipDb);
+      const plan = validateMontagePromptPlan(JSON.parse(raw));
+      if (!plan) throw new Error("The AI returned an unsupported suggestion. Try a simpler request.");
+      setPromptChoices({ transition: false, clips: false, song: false });
+      setPromptPlan(reconcileMusicRequest(plan, prompt, !!song, songDb));
+    } catch (e) { setPromptError(errText(e)); }
+    finally { promptPending.current = false; setPromptBusy(false); }
+  };
+  const configureAi = async () => {
+    setPromptError("");
+    try {
+      const runtime = await open({ title: "Choose the Ollama executable", filters: [{ name: "Ollama", extensions: ["exe"] }] });
+      if (typeof runtime !== "string") return;
+      const models = await open({ title: "Choose the Ollama models folder containing Qwen3 4B", directory: true });
+      if (typeof models !== "string") return;
+      await api.configureMontageAi(runtime, models);
+      setAiReady(await api.montageAiReady());
+    } catch (e) { setPromptError(errText(e)); }
+  };
+  const downloadAi = async () => {
+    if (promptPending.current) return;
+    promptPending.current = true; setPromptBusy(true); setPromptError("");
+    try { await api.setupMontageAi(); setAiReady(await api.montageAiReady()); }
+    catch (e) { setPromptError(errText(e)); }
+    finally { promptPending.current = false; setPromptBusy(false); }
   };
 
   const exportIt = async () => {
@@ -600,6 +691,24 @@ function Editor({
           </div>
         </div>
         <div className="me-inspector">
+          <div className="label">Describe your montage <span className="beta-tag">TRIAL</span></div>
+          <small className="muted">Local AI can suggest transitions and sound levels. Review the suggestion before applying it. AI requests are unavailable while recording or a game is detected.</small>
+          {aiReady === false && <div><small className="muted">Download the free local AI (about 4 GB, plus space for unpacking). Hindsight runs it only when requested and stops it before recording.</small><div className="row"><button className="btn small" disabled={promptBusy} onClick={downloadAi}>{promptBusy ? "Setting up…" : "Download local AI"}</button><button className="btn small" disabled={promptBusy} onClick={configureAi}>Use existing files</button>{promptBusy && <button className="btn small" onClick={() => void api.cancelMontagePrompt().catch(() => {})}>Stop setup</button>}</div></div>}
+          <textarea className="text-input" aria-label="Describe your montage" maxLength={1000} rows={3} value={prompt} onChange={(e) => { setPrompt(e.target.value); setPromptPlan(null); }} placeholder="For example: fade between clips and lower the music" />
+          <div className="row"><button className="btn small" disabled={!aiReady || promptBusy || !prompt.trim()} onClick={suggestMontage}>{promptBusy ? "Thinking…" : "Suggest edits"}</button>
+          {promptBusy && aiReady && <button className="btn small" onClick={() => void api.cancelMontagePrompt().catch(() => {})}>Stop AI</button>}</div>
+          {promptError && <small className="err-text" role="alert">{promptError}</small>}
+          {promptPlan && <div><small>{promptPlan.explanation}</small><p className="muted">Choose which suggestions to apply:</p>
+          <div className="me-ai-options">{promptPlan.transition !== undefined && <label><input type="checkbox" checked={promptChoices.transition} onChange={(e) => setPromptChoices((c) => ({ ...c, transition: e.target.checked }))} /> Transition: {promptPlan.transition}</label>}
+          {promptPlan.clipVolumeDb !== undefined && <label><input type="checkbox" checked={promptChoices.clips} onChange={(e) => setPromptChoices((c) => ({ ...c, clips: e.target.checked }))} /> Clip volume: {fmtDb(promptPlan.clipVolumeDb)}</label>}
+          {promptPlan.songVolumeDb !== undefined && <label><input type="checkbox" disabled={!song} checked={promptChoices.song && !!song} onChange={(e) => setPromptChoices((c) => ({ ...c, song: e.target.checked }))} /> Song volume: {fmtDb(promptPlan.songVolumeDb)}</label>}</div>
+          <div className="row"><button className="btn small primary" disabled={!promptChoices.transition && !promptChoices.clips && !(song && promptChoices.song)} onClick={() => {
+            if (promptChoices.transition && promptPlan.transition !== undefined) setTransition(promptPlan.transition);
+            if (promptChoices.clips && promptPlan.clipVolumeDb !== undefined) setClipDb(promptPlan.clipVolumeDb);
+            if (promptChoices.song && promptPlan.songVolumeDb !== undefined && song) setSongDb(promptPlan.songVolumeDb);
+            setPromptPlan(null);
+          }}>Apply suggested edits</button><button className="btn small" onClick={() => setPromptPlan(null)}>Discard</button></div>
+          {!song && promptPlan.songVolumeDb !== undefined && <small className="muted">Add a song to apply the suggested music level.</small>}</div>}
           {selected ? (
             <>
               <div className="label">Selected clip</div>
@@ -663,9 +772,28 @@ function Editor({
               </label>
               <label className="me-field">
                 Starts at
-                <Slider value={songOffset} min={0} max={Math.max(1, song.duration - 1)} step={0.5} onValue={setSongOffset} />
-                <span className="mono">{fmtTime(songOffset)}</span>
+                <Slider value={songOffset} min={0} max={Math.max(0, song.duration - 0.001)} step={0.01} onValue={setSongOffset} />
+                <span className="mono">{fmtTime(songOffset, true)}</span>
               </label>
+              <div className="label">Align a moment to music</div>
+              <small className="muted">Pause and move the playhead to a moment, then choose a suggested beat. The song start will adjust to match.</small>
+              {pieces.length > 1 && (transition === "crossfade" || transition === "ramp") ? (
+                <small className="muted">Choose Cut or Fade through black to align multiple clips. Crossfades and speed ramps change their timing on export.</small>
+              ) : songWaveState === "loading" ? <small className="muted">Preparing beat suggestions…</small>
+                : songWaveState === "error" ? <small className="muted">Couldn't analyze this song. Try choosing it again.</small>
+                : <div className="beat-sync-beats">{nearbyBeats.map((beat) => <button key={beat} className="chip" disabled={playing || time >= length} onClick={() => {
+                  const offset = beatOffset(time, beat, song.duration);
+                  if (offset !== null) setSongOffset(offset);
+                }} title={`Align ${beat.toFixed(2)} seconds in the song with the playhead`}>{beat.toFixed(2)} s</button>)}</div>}
+              {songWaveState === "ready" && nearbyBeats.length === 0 && <small className="muted">No matching beats at this moment. Try an earlier moment or another song.</small>}
+              <small className="muted">Suggestions may include other sounds; listen to check the timing.</small>
+              <button className="btn small" disabled={pieces.length !== 1 || !mediaReady || !song.duration || !song.wave} onClick={() => {
+                video.current?.pause();
+                audio.current?.pause();
+                setPlaying(false);
+                setSyncOpen(true);
+              }}>Sync a moment to music</button>
+              <small className="muted">{pieces.length !== 1 ? "The trial works with a one-clip montage." : !song.duration ? "Couldn't read the song's length. Try another song." : !mediaReady ? "Preparing the media player…" : songWaveState === "loading" ? "Preparing the song waveform…" : songWaveState === "error" ? "Couldn't analyze this song. Try choosing it again." : "Pick a moment and a suggested beat to line up."}</small>
             </>
           )}
           <div className="label">Between clips</div>
@@ -812,9 +940,9 @@ function Editor({
               <div className="me-lane">
                 {song ? (
                   <div className="song-block" style={{ width: Math.max(40, length * px) }} title={song.name}>
-                    <SongWave wave={song.wave} width={Math.max(40, length * px)} />
+                    <SongWave wave={song.wave} width={Math.max(40, length * px)} songDuration={song.duration} offset={songOffset} timelineLength={length} />
                     <span className="song-name with-icon"><Music size={12} aria-hidden="true" />{song.name}</span>
-                    <button className="song-x" onClick={() => setSong(null)} aria-label="Remove the song">
+                    <button className="song-x" onClick={() => { songRequest.current++; setSong(null); setSongOffset(0); setSongWaveState("idle"); }} aria-label="Remove the song">
                       ×
                     </button>
                   </div>
@@ -829,6 +957,20 @@ function Editor({
           </div>
         </div>
       </div>
+      {syncOpen && song?.wave && pieces.length === 1 && <BeatTrialBoundary onClose={() => setSyncOpen(false)}>
+        <Suspense fallback={<div className="modal-backdrop"><div className="modal"><p>Opening beat-sync trial…</p><button className="btn" onClick={() => setSyncOpen(false)}>Cancel</button></div></div>}>
+        <BeatSync clipPath={pieces[0].clip.path} clipStart={pieces[0].start} clipLength={pieces[0].end - pieces[0].start}
+          songPath={song.path} songDuration={song.duration} waveform={song.wave} initialMoment={Math.min(time, Math.max(0, length - 0.01))}
+          clipVolumeDb={clipDb <= -60 || (pieces[0].volumeDb ?? 0) <= -60 ? -60 : clipDb + (pieces[0].volumeDb ?? 0)} songVolumeDb={songDb}
+          onClose={() => setSyncOpen(false)} onApply={(offset, moment) => {
+            setSongOffset(offset);
+            setTime(moment);
+            setSyncOpen(false);
+            // The paused editor reflects the new position immediately; export reads the same offset.
+            try { if (video.current) video.current.currentTime = pieces[0].start + moment; } catch { /* Media is still loading. */ }
+          }} />
+        </Suspense>
+      </BeatTrialBoundary>}
     </div>
   );
 }

@@ -460,7 +460,7 @@ function LibraryView({
   /** False while Studio covers it (it stays loaded, so coming back is instant) */
   active?: boolean;
   /** To trim: "Keep whole" takes clips off the list */
-  onKeepWhole?: (paths: string[]) => void;
+  onKeepWhole?: (paths: string[]) => Promise<boolean>;
   /** Mark (true) or unmark clips as spoilers */
   onSpoiler?: (paths: string[], on: boolean) => void;
   health?: Record<string, Health>;
@@ -997,7 +997,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
                       link={liveLink(links?.[c.path])}
                       damage={health?.[c.path]}
                       onShare={() => onShare?.({ path: c.path, size: c.size })}
-                      onKeepWhole={onKeepWhole ? () => onKeepWhole([c.path]) : undefined}
+                      onKeepWhole={onKeepWhole ? () => { void onKeepWhole([c.path]); } : undefined}
                       onSpoiler={onSpoiler ? (on) => onSpoiler(selected.has(c.path) ? [...selected] : [c.path], on) : undefined}
                     />
                   ))}
@@ -1196,9 +1196,8 @@ clips === null ? null : clips.length === 0 && trimMode ? (
           {onKeepWhole && (
             <button
               className="btn small"
-              onClick={() => {
-                onKeepWhole([...selected]);
-                setSelected(new Set());
+              onClick={async () => {
+                if (await onKeepWhole([...selected])) setSelected(new Set());
               }}
               title="They're fine as they are: take them off this list"
             >

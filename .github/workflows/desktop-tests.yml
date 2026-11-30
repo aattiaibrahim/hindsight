@@ -13,6 +13,7 @@ on:
       - "src-tauri/**"
       - "package.json"
       - "pnpm-lock.yaml"
+      - "tests/**"
       - ".github/workflows/desktop-tests.yml"
   pull_request:
     paths:
@@ -20,6 +21,7 @@ on:
       - "src-tauri/**"
       - "package.json"
       - "pnpm-lock.yaml"
+      - "tests/**"
   workflow_dispatch:
 
 permissions:
@@ -45,6 +47,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm build
+          pnpm test:beat
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2

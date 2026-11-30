@@ -27,6 +27,14 @@ Rewind's installer includes Intel's PresentMon 2.6.0 (`presentmon/PresentMon.exe
 The website's headings use Archivo by Omnibus-Type, under the SIL Open Font License 1.1:
 https://fonts.google.com/specimen/Archivo/license
 
+## Remotion (experimental montage preview)
+
+The experimental beat-sync preview uses Remotion Player, © Remotion AG. Remotion is source-available under the Remotion License, not an OSI-approved open-source license. License and source: https://github.com/remotion-dev/remotion/blob/main/LICENSE.md
+
+## Local montage AI
+
+The optional local AI setup downloads Ollama (MIT License, https://github.com/ollama/ollama/blob/main/LICENSE) and Qwen3 4B (Apache License 2.0, https://ollama.com/library/qwen3:4b). They run locally when requested.
+
 ## Rust and JavaScript dependencies
 
 Rewind is built with Tauri, React, cpal, the `windows` crate and other open-source libraries under MIT, Apache-2.0 and similar licenses. See `src-tauri/Cargo.lock` and `pnpm-lock.yaml` for the full list.

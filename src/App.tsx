@@ -543,6 +543,7 @@ export default function App() {
     },
     [settings, update, toast],
   );
+  const [pendingKeepWhole, setPendingKeepWhole] = useState<{ paths: string[]; resolve: (confirmed: boolean) => void } | null>(null);
   const keepClipsWhole = useCallback(
     (paths: string[]) => {
       if (!settings) return;
@@ -554,6 +555,10 @@ export default function App() {
     },
     [settings, update, toast],
   );
+  const askKeepWhole = useCallback((paths: string[]) => new Promise<boolean>((resolve) => {
+    if (!paths.length) { resolve(false); return; }
+    setPendingKeepWhole({ paths, resolve });
+  }), []);
 
   // Library → select clips → Move to…: one folder, PC and NAS together, with Undo.
   const moveClipsTo = useCallback(
@@ -749,7 +754,7 @@ export default function App() {
             focusPath={listView === v ? studioPath : null}
             onShare={requestShare}
             health={health}
-            onKeepWhole={v === "totrim" ? keepClipsWhole : undefined}
+            onKeepWhole={v === "totrim" ? askKeepWhole : undefined}
             onSpoiler={markSpoiler}
             onMoveTo={v === "damaged" ? undefined : moveClipsTo}
             sortList={sortList}
@@ -892,6 +897,20 @@ export default function App() {
       )}
       {mergeOpen && (
         <MergeDialog list={similar} onClose={() => setMergeOpen(false)} onMerged={onMerged} onError={(m) => toast(m, true)} />
+      )}
+      {pendingKeepWhole && (
+        <div className="modal-backdrop" onClick={() => { pendingKeepWhole.resolve(false); setPendingKeepWhole(null); }}>
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="keep-whole-title" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => {
+            if (e.key === "Escape") { e.stopPropagation(); pendingKeepWhole.resolve(false); setPendingKeepWhole(null); }
+          }}>
+            <h2 id="keep-whole-title">{pendingKeepWhole.paths.length === 1 ? "Keep this clip whole?" : `Keep ${pendingKeepWhole.paths.length} clips whole?`}</h2>
+            <p className="muted">{pendingKeepWhole.paths.length === 1 ? "This clip will be removed" : "These clips will be removed"} from To trim. The original {pendingKeepWhole.paths.length === 1 ? "file stays" : "files stay"} unchanged.</p>
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <button className="btn" autoFocus onClick={() => { pendingKeepWhole.resolve(false); setPendingKeepWhole(null); }}>Cancel</button>
+              <button className="btn primary" onClick={() => { keepClipsWhole(pendingKeepWhole.paths); pendingKeepWhole.resolve(true); setPendingKeepWhole(null); }}>Keep whole</button>
+            </div>
+          </div>
+        </div>
       )}
       {pendingDelete && (
         <ConfirmDelete
