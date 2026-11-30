@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { dupeKey, lastDupes, lookForDupes } from "./dupes";
 import { api, ClipFile, errText, fmtSize, Settings, DupeSet, GameSuggestion, forDesktop } from "./api";
 import { GameIcon } from "./GameIcon";
 import { ConfirmDialog } from "./ConfirmUpdate";
@@ -47,7 +48,7 @@ function Row({
     }
   };
   return (
-    <div className="clean-row">
+    <div className="clean-row" data-path={clip.path}>
       <button className="clean-thumb" onClick={onOpen} title="Open in Studio">
         {thumb && <img src={thumb} alt="" loading="lazy" />}
       </button>
@@ -158,10 +159,6 @@ function bestCopy(set: ClipFile[], kind: DupeSet["kind"] = "copy") {
 
 const extOf = (p: string) => (p.split(".").pop() ?? "").toUpperCase();
 
-// The last search's result, kept while the clips stay the same: opening Cleanup again
-// shows it at once instead of searching every clip again.
-let lastDupes: { key: string; sets: DupeSet[] } | null = null;
-
 /** The kinds of duplicate, in the order they're shown, and what's kept by default. */
 const DUPE_GROUPS: { kind: DupeSet["kind"]; title: string; keeps: string }[] = [
   { kind: "remux", title: "Same recording in two formats", keeps: "keeps the MP4, which plays everywhere" },
@@ -190,13 +187,29 @@ function DupeThumb({ clip }: { clip: ClipFile }) {
  *  extra copy (the better one of each is kept); each group opens to change which
  *  copy is kept, and "Review one by one" walks through them side by side. Nothing
  *  is removed until that one button is pressed (and confirmed). */
-function Duplicates({ clips, onDelete, onChanged, run = 0 }: { clips: ClipFile[]; onDelete: (paths: string[]) => Promise<boolean>; onChanged: () => void; run?: number }) {
+function Duplicates({
+  clips,
+  onDelete,
+  onChanged,
+  onOpen,
+  run = 0,
+  active = true,
+}: {
+  clips: ClipFile[];
+  onDelete: (paths: string[]) => Promise<boolean>;
+  onChanged: () => void;
+  onOpen: (path: string) => void;
+  run?: number;
+  /** Cleanup is on screen (it stays loaded behind other pages, and only searches when shown) */
+  active?: boolean;
+}) {
   // Searched again only when the clips really changed (the list is re-read whenever
-  // the window gets focus) or on Run cleanup check.
-  const key = clips.map((c) => `${c.path}|${c.size}`).join("\n");
+  // the window gets focus) or on Run cleanup check. The result is shared (dupes.ts):
+  // the sidebar's Cleanup number looks in the background too.
+  const key = useMemo(() => dupeKey(clips), [clips]);
   // The last result shows at once (no "Looking for duplicates…" flash on every visit);
   // if the clips changed since, it's checked again quietly behind it.
-  const [sets, setSets] = useState<DupeSet[] | null>(() => lastDupes?.sets ?? null);
+  const [sets, setSets] = useState<DupeSet[] | null>(() => lastDupes()?.sets ?? null);
   const [waiting, setWaiting] = useState(false);
   const progress = useCountProgress("dupes-progress", sets === null && !waiting);
   const [keep, setKeep] = useState<Record<string, string>>({});
@@ -206,27 +219,27 @@ function Duplicates({ clips, onDelete, onChanged, run = 0 }: { clips: ClipFile[]
   const byPath = useMemo(() => new Map(clips.map((c) => [c.path, c])), [clips]);
   const lastRun = useRef(run);
   useEffect(() => {
+    if (!active) return;
     let alive = true;
     let retry = 0;
+    const known = lastDupes();
     // Same clips as last time (and not "Run cleanup check" again): reuse that result.
-    if (lastDupes?.key === key && lastRun.current === run) {
-      setSets(lastDupes.sets);
+    if (known?.key === key && lastRun.current === run) {
+      setSets(known.sets);
       return;
     }
     const asked = lastRun.current !== run;
     lastRun.current = run;
     // Run cleanup check, or nothing to show yet: say it's looking. Otherwise the
     // last result stays up (clips that are gone drop out of it) while it checks.
-    if (asked || !lastDupes) {
+    if (asked || !known) {
       setSets(null);
       setReview(null);
     }
     const look = () =>
-      api
-        .findDuplicates()
+      lookForDupes(key, asked)
         .then((s) => {
           if (!alive) return;
-          lastDupes = { key, sets: s };
           setWaiting(false);
           setSets(s);
         })
@@ -243,7 +256,7 @@ function Duplicates({ clips, onDelete, onChanged, run = 0 }: { clips: ClipFile[]
       alive = false;
       clearTimeout(retry);
     };
-  }, [key, run]);
+  }, [key, run, active]);
   if (!sets && waiting) return <div className="job-progress muted">Looking for duplicates once your game is closed (it reads every clip, so it waits).</div>;
   if (!sets) {
     const pct = progress && progress[1] > 0 ? Math.round((progress[0] / progress[1]) * 100) : null;
@@ -344,7 +357,9 @@ function Duplicates({ clips, onDelete, onChanged, run = 0 }: { clips: ClipFile[]
               </button>
             </div>
           </div>
-          <strong className="dupe-name">{d.clips[0].name}</strong>
+          <button className="link dupe-name" data-path={chosen} title="Open in Studio" onClick={() => onOpen(chosen)}>
+            {d.clips[0].name}
+          </button>
           <div className="dupe-cards">
             {d.clips.map((c) => {
               const on = c.path === chosen && !both.has(d.id);
@@ -394,9 +409,11 @@ function Duplicates({ clips, onDelete, onChanged, run = 0 }: { clips: ClipFile[]
                   const chosen = kept(d);
                   const off = both.has(d.id);
                   return (
-                    <div key={d.id} className={`dupe-row ${off ? "off" : ""}`}>
-                      <span className="dupe-row-name" title={d.clips[0].path}>
-                        {d.clips[0].name}
+                    <div key={d.id} className={`dupe-row ${off ? "off" : ""}`} data-path={chosen}>
+                      <span className="dupe-row-name">
+                        <button className="link" title={"Open in Studio: " + chosen} onClick={() => onOpen(chosen)}>
+                          {d.clips[0].name}
+                        </button>
                       </span>
                       <span className="dupe-tags">
                         {d.clips.map((c) => (
@@ -479,11 +496,11 @@ function AlreadyTrimmed({
           {list.map((p) => (
             <div key={p.original.path} className="dupe-row">
               <span className="dupe-row-name" title={p.original.path}>
-                <button className="link" onClick={() => onOpen(p.original.path)}>
+                <button className="link" data-path={p.original.path} onClick={() => onOpen(p.original.path)}>
                   {p.original.name}
                 </button>
                 <span className="muted"> → trimmed into </span>
-                <button className="link" title={p.into.path} onClick={() => onOpen(p.into.path)}>
+                <button className="link" data-path={p.into.path} title={p.into.path} onClick={() => onOpen(p.into.path)}>
                   {p.into.name}
                 </button>
               </span>
@@ -556,7 +573,10 @@ export function Cleanup({
   sortList = [],
   onSortReview,
   alreadyTrimmed = [],
+  active = true,
 }: {
+  /** On screen. It stays loaded while you're in Studio, so Back finds it as you left it. */
+  active?: boolean;
   clips: ClipFile[] | null;
   /** Full-length originals and the shorter file each was trimmed into */
   alreadyTrimmed?: { original: ClipFile; into: ClipFile }[];
@@ -581,9 +601,22 @@ export function Cleanup({
   const here = all.filter((c) => c.location !== "nas").reduce((n, c) => n + c.size, 0);
   // "Run cleanup check" also looks for duplicates again.
   const [checkRun, setCheckRun] = useState(0);
+  // Where you'd scrolled to, put back when you come back (from Studio, say).
+  const pageRef = useRef<HTMLDivElement>(null);
+  const scrollAt = useRef(0);
+  useLayoutEffect(() => {
+    if (active && pageRef.current) pageRef.current.scrollTop = scrollAt.current;
+  }, [active]);
 
   return (
-    <div className="page cleanup-page">
+    <div
+      className="page cleanup-page"
+      hidden={!active}
+      ref={pageRef}
+      onScroll={(e) => {
+        if (active) scrollAt.current = e.currentTarget.scrollTop;
+      }}
+    >
       <div className="toolbar">
         <h1 style={{ flex: 1 }}>Cleanup</h1>
         <button
@@ -617,7 +650,7 @@ export function Cleanup({
         onDelete={onDelete}
         onChanged={onChanged}
       />
-      <Duplicates clips={all} onDelete={onDelete} onChanged={onChanged} run={checkRun} />
+      <Duplicates clips={all} onDelete={onDelete} onChanged={onChanged} onOpen={onOpen} run={checkRun} active={active} />
       {biggest.length > 0 && <h2 style={{ marginBottom: 0 }}>Biggest clips</h2>}
       <div className="clean-list">
         {biggest.map((c) => (

@@ -273,6 +273,7 @@ export function Studio({
   settings,
   update,
   onBack,
+  backLabel = "Clips",
   uploads,
   links,
   onShare,
@@ -296,6 +297,8 @@ export function Studio({
   path: string | null;
   clips: ClipFile[] | null;
   onBack: () => void;
+  /** The page Back goes to (where the clip was opened from) */
+  backLabel?: string;
   onOpen: (path: string) => void;
   onDone: () => void;
   onDelete: (paths: string[]) => Promise<boolean>;
@@ -1154,9 +1157,9 @@ export function Studio({
   return (
     <div className="studio" ref={studioRef}>
       <div className="studio-top">
-        <button className="btn back" onClick={onBack} title="Back to your clips (Esc)">
+        <button className="btn back" onClick={onBack} title={`Back to ${backLabel} (Esc)`}>
           <ChevronLeft size={16} strokeWidth={2} aria-hidden="true" />
-          Clips
+          {backLabel}
         </button>
         <div className="studio-title" style={{ flex: 1 }}>
           <ClipTitle path={path} disabled={busy} onRenamed={(to) => onOpen(to)} onError={(m) => setResult({ text: m, err: true })} />

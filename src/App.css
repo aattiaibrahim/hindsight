@@ -916,11 +916,22 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .lib .badge.br { bottom: 8px; right: 8px; }
 .lib .card:hover .badge.br { opacity: 0; }
 
-/* The clip you came back from glows for a moment. */
-.card.returned .thumb { animation: returned 2.2s var(--ease); }
-@keyframes returned {
-  0%, 55% { box-shadow: 0 0 0 3px var(--accent); }
-  100% { box-shadow: 0 0 0 0 transparent; }
+/* The clip you came back to flickers for a moment (flash.ts): an accent ring that
+   blinks twice and fades. On a card it's the picture; anywhere else the row itself. */
+.card[data-returned] .thumb, [data-returned]:not(.card) { animation: clip-flicker 1.3s linear; }
+@keyframes clip-flicker {
+  0%, 14%, 30%, 46% { box-shadow: 0 0 0 3px var(--accent); background-color: color-mix(in srgb, var(--accent) 14%, transparent); }
+  7%, 22%, 38% { box-shadow: 0 0 0 3px transparent; background-color: transparent; }
+  100% { box-shadow: 0 0 0 3px transparent; background-color: transparent; }
+}
+/* No flicker with animations off: a steady ring for the same moment. */
+:root[data-motion="reduce"] .card[data-returned] .thumb, :root[data-motion="reduce"] [data-returned]:not(.card) {
+  animation: none; box-shadow: 0 0 0 3px var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="on"]) .card[data-returned] .thumb, :root:not([data-motion="on"]) [data-returned]:not(.card) {
+    animation: none; box-shadow: 0 0 0 3px var(--accent);
+  }
 }
 
 /* Date scrubber on the right, like Immich's. */

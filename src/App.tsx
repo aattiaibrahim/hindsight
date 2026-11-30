@@ -29,12 +29,15 @@ import { SettingsView } from "./SettingsView";
 import { Studio } from "./Studio";
 import { SlidingPill } from "./SlidingPill";
 import { MontageView } from "./Montage";
+import { flashClip } from "./flash";
+import { dupeKey, lastDupes, liveSets, lookForDupes, useDupesVersion } from "./dupes";
 
-type View = "clips" | "local" | "synced" | "totrim" | "damaged" | "cleanup" | "montage" | "notifications" | "studio" | "performance" | "settings";
+type View = "clips" | "totrim" | "damaged" | "cleanup" | "montage" | "notifications" | "studio" | "performance" | "settings";
 /** The clip lists (Studio goes back to whichever you came from). */
-type ListView = "clips" | "local" | "synced" | "totrim" | "damaged";
-const LIST_VIEWS: ListView[] = ["clips", "local", "synced", "totrim", "damaged"];
-const isList = (v: View): v is ListView => v === "clips" || v === "local" || v === "synced" || v === "totrim" || v === "damaged";
+// Where a clip is (this PC, the NAS) shows on its card, so there's no separate list for each.
+type ListView = "clips" | "totrim" | "damaged";
+const LIST_VIEWS: ListView[] = ["clips", "totrim", "damaged"];
+const isList = (v: View): v is ListView => v === "clips" || v === "totrim" || v === "damaged";
 
 /** Files an edit made (trims, exports, repairs…), not clips waiting for one. */
 /** Replay buffer lengths (Hindsight's, and other recorders' usual ones), in seconds. */
@@ -143,10 +146,27 @@ export default function App() {
   const requestInstall = () => (interrupts.length ? setAskUpdate(true) : installNow());
   const closeAskUpdate = useCallback(() => setAskUpdate(false), []);
 
+  // Studio's Back goes to the page the clip was opened from (a list, Cleanup, Montage…),
+  // where that clip flickers for a moment (Library does its own, with its scroll spot).
+  const [backView, setBackView] = useState<View>("clips");
+  const viewNow = useRef(view);
+  viewNow.current = view;
   const openInStudio = useCallback((path: string) => {
+    if (viewNow.current !== "studio") setBackView(viewNow.current);
     setStudioPath(path);
     setView("studio");
   }, []);
+  const cameFromStudio = useRef(false);
+  useEffect(() => {
+    const was = cameFromStudio.current;
+    cameFromStudio.current = view === "studio";
+    if (!was || view === "studio" || isList(view) || !studioPath) return;
+    const f = requestAnimationFrame(() => {
+      const page = document.querySelector<HTMLElement>(".main > .page:not([hidden])");
+      if (page) flashClip(page, studioPath);
+    });
+    return () => cancelAnimationFrame(f);
+  }, [view, studioPath]);
 
   /** Ask first; resolves true if the clips were deleted. */
   const requestDelete = useCallback(
@@ -469,6 +489,36 @@ export default function App() {
       .map(([o, i]) => ({ original: byTail.get(tailOf(o)), into: byTail.get(tailOf(i)) }))
       .filter((p): p is { original: ClipFile; into: ClipFile } => !!p.original && !!p.into && p.original.path !== p.into.path);
   }, [clips, trimmedInto]);
+  // Cleanup's number on the sidebar: duplicates, originals already trimmed, and clips
+  // to sort into game folders. Duplicates are looked for in the background a little
+  // after the clips change (never while a game runs: it tries again later).
+  const dupesVersion = useDupesVersion();
+  useEffect(() => {
+    if (!clips) return;
+    const key = dupeKey(clips);
+    if (lastDupes()?.key === key) return;
+    let timer = 0;
+    const look = () =>
+      lookForDupes(key).catch((e) => {
+        if (String(e) === "game") timer = window.setTimeout(look, 120_000);
+      });
+    timer = window.setTimeout(look, 20_000);
+    return () => clearTimeout(timer);
+  }, [clips]);
+  const cleanupCounts = useMemo(() => {
+    const kept = settings?.cleanupKept ?? {};
+    const known = lastDupes();
+    return {
+      dupes: known && clips ? liveSets(known.sets, clips).length : 0,
+      trimmed: alreadyTrimmed.filter((p) => kept[p.original.path] !== p.original.size).length,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clips, alreadyTrimmed, settings?.cleanupKept, dupesVersion]);
+  // Cleanup stays loaded once opened, so coming back from Studio finds it as you left it.
+  const [cleanupOpened, setCleanupOpened] = useState(false);
+  useEffect(() => {
+    if (view === "cleanup") setCleanupOpened(true);
+  }, [view]);
   // Spoilers: the marks from Settings, blurred again each time you leave a page (but
   // not when you open a clip in Studio, so one you just showed stays shown there).
   useEffect(() => setMarked(settings?.spoilers ?? []), [settings?.spoilers]);
@@ -538,10 +588,6 @@ export default function App() {
     [refresh, toast],
   );
 
-  // With a NAS: the clips on this PC, and the ones on the NAS (synced from here, or from other PCs).
-  const syncing = !!settings?.nasDir;
-  const localClips = useMemo(() => (clips ? clips.filter((c) => c.location !== "nas") : null), [clips]);
-  const syncedClips = useMemo(() => (clips ? clips.filter((c) => c.onNas || c.location === "nas") : null), [clips]);
   // Which list Studio goes back to.
   const [listView, setListView] = useState<ListView>("clips");
   // Lists opened so far (they stay loaded) and the save hotkey they show.
@@ -552,17 +598,10 @@ export default function App() {
   const hotkey = settings?.hotkey ?? "Alt+F10";
   useEffect(() => {
     if (isList(view)) setListView(view);
-    if ((view === "local" || view === "synced") && !syncing) setView("clips");
-  }, [view, syncing]);
+  }, [view]);
   /** [view, label, sub-item under Clips] */
   const nav: [View, string, boolean?][] = [
     ["clips", "Clips"],
-    ...(syncing
-      ? ([
-          ["local", "Local clips", true],
-          ["synced", "NAS clips", true],
-        ] as [View, string, boolean][])
-      : []),
     ["totrim", "To trim"],
     ["damaged", "Damaged"],
     ["cleanup", "Cleanup"],
@@ -571,21 +610,23 @@ export default function App() {
     ...(settings?.benchmarkMode ? ([["performance", "Performance"]] as [View, string][]) : []),
     ["settings", "Settings"],
   ];
-  const navOn = (id: View) => view === id || (id === listView && view === "studio");
-  const backToClips = useCallback(() => setView(listView), [listView]);
+  // Where Studio's Back goes: the page it was opened from (a list goes back to the list you were on).
+  const backTo: View = isList(backView) ? listView : backView;
+  const navOn = (id: View) => view === id || (id === backTo && view === "studio");
+  const backToClips = useCallback(() => setView(backTo), [backTo]);
   // Mouse back / forward (buttons 4 and 5) and Alt+← / Alt+→, like a browser:
   // back = Studio → your clips, and on the clips → the top;
   // forward = from the clips, reopen the clip you just left.
   useEffect(() => {
     const back = () => {
       if (document.querySelector(".modal-backdrop")) return;
-      if (view === "studio") setView(listView);
+      if (view === "studio") setView(backTo);
       else if (isList(view)) window.dispatchEvent(new Event("rewind-top"));
       else setView("clips");
     };
     const forward = () => {
       if (document.querySelector(".modal-backdrop")) return;
-      if (isList(view) && studioPath) setView("studio");
+      if (view === backTo && studioPath) setView("studio");
     };
     const onMouse = (e: MouseEvent) => {
       if (e.button === 3 || e.button === 4) {
@@ -607,7 +648,7 @@ export default function App() {
       window.removeEventListener("mouseup", onMouse);
       window.removeEventListener("keydown", onKey);
     };
-  }, [view, studioPath, listView]);
+  }, [view, studioPath, backTo]);
   // The open clip's copy on this PC was freed up (it's safely on the NAS): carry on
   // with the NAS copy, same game folder and file name, instead of a dead player.
   const [movedFrom, setMovedFrom] = useState<{ from: string; to: string } | null>(null);
@@ -627,8 +668,8 @@ export default function App() {
     if (view === "performance" && settings && !settings.benchmarkMode) setView("clips");
     // The clip open in Studio was deleted: back to the list you opened it from (NAS
     // clips, To trim, a folder…), not always Clips.
-    else if (view === "studio" && !studioPath) setView(listView);
-  }, [view, settings, studioPath, listView]);
+    else if (view === "studio" && !studioPath) setView(backTo);
+  }, [view, settings, studioPath, backTo]);
 
   // "Open on hover": the sidebar widens over a fixed column while the page slides
   // right by the same amount, both in one CSS transition (App.css). The page keeps its
@@ -674,9 +715,18 @@ export default function App() {
                 {trimClips.length}
               </span>
             )}
-            {id === "cleanup" && gameSorts.length > 0 && (
-              <span className="nav-badge quiet" title={`${gameSorts.length} clip${gameSorts.length === 1 ? "" : "s"} to sort into game folders`}>
-                {gameSorts.length}
+            {id === "cleanup" && cleanupCounts.dupes + cleanupCounts.trimmed + gameSorts.length > 0 && (
+              <span
+                className="nav-badge quiet"
+                title={[
+                  cleanupCounts.dupes && `${cleanupCounts.dupes} clip${cleanupCounts.dupes === 1 ? "" : "s"} saved more than once`,
+                  cleanupCounts.trimmed && `${cleanupCounts.trimmed} original${cleanupCounts.trimmed === 1 ? "" : "s"} already trimmed`,
+                  gameSorts.length && `${gameSorts.length} clip${gameSorts.length === 1 ? "" : "s"} to sort into game folders`,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+              >
+                {cleanupCounts.dupes + cleanupCounts.trimmed + gameSorts.length}
               </span>
             )}
             {id === "notifications" && noticeState.shown.length > 0 && (
@@ -700,7 +750,7 @@ export default function App() {
           <Library
             key={v}
             active={isList(view) && listView === v}
-            clips={v === "local" ? localClips : v === "synced" ? syncedClips : v === "damaged" ? damagedClips : v === "totrim" ? trimClips : clips}
+            clips={v === "damaged" ? damagedClips : v === "totrim" ? trimClips : clips}
             mode={v}
             onOpen={openInStudio}
             onToast={toast}
@@ -723,8 +773,9 @@ export default function App() {
             }}
           />
         ))}
-        {view === "cleanup" && settings && (
+        {(view === "cleanup" || cleanupOpened) && settings && (
           <Cleanup
+            active={view === "cleanup"}
             clips={clips}
             settings={settings}
             update={update}
@@ -750,6 +801,7 @@ export default function App() {
             settings={settings}
             update={update}
             onBack={backToClips}
+            backLabel={nav.find(([id]) => id === backTo)?.[1] ?? "Clips"}
             onSpoiler={markSpoiler}
             uploads={uploads.progress}
             links={uploads.history}

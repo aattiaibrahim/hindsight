@@ -1,4 +1,5 @@
 import { Select } from "./Select";
+import { flashClip } from "./flash";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useSpoiler } from "./spoiler";
 import { listen } from "@tauri-apps/api/event";
@@ -169,7 +170,6 @@ function ClipCard({
   link,
   onShare,
   damage,
-  returned,
   deleteCount = 1,
   nasOn,
   onKeepWhole,
@@ -194,8 +194,6 @@ function ClipCard({
   link: Upload | null;
   onShare: () => void;
   damage?: Health;
-  /** The clip you just came back from: briefly highlighted */
-  returned: boolean;
   clip: ClipFile;
   selected: boolean;
   onClick: (e: React.MouseEvent) => void;
@@ -246,7 +244,7 @@ function ClipCard({
   return (
     <button
       ref={cardRef}
-      className={`card ${selected ? "selected" : ""} ${returned ? "returned" : ""} ${act ? `act-${act}` : ""} ${spoiler.hidden ? "spoiler-hidden" : ""}`}
+      className={`card ${selected ? "selected" : ""} ${act ? `act-${act}` : ""} ${spoiler.hidden ? "spoiler-hidden" : ""}`}
       aria-busy={act === "busy" || undefined}
       onClick={(e) => {
         if (spoiler.hidden && !e.ctrlKey && !e.metaKey && !e.shiftKey) spoiler.reveal();
@@ -719,9 +717,8 @@ function LibraryView({
 
   const visible = useMemo(() => groups.flatMap((g) => g.items.map((c) => c.path)), [groups]);
 
-  // Coming back from Studio: same scroll position, and the clip you opened glows
+  // Coming back from Studio: same scroll position, and the clip you opened flickers
   // for a moment (scrolled into view if the list moved, e.g. a new clip arrived).
-  const [returnedTo, setReturnedTo] = useState<string | null>(null);
   const restored = useRef(false);
   useLayoutEffect(() => {
     const sc = scroller.current;
@@ -738,8 +735,7 @@ function LibraryView({
         const r = card.getBoundingClientRect();
         const v = sc.getBoundingClientRect();
         if (r.top < v.top + 80 || r.bottom > v.bottom) card.scrollIntoView({ block: "center" });
-        setReturnedTo(focusPath);
-        setTimeout(() => setReturnedTo(null), 2200);
+        flashClip(sc, focusPath);
       }
     }
   }, [clips, focusPath, active]);
@@ -749,7 +745,6 @@ function LibraryView({
     if (!active) return;
     const top = () => {
       memory.scroll = 0;
-      setReturnedTo(null);
       scroller.current?.scrollTo({ top: 0, behavior: "smooth" });
     };
     window.addEventListener("rewind-top", top);
@@ -992,7 +987,6 @@ clips === null ? null : clips.length === 0 && trimMode ? (
                       link={liveLink(links?.[c.path])}
                       damage={health?.[c.path]}
                       onShare={() => onShare?.({ path: c.path, size: c.size })}
-                      returned={c.path === returnedTo}
                       onKeepWhole={onKeepWhole ? () => onKeepWhole([c.path]) : undefined}
                       onSpoiler={onSpoiler ? (on) => onSpoiler(selected.has(c.path) ? [...selected] : [c.path], on) : undefined}
                     />
@@ -1005,7 +999,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
       )
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [clips, trimMode, damagedMode, hotkey, atFolderRoot, gameFolders, groups.length, activeFilters, viewMode, shownGroups, blocks, layout, range, selected, selecting, health, nasOn, nas?.copying, uploads, links, returnedTo, onKeepWhole, onSpoiler, onDelete, onToast, onShare, onOpen, selectRange, toggle],
+    [clips, trimMode, damagedMode, hotkey, atFolderRoot, gameFolders, groups.length, activeFilters, viewMode, shownGroups, blocks, layout, range, selected, selecting, health, nasOn, nas?.copying, uploads, links, onKeepWhole, onSpoiler, onDelete, onToast, onShare, onOpen, selectRange, toggle],
   );
 
   return (
