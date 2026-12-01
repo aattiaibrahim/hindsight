@@ -157,6 +157,42 @@ const SPEEDS = [0.25, 0.5, 1, 2, 4];
 let lastSpeed = 1;
 
 /** The speeds as a fixed row of buttons: always in the same place, one click each. */
+/** The frame under the mouse on the player's seek bar: a muted copy of the player
+ *  that seeks wherever you point (one seek at a time, then the latest spot). */
+function SeekPreview({ src, crossOrigin, at }: { src?: string; crossOrigin?: "anonymous"; at: number }) {
+  const v = useRef<HTMLVideoElement>(null);
+  const busy = useRef(false);
+  const want = useRef(at);
+  want.current = at;
+  useEffect(() => {
+    const el = v.current;
+    if (!el || busy.current || el.readyState < 1) return;
+    busy.current = true;
+    el.currentTime = at;
+  }, [at]);
+  return (
+    <video
+      ref={v}
+      className="fs-frame"
+      src={src}
+      crossOrigin={crossOrigin}
+      muted
+      playsInline
+      preload="metadata"
+      aria-hidden="true"
+      onLoadedMetadata={(e) => {
+        busy.current = true;
+        e.currentTarget.currentTime = want.current;
+      }}
+      onSeeked={(e) => {
+        const el = e.currentTarget;
+        if (Math.abs(el.currentTime - want.current) > 0.05) el.currentTime = want.current;
+        else busy.current = false;
+      }}
+    />
+  );
+}
+
 function SpeedPicker({ speed, onPick, dark = false }: { speed: number; onPick: (r: number) => void; dark?: boolean }) {
   return (
     <span className={`transport-pill speed-pick ${dark ? "dark" : ""}`} role="radiogroup" aria-label="Playback speed">
@@ -574,6 +610,8 @@ export function Studio({
   };
   const waitingPicture = !!path && smooth?.for === path && !!smooth.picture && !smooth.copy;
   const clipModified = (clips ?? []).find((c) => c.path === path)?.modified ?? 0;
+  // What the player plays: the clip, or its preview copy.
+  const playSrc = path ? mediaSrc(smooth?.for === path && smooth.copy ? smooth.copy : path, `${clipModified}-${reload}`) : undefined;
   useEffect(() => {
     if (!path) return;
     let alive = true;
@@ -1302,7 +1340,7 @@ export function Studio({
               crossOrigin={mediaCors(mediaSrc(path))}
               // The version tag makes the player load the file fresh after an edit replaced it
               // in place (same name); otherwise WebView2 can reuse its cached copy of the old file.
-              src={mediaSrc(smooth?.for === path && smooth.copy ? smooth.copy : path, `${clipModified}-${reload}`)}
+              src={playSrc}
               onLoadedMetadata={(e) => {
                 // Carrying on from the NAS copy: back to where you were, still playing.
                 const r = resume.current;
@@ -1400,10 +1438,9 @@ export function Studio({
                   onPointerEnter={() => (onBar.current = true)}
                   onPointerLeave={() => (onBar.current = false)}
                 >
-                  {/* The playback controls live in the picture (the timeline under it does the seeking,
-                      except in fullscreen, where this strip does). */}
-                  {fullscreen && (
-                      /* A tall strip the whole width: easy to hit, with a handle and the time under the mouse. */
+                  {/* The playback controls live in the picture, under a seek bar like YouTube's: it
+                      grows on hover, shows the frame and time under the mouse, and your trim, splits
+                      and cut parts along it. In fullscreen it's taller. */}
                       <div
                         className="fs-seek"
                         role="slider"
@@ -1425,15 +1462,28 @@ export function Studio({
                         <div className="fs-track">
                           {seekHover != null && <div className="fs-ahead" style={{ width: `${seekHover * 100}%` }} />}
                           <div className="fs-fill" style={{ width: duration ? `${(time / duration) * 100}%` : 0 }} />
+                          {duration > 0 && a > 0.05 && <div className="fs-out" style={{ left: 0, width: pct(a) }} />}
+                          {duration > 0 && b < duration - 0.05 && <div className="fs-out" style={{ left: pct(b), right: 0 }} />}
+                          {parts.length > 1 &&
+                            parts.map((p) =>
+                              p.cut || p.fast ? (
+                                <div key={p.i} className={`fs-part ${p.cut ? "cut" : "fast"}`} style={{ left: pct(p.s), width: `calc(${pct(p.e)} - ${pct(p.s)})` }} />
+                              ) : null,
+                            )}
+                          {splits.map((s) => (
+                            <div key={s} className="fs-split" style={{ left: pct(s) }} />
+                          ))}
                         </div>
                         <div className="fs-knob" style={{ left: duration ? `${(time / duration) * 100}%` : 0 }} />
                         {seekHover != null && duration > 0 && (
-                          <div className="fs-tip mono" style={{ left: `${seekHover * 100}%` }}>
-                            {fmtTime(seekHover * duration)}
+                          <div className="fs-tip mono" style={{ left: `clamp(86px, ${seekHover * 100}%, calc(100% - 86px))` }}>
+                            {!spoiler.hidden && !waitingPicture && !playError && (
+                              <SeekPreview src={playSrc} crossOrigin={mediaCors(mediaSrc(path))} at={seekHover * duration} />
+                            )}
+                            <span>{fmtTime(seekHover * duration)}</span>
                           </div>
                         )}
                       </div>
-                  )}
                       <div className="fs-row">
                         <button className="vid-btn" aria-label={playing ? "Pause" : "Play"} title="Play / pause (Space)" onClick={tapToggle}>
                           {playing ? Icon.pause : Icon.play}

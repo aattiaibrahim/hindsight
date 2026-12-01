@@ -381,7 +381,7 @@ input[type="range"].track { width: auto; }
   position: absolute; top: -2px; bottom: -2px; width: 14px; background: var(--accent); border-radius: 6px; cursor: ew-resize;
 }
 .tl-handle.in { left: -8px; } .tl-handle.out { right: -8px; }
-.tl-head { position: absolute; top: -6px; bottom: -6px; width: 2px; background: var(--playhead); pointer-events: none; }
+.tl-head { position: absolute; top: -6px; bottom: -6px; width: 2px; background: var(--playhead); pointer-events: none; z-index: 5; }
 .tl-foot { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); gap: 12px; flex-wrap: wrap; }
 .side { width: 290px; flex-shrink: 0; border-left: 1px solid var(--line); padding: 18px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; font-size: 12px; }
@@ -799,8 +799,9 @@ body.razor-on, body.razor-on * { cursor: url("data:image/svg+xml,%3Csvg xmlns='h
 .tl-handle.in .tl-time { left: 0; }
 .tl-handle.out .tl-time { right: 0; }
 .timeline:hover .tl-handle .tl-time, .tl-handle:active .tl-time { opacity: 1; }
-.tl-head { border-radius: 2px; box-shadow: none; }
-.tl-head::before { content: ""; position: absolute; top: -4px; left: 50%; width: 10px; height: 10px; border-radius: 50%; transform: translateX(-50%); background: var(--playhead); }
+/* Above the trim handles (and outlined), so it never hides under them. */
+.tl-head { border-radius: 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); }
+.tl-head::before { content: ""; position: absolute; top: -6px; left: 50%; width: 12px; height: 12px; border-radius: 50%; transform: translateX(-50%); background: var(--playhead); box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.6); }
 
 /* Time ruler under the timeline. */
 .ruler { position: relative; height: 24px; margin-top: -6px; cursor: pointer; touch-action: none; }
@@ -2215,3 +2216,20 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .vid-picture-coming .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.3); border-top-color: #fff; animation: vid-spin 0.9s linear infinite; }
 @keyframes vid-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .vid-picture-coming .spin { animation: none; } }
+
+/* The seek bar in the picture (not only fullscreen): thin, growing on hover, with the
+   frame and time under the mouse, and the trim, splits and cut parts along it. */
+.video-wrap:not(.fs) .vid-bar { flex-direction: column; align-items: stretch; gap: 2px; padding-top: 34px; }
+.video-wrap:not(.fs) .fs-seek { height: 26px; margin: -6px 0 -4px; }
+.video-wrap:not(.fs) .fs-track { height: 4px; }
+.video-wrap:not(.fs) .fs-seek:hover .fs-track { height: 7px; }
+.video-wrap:not(.fs) .fs-knob { width: 14px; height: 14px; margin: -7px 0 0 -7px; }
+.video-wrap:not(.fs) .fs-tip { bottom: 28px; }
+.fs-out { position: absolute; top: 0; bottom: 0; background: rgba(0, 0, 0, 0.55); }
+.fs-part { position: absolute; top: 0; bottom: 0; }
+.fs-part.cut { background: repeating-linear-gradient(135deg, rgba(0, 0, 0, 0.7) 0 3px, rgba(0, 0, 0, 0.25) 3px 6px); }
+.fs-part.fast { background: rgba(224, 120, 74, 0.75); }
+.fs-split { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: rgba(0, 0, 0, 0.85); }
+.fs-tip { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.video-wrap .fs-tip video.fs-frame { width: 160px; height: auto; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: 4px; display: block; }
+.video-wrap.fs .fs-tip video.fs-frame { width: 220px; }
