@@ -2187,3 +2187,21 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .shell.in-studio .statusbar { display: none; }
 .studio-body:not(.narrow) .stage > .video-box { min-height: 200px; }
 .studio-focus .stage { padding: 14px 18px; }
+
+/* Studio, layout C: playback controls in the picture; under it, the edit tools sit on
+   the timeline's edge as icons (names in the tooltips), start and end on the right. */
+.video-wrap:not(.fs) .fs-row { flex: 1; min-width: 0; }
+.vid-bar { container-type: inline-size; }
+.video-wrap:not(.fs) .vid-volume { width: 96px !important; }
+@container (max-width: 640px) { .video-wrap:not(.fs) .vid-volume { display: none; } }
+@container (max-width: 500px) { .video-wrap:not(.fs) .speed-pick { display: none; } }
+.transport.edit-bar { gap: 6px; margin-inline: 10px; }
+.transport.edit-bar .pill-label { display: none; }
+.transport.edit-bar .transport-pill { padding: 2px; gap: 2px; }
+.transport.edit-bar .btn.pill { height: 30px; padding: 0 9px; }
+.transport.edit-bar .round.icon { width: 30px; height: 30px; }
+.transport.edit-bar .round.icon svg { width: 16px; height: 16px; }
+.transport.edit-bar .pill-divider { height: 18px; margin: 0 2px; }
+.tl-times { font-size: 12px; color: var(--text); padding: 0 6px; white-space: nowrap; }
+.tl-times .muted { color: var(--muted); }
+.studio-focus .transport.edit-bar { gap: 6px; flex-wrap: nowrap; }

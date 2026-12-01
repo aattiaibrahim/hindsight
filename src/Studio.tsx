@@ -1248,7 +1248,7 @@ export function Studio({
           <div
             ref={wrap}
             style={{ "--ar": ar } as React.CSSProperties}
-            className={`video-wrap ${fullscreen ? "fs" : ""} ${hover && (active || !playing) ? "ui" : ""} ${fullscreen && playing && !active ? "idle" : ""}`}
+            className={`video-wrap ${fullscreen ? "fs" : ""} ${(hover && active) || !playing ? "ui" : ""} ${fullscreen && playing && !active ? "idle" : ""}`}
             onPointerMove={() => {
               setHover(true);
               poke();
@@ -1360,9 +1360,10 @@ export function Studio({
                   onPointerEnter={() => (onBar.current = true)}
                   onPointerLeave={() => (onBar.current = false)}
                 >
+                  {/* The playback controls live in the picture (the timeline under it does the seeking,
+                      except in fullscreen, where this strip does). */}
                   {fullscreen && (
-                    <>
-                      {/* A tall strip the whole width: easy to hit, with a handle and the time under the mouse. */}
+                      /* A tall strip the whole width: easy to hit, with a handle and the time under the mouse. */
                       <div
                         className="fs-seek"
                         role="slider"
@@ -1392,6 +1393,7 @@ export function Studio({
                           </div>
                         )}
                       </div>
+                  )}
                       <div className="fs-row">
                         <button className="vid-btn" aria-label={playing ? "Pause" : "Play"} title="Play / pause (Space)" onClick={tapToggle}>
                           {playing ? Icon.pause : Icon.play}
@@ -1418,13 +1420,11 @@ export function Studio({
                         </span>
                         <SpeedPicker speed={speed} onPick={setSpeed} dark />
                         <span style={{ flex: 1 }} />
+                        {fullscreen && (
                         <button className="vid-btn" aria-label="Exit fullscreen" title="Exit fullscreen (F or Esc)" onClick={toggleFullscreen}>
                           {Icon.exitFullscreen}
                         </button>
-                      </div>
-                    </>
-                  )}
-                  {!fullscreen && <span style={{ flex: 1 }} />}
+                        )}
                   {!fullscreen && (
                     <button
                       className="vid-btn"
@@ -1440,6 +1440,7 @@ export function Studio({
                       {Icon.fullscreen}
                     </button>
                   )}
+                      </div>
                 </div>
               </div>
             )}
@@ -1506,45 +1507,13 @@ export function Studio({
             )}
           </div>
           </div>
-          <div className="transport">
-            <span className="transport-pill">
-              <button className="round icon" aria-label="Back 5 seconds" title="Back 5 s (←)" onClick={() => seek(time - 5)}>
-                {Icon.back5}
-              </button>
-              <button className="round play" aria-label={playing ? "Pause" : "Play"} title="Play / pause (Space)" onClick={toggle}>
+          <div className="transport edit-bar">
+            {/* Cropping hides the picture's controls: play stays at hand here. */}
+            {cropping && (
+              <button className="round icon" aria-label={playing ? "Pause" : "Play"} title="Play / pause (Space)" onClick={toggle}>
                 {playing ? Icon.pause : Icon.play}
               </button>
-              <button className="round icon" aria-label="Forward 5 seconds" title="Forward 5 s (→)" onClick={() => seek(time + 5)}>
-                {Icon.fwd5}
-              </button>
-              <span className="pill-divider" aria-hidden="true" />
-              <span className="volume" role="group" aria-label="Volume">
-              <button
-                className="round"
-                aria-label={muted || volume === 0 ? "Unmute" : "Mute"}
-                aria-pressed={muted || volume === 0}
-                title="Mute (M)"
-                onClick={() => (volume === 0 ? setVolume(0.5) : toggleMute())}
-              >
-                <SpeakerIcon level={muted ? 0 : volume} />
-              </button>
-              <Slider
-                aria-label="Volume"
-                title="Volume (↑ / ↓)"
-                value={muted ? 0 : Math.round(volume * 100)}
-                onValue={(v) => setVolume(v / 100)}
-                style={{ width: 96 }}
-              />
-              <span className="mono vol-readout">
-                {muted ? "Muted" : `${Math.round(volume * 100)}%`}
-              </span>
-              </span>
-            </span>
-            <SpeedPicker speed={speed} onPick={setSpeed} />
-            <span className="mono time-readout">
-              {fmtTime(time)} <span className="muted">/ {fmtTime(duration)}</span>
-            </span>
-            <span style={{ flex: 1 }} />
+            )}
             {cropping ? (
               <span className="transport-pill crop-tools" role="group" aria-label="Crop shape">
                 {CROP_PRESETS.map(([name, r, hint]) => (
@@ -1560,8 +1529,10 @@ export function Studio({
                 </button>
               </span>
             ) : (
+              <span className="transport-pill">
               <button
                 className={`btn pill ${cropped ? "on" : ""}`}
+                aria-label={cropped ? "Cropped" : "Crop"}
                 title={cropped ? "Change the crop. Save trim, Export H.264 and Compress use it." : "Crop the picture, for example to 9:16 for TikTok or Shorts (C)"}
                 disabled={!!playError}
                 onClick={() => {
@@ -1573,10 +1544,7 @@ export function Studio({
                 <CropIcon size={15} strokeWidth={2} aria-hidden="true" />
                 <span className="pill-label">{cropped ? "Cropped" : "Crop"}</span>
               </button>
-            )}
-            {/* While cropping, the crop shapes take this space; the rest comes back after. */}
-            {!cropping && (
-            <span className="transport-pill">
+              <span className="pill-divider" aria-hidden="true" />
               <button
                 className={`btn pill ${razor ? "on" : ""}`}
                 aria-label="Split"
@@ -1619,14 +1587,18 @@ export function Studio({
               <button className="round icon" aria-label="Undo cut" title="Undo the last split or cut (Ctrl+Z)" disabled={!cutHistory.current.length} onClick={undoCut}>
                 <Undo2 size={15} strokeWidth={2} aria-hidden="true" />
               </button>
-            </span>
+              </span>
             )}
+            <span style={{ flex: 1 }} />
             {!cropping && (
-            <span className="transport-pill">
+            <span className="transport-pill trim-points">
               <button className="btn pill" aria-label="Start" title="Start the trim here (I)" onClick={() => setRange(([, y]) => [Math.min(time, y - 0.1), y])}>
                 {Icon.markIn}
                 <span className="pill-label">Start</span>
               </button>
+              <span className="mono tl-times" title="Start, end and length of the trim">
+                {fmtTime(a)} – {fmtTime(b)} <span className="muted">· {fmtTime(Math.max(0, b - a))}</span>
+              </span>
               <button className="btn pill" aria-label="End" title="End the trim here (O)" onClick={() => setRange(([x]) => [x, Math.max(time, x + 0.1)])}>
                 {Icon.markOut}
                 <span className="pill-label">End</span>
@@ -1762,9 +1734,6 @@ export function Studio({
             </div>
           </>}
           <div className="tl-foot">
-            <span className="mono">
-              Start {fmtTime(a)} · End {fmtTime(b)} · Length {fmtTime(Math.max(0, b - a))}
-            </span>
             <span>Space play · &lt; &gt; speed · hold the picture for fast · V split tool · I / O set points · S split · Del cut out part · ← → 5 s · Shift+← → one frame · ↑ ↓ volume · M mute · C crop · T hide or show tools · F fullscreen</span>
           </div>
           {!theater && <ClipStrip clips={(clips ?? []).slice(0, 30)} current={path} onOpen={onOpen} />}
