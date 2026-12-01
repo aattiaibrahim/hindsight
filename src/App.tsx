@@ -678,7 +678,9 @@ export default function App() {
   }, [view, settings, studioPath, backTo]);
 
   return (
-    <div className={`shell side-${settings?.sidebar === "icons" ? "icons" : "names"}`}>
+    // In Studio the clip gets the room: the sidebar shows icons only and the status bar
+    // tucks away (App.css, .in-studio). Everything comes back on the other pages.
+    <div className={`shell side-${view === "studio" || settings?.sidebar === "icons" ? "icons" : "names"} ${view === "studio" ? "in-studio" : ""}`}>
       {/* The sidebar, open with the names next to the icons; or (Settings → Look) a slim
           rail of icons, each one's name showing on hover or keyboard focus. */}
       <nav className="nav" aria-label="Hindsight" ref={navRef}>
