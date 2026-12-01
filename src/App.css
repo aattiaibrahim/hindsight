@@ -252,16 +252,26 @@ h1 { margin: 0; font-family: var(--display); font-size: 28px; font-weight: 600; 
 .badge.br { right: 8px; bottom: 8px; color: #e8ebf0; font-size: 11px; }
 .card-actions {
   /* Right of the select box (8 + 24 + 10 px), never over it: on a narrow card they wrap to a second row. */
-  position: absolute; right: 8px; top: 8px; left: 42px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-content: flex-start; gap: 6px;
+  position: absolute; right: 8px; top: 8px; left: 42px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-content: flex-start; gap: 4px;
   opacity: 0; transform: translateY(-3px); pointer-events: none;
   transition: opacity var(--fast) var(--ease), transform var(--med) var(--ease);
 }
 .card:hover .card-actions, .card:focus-within .card-actions { opacity: 1; transform: none; pointer-events: auto; }
-.card-actions span {
-  font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 6px; background: rgba(14, 16, 20, 0.92);
+/* Icon buttons in one row; the name shows under the one you point at. */
+.card-actions > span {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 28px; height: 28px; padding: 0 6px;
+  font-size: 11px; font-weight: 600; border-radius: 7px; background: rgba(14, 16, 20, 0.92);
   color: #e8ebf0; border: 1px solid rgba(255, 255, 255, 0.14); white-space: nowrap;
 }
-.card-actions span:hover { border-color: var(--accent); }
+.card-actions > span:hover, .card-actions > span:focus-visible { border-color: var(--accent); }
+.card-actions > span.danger:hover, .card-actions > span.danger:focus-visible { border-color: #e5484d; color: #ff9b9b; }
+.card-actions > span b { font-weight: 600; }
+.card-actions > span[data-tip]::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: 0; padding: 3px 7px; border-radius: 5px;
+  background: rgba(14, 16, 20, 0.95); color: #e8ebf0; font-size: 11px; font-weight: 600; white-space: nowrap; pointer-events: none;
+  opacity: 0; transition: opacity var(--fast) var(--ease);
+}
+.card-actions > span[data-tip]:hover::after, .card-actions > span[data-tip]:focus-visible::after { opacity: 1; }
 .card-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-meta { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .empty {
@@ -2157,13 +2167,16 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .highlight-review .proposal-row { padding: 10px 0; border-bottom: 1px solid var(--border); display: flex; gap: 12px; justify-content: space-between; }
 
 /* Clean searchable game picker, with room for full game names and clip counts. */
-.more-menu { width: min(360px, calc(100vw - 32px)); padding: 14px; gap: 12px; border-radius: 14px; }
+.more-menu { width: min(360px, calc(100vw - 32px)); padding: 12px; gap: 10px; border-radius: 14px; }
 .more-heading { display:flex;align-items:center;justify-content:space-between;gap:12px; }
 .more-heading small { color:var(--text-2); }
-.more-menu .text-input { width:100%;min-width:0;border-radius:8px; }
+.more-menu .text-input { width:100%;max-width:none;min-width:0;border-radius:8px; }
 .more-menu .text-input:focus { box-shadow:none;outline:1px solid var(--accent);outline-offset:1px; }
 .more-list { gap:3px;max-height:min(380px,50vh);scrollbar-gutter:stable; }
-.more-item { padding:10px 8px;gap:12px;min-height:44px;color:var(--text); }
+.more-item { padding:6px 8px;gap:10px;min-height:36px;color:var(--text); }
+.more-section { padding:8px 8px 3px;font-size:11px;font-weight:600;color:var(--muted); }
+.more-section:first-child { padding-top:2px; }
+.more-check { flex-shrink:0;color:var(--accent); }
 .more-item > span:not(.game-icon) { white-space:normal;overflow-wrap:anywhere; }
 .more-item > small { flex-shrink:0;font-variant-numeric:tabular-nums; }
 .more-item .game-icon { flex-shrink:0;border-radius:5px; }

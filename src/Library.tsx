@@ -22,7 +22,7 @@ import { HealReview } from "./HealReview";
 import { NasBadge, nasStatus, useNasState } from "./NasProgress";
 import { SlidingPill } from "./SlidingPill";
 import { Icon } from "./icons";
-import { AudioLines, EyeOff } from "lucide-react";
+import { AudioLines, Check, Eye, EyeOff, FolderOpen, Share2, Trash2 } from "lucide-react";
 
 /** Where each list (all clips, damaged clips) was scrolled to, kept while you're in Studio (the page itself unmounts). */
 const memories: Record<string, { scroll: number; folder: string; query: string; filters?: Filters }> = {};
@@ -297,9 +297,10 @@ function ClipCard({
               e.stopPropagation();
               api.reveal(clip.path).catch((err) => onToast(errText(err), true));
             }}
-            title="Show in Explorer"
+            aria-label="Show in Explorer"
+            data-tip="Show in Explorer"
           >
-            Show
+            <FolderOpen size={15} strokeWidth={2} aria-hidden="true" />
           </span>
           <span
             role="button"
@@ -308,9 +309,10 @@ function ClipCard({
               e.stopPropagation();
               onShare();
             }}
-            title="Upload and copy a link that plays inside Discord"
+            aria-label="Share: upload and copy a link that plays inside Discord"
+            data-tip="Share"
           >
-            Share
+            <Share2 size={15} strokeWidth={2} aria-hidden="true" />
           </span>
           {onSpoiler && (
             <span
@@ -320,9 +322,10 @@ function ClipCard({
                 e.stopPropagation();
                 onSpoiler(!spoiler.marked);
               }}
-              title={spoiler.marked ? "Show it normally again" : "Blur it everywhere until clicked, and post it to Discord as a spoiler"}
+              aria-label={spoiler.marked ? "Not a spoiler: show it normally again" : "Spoiler: blur it everywhere until clicked, and post it to Discord as a spoiler"}
+              data-tip={spoiler.marked ? "Not a spoiler" : "Mark as spoiler"}
             >
-              {spoiler.marked ? "Not a spoiler" : "Spoiler"}
+              {spoiler.marked ? <Eye size={15} strokeWidth={2} aria-hidden="true" /> : <EyeOff size={15} strokeWidth={2} aria-hidden="true" />}
             </span>
           )}
           {onKeepWhole && (
@@ -333,9 +336,10 @@ function ClipCard({
                 e.stopPropagation();
                 onKeepWhole();
               }}
-              title="It's fine as it is: take it off this list"
+              aria-label="Keep whole: it's fine as it is, take it off this list"
+              data-tip="Keep whole"
             >
-              Keep whole
+              <Check size={15} strokeWidth={2.25} aria-hidden="true" />
             </span>
           )}
           {/* The NAS has no Recycle Bin, so clips only there are deleted on the NAS itself. */}
@@ -347,9 +351,12 @@ function ClipCard({
                 e.stopPropagation();
                 onDelete();
               }}
-              title={deleteCount > 1 ? `Move the ${deleteCount} selected clips to the Recycle Bin` : "Move to the Recycle Bin"}
+              className="danger"
+              aria-label={deleteCount > 1 ? `Delete: move the ${deleteCount} selected clips to the Recycle Bin` : "Delete: move to the Recycle Bin"}
+              data-tip={deleteCount > 1 ? `Delete ${deleteCount}` : "Delete"}
             >
-              {deleteCount > 1 ? `Delete ${deleteCount}` : "Delete"}
+              <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+              {deleteCount > 1 && <b>{deleteCount}</b>}
             </span>
           )}
         </div>

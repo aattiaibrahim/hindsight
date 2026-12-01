@@ -2,8 +2,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ClipFile } from "./api";
 import { GameIcon } from "./GameIcon";
 import { SlidingPill } from "./SlidingPill";
+import { Check } from "lucide-react";
 
 const TOP = 8;
+/** Recently clipped games at the top of the "More games" menu (when not searching). */
+const MENU_RECENT = 5;
 
 /** Same game, any spelling: "VALORANT" and "Valorant". */
 export const gameKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -70,7 +73,19 @@ export function GamePicker({
       window.removeEventListener("keydown", onKey);
     };
   }, [open]);
-  const list = games.filter((g) => !q || g.name.toLowerCase().includes(q.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
+  const searching = q.trim() !== "";
+  const list = games.filter((g) => !searching || g.name.toLowerCase().includes(q.trim().toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
+  const row = (g: Game, from: string) => {
+    const on = gameKey(folder) === g.key;
+    return (
+      <button key={from + g.key} aria-pressed={on} className={`more-item ${on ? "on" : ""}`} onClick={() => pick(g.name)}>
+        <GameIcon name={g.name} size={22} />
+        <span>{g.name}</span>
+        <small className="muted">{g.count}</small>
+        {on && <Check size={15} strokeWidth={2.5} className="more-check" aria-hidden="true" />}
+      </button>
+    );
+  };
   const pick = (name: string) => {
     setFolder(name);
     setOpen(false);
@@ -96,17 +111,29 @@ export function GamePicker({
           </button>
           {open && (
             <div ref={menu} className="more-menu" style={{left:menuLeft}} role="dialog" aria-label="Choose a game">
-              <div className="more-heading"><strong>Choose a game</strong><small>{games.length} games</small></div>
-              <input ref={input} className="text-input" aria-label="Search games" placeholder="Search games…" value={q} onChange={(e) => setQ(e.target.value)} />
+              {/* Search first (Enter picks the top match), then your recently clipped games,
+                  then every game A–Z with its clip count; the chosen one is ticked. */}
+              <input
+                ref={input}
+                className="text-input"
+                aria-label="Search games"
+                placeholder={`Search ${games.length} games…`}
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && searching && list.length) pick(list[0].name);
+                }}
+              />
               <div className="more-list">
-                {list.map((g) => (
-                  <button key={g.key} aria-pressed={gameKey(folder) === g.key} className={`more-item ${gameKey(folder) === g.key ? "on" : ""}`} onClick={() => pick(g.name)}>
-                    <GameIcon name={g.name} size={24} />
-                    <span>{g.name}</span>
-                    <small className="muted">{g.count} {g.count === 1 ? "clip" : "clips"}</small>
-                  </button>
-                ))}
-                {!list.length && <p className="muted" style={{ margin: 8 }}>No game matches “{q}”.</p>}
+                {!searching && (
+                  <>
+                    <div className="more-section">Recently clipped</div>
+                    {recent.slice(0, MENU_RECENT).map((g) => row(g, "r-"))}
+                    <div className="more-section">All games</div>
+                  </>
+                )}
+                {list.map((g) => row(g, "a-"))}
+                {!list.length && <p className="muted" style={{ margin: 8 }}>No game matches “{q.trim()}”.</p>}
               </div>
             </div>
           )}
