@@ -2219,12 +2219,6 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 
 /* The seek bar in the picture (not only fullscreen): thin, growing on hover, with the
    frame and time under the mouse, and the trim, splits and cut parts along it. */
-.video-wrap:not(.fs) .vid-bar { flex-direction: column; align-items: stretch; gap: 2px; padding-top: 34px; }
-.video-wrap:not(.fs) .fs-seek { height: 26px; margin: -6px 0 -4px; }
-.video-wrap:not(.fs) .fs-track { height: 4px; }
-.video-wrap:not(.fs) .fs-seek:hover .fs-track { height: 7px; }
-.video-wrap:not(.fs) .fs-knob { width: 14px; height: 14px; margin: -7px 0 0 -7px; }
-.video-wrap:not(.fs) .fs-tip { bottom: 28px; }
 .fs-out { position: absolute; top: 0; bottom: 0; background: rgba(0, 0, 0, 0.55); }
 .fs-part { position: absolute; top: 0; bottom: 0; }
 .fs-part.cut { background: repeating-linear-gradient(135deg, rgba(0, 0, 0, 0.7) 0 3px, rgba(0, 0, 0, 0.25) 3px 6px); }
@@ -2236,6 +2230,16 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 
 /* A darker backdrop behind the player controls, so they read over a busy, bright game HUD.
    It fades in from above so the picture isn't cut by a hard edge. */
-.vid-bar { background: linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, 0.5) 38%, rgba(0, 0, 0, 0.82) 100%); }
-.video-wrap.fs .vid-bar { background: linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, 0.5) 38%, rgba(0, 0, 0, 0.85) 100%); }
+.vid-bar { padding-top: 34px; background: linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, 0.72) 35%, rgba(0, 0, 0, 0.94) 100%); }
+.video-wrap.fs .vid-bar { background: linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, 0.72) 35%, rgba(0, 0, 0, 0.94) 100%); }
 .vid-time, .vid-bar .speed-pick .speed { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); }
+
+/* The trim timeline's frame preview: the picture and time under the mouse, above it. */
+.tl-preview {
+  position: absolute; bottom: calc(100% + 16px); z-index: 8; transform: translateX(-50%); display: flex; flex-direction: column;
+  align-items: center; gap: 4px; padding: 4px; border-radius: 8px; background: rgba(0, 0, 0, 0.9); color: #fff; font-size: 12px;
+  pointer-events: none; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+.tl-preview video.fs-frame { width: 160px; height: auto; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: 5px; display: block; }
+.tl-preview span { padding: 0 4px 1px; }
+.tl-hover { position: absolute; top: 0; bottom: 0; width: 1px; margin-left: -0.5px; background: rgba(255, 255, 255, 0.55); pointer-events: none; z-index: 3; }

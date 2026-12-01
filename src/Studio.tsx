@@ -868,6 +868,8 @@ export function Studio({
   useEffect(() => () => window.clearTimeout(press.current?.timer), []);
   // Fullscreen timeline: where the mouse is over it (0–1), for the time bubble.
   const [seekHover, setSeekHover] = useState<number | null>(null);
+  // The trim timeline: the moment under the mouse (seconds), for its frame preview.
+  const [tlHover, setTlHover] = useState<number | null>(null);
 
   // Minimized, hidden to the tray, or covered: pause right where it is.
   useEffect(() => {
@@ -1438,9 +1440,10 @@ export function Studio({
                   onPointerEnter={() => (onBar.current = true)}
                   onPointerLeave={() => (onBar.current = false)}
                 >
-                  {/* The playback controls live in the picture, under a seek bar like YouTube's: it
-                      grows on hover, shows the frame and time under the mouse, and your trim, splits
-                      and cut parts along it. In fullscreen it's taller. */}
+                  {/* The playback controls live in the picture. The seeking (and its frame preview)
+                      is the trim timeline's job; only fullscreen, which has no timeline, gets a seek
+                      bar here, with the frame and time under the mouse and your edits along it. */}
+                  {fullscreen && (
                       <div
                         className="fs-seek"
                         role="slider"
@@ -1484,6 +1487,7 @@ export function Studio({
                           </div>
                         )}
                       </div>
+                  )}
                       <div className="fs-row">
                         <button className="vid-btn" aria-label={playing ? "Pause" : "Play"} title="Play / pause (Space)" onClick={tapToggle}>
                           {playing ? Icon.pause : Icon.play}
@@ -1704,19 +1708,34 @@ export function Studio({
             ref={bar}
             onPointerDown={drag("seek")}
             onPointerMove={(e) => {
-              if (!razor || !duration) return;
+              if (!duration) return;
               const r = e.currentTarget.getBoundingClientRect();
-              setRazorAt(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * duration);
+              const at = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * duration;
+              setTlHover(at);
+              if (razor) setRazorAt(at);
             }}
-            onPointerLeave={() => setRazorAt(null)}
+            onPointerLeave={() => {
+              setRazorAt(null);
+              setTlHover(null);
+            }}
             title={razor ? "Split tool: click to split here (V or Esc to stop)" : undefined}
           >
             {razor && razorAt != null && (
-              <div className="tl-razor" style={{ left: pct(razorAt) }}>
-                <span className="mono">{fmtTime(razorAt, true)}</span>
-              </div>
+              // Its exact time shows in the frame preview above.
+              <div className="tl-razor" style={{ left: pct(razorAt) }} />
             )}
             {razor && <div className="tl-razor-tag">Split tool: click to split · V to stop</div>}
+            {/* The frame under the mouse, like YouTube's seek bar (not for spoilers, or clips
+                still waiting for their picture). With the split tool, to the tenth of a second. */}
+            {tlHover != null && duration > 0 && (
+              <div className="tl-preview mono" style={{ left: `clamp(68px, ${pct(tlHover)}, calc(100% - 68px))` }}>
+                {!spoiler.hidden && !waitingPicture && !playError && (
+                  <SeekPreview src={playSrc} crossOrigin={mediaCors(mediaSrc(path))} at={tlHover} />
+                )}
+                <span>{fmtTime(tlHover, razor)}</span>
+              </div>
+            )}
+            {tlHover != null && !razor && duration > 0 && <div className="tl-hover" style={{ left: pct(tlHover) }} />}
             <div className="tl-range" style={{ left: pct(a), width: `calc(${pct(b)} - ${pct(a)})` }}>
               <div className="tl-handle in" onPointerDown={drag("in")} title="Drag to set where the clip starts (I)">
                 <span className="tl-grip" />
