@@ -217,11 +217,27 @@ fn friendly(host: Host, status: reqwest::StatusCode, body: &str) -> String {
         404 => "the address wasn't found (deleted webhook?)",
         413 => "the file is too big for it",
         429 => "it's rate-limiting uploads, try again in a minute",
-        500..=599 => "it's having trouble right now",
+        500..=599 => "it's having trouble right now. Try again in a few minutes, or pick another host",
         _ => "it said no",
     };
-    let detail: String = body.chars().take(140).collect();
-    format!("{} upload failed: {what} ({status}{}{detail})", host.label(), if detail.is_empty() { "" } else { ": " })
+    let detail = detail_of(body);
+    format!("{} upload failed: {what} (error {}{}{detail})", host.label(), status.as_u16(), if detail.is_empty() { "" } else { ": " })
+}
+
+/// What the host said, when it's a short message worth showing. An error *page* (HTML,
+/// like Litterbox's 500 page) says nothing the status doesn't, and reads as gibberish.
+fn detail_of(body: &str) -> String {
+    let b = body.trim();
+    let lower = b.to_ascii_lowercase();
+    if b.starts_with('<') || lower.contains("<html") || lower.contains("<!doctype") {
+        return String::new();
+    }
+    let line = b.lines().next().unwrap_or("").trim();
+    let mut s: String = line.chars().take(140).collect();
+    if line.chars().count() > 140 {
+        s.push('…');
+    }
+    s
 }
 
 /// Upload `file` and return the link to share.
@@ -467,6 +483,19 @@ pub fn litterbox_expiry(t: &str, now_ms: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn server_error_pages_become_a_short_message() {
+        let page = "<!doctype html><html lang=\"en\"><meta charset=\"UTF-8\"><title>500 | Internal Server Error</title></html>";
+        let m = friendly(Host::Litterbox, reqwest::StatusCode::INTERNAL_SERVER_ERROR, page);
+        assert_eq!(m, "Litterbox upload failed: it's having trouble right now. Try again in a few minutes, or pick another host (error 500)");
+        // A short plain message from the host still shows.
+        let m = friendly(Host::Catbox, reqwest::StatusCode::PAYLOAD_TOO_LARGE, "File too large.
+Max 200MB");
+        assert_eq!(m, "Catbox upload failed: the file is too big for it (error 413: File too large.)");
+        assert_eq!(detail_of("   "), "");
+        assert!(detail_of(&"x".repeat(300)).ends_with('…'));
+    }
 
     #[test]
     fn spoilers_upload_under_a_spoiler_name() {
