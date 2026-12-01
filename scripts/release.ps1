@@ -4,9 +4,15 @@
 #   1. Bump the version in src-tauri/tauri.conf.json (and Cargo.toml / package.json).
 #   2. powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Notes "What changed"
 #
+# With -Test it's a test release: published as a GitHub pre-release (which the
+# public update feed, releases/latest, ignores) and put on the test feed, so only
+# installs with Settings > Test updates on get it. Once it's been tried, make it
+# the public update with scripts\promote.ps1 (no rebuild).
+#
 # Needs: the private signing key at $env:USERPROFILE\.tauri\rewind-updater.key
 # (never commit it; keep a backup, or existing installs can't be updated), and gh logged in.
 param(
+    [switch]$Test,
     [string]$Notes = "Bug fixes and improvements.",
     [string]$KeyPath = "$env:USERPROFILE\.tauri\rewind-updater.key"
 )
@@ -97,12 +103,29 @@ Windows SmartScreen may warn because the app isn't code-signed yet: click **More
 $plugin = "streamdeck\dist\Hindsight.streamDeckPlugin"
 if (-not (Test-Path $plugin)) { throw "Stream Deck plugin wasn't built at $plugin" }
 
-Write-Host "Publishing $tag..."
-gh release create $tag $exe $latest $plugin --repo $repo --title "Hindsight $version" --notes-file $notesFile --latest
+$channel = if ($Test) { "--prerelease" } else { "--latest" }
+Write-Host "Publishing $tag$(if ($Test) { ' as a test release' })..."
+gh release create $tag $exe $latest $plugin --repo $repo --title "Hindsight $version" --notes-file $notesFile $channel
 $published = $LASTEXITCODE -eq 0
 Remove-Item $notesFile
 # GitHub sometimes answers 500: don't claim success, and say how to retry without rebuilding.
 if (-not $published) {
-    throw "Publishing failed (GitHub error). The build is fine; retry with: gh release create $tag $exe $latest $plugin --repo $repo --title `"Hindsight $version`" --latest"
+    throw "Publishing failed (GitHub error). The build is fine; retry with: gh release create $tag $exe $latest $plugin --repo $repo --title `"Hindsight $version`" $channel"
 }
-Write-Host "Done: https://github.com/$repo/releases/tag/$tag"
+if ($Test) {
+    # The test feed: one fixed pre-release whose latest.json always points at the
+    # newest test build (the app's updater reads it when Test updates is on).
+    $ErrorActionPreference = "Continue"
+    gh release view test-channel --repo $repo *> $null
+    $feedExists = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = "Stop"
+    if (-not $feedExists) {
+        gh release create test-channel --repo $repo --prerelease --target main --title "Test channel" --notes "The update feed for installs with Test updates on. Not a version to download: each test build is its own release."
+        if ($LASTEXITCODE -ne 0) { throw "Couldn't create the test feed release." }
+    }
+    gh release upload test-channel $latest --repo $repo --clobber
+    if ($LASTEXITCODE -ne 0) { throw "$tag is published, but the test feed couldn't be updated. Retry: gh release upload test-channel $latest --repo $repo --clobber" }
+    Write-Host "Done (test): https://github.com/$repo/releases/tag/$tag. Make it public with scripts\promote.ps1 -Version $version"
+} else {
+    Write-Host "Done: https://github.com/$repo/releases/tag/$tag"
+}

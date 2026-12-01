@@ -79,6 +79,8 @@ export type Settings = {
   bufferEnabled: boolean;
   launchOnStartup: boolean;
   autoUpdate: boolean;
+  /** Get new versions from the test feed first (for testing before they go public) */
+  testUpdates?: boolean;
   saveSound: boolean;
   /** New clips' file names: "{game} {date} {time}" by default (see naming.rs for the tokens) */
   fileNameTemplate: string;

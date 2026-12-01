@@ -40,6 +40,9 @@ pub struct Settings {
     pub launch_on_startup: bool,
     /// Download updates in the background and install them when safe
     pub auto_update: bool,
+    /// Test updates: get new versions from the test feed first, before everyone else
+    /// (for whoever tests Hindsight before a release goes public). Off by default.
+    pub test_updates: bool,
     pub start_minimized: bool,
     pub keep_original_after_remux: bool,
     /// Trims / exports replace the file you edited (original goes to the Recycle Bin)
@@ -216,6 +219,7 @@ impl Default for Settings {
             buffer_enabled: true,
             launch_on_startup: false,
             auto_update: true,
+            test_updates: false,
             start_minimized: true,
             keep_original_after_remux: true,
             replace_original_on_edit: true,

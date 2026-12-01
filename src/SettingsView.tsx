@@ -638,6 +638,16 @@ export function SettingsView({
             </span>
             <Toggle label="Update automatically" checked={s.autoUpdate} onChange={(v) => set({ autoUpdate: v })} />
           </label>
+          <label className="setting">
+            <span>
+              Test updates
+              <small>
+                Get each new version first, before everyone else, to try it out. Everyone else gets it only once it's
+                approved. Leave off unless you test Hindsight.
+              </small>
+            </span>
+            <Toggle label="Test updates" checked={!!s.testUpdates} onChange={(v) => set({ testUpdates: v })} />
+          </label>
         </section>
 
         <section className="group" hidden={!shown("recording")}>

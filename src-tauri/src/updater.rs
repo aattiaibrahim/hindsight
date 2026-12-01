@@ -8,6 +8,9 @@
 //!     immediately unless a recording or game is running.
 //!   * Otherwise it downloads in the background and installs when you click
 //!     "Restart to update" or the next time Hindsight quits.
+//! - Test updates (Settings): the test feed is checked first. Every release is
+//!   published there first (a GitHub pre-release, which "latest" ignores), and
+//!   only becomes the public update once it's promoted (scripts/promote.ps1).
 
 use serde::Serialize;
 use std::sync::Mutex;
@@ -24,6 +27,26 @@ pub struct UpdateState {
     pub version: Option<String>,
     pub notes: Option<String>,
     pub error: Option<String>,
+}
+
+/// The test feed: the manifest of the newest test release (scripts/release.ps1 -Test).
+const TEST_FEED: &str = "https://github.com/aattiaibrahim/hindsight/releases/download/test-channel/latest.json";
+
+/// The newest update from the test feed, if Test updates is on and it has one newer
+/// than this version. A problem with the test feed never blocks the normal one.
+async fn check_test_feed(app: &AppHandle) -> Option<Update> {
+    if !crate::settings_of(app).test_updates {
+        return None;
+    }
+    let url: tauri::Url = TEST_FEED.parse().ok()?;
+    let found = async { app.updater_builder().endpoints(vec![url])?.build()?.check().await }.await;
+    match found {
+        Ok(u) => u,
+        Err(e) => {
+            crate::log!("[rewind] test feed check failed, using the normal one: {e}");
+            None
+        }
+    }
 }
 
 #[derive(Default)]
@@ -63,8 +86,11 @@ pub async fn check(app: &AppHandle, download: bool) -> Result<Option<String>, St
         s.error = None;
     });
     let result: Result<Option<String>, String> = async {
-        let updater = app.updater().map_err(|e| e.to_string())?;
-        let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
+        let update = match check_test_feed(app).await {
+            Some(u) => Some(u),
+            None => app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?,
+        };
+        let Some(update) = update else {
             set(app, |s| s.stage = "up-to-date".into());
             return Ok(None);
         };
