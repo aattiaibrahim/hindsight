@@ -1749,8 +1749,10 @@ export function Studio({
           </div>
           </div>
 
-          {audioEditingOpen && hasPreviewAudio && tracks && (
-            <div className={group("audio")}>
+          {/* The extra tracks' players stay in the page whether or not the audio tracks are
+              open: folding the tracks only hides the controls, never the sound. */}
+          {hasPreviewAudio && tracks && (
+            <div className={group("audio")} hidden={!audioEditingOpen && !(narrow && sideTab === "audio")}>
               <div className="label">Preview audio</div>
               <div className="stack">
                 {/* A track that's the others already mixed isn't listed: it's never heard or saved. */}
