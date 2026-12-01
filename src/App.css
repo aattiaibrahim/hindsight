@@ -2233,3 +2233,9 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .fs-tip { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .video-wrap .fs-tip video.fs-frame { width: 160px; height: auto; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: 4px; display: block; }
 .video-wrap.fs .fs-tip video.fs-frame { width: 220px; }
+
+/* A darker backdrop behind the player controls, so they read over a busy, bright game HUD.
+   It fades in from above so the picture isn't cut by a hard edge. */
+.vid-bar { background: linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, 0.5) 38%, rgba(0, 0, 0, 0.82) 100%); }
+.video-wrap.fs .vid-bar { background: linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, 0.5) 38%, rgba(0, 0, 0, 0.85) 100%); }
+.vid-time, .vid-bar .speed-pick .speed { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); }
