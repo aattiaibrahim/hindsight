@@ -8,6 +8,7 @@ import {
   ArrowLeftFromLine,
   ArrowRightFromLine,
   ChevronLeft,
+  ChevronRight,
   Maximize,
   Minimize,
   PanelRight,
@@ -323,7 +324,7 @@ export function Studio({
   const poster = useThumb(path ?? "", openClip?.modified ?? 0);
   // Theater hides the editing panel, so it lasts for this visit only (it used to
   // be remembered, and one stray "T" left every clip opening without its tools).
-  const [theater, setTheater] = useState(false);
+  const [theater, setTheater] = useState(true);
   // In a narrow window the side panel moves under the video, as tabs, so the
   // video keeps the full width.
   const studioRef = useRef<HTMLDivElement>(null);
@@ -405,6 +406,8 @@ export function Studio({
   };
   // Audio edits for the saved file (per track: volume in dB, muted stretches), heard in the preview too.
   const [audioEdits, setAudioEdits] = useState<TrackEdit[]>([]);
+  const [audioEditingOpen, setAudioEditingOpen] = useState(!!settings?.showAudioControls);
+  useEffect(() => setAudioEditingOpen(!!settings?.showAudioControls), [path]);
   const [waves, setWaves] = useState<Waveform[] | null>(null);
   const audioEdited = hasAudioEdits(audioEdits);
   const editsForSave = audioEdited ? audioEdits : undefined;
@@ -1153,9 +1156,11 @@ export function Studio({
   const trackTitles = Array.from({ length: info?.audioTracks ?? 0 }, (_, i) =>
     i === 0 ? (tracks?.firstTitle ?? "Game audio") : (tracks?.extra[i - 1]?.title ?? (i === 1 ? "Microphone" : `Track ${i + 1}`)),
   );
+  // The tracks listed on the audio bar (a track that is the others already mixed is never shown).
+  const shownTracks = trackTitles.filter((_, i) => i !== tracks?.mix);
 
   return (
-    <div className="studio" ref={studioRef}>
+    <div className="studio studio-focus" ref={studioRef}>
       <div className="studio-top">
         <button className="btn back" onClick={onBack} title={`Back to ${backLabel} (Esc)`}>
           <ChevronLeft size={16} strokeWidth={2} aria-hidden="true" />
@@ -1188,9 +1193,9 @@ export function Studio({
           </button>
         )}
         {/* One button both ways, with its key, so nobody has to know about T. */}
-        <button className="btn" onClick={toggleTheater} aria-pressed={theater} title={theater ? "Show the editing tools again (T)" : "Hide the editing tools for a bigger video (T)"}>
+        <button className="btn" onClick={toggleTheater} aria-expanded={!theater} title={theater ? "Show the editing tools again (T)" : "Hide the editing tools for a bigger video (T)"}>
           {theater ? Icon.theaterOff : Icon.theater}
-          {theater ? "Show editing tools" : "Hide editing tools"}
+          {theater ? "More tools" : "Focus view"}
           <span className="kbd">T</span>
         </button>
         <button
@@ -1682,8 +1687,23 @@ export function Studio({
             </div>
           )}
           <Ruler duration={duration} onPointerDown={drag("seek")} />
-          {trackTitles.length > 0 && (
-            <AudioLanes
+          {trackTitles.length > 0 && <>
+            {/* The audio tracks fold away under the timeline: a slim bar opens them
+                (Settings → Sound decides whether they start open). */}
+            <button
+              className={`audio-bar ${audioEditingOpen ? "open" : ""}`}
+              aria-expanded={audioEditingOpen}
+              aria-controls="studio-audio-editing"
+              onClick={() => setAudioEditingOpen((open) => !open)}
+              title={audioEditingOpen ? "Fold the audio tracks away" : "Show each audio track, to mute parts or change its volume"}
+            >
+              <ChevronRight size={15} strokeWidth={2} className="audio-bar-chev" aria-hidden="true" />
+              Audio tracks ({shownTracks.length})
+              {audioEdited && <span className="audio-bar-edited" title="A track has changes">edited</span>}
+              <span className="audio-bar-names">{shownTracks.map((t) => t.replace(/ audio$/i, "")).join(" · ")}</span>
+            </button>
+            <div id="studio-audio-editing" hidden={!audioEditingOpen}>
+            {audioEditingOpen && <AudioLanes
               titles={trackTitles}
               waves={waves}
               edits={audioEdits}
@@ -1693,8 +1713,9 @@ export function Studio({
               range={range}
               onSeek={seek}
               hidden={tracks?.mix ?? null}
-            />
-          )}
+            />}
+            </div>
+          </>}
           <div className="tl-foot">
             <span className="mono">
               Start {fmtTime(a)} · End {fmtTime(b)} · Length {fmtTime(Math.max(0, b - a))}
@@ -1728,7 +1749,7 @@ export function Studio({
           </div>
           </div>
 
-          {hasPreviewAudio && tracks && (
+          {audioEditingOpen && hasPreviewAudio && tracks && (
             <div className={group("audio")}>
               <div className="label">Preview audio</div>
               <div className="stack">

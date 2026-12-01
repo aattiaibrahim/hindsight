@@ -116,6 +116,7 @@ export function installDevMock() {
       if (demo === "studio") send("open-in-studio", clips[0].path);
       if (demo.startsWith("settings-")) send("show-view", "settings");
       if (demo === "performance") send("show-view", "performance");
+      if (demo === "montage") send("show-view", "montage");
     }, 900);
   }  const emit = (event: string) =>
     (listeners.get(event) ?? []).forEach((id) => callbacks.get(id)?.({ event, id: 0, payload: null }));
@@ -124,6 +125,9 @@ export function installDevMock() {
     (listeners.get("engine-status") ?? []).forEach((id) => callbacks.get(id)?.({ event: "engine-status", id: 0, payload: { ...status } }));
   }, 1000);
 
+  let mockVisionReady = !new URLSearchParams(location.search).has("aiSetup");
+  let mockAiEpoch = 0;
+  const mockAiProgress = (payload:unknown) => (listeners.get("montage-ai-progress")??[]).forEach(id=>callbacks.get(id)?.({event:"montage-ai-progress",id:0,payload}));
   const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
     get_settings: () => ({ ...settings }),
     set_settings: (a) => {
@@ -269,6 +273,18 @@ export function installDevMock() {
     cancel_folder_scan: () => null,
     render_montage: async () => (await new Promise((r) => setTimeout(r, 1200)), "C:\\Users\\you\\Videos\\Hindsight\\Montages\\Montage 2026-11-06 12-00-00.mp4"),
     cancel_montage: () => null,
+    montage_ai_ready: () => true,
+    montage_vision_ready: () => mockVisionReady,
+    cancel_montage_prompt: () => {mockAiEpoch++;return null;},
+    setup_montage_vision: async () => {
+      const epoch=++mockAiEpoch;
+      for(let n=0;n<=10;n++){if(epoch!==mockAiEpoch)throw new Error("Setup stopped");mockAiProgress({stage:"Downloading model",completed:n*330000000,total:3300000000,unit:"bytes"});await new Promise(r=>setTimeout(r,500));}
+      mockVisionReady=true;
+    },
+    montage_highlights: async (a) => {
+      const epoch=++mockAiEpoch;await new Promise(r=>setTimeout(r,1200));if(epoch!==mockAiEpoch)throw new Error("Analysis stopped");
+      return (a.pieces as {start:number;end:number}[]).map((p,index)=>({index,moment:p.start+(p.end-p.start)*.6,kind:"elimination",evidence:"Demo: center kill indicator"}));
+    },
     game_icon: () => null,
     gpu_encoders: () => ({ gpu: "NVIDIA GeForce RTX 3070", encoder: "NVIDIA NVENC", native: true, supported: ["hevc", "h264"], auto: "hevc" }),
     // Uploads (preview only): pretend to prepare and upload, with progress events, then give a fake link.
@@ -521,7 +537,7 @@ export function installDevMock() {
     // Every sample clip plays the same generated test video (public/preview-sample.mkv:
     // AV1 1080p60 with a keyframe every second, like Hindsight's own clips).
     convertFileSrc: (p: string) =>
-      p.endsWith("mic.m4a") ? "/preview-mic.m4a" : p.startsWith("C:\\Users\\you\\") || p.startsWith("\\\\nas\\") ? "/preview-sample.mkv" : p,
+      p.endsWith("mic.m4a") ? "/preview-mic.m4a" : p.startsWith("C:\\Users\\you\\") || p.startsWith("\\\\nas\\") ? (new URLSearchParams(location.search).has("mp4") ? "/preview-sample.mp4" : "/preview-sample.mkv") : p,
     invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
       // ?slow=300: thumbnails and details take that long, like a hard drive or the NAS.
       const slow = Number(new URLSearchParams(location.search).get("slow") || 0);

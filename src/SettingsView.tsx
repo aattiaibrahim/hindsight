@@ -813,6 +813,13 @@ export function SettingsView({
 
         <section className="group" hidden={!shown("audio")}>
           <h2>Audio</h2>
+          <div className="setting">
+            <span>
+              Show audio tracks when a clip opens
+              <small>Off: in Studio and Montage they stay folded under the timeline until you open the Audio tracks bar.</small>
+            </span>
+            <Toggle checked={!!s.showAudioControls} onChange={(showAudioControls) => set({ showAudioControls })} label="Show audio tracks when a clip opens" />
+          </div>
           <label className="setting">
             <span>
               Desktop audio

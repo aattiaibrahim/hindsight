@@ -63,6 +63,7 @@ impl Gate {
         Ok(())
     }
     pub fn token(&mut self) -> u64 { self.serial = self.serial.wrapping_add(1); self.serial }
+    pub fn active_processes(&self) -> Result<u32,String> { self.active.as_ref().map_or(Ok(0), |job| job.active()) }
     pub fn busy(&self) -> bool { self.active.is_some() }
     pub fn finish_if_current(&mut self, serial: u64) -> Result<(), String> {
         if self.serial == serial { self.finish()?; }

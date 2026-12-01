@@ -2136,3 +2136,46 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
   .settings-nav { position: static; flex-direction: row; flex-wrap: wrap; }
   .settings-nav-item { height: 32px; }
 }
+
+/* Focus: preview first, compact tools, original editing features in More tools. */
+.studio-focus .studio-top { gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--border); }
+.studio-focus .stage { gap: 10px; padding: 18px 22px; }
+.studio-focus .transport { gap: 8px; flex-wrap: wrap; }
+.studio-focus .transport-pill { box-shadow: none; border: 1px solid var(--border); border-radius: 9px; }
+.studio-focus .timeline { height: 58px; flex-shrink: 0; margin-inline: 10px; overflow: visible; }
+.studio-focus .tl-foot { gap: 8px; }
+.studio-focus .tl-foot > span:last-child { display: none; }
+.studio-focus #studio-audio-editing { max-height: 220px; overflow-y: auto; flex-shrink: 0; }
+.studio-focus .video-wrap:not(.fs) { border-radius: 12px; }
+.studio-focus .studio-body.theater.narrow .video-box { flex: 1 0 220px; }
+.studio-focus .studio-top .kbd { display: none; }
+.ai-progress { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 9px; }
+.ai-progress progress { width: 100%; height: 7px; accent-color: var(--accent); }
+.ai-progress .row { justify-content: space-between; }
+.highlight-review { width: min(960px, 94vw); max-height: 90vh; overflow-y: auto; }
+.highlight-review video { width: 100%; max-height: 50vh; background: #000; border-radius: 10px; }
+.highlight-review .proposal-row { padding: 10px 0; border-bottom: 1px solid var(--border); display: flex; gap: 12px; justify-content: space-between; }
+
+/* Clean searchable game picker, with room for full game names and clip counts. */
+.more-menu { width: min(360px, calc(100vw - 32px)); padding: 14px; gap: 12px; border-radius: 14px; }
+.more-heading { display:flex;align-items:center;justify-content:space-between;gap:12px; }
+.more-heading small { color:var(--text-2); }
+.more-menu .text-input { width:100%;min-width:0;border-radius:8px; }
+.more-menu .text-input:focus { box-shadow:none;outline:1px solid var(--accent);outline-offset:1px; }
+.more-list { gap:3px;max-height:min(380px,50vh);scrollbar-gutter:stable; }
+.more-item { padding:10px 8px;gap:12px;min-height:44px;color:var(--text); }
+.more-item > span:not(.game-icon) { white-space:normal;overflow-wrap:anywhere; }
+.more-item > small { flex-shrink:0;font-variant-numeric:tabular-nums; }
+.more-item .game-icon { flex-shrink:0;border-radius:5px; }
+
+/* Studio: the audio tracks folded under the timeline behind one slim bar. */
+.audio-bar {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; margin-top: 6px; padding: 0 10px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--text-2); font-size: 12.5px; font-weight: 500; text-align: left;
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.audio-bar:hover { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
+.audio-bar-chev { flex: none; transition: transform var(--fast) var(--ease); }
+.audio-bar.open .audio-bar-chev { transform: rotate(90deg); }
+.audio-bar-edited { font-size: 11px; padding: 1px 7px; border-radius: 999px; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.audio-bar-names { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 400; }

@@ -62,6 +62,8 @@ pub struct Settings {
     pub accent: String,
     /// Turn off fades and motion in the interface
     pub reduce_motion: bool,
+    /// Open editor audio controls by default. Otherwise reveal with Audio.
+    pub show_audio_controls: bool,
     /// Animations: "system" (follow Windows' Animation effects), "on" (always, even
     /// when Windows has them off) or "off". Empty: from `reduce_motion` (older settings).
     pub animations: String,
@@ -227,6 +229,7 @@ impl Default for Settings {
             theme: "tinted".into(),
             accent: "winblue".into(),
             reduce_motion: false,
+            show_audio_controls: false,
             animations: String::new(),
             sidebar: "names".into(),
             save_sound: true,

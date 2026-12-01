@@ -152,6 +152,7 @@ export type Settings = {
   theme: Theme;
   accent: Accent;
   reduceMotion: boolean;
+  showAudioControls?: boolean;
   /** "system" (follow Windows), "on" (always, even if Windows has them off), "off". Empty: from reduceMotion. */
   animations?: "" | "system" | "on" | "off";
   /** "names" (always open, the default) or "icons" (names on hover of each icon). "Open on hover" is gone: it reads as "names". */
@@ -691,6 +692,9 @@ export const api = {
   renderMontage: (montage: MontagePlan) => invoke<string>("render_montage", { montage }),
   montagePrompt: (prompt: string, hasSong: boolean, songDb: number, clipDb: number) => invoke<string>("montage_prompt", { prompt, hasSong, songDb, clipDb }),
   cancelMontagePrompt: () => invoke<void>("cancel_montage_prompt"),
+  montageVisionReady: () => invoke<boolean>("montage_vision_ready"),
+  setupMontageVision: () => invoke<void>("setup_montage_vision"),
+  montageHighlights: (pieces: { path: string; start: number; end: number }[]) => invoke<{ index: number; moment: number; kind: "elimination" | "ace" | "win"; evidence: string }[]>("montage_highlights", { pieces }),
   montageAiReady: () => invoke<boolean>("montage_ai_ready"),
   setupMontageAi: () => invoke<void>("setup_montage_ai"),
   configureMontageAi: (runtime: string, models: string) => invoke<void>("configure_montage_ai", { runtime, models }),

@@ -31,6 +31,8 @@ mod montage;
 mod montage_ai_job;
 #[cfg(windows)]
 mod montage_ai;
+#[cfg(windows)]
+mod montage_highlights;
 mod game_detect;
 #[macro_use]
 mod diag;
@@ -2938,6 +2940,12 @@ pub fn run() {
             montage_ai::setup_montage_ai,
             #[cfg(windows)]
             montage_ai::configure_montage_ai,
+            #[cfg(windows)]
+            montage_highlights::montage_highlights,
+            #[cfg(windows)]
+            montage_highlights::montage_vision_ready,
+            #[cfg(windows)]
+            montage_ai::setup_montage_vision,
             find_game_in_folder,
 move_anyway,
 move_status,

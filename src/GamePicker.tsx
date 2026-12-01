@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ClipFile } from "./api";
 import { GameIcon } from "./GameIcon";
 import { SlidingPill } from "./SlidingPill";
@@ -47,11 +47,22 @@ export function GamePicker({
   const [q, setQ] = useState("");
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [menuLeft,setMenuLeft] = useState(0);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const position = () => { const rect=box.current?.getBoundingClientRect(); if(rect) setMenuLeft(Math.min(0,window.innerWidth-16-rect.left-Math.min(360,window.innerWidth-32))); };
+    position(); window.addEventListener("resize",position);
+    return () => window.removeEventListener("resize",position);
+  },[open]);
   useEffect(() => {
     if (!open) return;
     input.current?.focus();
     const onDown = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if(e.key === "Escape") { setOpen(false); box.current?.querySelector<HTMLButtonElement>(".more-chip")?.focus(); }
+      if(e.key === "ArrowDown" && document.activeElement === input.current) {e.preventDefault();menu.current?.querySelector<HTMLButtonElement>(".more-item")?.focus();}
+    };
     window.addEventListener("pointerdown", onDown);
     window.addEventListener("keydown", onKey);
     return () => {
@@ -84,14 +95,15 @@ export function GamePicker({
             More games ({games.length - chips.length}) ▾
           </button>
           {open && (
-            <div className="more-menu" role="dialog" aria-label="All games">
-              <input ref={input} className="text-input" placeholder={`Search ${games.length} games…`} value={q} onChange={(e) => setQ(e.target.value)} />
+            <div ref={menu} className="more-menu" style={{left:menuLeft}} role="dialog" aria-label="Choose a game">
+              <div className="more-heading"><strong>Choose a game</strong><small>{games.length} games</small></div>
+              <input ref={input} className="text-input" aria-label="Search games" placeholder="Search games…" value={q} onChange={(e) => setQ(e.target.value)} />
               <div className="more-list">
                 {list.map((g) => (
-                  <button key={g.key} className={`more-item ${gameKey(folder) === g.key ? "on" : ""}`} onClick={() => pick(g.name)}>
-                    <GameIcon name={g.name} size={18} />
+                  <button key={g.key} aria-pressed={gameKey(folder) === g.key} className={`more-item ${gameKey(folder) === g.key ? "on" : ""}`} onClick={() => pick(g.name)}>
+                    <GameIcon name={g.name} size={24} />
                     <span>{g.name}</span>
-                    <small className="muted">{g.count}</small>
+                    <small className="muted">{g.count} {g.count === 1 ? "clip" : "clips"}</small>
                   </button>
                 ))}
                 {!list.length && <p className="muted" style={{ margin: 8 }}>No game matches “{q}”.</p>}

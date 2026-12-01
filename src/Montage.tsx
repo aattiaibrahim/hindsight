@@ -1,3 +1,7 @@
+import { AiProgress, useAiProgress } from "./AiProgress";
+import { HighlightReview } from "./HighlightReview";
+import { buildHighlightProposal } from "./highlightProposal";
+import type { ProposalTrim } from "./highlightProposal";
 import { Select } from "./Select";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -329,6 +333,21 @@ function Editor({
   const promptPending = useRef(false);
   useEffect(() => () => { if (promptPending.current) void api.cancelMontagePrompt().catch(() => {}); }, []);
   useEffect(() => { let alive = true; api.montageAiReady().then((ready) => { if (alive) setAiReady(ready); }).catch(() => { if (alive) setAiReady(false); }); return () => { alive = false; }; }, []);
+  const [visionReady, setVisionReady] = useState(false);
+  const [highlightBusy, setHighlightBusy] = useState(false);
+  const [highlightError, setHighlightError] = useState("");
+  const [proposal, setProposal] = useState<{pieces:(Piece & ProposalTrim)[]; signature:string} | null>(null);
+  const [audioOpen, setAudioOpen] = useState(false);
+  const audioTouched = useRef(false);
+  const highlightPending = useRef(false);
+  const requestEpoch = useRef(0);
+  const progress = useAiProgress(promptBusy || highlightBusy);
+  useEffect(() => {
+    let alive = true;
+    void api.montageVisionReady().then(r => { if (alive) setVisionReady(r); }).catch(() => {});
+    void api.getSettings().then(s => { if (alive && !audioTouched.current) setAudioOpen(!!s.showAudioControls); }).catch(() => {});
+    return () => { alive = false; requestEpoch.current++; if (highlightPending.current) void api.cancelMontagePrompt().catch(() => {}); };
+  }, []);
   const [songWaveState, setSongWaveState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const songRequest = useRef(0);
   const [clipDb, setClipDb] = useState(0);
@@ -351,6 +370,27 @@ function Editor({
     .filter((beat) => song && beatOffset(time, beat, song.duration) !== null)
     .sort((a, b) => Math.abs(a - (songOffset + time)) - Math.abs(b - (songOffset + time)))
     .slice(0, 12).sort((a, b) => a - b), [songBeats, song, time, songOffset]);
+
+  const proposalSignature = JSON.stringify({pieces, song:song?.path, duration:song?.duration, songOffset, songDb, clipDb, transition});
+  const signatureNow = useRef(proposalSignature); signatureNow.current = proposalSignature;
+  const findHighlights = async () => {
+    if (highlightPending.current || promptPending.current) return;
+    const epoch = ++requestEpoch.current;
+    highlightPending.current = true; setHighlightBusy(true); setHighlightError("");
+    video.current?.pause(); audio.current?.pause(); setPlaying(false);
+    const signature = proposalSignature;
+    try {
+      if (!visionReady) { await api.setupMontageVision(); setVisionReady(await api.montageVisionReady()); return; }
+      const found = await api.montageHighlights(pieces.map(p => ({path:p.clip.path,start:p.start,end:p.end})));
+      if (epoch !== requestEpoch.current) return;
+      if (signature !== signatureNow.current) throw new Error("Your montage changed during analysis. Run suggestions again to use the current edit.");
+      if (!found.length) { setHighlightError("No consistent visual highlights found in these selections. Try a different clip or range; your montage is unchanged."); return; }
+      const trims = buildHighlightProposal(pieces, found, songBeats, song?.duration ?? 0, songOffset);
+      setProposal({pieces:pieces.map((p,i) => ({...p,...trims[i]})),signature});
+    } catch(e) { if(epoch === requestEpoch.current) setHighlightError(errText(e)); }
+    finally { if(epoch === requestEpoch.current) { highlightPending.current=false;setHighlightBusy(false); } }
+  };
+  const stopAi = async () => { requestEpoch.current++; try { await api.cancelMontagePrompt(); } catch(e) {setHighlightError(errText(e));} finally {highlightPending.current=false;setHighlightBusy(false);setHighlightError("Analysis stopped. Nothing was changed.");} };
 
   // Where the playhead is: which piece, and how far into the clip.
   const locate = useCallback(
@@ -479,7 +519,7 @@ function Editor({
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (syncOpen || e.code !== "Space" || /INPUT|TEXTAREA|SELECT/.test(t.tagName) || t.isContentEditable) return;
+      if (syncOpen || proposal || e.code !== "Space" || /INPUT|TEXTAREA|SELECT/.test(t.tagName) || t.isContentEditable) return;
       e.preventDefault();
       togglePlay();
     };
@@ -608,7 +648,7 @@ function Editor({
   };
 
   const suggestMontage = async () => {
-    if (promptPending.current) return;
+    if (promptPending.current || highlightPending.current) return;
     promptPending.current = true; setPromptBusy(true); setPromptError(""); setPromptPlan(null);
     try {
       const raw = await api.montagePrompt(prompt, !!song, songDb, clipDb);
@@ -631,7 +671,7 @@ function Editor({
     } catch (e) { setPromptError(errText(e)); }
   };
   const downloadAi = async () => {
-    if (promptPending.current) return;
+    if (promptPending.current || highlightPending.current) return;
     promptPending.current = true; setPromptBusy(true); setPromptError("");
     try { await api.setupMontageAi(); setAiReady(await api.montageAiReady()); }
     catch (e) { setPromptError(errText(e)); }
@@ -668,6 +708,11 @@ function Editor({
 
   return (
     <div className="montage-editor">
+      {proposal && <HighlightReview pieces={proposal.pieces} song={song} songOffset={songOffset} songDb={songDb} clipDb={clipDb} onClose={() => setProposal(null)} onAccept={() => {
+        if (proposal.signature !== signatureNow.current) { setHighlightError("The montage changed. Generate a fresh proposal before applying it."); setProposal(null); return; }
+        video.current?.pause();audio.current?.pause();setPlaying(false);setTime(0);playingIdx.current=-1;
+        setPieces(proposal.pieces.map(({moment: _moment,evidence: _evidence,aligned: _aligned,...p})=>p));setTransition("cut");setProposal(null);
+      }} />}
       <div className="me-top">
         <div className="me-monitor">
           <div className="me-screen" onClick={togglePlay}>
@@ -691,11 +736,18 @@ function Editor({
           </div>
         </div>
         <div className="me-inspector">
+          <div className="label">Find highlights <span className="beta-tag">BETA</span></div>
+          <small className="muted">Analyze the selected footage on this PC, then preview the complete proposed montage before accepting it. No analysis runs while recording or gaming.</small>
+          {!visionReady && <small className="muted">Highlight detection needs a separate vision model (about 3.3 GB). It downloads only when you choose setup.</small>}
+          <div className="row"><button className="btn small primary" disabled={highlightBusy || promptBusy || !pieces.length} onClick={findHighlights}>{visionReady ? "Find highlights & suggest montage" : "Set up highlight detection"}</button>
+          {highlightBusy && <button className="btn small" onClick={() => void stopAi()}>Stop</button>}</div>
+          {(promptBusy || highlightBusy) && <AiProgress value={progress} />}
+          {highlightError && <small className="err-text" role="status">{highlightError}</small>}
           <div className="label">Describe your montage <span className="beta-tag">TRIAL</span></div>
           <small className="muted">Local AI can suggest transitions and sound levels. Review the suggestion before applying it. AI requests are unavailable while recording or a game is detected.</small>
-          {aiReady === false && <div><small className="muted">Download the free local AI (about 4 GB, plus space for unpacking). Hindsight runs it only when requested and stops it before recording.</small><div className="row"><button className="btn small" disabled={promptBusy} onClick={downloadAi}>{promptBusy ? "Setting up…" : "Download local AI"}</button><button className="btn small" disabled={promptBusy} onClick={configureAi}>Use existing files</button>{promptBusy && <button className="btn small" onClick={() => void api.cancelMontagePrompt().catch(() => {})}>Stop setup</button>}</div></div>}
+          {aiReady === false && <div><small className="muted">Download the free local AI (about 4 GB, plus space for unpacking). Hindsight runs it only when requested and stops it before recording.</small><div className="row"><button className="btn small" disabled={promptBusy || highlightBusy} onClick={downloadAi}>{promptBusy ? "Setting up…" : "Download local AI"}</button><button className="btn small" disabled={promptBusy || highlightBusy} onClick={configureAi}>Use existing files</button>{promptBusy && <button className="btn small" onClick={() => void api.cancelMontagePrompt().catch(() => {})}>Stop setup</button>}</div></div>}
           <textarea className="text-input" aria-label="Describe your montage" maxLength={1000} rows={3} value={prompt} onChange={(e) => { setPrompt(e.target.value); setPromptPlan(null); }} placeholder="For example: fade between clips and lower the music" />
-          <div className="row"><button className="btn small" disabled={!aiReady || promptBusy || !prompt.trim()} onClick={suggestMontage}>{promptBusy ? "Thinking…" : "Suggest edits"}</button>
+          <div className="row"><button className="btn small" disabled={!aiReady || promptBusy || highlightBusy || !prompt.trim()} onClick={suggestMontage}>{promptBusy ? "Thinking…" : "Suggest edits"}</button>
           {promptBusy && aiReady && <button className="btn small" onClick={() => void api.cancelMontagePrompt().catch(() => {})}>Stop AI</button>}</div>
           {promptError && <small className="err-text" role="alert">{promptError}</small>}
           {promptPlan && <div><small>{promptPlan.explanation}</small><p className="muted">Choose which suggestions to apply:</p>
@@ -726,7 +778,7 @@ function Editor({
                 <Slider value={selected.end} min={0} max={selected.length} step={0.1} onValue={(v) => update(selected.id, (q) => ({ ...q, end: Math.max(v, q.start + 0.5) }))} />
                 <span className="mono">{fmtTime(selected.end, true)}</span>
               </label>
-              <label className="me-field">
+              {audioOpen && <label className="me-field">
                 Volume
                 <Slider
                   value={selected.volumeDb ?? 0}
@@ -738,7 +790,7 @@ function Editor({
                   aria-label="This clip's volume"
                 />
                 <span className="mono">{(selected.volumeDb ?? 0) <= -60 ? "Off" : fmtDb(selected.volumeDb ?? 0)}</span>
-              </label>
+              </label>}
               <div className="row">
                 <button className="btn small" onClick={() => onOpen(selected.clip.path)}>
                   Open in editor
@@ -757,6 +809,8 @@ function Editor({
           ) : (
             <small className="muted">Click a clip on the timeline to trim it, or drag it to move it.</small>
           )}
+          <button className="btn small" aria-expanded={audioOpen} aria-controls="montage-audio" onClick={() => {audioTouched.current=true;setAudioOpen(v=>!v);}}>{audioOpen ? "Hide audio" : "Audio"}</button>
+          <div id="montage-audio" hidden={!audioOpen}>
           <div className="label">Sound</div>
           <label className="me-field">
             Clips
@@ -796,6 +850,7 @@ function Editor({
               <small className="muted">{pieces.length !== 1 ? "The trial works with a one-clip montage." : !song.duration ? "Couldn't read the song's length. Try another song." : !mediaReady ? "Preparing the media player…" : songWaveState === "loading" ? "Preparing the song waveform…" : songWaveState === "error" ? "Couldn't analyze this song. Try choosing it again." : "Pick a moment and a suggested beat to line up."}</small>
             </>
           )}
+          </div>
           <div className="label">Between clips</div>
           <div className="row">
             <Select className="select" value={transition} onChange={(e) => setTransition(e.target.value as Transition)} aria-label="Transition">

@@ -28,62 +28,18 @@ pub async fn setup_montage_ai(app: AppHandle) -> Result<(), String> {
     crate::blocking(move || setup(&app)).await
 }
 
-pub(crate) fn setup(app: &AppHandle) -> Result<(), String> {
-    let root = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("montage-ai");
-    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-    let addr = TcpListener::bind("127.0.0.1:0").and_then(|s| s.local_addr()).map_err(|e| e.to_string())?;
-    // The initial read prevents the script from starting children before it has joined the job.
-    let script = r#"$ErrorActionPreference='Stop'
-if ([Console]::ReadLine() -ne 'start') { exit 1 }
-$root=$env:HINDSIGHT_AI_SETUP_DIR
-$archive=Join-Path $root 'ollama-download.zip'
-$exe=Join-Path $root 'ollama.exe'
-$marker=Join-Path $root 'runtime.ready'
-$env:OLLAMA_MODELS=Join-Path $root 'models'
-$env:OLLAMA_HOST=$env:HINDSIGHT_AI_SETUP_HOST
-$env:OLLAMA_NO_CLOUD='1'
-try {
-  if (-not (Test-Path -LiteralPath $exe) -or -not (Test-Path -LiteralPath $marker)) {
-    & curl.exe --fail --location --silent --show-error --output $archive 'https://github.com/ollama/ollama/releases/download/v0.40.19/ollama-windows-amd64.zip'
-    if ($LASTEXITCODE -ne 0) { throw 'download failed' }
-    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '0114B9F103D783B96F14390CF7F11D0FA360040B3EE9941F370FDEE503CCA308') { throw 'runtime checksum failed' }
-    & tar.exe -xf $archive -C $root
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) { throw 'unpacking failed' }
-    [IO.File]::WriteAllText($marker, 'v0.40.19')
-    Remove-Item -LiteralPath $archive -Force
-  }
-  $server=Start-Process -FilePath $exe -ArgumentList 'serve' -WindowStyle Hidden -PassThru
-  try {
-    $ready=$false
-    for ($i=0; $i -lt 120; $i++) { try { Invoke-WebRequest -UseBasicParsing -Uri $env:OLLAMA_HOST -TimeoutSec 1 | Out-Null; $ready=$true; break } catch { Start-Sleep -Milliseconds 250 } }
-    if (-not $ready) { throw 'server did not start' }
-    & $exe pull qwen3:4b
-    if ($LASTEXITCODE -ne 0) { throw 'model download failed' }
-  } finally { if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -ErrorAction SilentlyContinue } }
-  exit 0
-} catch { exit 1 }
-"#;
-    let st = app.state::<AppState>();
-    let (mut child, token) = {
-        let mut gate = st.ai_gate.lock().map_err(|_| "AI safety lock failed".to_string())?;
-        if st.engine.is_recording() { return Err("AI setup is unavailable while recording.".into()); }
-        if crate::games::game_running() { return Err("AI setup is unavailable while a game is detected.".into()); }
-        gate.recording_stopped();
-        let mut child = Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", script])
-            .env("HINDSIGHT_AI_SETUP_DIR", &root).env("HINDSIGHT_AI_SETUP_HOST", format!("http://{addr}"))
-            .creation_flags(0x08000000).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
-        let job = AiJob::attach(&mut child)?;
-        gate.install(job)?;
-        let token = gate.token();
-        let write = child.stdin.take().ok_or("Could not start AI setup.").and_then(|mut stdin| stdin.write_all(b"start\n").map_err(|_| "Could not start AI setup."));
-        if let Err(e) = write { let _ = gate.finish(); let _ = child.wait(); return Err(e.into()); }
-        (child, token)
-    };
-    let status = child.wait().map_err(|e| e.to_string());
-    let cleanup = st.ai_gate.lock().map_err(|_| "AI safety lock failed".to_string())?.finish_if_current(token);
-    cleanup?;
-    if !status?.success() { return Err("AI setup was interrupted or failed. Check your connection and available disk space, then try again.".into()); }
-    configure_montage_ai(app.clone(), root.join("ollama.exe").to_string_lossy().into_owned(), root.join("models").to_string_lossy().into_owned())
+pub(crate) fn setup(app: &AppHandle) -> Result<(), String> { setup_model(app, "qwen3:4b") }
+#[tauri::command]
+pub async fn setup_montage_vision(app: AppHandle) -> Result<(), String> {
+    crate::blocking(move || setup_model(&app, "qwen3-vl:4b-instruct")).await
+}
+fn setup_model(app: &AppHandle, model: &str) -> Result<(), String> {
+    let root=app.path().app_local_data_dir().map_err(|e|e.to_string())?.join("montage-ai");
+    std::fs::create_dir_all(&root).map_err(|e|e.to_string())?;
+    let (exe,models)=crate::montage_highlights::model_paths(app).unwrap_or_else(|_|(root.join("ollama.exe"),root.join("models")));
+    let addr=TcpListener::bind("127.0.0.1:0").and_then(|s|s.local_addr()).map_err(|e|e.to_string())?;
+    crate::montage_highlights::worker(app,include_str!("montage_ai_setup.ps1"),serde_json::json!({"root":root,"exe":exe,"models":models,"model":model,"host":format!("http://{addr}")}))?;
+    Ok(())
 }
 
 #[tauri::command]

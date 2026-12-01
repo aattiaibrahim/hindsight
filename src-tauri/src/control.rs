@@ -124,7 +124,12 @@ fn handle(mut stream: TcpStream, app: &AppHandle) -> std::io::Result<()> {
 fn status_json(app: &AppHandle) -> String {
     let st = app.state::<crate::AppState>().engine.status();
     let s = crate::settings_of(app);
+    #[cfg(windows)]
+    let ai_processes=app.state::<crate::AppState>().ai_gate.lock().ok().and_then(|gate|gate.active_processes().ok());
+    #[cfg(not(windows))]
+    let ai_processes=Some(0u32);
     serde_json::json!({
+        "aiProcesses":ai_processes,
         "running": st.running,
         "bufferOn": st.running && st.enabled,
         "recording": st.recording,
@@ -176,6 +181,19 @@ pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
     let Some(cmd) = it.next() else { return false };
     let app = app.clone();
     match cmd.as_str() {
+        #[cfg(all(windows,debug_assertions))]
+        "--test-highlight-analysis" => {
+            let Some(input)=it.next().cloned() else { return false };
+            thread::spawn(move || {
+                let result=(|| -> Result<serde_json::Value,String> {
+                    let bytes=std::fs::read(&input).map_err(|e|e.to_string())?;
+                    let pieces=serde_json::from_slice(&bytes).map_err(|e|e.to_string())?;
+                    let result=crate::montage_highlights::analyze(&app,pieces)?;
+                    serde_json::to_value(result).map_err(|e|e.to_string())
+                })();
+                let _=std::fs::write(format!("{input}.result.json"),serde_json::to_vec(&result).unwrap_or_default());
+            });
+        }
         "--save-clip" => {
             let secs = it.next().and_then(|s| s.parse::<u32>().ok());
             thread::spawn(move || {
