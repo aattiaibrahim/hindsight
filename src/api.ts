@@ -155,6 +155,8 @@ export type Settings = {
   accent: Accent;
   reduceMotion: boolean;
   showAudioControls?: boolean;
+  /** One-time tips already seen (Studio: "tools", "audio", "hold"). Each shows once ever. */
+  tipsSeen?: string[];
   /** "system" (follow Windows), "on" (always, even if Windows has them off), "off". Empty: from reduceMotion. */
   animations?: "" | "system" | "on" | "off";
   /** "names" (always open, the default) or "icons" (names on hover of each icon). "Open on hover" is gone: it reads as "names". */

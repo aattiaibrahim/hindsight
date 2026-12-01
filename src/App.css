@@ -2179,6 +2179,14 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .audio-bar.open .audio-bar-chev { transform: rotate(90deg); }
 .audio-bar-edited { font-size: 11px; padding: 1px 7px; border-radius: 999px; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .audio-bar-names { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 400; }
+/* Each track on the folded bar: a tiny live meter and its name. */
+.audio-bar-tracks { display: flex; align-items: center; gap: 14px; min-width: 0; overflow: hidden; margin-left: 6px; font-weight: 400; color: var(--text-2); }
+.audio-bar-track { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.audio-bar-track.muted { color: var(--muted); text-decoration: line-through; }
+.track-meter { display: inline-flex; align-items: flex-end; gap: 1.5px; width: 12px; height: 12px; }
+.track-meter i { display: block; flex: 1; min-height: 2px; border-radius: 1px; background: #4fc39a; transition: height 0.12s linear; }
+.audio-bar-track.muted .track-meter i { background: var(--muted); }
+.audio-bar-hint { margin-left: auto; flex: none; color: var(--muted); font-weight: 400; }
 
 /* Studio gives the clip the room. The player always fills whatever height the tools
    leave (it keeps the clip's shape: .video-box sizes it by --ar, and the picture is
@@ -2243,3 +2251,24 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .tl-preview video.fs-frame { width: 160px; height: auto; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: 5px; display: block; }
 .tl-preview span { padding: 0 4px 1px; }
 .tl-hover { position: absolute; top: 0; bottom: 0; width: 1px; margin-left: -0.5px; background: rgba(255, 255, 255, 0.55); pointer-events: none; z-index: 3; }
+
+/* One-time tips: a small accent bubble pointing at a feature, with "Got it". */
+.tip-anchor { position: relative; display: inline-flex; }
+.tip-anchor.block { display: block; }
+.tip {
+  position: absolute; z-index: 30; width: 250px; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
+  border-radius: 10px; background: var(--accent); color: #fff; font-size: 12.5px; line-height: 1.4; text-align: left;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4); animation: tip-in 0.2s ease-out;
+}
+.tip b { font-weight: 600; }
+.tip::after { content: ""; position: absolute; width: 10px; height: 10px; background: var(--accent); transform: rotate(45deg); }
+.tip-below { top: calc(100% + 10px); right: 0; }
+.tip-below::after { top: -5px; right: 34px; }
+.tip-above { bottom: calc(100% + 10px); left: 10px; }
+.tip-above::after { bottom: -5px; left: 26px; }
+.tip-picture { top: 14px; left: 50%; transform: translateX(-50%); }
+.tip-picture::after { display: none; }
+.tip-ok { align-self: flex-end; border: 0; border-radius: 999px; padding: 3px 12px; background: rgba(255, 255, 255, 0.92); color: #111; font-size: 12px; font-weight: 600; cursor: pointer; }
+.tip-ok:hover { background: #fff; }
+@keyframes tip-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tip { animation: none; } }

@@ -67,6 +67,9 @@ pub struct Settings {
     pub reduce_motion: bool,
     /// Open editor audio controls by default. Otherwise reveal with Audio.
     pub show_audio_controls: bool,
+    /// One-time tips already seen (or made pointless by using the feature): each shows
+    /// once ever, so updates never bring them back.
+    pub tips_seen: Vec<String>,
     /// Animations: "system" (follow Windows' Animation effects), "on" (always, even
     /// when Windows has them off) or "off". Empty: from `reduce_motion` (older settings).
     pub animations: String,
@@ -234,6 +237,7 @@ impl Default for Settings {
             accent: "winblue".into(),
             reduce_motion: false,
             show_audio_controls: false,
+            tips_seen: Vec::new(),
             animations: String::new(),
             sidebar: "names".into(),
             save_sound: true,
@@ -354,6 +358,9 @@ impl Settings {
         self.folder_names.retain(|k, v| !k.is_empty() && !v.trim().is_empty());
         self.similar_dismissed.sort();
         self.similar_dismissed.dedup();
+        self.tips_seen.retain(|t| !t.trim().is_empty());
+        self.tips_seen.sort();
+        self.tips_seen.dedup();
         if self.theme == "light" {
             self.theme = "midnight".into();
         }

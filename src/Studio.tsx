@@ -157,6 +157,34 @@ const SPEEDS = [0.25, 0.5, 1, 2, 4];
 let lastSpeed = 1;
 
 /** The speeds as a fixed row of buttons: always in the same place, one click each. */
+/** A one-time tip pointing at a feature, with "Got it". */
+function Tip({ place, onDone, children }: { place: "below" | "above" | "picture"; onDone: () => void; children: React.ReactNode }) {
+  return (
+    <div className={`tip tip-${place}`} role="status" onPointerDown={(e) => e.stopPropagation()}>
+      <span>{children}</span>
+      <button className="tip-ok" onClick={onDone}>
+        Got it
+      </button>
+    </div>
+  );
+}
+
+/** Three small bars for how loud a track is around `time` (its waveform, 0–255). */
+function TrackMeter({ wave, time }: { wave?: Waveform; time: number }) {
+  const at = (dt: number) => {
+    if (!wave || !wave.step || !wave.levels.length) return 0;
+    const i = Math.floor((time + dt) / wave.step);
+    return i >= 0 && i < wave.levels.length ? wave.levels[i] / 255 : 0;
+  };
+  return (
+    <span className="track-meter" aria-hidden="true">
+      {[-0.2, 0, 0.2].map((dt) => (
+        <i key={dt} style={{ height: `${Math.max(12, Math.round(at(dt) * 100))}%` }} />
+      ))}
+    </span>
+  );
+}
+
 /** The frame under the mouse on the player's seek bar: a muted copy of the player
  *  that seeks wherever you point (one seek at a time, then the latest spot). */
 function SeekPreview({ src, crossOrigin, at }: { src?: string; crossOrigin?: "anonymous"; at: number }) {
@@ -791,7 +819,38 @@ export function Studio({
     },
     [],
   );
-  const toggleTheater = useCallback(() => setTheater((t: boolean) => !t), []);
+  // One-time tips: each shows once ever (kept in settings, so an update never brings it
+  // back), one at a time, never in the first moments of opening a clip, and using the
+  // feature counts as seeing it. "tools": More tools (T); "audio": the folded audio
+  // tracks; "hold": holding the picture for 2×.
+  const tipsSeenHere = useRef(new Set<string>());
+  const [tipsReady, setTipsReady] = useState(false);
+  useEffect(() => {
+    setTipsReady(false);
+    const t = window.setTimeout(() => setTipsReady(true), 2500);
+    return () => window.clearTimeout(t);
+  }, [path]);
+  const [holdReady, setHoldReady] = useState(false);
+  useEffect(() => {
+    if (!playing || holdReady) return;
+    const t = window.setTimeout(() => setHoldReady(true), 4000);
+    return () => window.clearTimeout(t);
+  }, [playing, holdReady]);
+  const [, setTipsTick] = useState(0);
+  const tipSeen = (id: string) => tipsSeenHere.current.has(id) || !!settings?.tipsSeen?.includes(id);
+  const markTip = (id: string) => {
+    if (tipSeen(id)) return;
+    tipsSeenHere.current.add(id);
+    setTipsTick((n) => n + 1);
+    update({ tipsSeen: [...new Set([...(settings?.tipsSeen ?? []), ...tipsSeenHere.current])] }).catch(() => {});
+  };
+  const markTipNow = useRef(markTip);
+  markTipNow.current = markTip;
+  // T or the button: either way More tools has been found, so its tip is done for good.
+  const toggleTheater = useCallback(() => {
+    markTipNow.current("tools");
+    setTheater((t: boolean) => !t);
+  }, []);
 
   // Clicking the video (or Space) plays or pauses, and the new state's icon flashes
   // once in the middle, then goes: nothing stays over the picture while it plays.
@@ -826,6 +885,7 @@ export function Studio({
       const v = video.current;
       if (!v || press.current !== p) return;
       p.held = true;
+      markTip("hold");
       // Twice the chosen speed: 2× normally, 4× when already at 2×.
       const r = Math.min(4, Math.max(2, speedRef.current * 2));
       v.playbackRate = r;
@@ -1237,6 +1297,17 @@ export function Studio({
   );
   // The tracks listed on the audio bar (a track that is the others already mixed is never shown).
   const shownTracks = trackTitles.filter((_, i) => i !== tracks?.mix);
+  // Which one-time tip shows now, if any (see markTip).
+  const tip: "tools" | "audio" | "hold" | null =
+    !tipsReady || cropping || fullscreen || playError
+      ? null
+      : theater && !tipSeen("tools")
+        ? "tools"
+        : shownTracks.length > 1 && !audioEditingOpen && !tipSeen("audio")
+          ? "audio"
+          : holdReady && !tipSeen("hold")
+            ? "hold"
+            : null;
 
   return (
     <div className="studio studio-focus" ref={studioRef}>
@@ -1272,11 +1343,18 @@ export function Studio({
           </button>
         )}
         {/* One button both ways, with its key, so nobody has to know about T. */}
+        <span className="tip-anchor">
+        {tip === "tools" && (
+          <Tip place="below" onDone={() => markTip("tools")}>
+            <b>Export, share and the file's details</b> are in More tools. Press T anytime.
+          </Tip>
+        )}
         <button className="btn" onClick={toggleTheater} aria-expanded={!theater} title={theater ? "Show the editing tools again (T)" : "Hide the editing tools for a bigger video (T)"}>
           {theater ? Icon.theaterOff : Icon.theater}
           {theater ? "More tools" : "Focus view"}
           <span className="kbd">T</span>
         </button>
+        </span>
         <button
           className={`btn primary ${job ? "saving" : ""}`}
           style={job?.pct != null ? ({ "--pct": `${job.pct}%` } as React.CSSProperties) : undefined}
@@ -1537,6 +1615,11 @@ export function Studio({
                       </div>
                 </div>
               </div>
+            )}
+            {tip === "hold" && (
+              <Tip place="picture" onDone={() => markTip("hold")}>
+                <b>Hold down on the picture</b> to play at 2× for a moment. Let go to go back.
+              </Tip>
             )}
             {volFlash != null && (
               <div className="vol-flash" aria-live="polite">
@@ -1816,18 +1899,40 @@ export function Studio({
           {trackTitles.length > 0 && <>
             {/* The audio tracks fold away under the timeline: a slim bar opens them
                 (Settings → Sound decides whether they start open). */}
+            <div className="tip-anchor block">
+            {tip === "audio" && (
+              <Tip place="above" onDone={() => markTip("audio")}>
+                <b>Game, mic and Discord</b> each have their own track. Open them to mute parts or change a volume.
+              </Tip>
+            )}
             <button
               className={`audio-bar ${audioEditingOpen ? "open" : ""}`}
               aria-expanded={audioEditingOpen}
               aria-controls="studio-audio-editing"
-              onClick={() => setAudioEditingOpen((open) => !open)}
+              onClick={() => {
+                markTip("audio");
+                setAudioEditingOpen((open) => !open);
+              }}
               title={audioEditingOpen ? "Fold the audio tracks away" : "Show each audio track, to mute parts or change its volume"}
             >
               <ChevronRight size={15} strokeWidth={2} className="audio-bar-chev" aria-hidden="true" />
-              Audio tracks ({shownTracks.length})
+              Audio
+              {/* Each track with a small meter of its sound right now (from its waveform), so
+                  it's plain there's separate game, mic and Discord audio in here. */}
+              <span className="audio-bar-tracks">
+                {trackTitles.map((t, i) =>
+                  i === tracks?.mix ? null : (
+                    <span key={i} className={`audio-bar-track ${trackMuted[t] ? "muted" : ""}`}>
+                      <TrackMeter wave={waves?.[i]} time={time} />
+                      {t.replace(/ audio$/i, "")}
+                    </span>
+                  ),
+                )}
+              </span>
               {audioEdited && <span className="audio-bar-edited" title="A track has changes">edited</span>}
-              <span className="audio-bar-names">{shownTracks.map((t) => t.replace(/ audio$/i, "")).join(" · ")}</span>
+              <span className="audio-bar-hint">{audioEditingOpen ? "Fold away" : "Edit levels"}</span>
             </button>
+            </div>
             <div id="studio-audio-editing" hidden={!audioEditingOpen}>
             {audioEditingOpen && <AudioLanes
               titles={trackTitles}
