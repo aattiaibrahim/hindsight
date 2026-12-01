@@ -764,7 +764,8 @@ export const api = {
   /** Carry on with the background move while a game is open */
   moveAnyway: () => invoke<void>("move_anyway"),
   /** A copy of the clip that scrubs smoothly (keyframes close together), or null when it doesn't need one. */
-  smoothCopy: (path: string) => invoke<string | null>("smooth_copy", { path }),
+  /** The H.264 copy Studio plays instead (scrub.rs), or null. `picture`: the player showed no picture. */
+  smoothCopy: (path: string, picture = false) => invoke<string | null>("smooth_copy", { path, picture }),
   /** Stop (true) or resume (false) NAS copying and freeing up. */
   stopNasSync: (stop: boolean) => invoke<void>("stop_nas_sync", { stop }),
   recorderClipFolders: () => invoke<ClipFolder[]>("recorder_clip_folders"),

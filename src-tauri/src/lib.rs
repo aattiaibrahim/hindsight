@@ -1448,8 +1448,9 @@ fn progress_to(app: &AppHandle, path: &str, total: Option<f64>) -> impl Fn(f64) 
 
 /// The copy Studio plays for smooth scrubbing (scrub.rs), or None when the clip
 /// scrubs fine as it is. Made on first use, with "scrub-progress" { path, pct }.
+/// `picture`: the player showed no picture for the clip (a codec it can't decode).
 #[tauri::command]
-async fn smooth_copy(app: AppHandle, path: String) -> Result<Option<String>, String> {
+async fn smooth_copy(app: AppHandle, path: String, picture: Option<bool>) -> Result<Option<String>, String> {
     let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("scrub");
     let total = library::probe(&path).ok().map(|p| p.duration).filter(|d| *d > 0.0);
     let (a, which) = (app.clone(), path.clone());
@@ -1459,7 +1460,7 @@ async fn smooth_copy(app: AppHandle, path: String) -> Result<Option<String>, Str
             let _ = a.emit("scrub-progress", serde_json::json!({ "path": which, "pct": pct }));
         }
     };
-    blocking(move || scrub::smooth_copy(&dir, &path, report).map(|o| o.map(|p| p.to_string_lossy().into_owned()))).await
+    blocking(move || scrub::smooth_copy(&dir, &path, picture.unwrap_or(false), report).map(|o| o.map(|p| p.to_string_lossy().into_owned()))).await
 }
 
 /// Run an edit; if `replace`, swap the checked result in for the original.
@@ -2769,6 +2770,7 @@ pub fn run() {
                 }
                 let thumbs = handle.state::<AppState>().thumbs_dir.clone();
                 let preview = thumbs.with_file_name("preview");
+                let scrub_dir = handle.path().app_local_data_dir().map(|d| d.join("scrub")).ok();
                 let (p1, p2, p3) = (handle.clone(), handle.clone(), handle.clone());
                 prepare::start(
                     thumbs,
@@ -2790,6 +2792,11 @@ pub fn run() {
                             let _ = audio_edit::waveforms(p, pr.audio_tracks.min(8), &preview);
                         }
                         let _ = library::preview_tracks(p, &preview);
+                        // A clip the player can't show (HEVC without the extension): its H.264
+                        // preview copy now, so it opens with its picture straight away.
+                        if let Some(d) = &scrub_dir {
+                            scrub::prepare_copy(d, p);
+                        }
                     },
                 );
             }

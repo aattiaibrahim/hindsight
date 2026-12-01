@@ -493,14 +493,30 @@ export function Studio({
   const playError = !!path && playErrorFor === path;
   // Did the player show a picture for this file? A codec WebView2 can't decode (HEVC
   // without Microsoft's HEVC Video Extensions) raises no error: it plays the sound over
-  // a black picture, with a 0×0 size. That counts as an error here too.
-  const [picture, setPicture] = useState<{ path: string; ok: boolean } | null>(null);
+  // a black picture, with a 0×0 size. Then the sound keeps playing while an H.264 copy
+  // is made (scrub.rs, on the GPU, usually seconds; often made ahead while the PC was
+  // idle), and the picture swaps in where you are. Only if that fails is it an error.
+  // `copy`: what loaded was that copy (says nothing about the original's codec).
+  const [picture, setPicture] = useState<{ path: string; ok: boolean; copy: boolean } | null>(null);
   const missing = playError && picture?.path === path && !picture.ok ? info?.codec.toLowerCase() : undefined;
   useEffect(() => {
-    if (!path || !info || !info.width || picture?.path !== path) return;
+    if (!path || !info || !info.width || picture?.path !== path || picture.copy) return;
     const codec = info.codec.toLowerCase();
     if (codec === "hevc" || codec === "av1") api.reportPlayback(codec, picture.ok).catch(() => {});
-    if (!picture.ok) setPlayErrorFor(path);
+    if (picture.ok) return;
+    let alive = true;
+    setSmooth((s) => (s && s.for === path && s.copy ? s : { for: path, copy: null, pct: s?.for === path ? (s.pct ?? 0) : 0, picture: true }));
+    api
+      .smoothCopy(path, true)
+      .then((copy) => {
+        if (!alive) return;
+        if (!copy) return setPlayErrorFor(path);
+        switchToCopy(path, copy, true);
+      })
+      .catch(() => alive && setPlayErrorFor(path));
+    return () => {
+      alive = false;
+    };
   }, [picture, info, path]);
   const retried = useRef<string | null>(null);
   const [jobState, setJob] = useState<Job>(null);
@@ -544,7 +560,19 @@ export function Studio({
   // Smooth scrubbing (scrub.rs): a clip with keyframes far apart plays from a copy
   // with one every half second. The original plays while the copy is made, then the
   // player switches over where you are. Trims, saves and exports still use the original.
-  const [smooth, setSmooth] = useState<{ for: string; copy: string | null; pct: number | null; err?: string } | null>(null);
+  // `picture`: the copy is there because the player can't show the original's video.
+  const [smooth, setSmooth] = useState<{ for: string; copy: string | null; pct: number | null; err?: string; picture?: boolean } | null>(null);
+  const smoothNow = useRef(smooth);
+  smoothNow.current = smooth;
+  /** Play `copy` from here on, carrying on where the player is (once, whoever asked first). */
+  const switchToCopy = (forPath: string, copy: string, picture?: boolean) => {
+    const s = smoothNow.current;
+    if (s?.for === forPath && s.copy === copy) return;
+    const v = video.current;
+    if (v) resume.current = { path: forPath, time: v.currentTime, playing: !v.paused };
+    setSmooth((p) => ({ for: forPath, copy, pct: null, picture: picture || (p?.for === forPath && p.picture) }));
+  };
+  const waitingPicture = !!path && smooth?.for === path && !!smooth.picture && !smooth.copy;
   const clipModified = (clips ?? []).find((c) => c.path === path)?.modified ?? 0;
   useEffect(() => {
     if (!path) return;
@@ -564,11 +592,10 @@ export function Studio({
         .smoothCopy(path)
         .then((copy) => {
           if (!alive) return;
-          const v = video.current;
-          if (copy && v) resume.current = { path, time: v.currentTime, playing: !v.paused };
-          setSmooth({ for: path, copy, pct: null });
+          if (copy) switchToCopy(path, copy);
+          else setSmooth((s) => (s && s.for === path && s.picture ? s : { for: path, copy: null, pct: null }));
         })
-        .catch((e) => alive && setSmooth({ for: path, copy: null, pct: null, err: errText(e) }));
+        .catch((e) => alive && setSmooth((s) => (s && s.for === path && s.picture ? s : { for: path, copy: null, pct: null, err: errText(e) })));
     };
     const v = video.current;
     v?.addEventListener("loadeddata", go);
@@ -1181,7 +1208,7 @@ export function Studio({
         <div className="studio-title" style={{ flex: 1 }}>
           <ClipTitle path={path} disabled={busy} onRenamed={(to) => onOpen(to)} onError={(m) => setResult({ text: m, err: true })} />
         </div>
-        {smooth?.for === path && (smooth.pct != null || smooth.copy || smooth.err) && (
+        {smooth?.for === path && !smooth.picture && (smooth.pct != null || smooth.copy || smooth.err) && (
           <span
             className={`studio-smooth ${smooth.err ? "bad" : ""}`}
             title={
@@ -1291,7 +1318,7 @@ export function Studio({
                 const d = e.currentTarget.duration;
                 const { videoWidth: vw, videoHeight: vh } = e.currentTarget;
                 if (vw && vh) setAr(vw / vh);
-                setPicture({ path, ok: !!(vw && vh) });
+                setPicture({ path, ok: !!(vw && vh), copy: !!(smooth?.for === path && smooth.copy) });
                 if (isFinite(d) && d > 0) {
                   setDuration(d);
                   // The player's own length wins over anything set before it loaded.
@@ -1329,6 +1356,19 @@ export function Studio({
                 } else setPlayErrorFor(path);
               }}
             />
+            {/* No picture yet (a codec this PC can't show): the thumbnail stands in while the
+                sound plays and the H.264 copy is made. */}
+            {waitingPicture && !playError && poster && <img className="vid-poster" src={poster} alt="" aria-hidden="true" />}
+            {waitingPicture && !playError && (
+              <div
+                className="vid-picture-coming"
+                aria-live="polite"
+                title="This PC can't show this clip's HEVC video, so Hindsight is making a copy it can (on your graphics card). Trims, saves and exports still use the original. Microsoft's free HEVC Video Extensions make clips open with their picture straight away."
+              >
+                <span className="spin" aria-hidden="true" />
+                Picture coming · {smooth?.pct ?? 0}%
+              </div>
+            )}
             {(cropping || cropped) && !fullscreen && !playError && (
               <CropBox value={crop ?? WHOLE} onChange={setCrop} ratio={cropRatio} videoAr={ar || 16 / 9} editing={cropping} label={cropping ? cropLabel() : undefined} />
             )}

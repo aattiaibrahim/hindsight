@@ -137,6 +137,15 @@ fn pick_shown(setting: &str, supported: &[&'static str], off: &[&'static str]) -
 static UNPLAYABLE: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
 static PLAYBACK_FILE: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
 
+/// Can Hindsight's player show video in `codec` (as ffprobe names it) on this PC?
+/// Anything not known to fail counts as yes.
+pub fn player_shows(codec: &str) -> bool {
+    match codec.trim().to_ascii_lowercase().as_str() {
+        c @ ("hevc" | "h265" | "av1") => !unplayable().contains(&codec_or_h264(c)),
+        _ => true,
+    }
+}
+
 fn unplayable() -> Vec<&'static str> {
     UNPLAYABLE.lock().unwrap().clone()
 }

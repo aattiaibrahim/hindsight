@@ -6,6 +6,10 @@
 //! scrubbing then decodes hundreds of frames (about 7 frames a second in Chrome,
 //! against about 58), which looks frozen or torn.
 //!
+//! The same copy is how a clip plays whose video the player can't show at all (HEVC on a
+//! PC without Microsoft's HEVC Video Extensions, see encoders::player_shows): FFmpeg
+//! reads it fine, so the copy is plain H.264.
+//!
 //! For those clips Studio plays a preview copy instead, made once on the GPU with a
 //! keyframe every half second and kept in the app's cache. Only the preview uses it:
 //! trims, saves and exports still read the original.
@@ -57,15 +61,32 @@ fn copy_for(dir: &Path, path: &str) -> Option<PathBuf> {
 /// Clips being copied right now (opening the same clip twice waits for the first).
 static MAKING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
-/// The smooth copy to play for `path`: None when the clip scrubs fine as it is.
+/// Does the player need a copy of this clip: its video can't be shown here (or Studio
+/// saw no picture: `picture`), or its keyframes are too far apart to scrub.
+fn needs_copy(path: &str, picture: bool) -> bool {
+    picture
+        || crate::prepare::probe(path).is_ok_and(|p| !crate::encoders::player_shows(&p.codec))
+        || keyframe_gap(path).is_some_and(|g| g > SLOW_GAP)
+}
+
+/// Make the copy ahead of time (while the PC is idle) for a clip the player can't show,
+/// so it opens with its picture straight away. Nothing for clips that play as they are.
+pub fn prepare_copy(dir: &Path, path: &str) {
+    if crate::prepare::probe(path).is_ok_and(|p| !crate::encoders::player_shows(&p.codec)) {
+        let _ = smooth_copy(dir, path, false, |_| {});
+    }
+}
+
+/// The copy to play for `path`: None when the clip plays and scrubs fine as it is.
 /// Makes it the first time (reporting seconds done to `progress`), else reuses it.
-pub fn smooth_copy(dir: &Path, path: &str, progress: impl Fn(f64) + 'static) -> Result<Option<PathBuf>, String> {
+/// `picture`: Studio saw no picture, so make one whatever the clip looks like.
+pub fn smooth_copy(dir: &Path, path: &str, picture: bool, progress: impl Fn(f64) + 'static) -> Result<Option<PathBuf>, String> {
     let out = copy_for(dir, path).ok_or("That clip can't be read.")?;
     if out.is_file() {
         let _ = filetime_touch(&out);
         return Ok(Some(out));
     }
-    if keyframe_gap(path).is_none_or(|g| g <= SLOW_GAP) {
+    if !needs_copy(path, picture) {
         return Ok(None);
     }
     // One at a time per clip.
@@ -112,7 +133,7 @@ fn make(dir: &Path, path: &str, out: &Path, progress: impl Fn(f64) + 'static) ->
     let ran = crate::ffmpeg::with_progress(progress, || crate::ffmpeg::run("ffmpeg", &a));
     if let Err(e) = ran {
         let _ = fs::remove_file(&tmp);
-        return Err(format!("Couldn't make a smooth-scrubbing copy: {e}"));
+        return Err(format!("Couldn't make a preview copy: {e}"));
     }
     fs::rename(&tmp, out).map_err(|e| e.to_string())?;
     Ok(out.to_path_buf())
@@ -163,6 +184,36 @@ mod tests {
         assert_eq!(gap_of(&[], None), None);
     }
 
+    /// An HEVC clip that scrubs fine needs no copy, until Studio says it shows no
+    /// picture (no HEVC Video Extensions): then it gets an H.264 copy, every track kept.
+    #[test]
+    fn copy_for_a_clip_the_player_cannot_show() {
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() || !crate::encoders::is_nvenc() {
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("hs-scrub-hevc-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let src = d.join("hevc.mkv");
+        let mut a = crate::ffmpeg::args(&[
+            "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=60",
+            "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono",
+            "-t", "4", "-map", "0:v", "-map", "1:a", "-map", "2:a", "-c:v", "hevc_nvenc", "-g", "60", "-c:a", "aac",
+        ]);
+        a.push(src.clone().into());
+        crate::ffmpeg::run("ffmpeg", &a).unwrap();
+        let s = src.to_string_lossy().into_owned();
+        let cache = d.join("cache");
+        assert_eq!(smooth_copy(&cache, &s, false, |_| {}).unwrap(), None, "plays and scrubs fine as it is");
+        let out = smooth_copy(&cache, &s, true, |_| {}).unwrap().expect("a copy once there's no picture");
+        let p = crate::library::probe(&out.to_string_lossy()).unwrap();
+        assert_eq!(p.codec, "h264");
+        assert_eq!(p.audio_tracks, 2);
+        // Made once: now it's simply reused.
+        assert_eq!(smooth_copy(&cache, &s, false, |_| {}).unwrap(), Some(out));
+        let _ = fs::remove_dir_all(&d);
+    }
+
     /// Makes a clip with a keyframe every 10 s, then its smooth copy, and checks the
     /// copy has a keyframe at least every second, the same length and both tracks.
     #[test]
@@ -186,7 +237,7 @@ mod tests {
         assert!(keyframe_gap(&s).unwrap() > SLOW_GAP);
         let cache = d.join("cache");
         let t = std::time::Instant::now();
-        let out = smooth_copy(&cache, &s, |_| {}).unwrap().expect("a copy for a slow clip");
+        let out = smooth_copy(&cache, &s, false, |_| {}).unwrap().expect("a copy for a slow clip");
         println!("copy made in {:.1} s", t.elapsed().as_secs_f64());
         let o = out.to_string_lossy().into_owned();
         assert!(keyframe_gap(&o).unwrap() <= 1.0, "gap {:?}", keyframe_gap(&o));
@@ -194,7 +245,7 @@ mod tests {
         assert!((pi.duration - po.duration).abs() < 0.2, "{} vs {}", pi.duration, po.duration);
         assert_eq!(po.audio_tracks, 2);
         // The second time it's the same file, made once.
-        assert_eq!(smooth_copy(&cache, &s, |_| {}).unwrap(), Some(out));
+        assert_eq!(smooth_copy(&cache, &s, false, |_| {}).unwrap(), Some(out));
         let _ = fs::remove_dir_all(&d);
     }
 }

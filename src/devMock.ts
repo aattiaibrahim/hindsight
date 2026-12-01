@@ -164,7 +164,9 @@ export function installDevMock() {
     find_game_in_folder: () => null,
     // ?smooth: a clip that needs a smooth-scrubbing copy (made in 2 s, with progress).
     smooth_copy: (a) =>
-      new URLSearchParams(location.search).has("smooth")
+      // With picture (the player showed none: ?hevc and an undecodable preview-sample.mkv):
+      // a playable copy, made in 2 s.
+      new URLSearchParams(location.search).has("smooth") || a.picture
         ? new Promise((done) => {
             let pct = 0;
             const t = setInterval(() => {
@@ -172,7 +174,7 @@ export function installDevMock() {
               (listeners.get("scrub-progress") ?? []).forEach((id) => callbacks.get(id)?.({ event: "scrub-progress", id: 0, payload: { path: a.path, pct } }));
               if (pct >= 100) {
                 clearInterval(t);
-                done("/preview-sample.mkv");
+                done(a.picture ? "/preview-sample.mp4" : "/preview-sample.mkv");
               }
             }, 500);
           })
