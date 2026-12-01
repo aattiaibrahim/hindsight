@@ -458,6 +458,15 @@ fn restart_capture(app: AppHandle) {
     app.state::<AppState>().engine.restart();
 }
 
+/// What the player showed for a clip in `codec` (a picture or not). If that changes what
+/// "auto" records, capture restarts (never mid-recording) in the codec it can show.
+#[tauri::command]
+fn report_playback(app: AppHandle, codec: String, ok: bool) {
+    if encoders::set_playable(&codec, ok) && settings_of(&app).encoder == "auto" {
+        app.state::<AppState>().engine.restart();
+    }
+}
+
 #[tauri::command]
 
 async fn nas_check(app: AppHandle, dir: String) -> nas::FolderCheck {
@@ -2683,6 +2692,7 @@ pub fn run() {
             let cfg_dir = app.path().app_config_dir()?;
             std::fs::create_dir_all(&cfg_dir)?;
             let settings_path = cfg_dir.join("settings.json");
+            encoders::init_playback(cfg_dir.join("playback.json"));
             let mut s = settings::load(&settings_path);
             apply_log(&handle, &s);
             pin_monitor(&mut s, None);
@@ -2967,6 +2977,7 @@ get_settings,
             nas_forget_login,
             get_status,
             restart_capture,
+            report_playback,
             list_monitors,
             list_audio_inputs,
             save_clip,

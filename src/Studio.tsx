@@ -27,6 +27,7 @@ import {
   Eraser,
   EyeOff,
 } from "lucide-react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc } from "./api";
 import { AudioLanes, hasAudioEdits, isMutedAt } from "./AudioLanes";
 import { mediaCors, setLevel } from "./boost";
@@ -490,6 +491,17 @@ export function Studio({
   // previous clip can't show up on the next one.
   const [playErrorFor, setPlayErrorFor] = useState<string | null>(null);
   const playError = !!path && playErrorFor === path;
+  // Did the player show a picture for this file? A codec WebView2 can't decode (HEVC
+  // without Microsoft's HEVC Video Extensions) raises no error: it plays the sound over
+  // a black picture, with a 0×0 size. That counts as an error here too.
+  const [picture, setPicture] = useState<{ path: string; ok: boolean } | null>(null);
+  const missing = playError && picture?.path === path && !picture.ok ? info?.codec.toLowerCase() : undefined;
+  useEffect(() => {
+    if (!path || !info || !info.width || picture?.path !== path) return;
+    const codec = info.codec.toLowerCase();
+    if (codec === "hevc" || codec === "av1") api.reportPlayback(codec, picture.ok).catch(() => {});
+    if (!picture.ok) setPlayErrorFor(path);
+  }, [picture, info, path]);
   const retried = useRef<string | null>(null);
   const [jobState, setJob] = useState<Job>(null);
   // Only the clip being saved shows its save; another clip you open is free to edit.
@@ -1279,6 +1291,7 @@ export function Studio({
                 const d = e.currentTarget.duration;
                 const { videoWidth: vw, videoHeight: vh } = e.currentTarget;
                 if (vw && vh) setAr(vw / vh);
+                setPicture({ path, ok: !!(vw && vh) });
                 if (isFinite(d) && d > 0) {
                   setDuration(d);
                   // The player's own length wins over anything set before it loaded.
@@ -1436,7 +1449,39 @@ export function Studio({
                 <span className="mono">{Math.round(volFlash * 100)}%</span>
               </div>
             )}
-            {playError && (
+            {playError && missing && (
+              <div className="video-msg">
+                <strong style={{ color: "var(--text)" }}>This PC can't show {missing === "av1" ? "AV1" : "HEVC"} video yet</strong>
+                <span>
+                  Hindsight's player uses Windows' own {missing === "av1" ? "AV1" : "HEVC"} decoder, which comes from Microsoft's free{" "}
+                  {missing === "av1" ? "AV1 Video Extension" : "HEVC Video Extensions"}. Install it, then try again. Edits and exports still work, and with the Auto encoder new clips
+                  record in H.264 until then.
+                </span>
+                <div className="row">
+                  <button
+                    className="btn primary"
+                    onClick={() =>
+                      openUrl("https://apps.microsoft.com/detail/" + (missing === "av1" ? "9mvzqvxjbq9v" : "9n4wgh0z6vhq")).catch(() => {})
+                    }
+                  >
+                    Get it from Microsoft
+                  </button>
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      setPlayErrorFor(null);
+                      setReload((k) => k + 1);
+                    }}
+                  >
+                    Try again
+                  </button>
+                  <button className="btn" disabled={busy} onClick={() => run("Exporting…", () => api.exportH264(path))}>
+                    Export H.264
+                  </button>
+                </div>
+              </div>
+            )}
+            {playError && !missing && (
               <div className="video-msg">
                 <strong style={{ color: "var(--text)" }}>The preview can't play this file</strong>
                 <span>Edits still work. To preview it, try again, or make an MP4 or H.264 copy:</span>

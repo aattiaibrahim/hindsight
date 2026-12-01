@@ -114,9 +114,74 @@ fn codec_or_h264(codec: &str) -> &'static str {
 }
 
 /// The codec to really use for a setting: "auto" is the best this PC has (AV1,
-/// then HEVC, then H.264); a choice it can't do falls back the same way.
+/// then HEVC, then H.264) that Hindsight's own player can also show here; a choice
+/// it can't encode falls back the same way. (A codec picked by name is kept even if
+/// the player can't show it: that was the user's call.)
 pub fn effective(setting: &str) -> &'static str {
-    pick(setting, &found().codecs)
+    pick_shown(setting, &found().codecs, &unplayable())
+}
+
+fn pick_shown(setting: &str, supported: &[&'static str], off: &[&'static str]) -> &'static str {
+    if setting == "auto" {
+        let playable: Vec<&'static str> = supported.iter().copied().filter(|c| !off.contains(c)).collect();
+        return pick(setting, &playable);
+    }
+    pick(setting, supported)
+}
+
+/// Codecs the player (WebView2) can't show on this PC. NVENC records HEVC without
+/// any help from Windows, but showing it needs Microsoft's "HEVC Video Extensions":
+/// without them the player plays the sound over a black picture, with no error.
+/// The UI reports what it sees (`set_playable`); kept in `playback.json` so a
+/// restart knows before any clip is opened.
+static UNPLAYABLE: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+static PLAYBACK_FILE: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+
+fn unplayable() -> Vec<&'static str> {
+    UNPLAYABLE.lock().unwrap().clone()
+}
+
+/// Load what's known about the player (at startup).
+pub fn init_playback(file: std::path::PathBuf) {
+    *UNPLAYABLE.lock().unwrap() = load_unplayable(&file);
+    *PLAYBACK_FILE.lock().unwrap() = Some(file);
+}
+
+fn load_unplayable(file: &std::path::Path) -> Vec<&'static str> {
+    let known: std::collections::HashMap<String, bool> =
+        std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    ["av1", "hevc"].into_iter().filter(|c| known.get(*c) == Some(&false)).collect()
+}
+
+fn save_unplayable(file: &std::path::Path, off: &[&'static str]) {
+    let map: std::collections::HashMap<&str, bool> = ["av1", "hevc"].into_iter().map(|x| (x, !off.contains(&x))).collect();
+    let _ = std::fs::write(file, serde_json::to_vec(&map).unwrap_or_default());
+}
+
+/// What the player showed for a `codec` clip. Returns true when that changes the
+/// codec "auto" records (the caller restarts capture).
+pub fn set_playable(codec: &str, ok: bool) -> bool {
+    let c = match codec_or_h264(codec) {
+        "h264" => return false, // always plays
+        c => c,
+    };
+    let before = effective("auto");
+    {
+        let mut off = UNPLAYABLE.lock().unwrap();
+        if off.contains(&c) == !ok {
+            return false; // nothing new
+        }
+        if ok {
+            off.retain(|x| *x != c);
+        } else {
+            off.push(c);
+        }
+        if let Some(file) = PLAYBACK_FILE.lock().unwrap().as_ref() {
+            save_unplayable(file, &off);
+        }
+    }
+    crate::log!("[rewind] the player {} show {c} on this PC", if ok { "can" } else { "can't" });
+    effective("auto") != before
 }
 
 pub fn pick(setting: &str, supported: &[&'static str]) -> &'static str {
@@ -385,6 +450,28 @@ mod tests {
         assert_eq!(pick("av1", &["h264"]), "h264");
         assert_eq!(pick("h264", &["av1", "hevc", "h264"]), "h264");
         assert_eq!(pick("auto", &[]), "h264");
+    }
+
+    #[test]
+    fn auto_skips_what_the_player_cannot_show() {
+        // A 3060 Ti (HEVC and H.264) on a PC without the HEVC Video Extensions.
+        let gpu = ["hevc", "h264"];
+        assert_eq!(pick_shown("auto", &gpu, &[]), "hevc");
+        assert_eq!(pick_shown("auto", &gpu, &["hevc"]), "h264");
+        assert_eq!(pick_shown("hevc", &gpu, &["hevc"]), "hevc", "a codec picked by name stays");
+        assert_eq!(pick_shown("auto", &["av1", "hevc", "h264"], &["av1"]), "hevc");
+        assert_eq!(pick_shown("auto", &["av1", "hevc", "h264"], &["av1", "hevc"]), "h264");
+        // Remembered across restarts; nothing known means everything plays.
+        let file = std::env::temp_dir().join(format!("hs-playback-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        assert!(load_unplayable(&file).is_empty());
+        save_unplayable(&file, &["hevc"]);
+        assert_eq!(load_unplayable(&file), vec!["hevc"]);
+        save_unplayable(&file, &[]);
+        assert!(load_unplayable(&file).is_empty());
+        std::fs::write(&file, "not json").unwrap();
+        assert!(load_unplayable(&file).is_empty());
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

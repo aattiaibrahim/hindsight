@@ -447,10 +447,12 @@ export function installDevMock() {
     known_lengths: (a) => (a.clips as [string, number, number][]).map(([p]) => (new URLSearchParams(location.search).has("trimmed") && clips.slice(0, 3).some((x) => x.path === p) ? 120 : 45)),
     // ?medal: a Medal clip, "All Audio" (the others mixed) plus Game and Mic.
     // The OBS clip is sound only (no picture), like an audio recording saved as a clip.
+    // ?hevc: the clips are HEVC (with a preview-sample.mkv the player can't decode, Studio says how to fix it).
+    report_playback: (a) => console.log("report_playback", a.codec, a.ok),
     probe_file: (a) =>
       String(a.path).includes("21-14-09")
         ? { duration: 67, codec: "", width: 0, height: 0, fps: 0, audioTracks: 1, container: "mov,mp4" }
-        : { duration: 45, codec: "av1", width: 1920, height: 1080, fps: 60, audioTracks: medal ? 3 : 2, container: "matroska" },
+        : { duration: 45, codec: new URLSearchParams(location.search).has("hevc") ? "hevc" : "av1", width: 1920, height: 1080, fps: 60, audioTracks: medal ? 3 : 2, container: "matroska" },
     // Thumbnails matched to each game (frames picked from real clips for the README screenshots).
     thumbnail: (a) => {
       const p = a.path as string;

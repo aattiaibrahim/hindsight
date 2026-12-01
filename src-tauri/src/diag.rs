@@ -346,7 +346,14 @@ pub fn report(version: &str, extra: &[(&str, String)], clip: Option<&str>) -> St
         let _ = writeln!(out, "Screen: {} {}x{} at {},{}{}", m.name, m.width, m.height, m.x, m.y, if m.primary { " (primary)" } else { "" });
     }
     section(&mut out, "Compatibility and Windows errors");
-    let _ = writeln!(out, "{}", windows_crash_context());
+    // The registry check misses some installs (it said "unavailable" on PCs where the app
+    // plainly runs in WebView2): ask the runtime this app is running in instead.
+    let ctx = windows_crash_context();
+    let ctx = match tauri::webview_version() {
+        Ok(v) => ctx.replace("WebView2 runtime: unavailable", &format!("WebView2 runtime: {v}")),
+        Err(_) => ctx,
+    };
+    let _ = writeln!(out, "{ctx}");
     section(&mut out, "Audio");
     let (speakers, mic) = crate::audio::default_devices();
     let _ = writeln!(out, "Default output: {}", speakers.unwrap_or_else(|| "none".into()));

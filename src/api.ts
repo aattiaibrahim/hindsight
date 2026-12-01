@@ -595,6 +595,8 @@ export const api = {
   setSettings: (settings: Settings) => invoke<void>("set_settings", { settings }),
   getStatus: () => invoke<Status>("get_status"),
   restartCapture: () => invoke<void>("restart_capture"),
+  /** What the player showed for a clip in `codec`: a picture or not ("auto" recording avoids a codec it can't show). */
+  reportPlayback: (codec: string, ok: boolean) => invoke<void>("report_playback", { codec, ok }),
   listMonitors: () => invoke<Monitor[]>("list_monitors"),
   nasCheck: (dir: string) => invoke<NasFolderCheck>("nas_check", { dir }),
   /** Marks the folder as the library; returns its id. */
