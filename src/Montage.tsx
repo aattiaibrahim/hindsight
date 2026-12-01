@@ -1,4 +1,5 @@
 import { AiProgress, useAiProgress } from "./AiProgress";
+import { useSmoothPct } from "./smoothPct";
 import { HighlightReview } from "./HighlightReview";
 import { buildHighlightProposal } from "./highlightProposal";
 import type { ProposalTrim } from "./highlightProposal";
@@ -357,6 +358,7 @@ function Editor({
   const [transitionSecs, setTransitionSecs] = useState(0.5);
   const [rampStrength, setRampStrength] = useState<RampStrength>("medium");
   const [render, setRender] = useState<{ progress: number; out?: string; err?: string } | null>(null);
+  const renderPct = useSmoothPct(render && !render.out && !render.err ? render.progress * 100 : null);
   const [binQuery, setBinQuery] = useState("");
   const [picking, setPicking] = useState(false);
   const mediaReady = useMediaReady();
@@ -935,7 +937,7 @@ function Editor({
           <Slider value={px} min={2} max={60} step={1} onValue={setPx} style={{ width: 120 }} aria-label="Zoom" />
           {render && !render.out && !render.err ? (
             <>
-              <span className="mono">{Math.round(render.progress * 100)}%</span>
+              <span className="mono">{renderPct ?? 0}%</span>
               <button className="btn small" onClick={() => api.cancelMontage()}>
                 Cancel
               </button>
@@ -962,7 +964,7 @@ function Editor({
         {render?.err && <div className="result err">{render.err}</div>}
         {render && !render.out && !render.err && (
           <div className="meter">
-            <div style={{ width: `${render.progress * 100}%` }} />
+            <div style={{ width: `${renderPct ?? 0}%` }} />
           </div>
         )}
         <div className="me-scroll">

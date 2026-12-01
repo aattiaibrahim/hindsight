@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { useSmoothPct } from "./smoothPct";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useState } from "react";
 import { api, ClipFolder, errText, FoundFolder, fmtSize, LastMove, MovePlan, NasState, OldFolder, Settings } from "./api";
@@ -570,12 +571,13 @@ function DetectSetting({
     }
   };
   const busy = !!dl && dl.stage !== "ready";
+  const dlPct = useSmoothPct(dl?.stage === "downloading" && dl.total ? (dl.done / dl.total) * 100 : null);
   const mb = (b: number) => (b / 1_048_576).toFixed(0);
   const stepText = !dl
     ? null
     : dl.stage === "downloading"
       ? dl.total
-        ? `Downloading… ${mb(dl.done)} of ${mb(dl.total)} MB (${Math.round((dl.done / dl.total) * 100)}%)`
+        ? `Downloading… ${mb(dl.done)} of ${mb(dl.total)} MB (${dlPct ?? 0}%)`
         : "Starting the download…"
       : dl.stage === "checking"
         ? "Checking the files…"
@@ -600,9 +602,9 @@ function DetectSetting({
           download of an image model (about 106 MB).
         </small>
         {dl ? (
-          <span className="dl-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={dl.total ? Math.round((dl.done / dl.total) * 100) : 0} aria-label="Download">
+          <span className="dl-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={dlPct ?? 0} aria-label="Download">
             <span className={`dl-bar ${dl.stage !== "downloading" ? "full" : ""} ${dl.stage === "checking" || dl.stage === "installing" ? "working" : ""}`}>
-              <span style={{ width: `${dl.stage === "downloading" ? (dl.total ? (dl.done / dl.total) * 100 : 0) : 100}%` }} />
+              <span style={{ width: `${dl.stage === "downloading" ? (dlPct ?? 0) : 100}%` }} />
             </span>
             <small>{stepText}</small>
           </span>

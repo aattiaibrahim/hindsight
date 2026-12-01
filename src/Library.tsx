@@ -22,6 +22,7 @@ import { HealReview } from "./HealReview";
 import { NasBadge, nasStatus, useNasState } from "./NasProgress";
 import { SlidingPill } from "./SlidingPill";
 import { Icon } from "./icons";
+import { useSmoothPct } from "./smoothPct";
 import { AudioLines, Check, Eye, EyeOff, FolderOpen, Share2, Trash2 } from "lucide-react";
 
 /** Where each list (all clips, damaged clips) was scrolled to, kept while you're in Studio (the page itself unmounts). */
@@ -236,6 +237,8 @@ function ClipCard({
   // Being saved, moved or copied to the NAS: a shimmer. Just changed: a glow. Deleted: it leaves.
   const act = useActivity(clip.path) ?? (copying === clip.path ? "busy" : null);
   const job = useJob(clip.path);
+  const jobPct = useSmoothPct(job?.pct);
+  const uploadPct = useSmoothPct(upload?.stage === "uploading" && upload.total ? (upload.sent / upload.total) * 100 : null);
   // Sound but no picture: its details say there's no video stream.
   const soundOnly = !!info && info.width === 0 && info.height === 0 && info.duration > 0;
   // Marked as a spoiler: blurred (useThumbStatus) until clicked; that first click only shows it.
@@ -366,10 +369,10 @@ function ClipCard({
             <span className="card-job" title={`${job.label} in Studio`}>
               <Icon name="totrim" size={12} />
               {job.label}
-              {job.pct != null ? ` ${job.pct}%` : "…"}
+              {jobPct != null ? ` ${jobPct}%` : "…"}
             </span>
             <span className="card-job-bar" aria-hidden="true">
-              <span style={{ width: `${job.pct ?? 0}%` }} className={job.pct == null ? "unknown" : ""} />
+              <span style={{ width: `${jobPct ?? 0}%` }} className={jobPct == null ? "unknown" : ""} />
             </span>
           </>
         )}
@@ -388,7 +391,7 @@ function ClipCard({
           )}
           {upload && (
             <span className={`src-tag ${upload.stage === "error" ? "bad" : "ok"}`} title={upload.error ?? undefined}>
-              {progressText(upload)}
+              {progressText(upload, uploadPct)}
             </span>
           )}
           {!upload && link && (

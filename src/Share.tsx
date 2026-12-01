@@ -1,4 +1,5 @@
 import { Select } from "./Select";
+import { useSmoothPct } from "./smoothPct";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useState } from "react";
@@ -44,9 +45,10 @@ export function hostLabel(h: UploadHost) {
   return UPLOAD_HOSTS.find((x) => x.id === h)?.label ?? h;
 }
 
-export function progressText(p: UploadProgress) {
+/** `pct`: the upload's percentage as shown (useSmoothPct), instead of the raw one. */
+export function progressText(p: UploadProgress, pct?: number | null) {
   if (p.stage === "preparing") return "Making a shareable MP4…";
-  if (p.stage === "uploading") return p.total ? `Uploading ${Math.round((p.sent / p.total) * 100)}%` : "Uploading…";
+  if (p.stage === "uploading") return p.total ? `Uploading ${pct ?? Math.floor((p.sent / p.total) * 100)}%` : "Uploading…";
   if (p.stage === "done") return "Link copied";
   return p.error ?? "Upload failed";
 }
@@ -181,7 +183,8 @@ export function SharePanel({
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     });
-  const pct = progress?.stage === "uploading" && progress.total ? (progress.sent / progress.total) * 100 : progress?.stage === "preparing" ? 4 : 0;
+  const sentPct = useSmoothPct(progress?.stage === "uploading" && progress.total ? (progress.sent / progress.total) * 100 : null);
+  const pct = sentPct ?? (progress?.stage === "preparing" ? 4 : 0);
   return (
     <div className="share-box">
       {/* Wraps: when the panel is narrow the button gets its own line, at full width, instead of being cut short. */}
@@ -194,7 +197,7 @@ export function SharePanel({
           ))}
         </Select>
         <button className="btn primary" style={{ flex: "1 1 190px" }} disabled={!!busy || !!refused} onClick={() => onShare({ path, host, size })}>
-          {busy ? progressText(progress!) : "Upload & copy link"}
+          {busy ? progressText(progress!, sentPct) : "Upload & copy link"}
         </button>
       </div>
       {busy && (

@@ -1,4 +1,5 @@
 import { Select } from "./Select";
+import { useSmoothPct } from "./smoothPct";
 import { JoinStyle, RAMPS, outLen, segmentsLen, sides, speedAt, through, throughLen, throughOutAt, throughSourceAt, throughSpeedAt } from "./ramp";
 import { useSpoiler } from "./spoiler";
 import { listen } from "@tauri-apps/api/event";
@@ -586,6 +587,8 @@ export function Studio({
   const [jobState, setJob] = useState<Job>(null);
   // Only the clip being saved shows its save; another clip you open is free to edit.
   const job = jobState && jobState.for === path ? jobState : null;
+  // Counts up one by one rather than jumping (see smoothPct).
+  const jobPct = useSmoothPct(job?.pct);
   const jobSeq = useRef(0);
   const openPath = useRef(path);
   openPath.current = path;
@@ -637,6 +640,7 @@ export function Studio({
     setSmooth((p) => ({ for: forPath, copy, pct: null, picture: picture || (p?.for === forPath && p.picture) }));
   };
   const waitingPicture = !!path && smooth?.for === path && !!smooth.picture && !smooth.copy;
+  const copyPct = useSmoothPct(smooth?.for === path && !smooth.copy ? smooth.pct : null);
   const clipModified = (clips ?? []).find((c) => c.path === path)?.modified ?? 0;
   // What the player plays: the clip, or its preview copy.
   const playSrc = path ? mediaSrc(smooth?.for === path && smooth.copy ? smooth.copy : path, `${clipModified}-${reload}`) : undefined;
@@ -1327,7 +1331,7 @@ export function Studio({
               "This clip has keyframes far apart, so it scrubbed slowly. Studio plays a copy with one every half second instead; trims, saves and exports still use the original."
             }
           >
-            {smooth.err ? "Scrubbing may be slow" : smooth.copy ? "Smooth scrubbing on" : `Making scrubbing smooth… ${smooth.pct}%`}
+            {smooth.err ? "Scrubbing may be slow" : smooth.copy ? "Smooth scrubbing on" : `Making scrubbing smooth… ${copyPct ?? 0}%`}
           </span>
         )}
         <StudioNas clip={clips?.find((c) => c.path === path)} />
@@ -1357,7 +1361,7 @@ export function Studio({
         </span>
         <button
           className={`btn primary ${job ? "saving" : ""}`}
-          style={job?.pct != null ? ({ "--pct": `${job.pct}%` } as React.CSSProperties) : undefined}
+          style={jobPct != null ? ({ "--pct": `${jobPct}%` } as React.CSSProperties) : undefined}
           disabled={busy || (wholeFile && !audioEdited && !cropped && !cutting && !joining) || (cutting && keptPieces.length === 0)}
           title="Cuts exactly at your start and end frames, with your audio changes. Only the moment before the first keyframe is re-encoded (under a second for Hindsight's clips); the rest of the video is copied untouched, so it's quick and keeps full quality."
           onClick={() =>
@@ -1374,7 +1378,7 @@ export function Studio({
           }
         >
           {job
-            ? `${job.label.replace("…", "")}${job.pct != null ? ` ${job.pct}%` : "…"}`
+            ? `${job.label.replace("…", "")}${jobPct != null ? ` ${jobPct}%` : "…"}`
             : cutting || joining
               ? cutting && saveApart
                 ? `Save ${keptPieces.length} part${keptPieces.length === 1 ? "" : "s"}`
@@ -1484,7 +1488,7 @@ export function Studio({
                 title="This PC can't show this clip's HEVC video, so Hindsight is making a copy it can (on your graphics card). Trims, saves and exports still use the original. Microsoft's free HEVC Video Extensions make clips open with their picture straight away."
               >
                 <span className="spin" aria-hidden="true" />
-                Picture coming · {smooth?.pct ?? 0}%
+                Picture coming · {copyPct ?? 0}%
               </div>
             )}
             {(cropping || cropped) && !fullscreen && !playError && (
@@ -2170,8 +2174,8 @@ export function Studio({
           {job && (
             <div className="result job-progress">
               {job.label.replace("…", "")}
-              {job.pct != null ? ` ${job.pct}%` : "…"}
-              <span className="job-bar"><span style={{ width: `${job.pct ?? 0}%` }} /></span>
+              {jobPct != null ? ` ${jobPct}%` : "…"}
+              <span className="job-bar"><span style={{ width: `${jobPct ?? 0}%` }} /></span>
             </div>
           )}
           {result && (

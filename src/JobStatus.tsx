@@ -1,4 +1,5 @@
 import { useJobs } from "./activity";
+import { SmoothPct } from "./smoothPct";
 import { Icon } from "./icons";
 
 /**
@@ -20,7 +21,7 @@ export function JobStatusItem({ onOpen }: { onOpen?: (path: string) => void }) {
       <Icon name="totrim" size={15} />
       <span className="sb-text">
         {j.label} {name}
-        {j.pct != null && <span className="sb-pct"> · {j.pct}%</span>}
+        {j.pct != null && <span className="sb-pct"> · <SmoothPct value={j.pct} />%</span>}
         {more > 0 && <span className="muted"> +{more}</span>}
       </span>
     </button>
