@@ -1290,12 +1290,21 @@ fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload:
             // The clip itself decides (the file sent may be a smaller copy with another name).
             spoiler: s.is_spoiler(path),
         };
-        let (a, p, h) = (app.clone(), path.to_string(), name.clone());
-        let report = Box::new(move |sent: u64, total: u64| {
-            let _ = a.emit("upload-progress", UploadProgress { path: p.clone(), host: h.clone(), stage: "uploading", sent, total, url: None, error: None, warning: None });
-        });
-        let sent = upload::send(host, &file, &cfg, &upload::Endpoints::default(), report);
         let bytes = fs_len(&file);
+        let report = || {
+            let (a, p, h) = (app.clone(), path.to_string(), name.clone());
+            Box::new(move |sent: u64, total: u64| {
+                let _ = a.emit("upload-progress", UploadProgress { path: p.clone(), host: h.clone(), stage: "uploading", sent, total, url: None, error: None, warning: None });
+            })
+        };
+        // Catbox sometimes answers with no link at all: once more before giving up. And
+        // a link is only handed over once it really serves the clip (see check_link).
+        let mut sent = upload::send(host, &file, &cfg, &upload::Endpoints::default(), report());
+        if host == upload::Host::Catbox && sent.as_ref().is_err_and(|e| e.contains("didn't send back a link")) {
+            crate::log!("[upload] Catbox sent back no link; trying once more");
+            sent = upload::send(host, &file, &cfg, &upload::Endpoints::default(), report());
+        }
+        let sent = sent.and_then(|url| upload::check_link(host, &url, bytes).map(|_| url));
         if file != std::path::Path::new(path) {
             let _ = std::fs::remove_file(&file);
         }

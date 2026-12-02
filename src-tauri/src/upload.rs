@@ -257,6 +257,47 @@ fn detail_of(body: &str) -> String {
     s
 }
 
+/// Catbox and Litterbox can take a clip, hand back a link, and then serve an empty file
+/// at it (Catbox did for hours on 2026-12-02: every new link played as 0 bytes). Ask
+/// for the first byte: the link is good when the host says the file is `len` bytes.
+/// A few tries, in case the file takes a moment to appear.
+pub fn check_link(host: Host, url: &str, len: u64) -> Result<(), String> {
+    check_link_waiting(host, url, len, Duration::from_secs(2))
+}
+
+fn check_link_waiting(host: Host, url: &str, len: u64, wait: Duration) -> Result<(), String> {
+    if !matches!(host, Host::Catbox | Host::Litterbox) || len == 0 {
+        return Ok(());
+    }
+    let c = client()?;
+    let mut seen = String::new();
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(wait);
+        }
+        match c.get(url).header("Range", "bytes=0-0").timeout(Duration::from_secs(30)).send() {
+            Ok(r) => {
+                let status = r.status().as_u16();
+                let header = |n: &str| r.headers().get(n).and_then(|v| v.to_str().ok()).map(str::to_string);
+                let size = match status {
+                    206 => header("content-range").and_then(|v| v.rsplit('/').next().and_then(|t| t.trim().parse::<u64>().ok())),
+                    200 => header("content-length").and_then(|v| v.trim().parse::<u64>().ok()),
+                    _ => None,
+                };
+                if size == Some(len) {
+                    return Ok(());
+                }
+                seen = format!("answered {status} with {} bytes, not {len}", size.map_or("an unknown number of".into(), |s| s.to_string()));
+            }
+            Err(e) => seen = format!("couldn't fetch it: {e}"),
+        }
+    }
+    Err(format!(
+        "{0} gave a link, but the clip isn't there: the link plays an empty file ({seen}). {0} is having trouble right now. Try another host, or try again later.",
+        host.label()
+    ))
+}
+
 /// Upload `file` and return the link to share.
 pub fn send(host: Host, file: &Path, cfg: &Config, ep: &Endpoints, report: Box<dyn FnMut(u64, u64) + Send>) -> Result<String, String> {
     use reqwest::blocking::multipart::Form;
@@ -628,6 +669,54 @@ Max 200MB");
         let (head, body) = rx.recv().unwrap();
         assert!(head.starts_with("POST /hook"), "{head}");
         assert!(String::from_utf8_lossy(&body).contains("https://files.catbox.moe/abc.mp4"));
+    }
+
+    /// Answers every request with this status and these headers (for check_link).
+    fn host_answering(status: u16, headers: &'static str) -> String {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/clip.mp4", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in l.incoming().take(3) {
+                let Ok(mut s) = stream else { continue };
+                let mut r = BufReader::new(s.try_clone().unwrap());
+                loop {
+                    let mut line = String::new();
+                    if r.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                }
+                let reply = format!("HTTP/1.1 {status} X\r\n{headers}Connection: close\r\n\r\n{}", if status == 206 { "x" } else { "" });
+                let _ = s.write_all(reply.as_bytes());
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn a_link_counts_only_when_it_serves_the_whole_clip() {
+        let wait = Duration::from_millis(10);
+        let good = host_answering(206, "Content-Range: bytes 0-0/5000\r\nContent-Length: 1\r\n");
+        assert!(check_link_waiting(Host::Catbox, &good, 5000, wait).is_ok());
+        // Catbox on 2026-12-02: a link, and an empty file at it.
+        let empty = host_answering(200, "Content-Length: 0\r\n");
+        let e = check_link_waiting(Host::Catbox, &empty, 5000, wait).unwrap_err();
+        assert!(e.contains("Catbox gave a link, but the clip isn't there"), "{e}");
+        let missing = host_answering(404, "Content-Length: 0\r\n");
+        assert!(check_link_waiting(Host::Litterbox, &missing, 5000, wait).is_err());
+        // Other hosts' links aren't checked this way.
+        assert!(check_link_waiting(Host::Streamable, &empty, 5000, wait).is_ok());
+    }
+
+    /// The real thing: a link Catbox served empty on 2026-12-02, and one that works.
+    #[test]
+    #[ignore]
+    fn real_catbox_links() {
+        let e = check_link(Host::Catbox, "https://files.catbox.moe/xx9wvb.mp4", 538929).unwrap_err();
+        println!("broken link: {e}");
+        // A 25 MB clip uploaded earlier that day, which plays.
+        check_link(Host::Catbox, "https://files.catbox.moe/3zrfum.mp4", 25_444_110).unwrap();
+        println!("good link ok");
+        assert!(check_link(Host::Catbox, "https://files.catbox.moe/3zrfum.mp4", 25_444_111).is_err(), "a wrong size isn't accepted");
     }
 
     #[test]
