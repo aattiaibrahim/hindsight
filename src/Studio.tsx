@@ -32,7 +32,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc } from "./api";
 import { AudioLanes, hasAudioEdits, isMutedAt } from "./AudioLanes";
 import { mediaCors, setLevel } from "./boost";
-import { finished, jobLabel, progress, started } from "./activity";
+import { finished, jobLabel, progress, started, useJob } from "./activity";
 import { useThumb } from "./hooks";
 import { SharePanel, ShareRequest } from "./Share";
 import { DiagnosticsButton } from "./About";
@@ -586,7 +586,22 @@ export function Studio({
   const retried = useRef<string | null>(null);
   const [jobState, setJob] = useState<Job>(null);
   // Only the clip being saved shows its save; another clip you open is free to edit.
-  const job = jobState && jobState.for === path ? jobState : null;
+  // Left the clip and came back while it saves? This editor didn't start that save, so
+  // it follows the app-wide one (the same one its library card shows) to the end.
+  const shared = useJob(path ?? "");
+  const job: Job =
+    jobState && jobState.for === path
+      ? jobState
+      : shared
+        ? { id: -1, for: path, label: shared.label, pct: shared.pct ?? undefined }
+        : null;
+  // When a save this editor was only following ends, show the clip as saved.
+  const following = !(jobState && jobState.for === path) && !!shared;
+  const wasFollowing = useRef<string | null>(null);
+  useEffect(() => {
+    if (wasFollowing.current != null && wasFollowing.current === path && !following) setReload((k) => k + 1);
+    wasFollowing.current = following ? path : null;
+  }, [following, path]);
   // Counts up one by one rather than jumping (see smoothPct).
   const jobPct = useSmoothPct(job?.pct);
   const jobSeq = useRef(0);
