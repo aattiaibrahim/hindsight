@@ -1777,6 +1777,10 @@ p.small { font-size: 12px; margin: 0; }
 @keyframes thumb-in { from { opacity: 0; } }
 :root[data-motion="reduce"] .thumb.loading::after, :root[data-motion="reduce"] .clip-row-thumb.loading::after { animation: none; background: color-mix(in srgb, var(--text) 4%, transparent); }
 :root[data-motion="reduce"] .thumb img, :root[data-motion="reduce"] .clip-row-thumb img { animation: none; }
+/* Library thumbnails: hidden until the picture has loaded, then a soft fade (onLoad adds .in). */
+.thumb img.fade, .clip-row-thumb img.fade { opacity: 0; animation: none; }
+.thumb img.fade.in, .clip-row-thumb img.fade.in { opacity: 1; animation: thumb-in 0.3s var(--ease); }
+:root[data-motion="reduce"] .thumb img.fade.in, :root[data-motion="reduce"] .clip-row-thumb img.fade.in { animation: none; }
 
 /* NAS sync in the status bar (SyncStatus.tsx): an item that spins while syncing, and its panel. */
 .sb-sync { position: relative; }
@@ -2037,6 +2041,9 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 /* Notifications: when each one came, and what's new in the version you have. */
 .notif-time { display: block; margin-top: 3px; font-size: 11.5px; font-weight: 400; color: var(--muted); }
 .notif-news strong .notif-time { display: inline; margin: 0 0 0 8px; }
+.notif-news-version { margin-top: 6px; }
+.notif-news-version .notif-time { display: inline; margin: 0 0 0 8px; }
+.notif-news-v { font-size: 12px; font-weight: 600; color: var(--text); }
 .notif-news {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 14px 16px; margin-bottom: 12px;
   border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 8%, var(--raised)); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
@@ -2172,7 +2179,12 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .more-heading small { color:var(--text-2); }
 .more-menu .text-input { width:100%;max-width:none;min-width:0;border-radius:8px; }
 .more-menu .text-input:focus { box-shadow:none;outline:1px solid var(--accent);outline-offset:1px; }
-.more-list { gap:3px;max-height:min(380px,50vh);scrollbar-gutter:stable; }
+/* No scrollbar (the wheel and keys still scroll): the edges fade where there's more. */
+.more-list { gap:3px;max-height:min(380px,50vh);scrollbar-width:none; }
+.more-list::-webkit-scrollbar { width:0;height:0; }
+.more-list.more-below { mask-image:linear-gradient(to bottom,#000 calc(100% - 44px),transparent); }
+.more-list.more-above { mask-image:linear-gradient(to bottom,transparent,#000 28px); }
+.more-list.more-above.more-below { mask-image:linear-gradient(to bottom,transparent,#000 28px,#000 calc(100% - 44px),transparent); }
 .more-item { padding:6px 8px;gap:10px;min-height:36px;color:var(--text); }
 .more-section { padding:8px 8px 3px;font-size:11px;font-weight:600;color:var(--muted); }
 .more-section:first-child { padding-top:2px; }

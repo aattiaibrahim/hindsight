@@ -730,10 +730,11 @@ export const api = {
   removeExternal: (path: string) => invoke<void>("remove_external_file", { path }),
   openInStudio: (path: string) => invoke<void>("open_in_studio", { path }),
   showMain: () => invoke<void>("show_main_window"),
+  /** The library is drawn: at launch, the window opens now (lib.rs main_ready). */
+  mainReady: () => invoke<void>("main_ready"),
   hideFlyout: () => invoke<void>("hide_flyout"),
   getUpdateState: () => invoke<UpdateState>("get_update_state"),
   /** The installed version's release notes and date, from GitHub. */
-  whatsNew: () => invoke<{ version: string; date: string; notes: string }>("whats_new"),
   checkForUpdates: () => invoke<string | null>("check_for_updates"),
   installUpdate: () => invoke<void>("install_update"),
   getNasState: () => invoke<NasState>("get_nas_state"),

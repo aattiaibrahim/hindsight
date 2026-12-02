@@ -138,7 +138,6 @@ export function installDevMock() {
     },
     get_status: () => status,
     // ?update in the URL: pretend an update is downloaded while a recording runs.
-    whats_new: () => ({ version: pkg.version, date: new Date(Date.now() - 3 * 3600_000).toISOString(), notes: "New game in Clips: a + New game chip after the game chips. Type the name (your folders and Steam games are suggested), then pick its clips and move them in." }),
     get_update_state: () =>
       pendingUpdate
         ? { current: "0.1.12", stage: "ready", version: "0.1.13", notes: "Sample release notes.", error: null }

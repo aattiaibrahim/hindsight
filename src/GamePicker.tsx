@@ -51,6 +51,16 @@ export function GamePicker({
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  // No scrollbar in the list: its edges fade out where there's more to scroll to.
+  const listBox = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ above: false, below: false });
+  const edges = () => {
+    const el = listBox.current;
+    if (!el) return;
+    const above = el.scrollTop > 2;
+    const below = el.scrollTop + el.clientHeight < el.scrollHeight - 2;
+    setMore((m) => (m.above === above && m.below === below ? m : { above, below }));
+  };
   const [menuLeft,setMenuLeft] = useState(0);
   useLayoutEffect(() => {
     if (!open) return;
@@ -74,6 +84,8 @@ export function GamePicker({
     };
   }, [open]);
   const searching = q.trim() !== "";
+  // Which edges fade: again whenever the list opens or changes.
+  useLayoutEffect(edges, [open, q, games.length]);
   const list = games.filter((g) => !searching || g.name.toLowerCase().includes(q.trim().toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
   const row = (g: Game, from: string) => {
     const on = gameKey(folder) === g.key;
@@ -124,7 +136,7 @@ export function GamePicker({
                   if (e.key === "Enter" && searching && list.length) pick(list[0].name);
                 }}
               />
-              <div className="more-list">
+              <div ref={listBox} className={`more-list ${more.above ? "more-above" : ""} ${more.below ? "more-below" : ""}`} onScroll={edges}>
                 {!searching && (
                   <>
                     <div className="more-section">Recently clipped</div>

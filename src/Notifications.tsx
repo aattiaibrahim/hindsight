@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import pkg from "../package.json";
+import { CHANGELOG, ChangelogEntry } from "./changelog";
 import { Icon, IconName } from "./icons";
 
 export type NoticeKind = "update" | "folders" | "damaged" | "dupes" | "sort" | "nas";
@@ -124,22 +125,34 @@ function KindIcon({ kind }: { kind: NoticeKind }) {
  * Notifications, as a page of their own (there can be a lot of them). One row
  * per notice with its action and an × to hide it; filters along the top.
  */
-type News = { version: string; date: string; notes: string };
+/** -1, 0 or 1, like "0.1.9" against "0.1.10" (numbers, not text). */
+export function compareVersions(a: string, b: string) {
+  const x = a.split(".").map(Number), y = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d) return d < 0 ? -1 : 1;
+  }
+  return 0;
+}
 
-/** Load once when the app starts, not every time the notifications page opens. */
+/** At most this many versions in "What's new", after skipping several updates. */
+const NEWS_MAX = 6;
+
+/**
+ * What's new to show, newest first: from the changelog built into the app (no
+ * internet), every version after the one whose notes you closed, up to the one you
+ * have. Never closed any (a new install): only this version.
+ */
+export function newsSince(hidden: string, version = pkg.version, log: ChangelogEntry[] = CHANGELOG): ChangelogEntry[] {
+  return log
+    .filter((e) => compareVersions(e.version, version) <= 0 && (hidden ? compareVersions(e.version, hidden) > 0 : e.version === version))
+    .sort((a, b) => compareVersions(b.version, a.version))
+    .slice(0, NEWS_MAX);
+}
+
+/** The app's What's new (kept for App's prop; there's nothing to load any more). */
 export function useWhatsNew() {
-  const [news, setNews] = useState<News | null>(null);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    let alive = true;
-    api.whatsNew().then((n) => {
-      if (alive && n.notes) setNews(n);
-    }).catch(() => {}).finally(() => {
-      if (alive) setLoading(false);
-    });
-    return () => { alive = false; };
-  }, []);
-  return { news, loading };
+  return { version: pkg.version };
 }
 
 export function NotificationsPage({ state, whatsNew }: { state: ReturnType<typeof useNoticeState>; whatsNew: ReturnType<typeof useWhatsNew> }) {
@@ -153,10 +166,11 @@ export function NotificationsPage({ state, whatsNew }: { state: ReturnType<typeo
     const t = window.setInterval(() => tick((n) => n + 1), 60_000);
     return () => window.clearInterval(t);
   }, []);
-  // What's new in the version you have: its release notes, until you close them.
-  const { news, loading } = whatsNew;
+  // What's new since the version whose notes you closed (several, after skipping
+  // updates), until you close them.
   const [newsHidden, setNewsHidden] = useState<string>(() => loadJson(NEWS_KEY, ""));
-  const showNews = !!news && newsHidden !== news.version && (group === "all" || group === "updates");
+  const news = newsSince(newsHidden, whatsNew.version);
+  const showNews = news.length > 0 && (group === "all" || group === "updates");
   const list = byTime.filter((n) => group === "all" || GROUP_OF[n.kind] === group);
   const count = (g: Group) => shown.filter((n) => g === "all" || GROUP_OF[n.kind] === g).length;
   return (
@@ -182,33 +196,36 @@ export function NotificationsPage({ state, whatsNew }: { state: ReturnType<typeo
           </button>
         )}
       </div>
-      {showNews && news && (
+      {showNews && (
         <div className="notif-news">
           <KindIcon kind="update" />
           <div className="notif-text">
-            <strong>
-              What's new in {news.version}
-              {news.date && (
-                <time className="notif-time" dateTime={news.date} title={fullDate(Date.parse(news.date))}>
-                  {ago(Date.parse(news.date))}
-                </time>
-              )}
-            </strong>
-            <ul>
-              {news.notes
-                .split(/(?<=[.!?])\s+(?=[A-Z"“])|\r?\n+/)
-                .map((l) => l.replace(/^[-*•]\s*/, "").trim())
-                .filter(Boolean)
-                .map((l, i) => (
-                  <li key={i}>{l}</li>
-                ))}
-            </ul>
+            <strong>{news.length === 1 ? `What's new in ${news[0].version}` : `What's new since ${newsHidden}`}</strong>
+            {news.map((e) => (
+              <div key={e.version} className="notif-news-version">
+                {news.length > 1 && <span className="notif-news-v">{e.version}</span>}
+                {e.date && (
+                  <time className="notif-time" dateTime={e.date} title={fullDate(Date.parse(e.date))}>
+                    {ago(Date.parse(e.date))}
+                  </time>
+                )}
+                <ul>
+                  {e.notes
+                    .split(/(?<=[.!?])\s+(?=[A-Z"“])|\r?\n+/)
+                    .map((l) => l.replace(/^[-*•]\s*/, "").trim())
+                    .filter(Boolean)
+                    .map((l, i) => (
+                      <li key={i}>{l}</li>
+                    ))}
+                </ul>
+              </div>
+            ))}
           </div>
           <button
             className="notif-x"
             onClick={() => {
-              setNewsHidden(news.version);
-              saveJson(NEWS_KEY, news.version);
+              setNewsHidden(news[0].version);
+              saveJson(NEWS_KEY, news[0].version);
             }}
             title="Hide until the next version"
             aria-label="Hide what's new"
@@ -219,8 +236,8 @@ export function NotificationsPage({ state, whatsNew }: { state: ReturnType<typeo
       )}
       {list.length === 0 && !showNews ? (
         <div className="notif-empty">
-          <strong>{loading && (group === "all" || group === "updates") ? "Checking for release notes…" : "You're all caught up"}</strong>
-          {!loading && <span className="muted">New things to look at show up here.</span>}
+          <strong>You're all caught up</strong>
+          <span className="muted">New things to look at show up here.</span>
         </div>
       ) : list.length > 0 ? (
         <div className="notif-list">

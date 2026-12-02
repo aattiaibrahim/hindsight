@@ -1,0 +1,114 @@
+/**
+ * What changed in each version, newest first: shown in Notifications as "What's new"
+ * (Notifications.tsx). It ships inside the app, so it needs no internet. Each release
+ * adds its entry here, with the same text as its GitHub release notes.
+ */
+export type ChangelogEntry = { version: string; /** RFC 3339 */ date: string; notes: string };
+
+export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.1.150",
+    date: "2026-12-02T05:17:30Z",
+    notes: "Hindsight opens with your clips already on the page instead of filling in, and thumbnails fade in once they've loaded. The More games list has no scrollbar: its edges fade where there's more to scroll. What's new is built into the app, so it shows straight away (even offline) and lists everything since the version you last saw.",
+  },
+  {
+    version: "0.1.149",
+    date: "2026-12-01T18:17:24Z",
+    notes: "Progress now counts up smoothly, one number at a time, instead of jumping: saving trims and edits, exporting, extracting, uploading, montage renders, Shrink, repair and heal, and downloads.",
+  },
+  {
+    version: "0.1.148",
+    date: "2026-12-01T18:09:26Z",
+    notes: "Clip cards: the buttons you get when pointing at a clip are now a neat row of icons, with the name showing under the one you point at, so they no longer bunch up on small cards. More games: your recently clipped games come first, the game you're on is ticked, rows are tighter, and Enter picks the top search match.",
+  },
+  {
+    version: "0.1.147",
+    date: "2026-12-01T16:09:40Z",
+    notes: "Studio's folded audio bar shows each track with a small live sound meter, and three one-time tips point out More tools (T), the audio tracks and holding the picture for 2x. Each tip shows once ever, and using the feature counts as seeing it.",
+  },
+  {
+    version: "0.1.146",
+    date: "2026-12-01T15:42:15Z",
+    notes: "Upload errors are readable: when a host like Litterbox has trouble, Hindsight says so in a sentence (try again in a few minutes, or pick another host) instead of quoting its error page.",
+  },
+  {
+    version: "0.1.145",
+    date: "2026-12-01T10:20:53Z",
+    notes: "The frame preview moves to the trim timeline: point anywhere on it to see that moment (to the tenth of a second with the split tool). The player's own seek slider is gone (fullscreen keeps one), and the backdrop behind its buttons is darker.",
+  },
+  {
+    version: "0.1.144",
+    date: "2026-12-01T10:08:31Z",
+    notes: "The player's controls get a darker backdrop, so they stay easy to read over a bright, busy game HUD.",
+  },
+  {
+    version: "0.1.143",
+    date: "2026-12-01T09:58:21Z",
+    notes: "The player gets a YouTube-style seek bar: it grows when you point at it and shows the frame and time under the mouse, with your trim, splits and cut parts along it. The timeline's playhead no longer hides under the trim handles. More tools shows its T shortcut.",
+  },
+  {
+    version: "0.1.142",
+    date: "2026-12-01T09:13:17Z",
+    notes: "HEVC clips now play with their picture on PCs without Microsoft's HEVC Video Extensions: the sound starts right away with a Picture coming badge while Hindsight makes an H.264 preview copy on your graphics card, then the picture swaps in where you are. The newest clips get their copy ahead of time while the PC is idle. Trims, saves and exports still use the original.",
+  },
+  {
+    version: "0.1.141",
+    date: "2026-12-01T08:54:03Z",
+    notes: "Studio gives the clip more room: play, skip, volume, time and speed now sit in the player itself (shown while paused, fading while playing), and the edit tools are one slim row of icons on the timeline's edge, with start, end and the trim's length on the right.",
+  },
+  {
+    version: "0.1.140",
+    date: "2026-12-01T08:47:13Z",
+    notes: "Clips this PC can't show (HEVC without Microsoft's free HEVC Video Extensions) no longer play as a black box: Studio says why, links to the extensions, and offers Try again and Export H.264. With the Auto encoder, new clips record in H.264 until the player can show HEVC. Diagnostics show the real WebView2 version.",
+  },
+  {
+    version: "0.1.139",
+    date: "2026-12-01T05:57:56Z",
+    notes: "Studio gives the clip more of the window: the sidebar shows icons only and the status bar tucks away while you edit, and the video fills all the free height (always in its own shape). Everything comes back on the other pages.",
+  },
+  {
+    version: "0.1.138",
+    date: "2026-12-01T05:35:52Z",
+    notes: "Adds Test updates (Settings, Basics, Updates): get each new version first to try it before it goes to everyone. Leave it off unless you test Hindsight.",
+  },
+  {
+    version: "0.1.137",
+    date: "2026-12-01T05:29:29Z",
+    notes: "Fixes Studio going quiet when you fold the audio tracks away: the microphone and other extra tracks now keep playing whether the tracks are open or folded.",
+  },
+  {
+    version: "0.1.136",
+    date: "2026-12-01T05:04:13Z",
+    notes: "Studio keeps the audio tracks folded under the timeline: open them with the Audio tracks bar (Settings, Sound, can open them every time). Studio also gets a Focus view, the game picker is easier to search, and Montage can look for highlights in your clips with an AI that runs on your PC (beta).",
+  },
+  {
+    version: "0.1.135",
+    date: "2026-11-30T19:35:25Z",
+    notes: "Optional local montage AI suggests transition and sound settings for review. Setup downloads a local model and runs it only when requested; recording stops its AI processes. The montage editor also adds manual beat alignment. Keep Whole now asks for confirmation. The Riot launcher is no longer detected as a game.\n\nThe AI is experimental and does not automatically identify kills. Suggested beats and edits need review.",
+  },
+  {
+    version: "0.1.134",
+    date: "2026-11-30T04:31:05Z",
+    notes: "Fixes a startup crash introduced in 0.1.133. Resize handles have smoother rounded corners.",
+  },
+  {
+    version: "0.1.133",
+    date: "2026-11-30T03:49:18Z",
+    notes: "Gallery and Folders switch with a gentler transition. Release notes load in the background and stay available as you move around the app.",
+  },
+  {
+    version: "0.1.132",
+    date: "2026-11-30T03:28:59Z",
+    notes: "The installer and uninstaller now use the Hindsight logo, including the installer header.",
+  },
+  {
+    version: "0.1.131",
+    date: "2026-11-30T03:11:49Z",
+    notes: "Improved diagnostics for navigation and unexpected shutdowns, with Windows crash and compatibility details when available. Removed the List view and clarified sharing options when Discord cannot preview a Catbox link.",
+  },
+  {
+    version: "0.1.130",
+    date: "2026-11-30T01:10:45Z",
+    notes: "The recording area box (and the crop box in Studio) has easier handles: thick corner brackets, and you can grab any edge along its whole length. They stay inside the box so they are never cut off, the grid only shows while you drag, and the size sits at the bottom.",
+  },
+];

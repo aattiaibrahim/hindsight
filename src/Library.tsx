@@ -23,6 +23,9 @@ import { NasBadge, nasStatus, useNasState } from "./NasProgress";
 import { SlidingPill } from "./SlidingPill";
 import { Icon } from "./icons";
 import { useSmoothPct } from "./smoothPct";
+
+/** A thumbnail fades in once its picture has loaded (not before, which looked like a pop). */
+const fadeIn = (e: React.SyntheticEvent<HTMLImageElement>) => e.currentTarget.classList.add("in");
 import { AudioLines, Check, Eye, EyeOff, FolderOpen, Share2, Trash2 } from "lucide-react";
 
 /** Where each list (all clips, damaged clips) was scrolled to, kept while you're in Studio (the page itself unmounts). */
@@ -85,7 +88,7 @@ function FolderTile({ name, items, onOpen }: { name: string; items: ClipFile[]; 
     <button className="folder-tile" onClick={onOpen} title={`Open ${name}`}>
       <div className="folder-cover">
         <div className="folder-back" />
-        <div className="thumb">{thumb && <img src={thumb} alt="" loading="lazy" />}</div>
+        <div className="thumb">{thumb && <img src={thumb} alt="" loading="lazy" className="fade" onLoad={fadeIn} />}</div>
       </div>
       <div className="card-title folder-title">
         <GameIcon name={name} size={18} />
@@ -123,7 +126,7 @@ function ClipRow({
   const act = useActivity(clip.path) ?? (copying === clip.path ? "busy" : null);
   return (
     <button ref={rowRef} className={`clip-row ${selected ? "selected" : ""} ${act ? `act-${act}` : ""}`} onClick={onClick} title={clip.path} data-path={clip.path}>
-      <div className={`clip-row-thumb ${loading ? "loading" : ""}`}>{thumb && <img src={thumb} alt="" decoding="async" />}</div>
+      <div className={`clip-row-thumb ${loading ? "loading" : ""}`}>{thumb && <img src={thumb} alt="" decoding="async" className="fade" onLoad={fadeIn} />}</div>
       <div className="clip-row-main">
         <div className="card-title">{clip.name}</div>
         <div className="card-meta">
@@ -257,7 +260,7 @@ function ClipCard({
       data-path={clip.path}
     >
       <div className={`thumb ${nasState ? "has-nas" : ""} ${clip.folder ? "has-game" : ""} ${loading && !soundOnly ? "loading" : ""} ${soundOnly ? "sound-only" : ""}`}>
-        {thumb && <img src={thumb} alt="" decoding="async" />}
+        {thumb && <img src={thumb} alt="" decoding="async" className="fade" onLoad={fadeIn} />}
         {/* A file with sound but no picture (an audio recording): nothing to show, so say so. */}
         {soundOnly && !thumb && (
           <span className="sound-only-art" aria-hidden="true">

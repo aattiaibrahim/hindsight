@@ -86,6 +86,16 @@ export default function App() {
   const [settings, update] = useSettings();
   useAppearance(settings);
   const [clips, refresh] = useClips();
+  // At launch the window stays hidden until your clips are on the page (then a moment to
+  // draw them), so it never opens empty and fills in. A timer, not animation frames: a
+  // hidden window gets none. lib.rs opens it anyway after 2 s.
+  const told = useRef(false);
+  useEffect(() => {
+    if (clips === null || told.current) return;
+    told.current = true;
+    // No cleanup: React's dev double-run would cancel it and never send it again.
+    window.setTimeout(() => api.mainReady().catch(() => {}), 60);
+  }, [clips]);
   // Everything that plays (Studio, previews) re-renders once the media server's address is known.
   useMediaReady();
   const uploads = useUploads();

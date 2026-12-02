@@ -316,7 +316,12 @@ fn apply_autostart(app: &AppHandle, on: bool) {
     let _ = if on { a.enable() } else { a.disable() };
 }
 
+/// At launch the window waits (hidden) until the page has your clips on it, so it
+/// never opens empty and fills in: see main_ready, with a 2 s fallback.
+static MAIN_WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn show_main(app: &AppHandle) {
+    MAIN_WAITING.store(false, std::sync::atomic::Ordering::SeqCst);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -2578,12 +2583,14 @@ fn show_main_window(app: AppHandle) {
     show_main(&app);
 }
 
-/// What changed in the version you have (its release notes), for Notifications.
+/// The page has drawn your clips: open the window if it's still waiting to (launch only).
 #[tauri::command]
-async fn whats_new(app: AppHandle) -> Result<updater::ReleaseNotes, String> {
-    let version = app.package_info().version.to_string();
-    blocking(move || updater::whats_new(&version)).await
+fn main_ready(app: AppHandle) {
+    if MAIN_WAITING.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        show_main(&app);
+    }
 }
+
 
 #[tauri::command]
 fn get_update_state(app: AppHandle) -> updater::UpdateState {
@@ -2923,7 +2930,14 @@ pub fn run() {
             let by_command = std::env::args().any(|a| a.starts_with("--") && a != "--minimized" && !a.starts_with("--startup-retry="));
             let minimized = by_command || (std::env::args().any(|a| a == "--minimized") && s.start_minimized);
             if !minimized {
-                show_main(&handle);
+                MAIN_WAITING.store(true, std::sync::atomic::Ordering::SeqCst);
+                let h = handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(2));
+                    if MAIN_WAITING.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                        show_main(&h);
+                    }
+                });
             }
             startup::ready();
             Ok(())
@@ -3038,9 +3052,9 @@ get_settings,
             remove_external_file,
             open_in_studio,
             show_main_window,
+            main_ready,
             hide_flyout,
             get_update_state,
-            whats_new,
             check_for_updates,
             install_update,
             get_nas_state,
