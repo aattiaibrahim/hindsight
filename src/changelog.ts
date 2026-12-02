@@ -7,6 +7,11 @@ export type ChangelogEntry = { version: string; /** RFC 3339 */ date: string; no
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.157",
+    date: "2026-12-02T21:54:55Z",
+    notes: "Hindsight now checks that a Catbox or Litterbox link really plays your clip before copying it. When Catbox is having trouble and hands back a link to an empty file, you're told so, with a button to try another host, instead of getting a dead link. If Catbox sends back no link at all, it tries once more by itself.",
+  },
+  {
     version: "0.1.156",
     date: "2026-12-02T11:22:25Z",
     notes: "Sharing a clip right after trimming it no longer fails or sends a broken file: the upload waits for the save to finish, then sends the trimmed clip.",
