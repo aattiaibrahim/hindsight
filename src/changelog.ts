@@ -7,6 +7,11 @@ export type ChangelogEntry = { version: string; /** RFC 3339 */ date: string; no
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.153",
+    date: "2026-12-02T08:52:00Z",
+    notes: "Folders that aren't games now sits right under Find the game in unsorted clips in Settings, since it only matters to the game finder.",
+  },
+  {
     version: "0.1.152",
     date: "2026-12-02T07:11:22Z",
     notes: "Leaving a clip while it saves and opening it again keeps the save's progress on the button, still counting smoothly up to 100%, instead of losing it.",
