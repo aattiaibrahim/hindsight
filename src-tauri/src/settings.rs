@@ -113,6 +113,8 @@ pub struct Settings {
     pub auto_upload: bool,
     /// After uploading to Catbox / Litterbox / Streamable, also post the link to the Discord webhook
     pub post_link_to_discord: bool,
+    /// A clip over Catbox's 200 MB is compressed to fit (on the GPU) instead of refused
+    pub catbox_shrink: bool,
     pub streamable_email: String,
     /// The saved Discord webhook's name (just for display; the address itself is a secret)
     pub discord_webhook_name: String,
@@ -257,6 +259,7 @@ impl Default for Settings {
             litterbox_time: "72h".into(),
             auto_upload: false,
             post_link_to_discord: false,
+            catbox_shrink: true,
             streamable_email: String::new(),
             discord_webhook_name: String::new(),
             confirm_uploads: true,

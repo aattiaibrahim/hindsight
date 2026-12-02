@@ -9,7 +9,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "0.1.150",
     date: "2026-12-02T05:17:30Z",
-    notes: "Hindsight opens with your clips already on the page instead of filling in, and thumbnails fade in once they've loaded. The More games list has no scrollbar: its edges fade where there's more to scroll. What's new is built into the app, so it shows straight away (even offline) and lists everything since the version you last saw.",
+    notes: "Hindsight opens with your clips already on the page instead of filling in, and thumbnails fade in once they've loaded. The More games list has no scrollbar: its edges fade where there's more to scroll. What's new is built into the app, so it shows straight away (even offline) and lists everything since the version you last saw. Settings: other recorders' folders are one list, each shown once, with a switch to show its clips and Move into Hindsight to move them in (Delete only for a folder with no clips left). Sharing picks a host from cards, with that host's setup in one place. Clips over 200 MB are compressed to fit Catbox instead of refused (you can turn it off). The accent colours no longer jump around when you pick one.",
   },
   {
     version: "0.1.149",

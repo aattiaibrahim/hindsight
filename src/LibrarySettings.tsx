@@ -76,19 +76,6 @@ export function LibrarySettings({
     };
   }, [s.linkedFolders.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   const emptyOf = (p: string) => empties.find((f) => f.path.toLowerCase() === p.toLowerCase());
-  const deleteButton = (p: string) => {
-    const f = emptyOf(p);
-    return f ? (
-      <>
-        <button className="btn small" onClick={() => api.reveal(f.path).catch(() => {})} title="See what's left in it before deleting">
-          Open folder
-        </button>
-        <button className="btn small" onClick={() => setEmptyAsk(f)} title="No clips are left in this folder. Sends it to the Recycle Bin.">
-          Delete folder…
-        </button>
-      </>
-    ) : null;
-  };
   // A folder picked for the NAS, being checked before anything syncs.
   const [checking, setChecking] = useState<string | null>(null);
   // Signing in to the NAS and picking a share, before that check.
@@ -116,6 +103,12 @@ export function LibrarySettings({
     if (typeof dir === "string" && !linked(dir)) set({ linkedFolders: [...s.linkedFolders, dir] });
   };
   const custom = s.linkedFolders.filter((f) => !found.some((k) => k.path.toLowerCase() === f.toLowerCase()));
+  // Folders switched off while you're here stay listed (off), so they don't vanish.
+  const [kept, setKept] = useState<string[]>([]);
+  const switchFolder = (p: string, on: boolean) => {
+    if (!on) setKept((k) => (k.some((x) => x.toLowerCase() === p.toLowerCase()) ? k : [...k, p]));
+    toggleLinked(p, on);
+  };
 
   // "Move into Hindsight": plan first (nothing touched), confirm, then move with progress.
   const [job, setJob] = useState<MoveJob | null>(null);
@@ -201,13 +194,28 @@ export function LibrarySettings({
       refreshLast();
     }
   };
+  /** Every other-app folder once: recorders found on this PC, folders you added (or
+   *  just switched off), and folders found on your drives, with what's known of each. */
+  const folderRows = () => {
+    const rows: { path: string; label: string; detail: string; exists: boolean; alreadyShown: boolean }[] = [];
+    const seen = new Set<string>();
+    const onDrive = (p: string) => drives?.find((d) => d.path.toLowerCase() === p.toLowerCase());
+    const add = (path: string, label: string, exists: boolean) => {
+      const k = path.toLowerCase();
+      if (seen.has(k)) return;
+      seen.add(k);
+      const d = onDrive(path);
+      const facts = d ? ` · ${d.clips} clip${d.clips === 1 ? "" : "s"} · ${fmtSize(d.bytes)}` : "";
+      const where = d?.shown && !linked(path) ? " · already in your library" : "";
+      rows.push({ path, label, detail: exists ? path + facts + where : `${path} (not found)`, exists, alreadyShown: !!d?.shown });
+    };
+    // A recorder's folder that's gone isn't worth a row (unless it's still switched on, so it can be switched off).
+    for (const f of found) if (f.exists || linked(f.path)) add(f.path, f.label, f.exists);
+    for (const p of [...s.linkedFolders, ...kept]) add(p, p.split("\\").filter(Boolean).pop() ?? p, true);
+    for (const d of drives ?? []) add(d.path, d.label, true);
+    return rows;
+  };
   const closeMove = useCallback(() => setJob((j) => (j?.running ? j : null)), []);
-  const moveButton = (path: string) =>
-    linked(path) && (
-      <button className="btn small" disabled={!!job} onClick={() => askMove([path])} title="Move these clips into Hindsight's game folders">
-        Move into Hindsight…
-      </button>
-    );
 
   return (
     <section className="group" hidden={hidden}>
@@ -303,11 +311,10 @@ export function LibrarySettings({
       {s.nasDir && s.linkedFolders.length > 0 && (
         <div className="setting sub">
           <span>
-            Clips from other recorders aren't copied
+            Other recorders' clips don't go to the NAS
             <small>
-              The {s.linkedFolders.length} other recorder folder{s.linkedFolders.length === 1 ? "" : "s"} below (Medal, NVIDIA,
-              OBS…) only show in your library, they stay where they are. Move them into Hindsight's folders first and they'll
-              copy to the NAS like your own clips{s.nasRemoveLocal ? ", then be removed from this PC" : ""}.
+              Clips you only show from another app's folder (Medal, NVIDIA, OBS…) stay in that folder, so the NAS doesn't get
+              them. Move them into Hindsight and they copy to the NAS like your own clips{s.nasRemoveLocal ? ", then leave this PC" : ""}.
             </small>
           </span>
           <button className="btn small" disabled={!!job} onClick={() => askMove(s.linkedFolders)}>
@@ -343,105 +350,93 @@ export function LibrarySettings({
       </label>
 
       <HealthSetting on={s.healthCheck} set={(v) => set({ healthCheck: v })} Toggle={Toggle} />
+      {/* Other apps' clip folders, each listed once (found recorders, folders you added,
+          and folders found on your drives). The switch shows a folder's clips in your
+          library where they are; Move into Hindsight moves them into its game folders (it
+          asks first, and Undo puts them back). A folder with no clips left offers Delete. */}
       <div className="setting">
         <span>
           Clips from other recorders
           <small>
-            Shows their clips in your library, grouped by game, without moving or copying anything. Move them into Hindsight's
-            folders to tidy everything into one place.
+            Switch a folder on to see its clips in your library. They stay where they are. Move into Hindsight moves them
+            into Hindsight's own game folders instead, so everything is in one place (Undo puts them back).
           </small>
         </span>
         <span className="row" style={{ flexWrap: "nowrap", flexShrink: 0 }}>
           {s.linkedFolders.length > 1 && (
             <button
-              className="btn small primary"
+              className="btn small"
               disabled={!!job}
               onClick={() => askMove(s.linkedFolders)}
-              title="Move every shown folder's clips into Hindsight's game folders in one go"
+              title="Move every switched-on folder's clips into Hindsight's game folders in one go"
             >
-              Move all into Hindsight…
+              Move all in…
             </button>
           )}
+          <button
+            className="btn small"
+            disabled={looking || !!job}
+            onClick={lookOnDrives}
+            title="Looks through every drive, an external one too, for folders with clips, like an old Medal folder. Nothing is moved."
+          >
+            {looking ? "Looking…" : drives ? "Look again" : "Find on my drives"}
+          </button>
           <button className="btn small" onClick={addFolder}>
             Add folder…
           </button>
         </span>
       </div>
-      {/* A recorder's folder that's gone isn't worth a row (unless it's still switched on, so it can be switched off). */}
-      {found.filter((f) => f.exists || linked(f.path)).map((f) => (
-        <div className="setting sub" key={f.path}>
-          <span>
-            {f.label}
-            <small style={{ wordBreak: "break-all" }}>
-              {f.exists ? f.path : `${f.path} (not found)`}
-              {emptyOf(f.path) ? " · no clips left in it" : ""}
-            </small>
-          </span>
-          <span className="row" style={{ flexWrap: "nowrap", flexShrink: 0 }}>
-            {deleteButton(f.path) ?? moveButton(f.path)}
-            <Toggle label={`Show ${f.label} clips`} checked={linked(f.path)} onChange={(v) => toggleLinked(f.path, v)} />
-          </span>
-        </div>
-      ))}
-      {custom.map((p) => (
-        <div className="setting sub" key={p}>
-          <span>
-            {p.split("\\").filter(Boolean).pop()}
-            <small style={{ wordBreak: "break-all" }}>
-              {p}
-              {emptyOf(p) ? " · no clips left in it" : ""}
-            </small>
-          </span>
-          <span className="row" style={{ flexWrap: "nowrap", flexShrink: 0 }}>
-            {deleteButton(p) ?? moveButton(p)}
-            <button className="btn small" onClick={() => toggleLinked(p, false)} title="Stops showing them. Files are not touched.">
-              Remove
-            </button>
-          </span>
-        </div>
-      ))}
-      <div className="setting">
-        <span>
-          Clips on your drives
-          <small>
-            Looks through every drive, an external HDD too, for folders with clips, like an old Medal folder or a
-            "Recordings" folder. Shows how many clips and how much space each has before anything is copied or moved.
-          </small>
-        </span>
-        <button className="btn small" disabled={looking || !!job} onClick={lookOnDrives}>
-          {looking ? "Looking…" : drives ? "Look again" : "Look for clips…"}
-        </button>
-      </div>
       {drives && !drives.length && (
         <div className="setting sub">
           <span>
-            <small>No clip folders found on your drives. Use Add folder… above to pick one yourself.</small>
+            <small>No other clip folders on your drives. Add folder… picks one yourself.</small>
           </span>
         </div>
       )}
-      {drives?.map((f) => (
-        <div className="setting sub" key={f.path}>
-          <span>
-            {f.label} <span className="muted">on {f.drive}</span>
-            <small style={{ wordBreak: "break-all" }}>
-              {f.path} · {f.clips} clip{f.clips === 1 ? "" : "s"} · {fmtSize(f.bytes)}
-            </small>
-          </span>
-          <span className="row" style={{ flexWrap: "nowrap", flexShrink: 0 }}>
-            {!f.shown && !linked(f.path) && (
-              <button className="btn small" onClick={() => toggleLinked(f.path, true)} title="Show them in your library where they are. Nothing is copied.">
-                Show
-              </button>
-            )}
-            <button className="btn small" disabled={!!job} onClick={() => askImport(f.path, true)} title="Copy them into Hindsight's game folders; the originals stay on the drive">
-              Copy in…
-            </button>
-            <button className="btn small" disabled={!!job} onClick={() => askImport(f.path, false)} title="Move them into Hindsight's game folders">
-              Move in…
-            </button>
-          </span>
-        </div>
-      ))}
+      {folderRows().map((r) => {
+        const empty = emptyOf(r.path);
+        const on = linked(r.path);
+        return (
+          <div className="setting sub folder-row" key={r.path}>
+            <span>
+              <span className="folder-name">
+                {r.label}
+                {empty && <span className="folder-empty">empty</span>}
+              </span>
+              <small style={{ wordBreak: "break-all" }}>{empty ? `${r.path} · no clips left in it` : r.detail}</small>
+            </span>
+            <span className="row" style={{ flexWrap: "nowrap", flexShrink: 0 }}>
+              {empty ? (
+                <>
+                  <button className="btn small" onClick={() => api.reveal(empty.path).catch(() => {})} title="See what's left in it before deleting">
+                    Open
+                  </button>
+                  <button className="btn small danger-text" onClick={() => setEmptyAsk(empty)} title="No clips are left in it. Sends it to the Recycle Bin.">
+                    Delete folder…
+                  </button>
+                </>
+              ) : (
+                r.exists && (
+                  <button
+                    className="btn small"
+                    disabled={!!job}
+                    onClick={() => (on ? askMove([r.path]) : askImport(r.path, false))}
+                    title="Move these clips into Hindsight's game folders (it asks first, and Undo puts them back)"
+                  >
+                    Move into Hindsight…
+                  </button>
+                )
+              )}
+              {/* Always a slot for the switch, so the switches line up down the list. */}
+              <span className="folder-switch">
+                {(on || (!empty && !r.alreadyShown)) && (
+                  <Toggle label={`Show ${r.label} clips in your library`} checked={on} onChange={(v) => switchFolder(r.path, v)} />
+                )}
+              </span>
+            </span>
+          </div>
+        );
+      })}
       {s.similarDismissed.length > 0 && (
         <div className="setting sub">
           <span>

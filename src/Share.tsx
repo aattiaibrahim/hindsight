@@ -3,7 +3,7 @@ import { useSmoothPct } from "./smoothPct";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useState } from "react";
-import { api, errText, fmtSize, hostRefuses, Reach, Settings, Upload, UPLOAD_HOSTS, UploadHost, UploadProgress } from "./api";
+import { api, CATBOX_LIMIT, errText, fmtSize, hostRefuses, Reach, Settings, Upload, UPLOAD_HOSTS, UploadHost, UploadProgress } from "./api";
 import { ConfirmDialog } from "./ConfirmUpdate";
 import { Icon } from "./icons";
 
@@ -90,9 +90,9 @@ export function ShareConfirm({
   // A clip too big for the chosen host starts on Litterbox instead.
   const [host, setHost] = useState<UploadHost>(() => {
     const h = req.host ?? settings.uploadHost;
-    return hostRefuses(h, req.size) ? "litterbox" : h;
+    return hostRefuses(h, req.size, settings.catboxShrink) ? "litterbox" : h;
   });
-  const refused = hostRefuses(host, req.size);
+  const refused = hostRefuses(host, req.size, settings.catboxShrink);
   const [have, setHave] = useState<{ discordWebhook: boolean; streamablePassword: boolean } | null>(null);
   const [reach, setReach] = useState<[UploadHost, Reach[]][] | null>(null);
   useEffect(() => {
@@ -123,15 +123,16 @@ export function ShareConfirm({
         <span>Upload to</span>
         <Select className="select" value={host} onChange={(e) => setHost(e.target.value as UploadHost)}>
           {UPLOAD_HOSTS.map((h) => (
-            <option key={h.id} value={h.id} disabled={!!hostRefuses(h.id, req.size)}>
+            <option key={h.id} value={h.id} disabled={!!hostRefuses(h.id, req.size, settings.catboxShrink)}>
               {h.label}
-              {hostRefuses(h.id, req.size) ? " (too big)" : ""}
+              {hostRefuses(h.id, req.size, settings.catboxShrink) ? " (too big)" : ""}
             </option>
           ))}
         </Select>
       </label>
       <ul className="modal-list wrap">
         {refused && <li className="err-text">{refused}</li>}
+        {shrinks(host, req.size, settings.catboxShrink) && <li>{shrinks(host, req.size, settings.catboxShrink)}</li>}
         <li>{UPLOAD_HOSTS.find((h) => h.id === host)?.hint}</li>
         <li>Hindsight prepares an MP4 for sharing, uploads it, and copies the link. Discord previews depend on the hosting service and Discord.</li>
         {host === "catbox" && <li>If a Catbox preview fails, try the Discord webhook option to upload the clip directly to your channel. It compresses the clip to fit.</li>}
@@ -175,7 +176,7 @@ export function SharePanel({
   const [copied, setCopied] = useState(false);
   useEffect(() => setHost(settings?.uploadHost ?? "catbox"), [settings?.uploadHost]);
   const busy = progress && (progress.stage === "preparing" || progress.stage === "uploading");
-  const refused = hostRefuses(host, size);
+  const refused = hostRefuses(host, size, settings?.catboxShrink);
   const last = liveLink(links);
   const left = last ? timeLeft(last) : null;
   const copy = (url: string) =>
@@ -206,6 +207,7 @@ export function SharePanel({
         </div>
       )}
       {refused && !busy && <small className="err-text">{refused}</small>}
+      {!busy && shrinks(host, size, settings?.catboxShrink) && <small className="muted">{shrinks(host, size, settings?.catboxShrink)}</small>}
       {progress?.stage === "error" && <small className="err-text">{progress.error}</small>}
       {progress?.stage === "done" && progress.warning && <small className="err-text">{progress.warning}</small>}
       {last && !busy && (
@@ -232,6 +234,21 @@ export function SharePanel({
 }
 
 type Toggle = (p: { label: string; checked: boolean; onChange: (v: boolean) => void }) => React.ReactElement;
+
+/** Said before sharing a clip too big for Catbox that gets compressed to fit. */
+function shrinks(host: UploadHost, bytes: number | undefined, on?: boolean) {
+  return host === "catbox" && on && bytes != null && bytes > CATBOX_LIMIT
+    ? `It's ${Math.ceil(bytes / 1_000_000)} MB, so it gets compressed to fit Catbox's 200 MB (a bit softer). Litterbox takes it as it is, up to 1 GB.`
+    : null;
+}
+
+/** The one line on each host's card in Settings → Sharing. */
+const HOST_FACTS: Record<UploadHost, string> = {
+  catbox: "Keeps it · up to 200 MB",
+  litterbox: "Expires · up to 1 GB",
+  discord: "Your channel · 10 MB",
+  streamable: "Needs an account",
+};
 
 /** Settings → Sharing. Secrets (webhook, password) are sent once and never shown again. */
 export function SharingSettings({
@@ -293,30 +310,91 @@ export function SharingSettings({
   return (
     <section className="group" hidden={hidden}>
       <h2>Sharing</h2>
-      <label className="setting">
+      {/* Pick a host from cards; the box under them holds only that host's setup, in the
+          same place and size for each, so the page doesn't jump around. */}
+      <div className="setting stack-setting">
         <span>
           Upload to
-          <small>{host?.hint}</small>
+          <small>Where Share sends your clips. You can still pick another one each time you share.</small>
         </span>
-        <Select className="select" value={s.uploadHost} onChange={(e) => set({ uploadHost: e.target.value as UploadHost })}>
+        <div className="host-cards" role="radiogroup" aria-label="Upload to">
           {UPLOAD_HOSTS.map((h) => (
-            <option key={h.id} value={h.id}>
-              {h.label}
-            </option>
+            <button
+              key={h.id}
+              role="radio"
+              aria-checked={s.uploadHost === h.id}
+              className={`host-card ${s.uploadHost === h.id ? "on" : ""}`}
+              onClick={() => set({ uploadHost: h.id })}
+            >
+              <strong>{h.id === "discord" ? "Discord" : h.label}</strong>
+              <small>{HOST_FACTS[h.id]}</small>
+            </button>
           ))}
-        </Select>
-      </label>
-      {s.uploadHost === "litterbox" && (
-        <label className="setting sub">
-          <span>Keep clips on Litterbox for</span>
-          <Select className="select" value={s.litterboxTime} onChange={(e) => set({ litterboxTime: e.target.value as Settings["litterboxTime"] })}>
-            <option value="1h">1 hour</option>
-            <option value="12h">12 hours</option>
-            <option value="24h">1 day</option>
-            <option value="72h">3 days</option>
-          </Select>
-        </label>
-      )}
+        </div>
+        <div className="host-panel">
+          <small>{host?.hint}</small>
+          {s.uploadHost === "catbox" && (
+            <label className="host-row">
+              <span>
+                Shrink clips over 200 MB to fit
+                <small>Compresses a bigger clip on your graphics card so it fits, instead of saying no. Long clips come out softer.</small>
+              </span>
+              <Toggle label="Shrink clips over 200 MB to fit" checked={s.catboxShrink} onChange={(v) => set({ catboxShrink: v })} />
+            </label>
+          )}
+          {s.uploadHost === "litterbox" && (
+            <label className="host-row">
+              <span>Keep clips on Litterbox for</span>
+              <Select className="select" value={s.litterboxTime} onChange={(e) => set({ litterboxTime: e.target.value as Settings["litterboxTime"] })}>
+                <option value="1h">1 hour</option>
+                <option value="12h">12 hours</option>
+                <option value="24h">1 day</option>
+                <option value="72h">3 days</option>
+              </Select>
+            </label>
+          )}
+          {s.uploadHost === "discord" && (
+            <div className="host-row">
+              <span>
+                {have.discordWebhook ? (
+                  <>
+                    Posts to your channel{s.discordWebhookName ? ` as “${s.discordWebhookName}”` : ""}
+                    <small>Change the channel under Discord channel below.</small>
+                  </>
+                ) : (
+                  <>
+                    Needs your channel's webhook
+                    <small>Add it under Discord channel below (it takes a minute).</small>
+                  </>
+                )}
+              </span>
+            </div>
+          )}
+          {s.uploadHost === "streamable" && (
+            <div className="host-row">
+              {have.streamablePassword ? (
+                <>
+                  <span>
+                    Signed in as {s.streamableEmail || "?"}
+                    <small>The password is stored encrypted on this PC.</small>
+                  </span>
+                  <button className="btn small" onClick={() => savePw("")}>
+                    Sign out
+                  </button>
+                </>
+              ) : (
+                <div className="cred-row" style={{ width: "100%" }}>
+                  <input className="text-input" placeholder="Streamable email" value={s.streamableEmail} onChange={(e) => set({ streamableEmail: e.target.value })} aria-label="Streamable email" />
+                  <input className="text-input" type="password" placeholder="Password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Streamable password" />
+                  <button className="btn small" disabled={!pw || !s.streamableEmail} onClick={() => savePw(pw)}>
+                    Sign in
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
       <label className="setting">
         <span>
           Upload every new clip automatically
@@ -357,7 +435,7 @@ export function SharingSettings({
         </ul>
       )}
 
-      <h3 className="group-sub">Discord</h3>
+      <h3 className="group-sub">Discord channel</h3>
       <div className="setting stack-setting">
         <span>
           Discord webhook
@@ -405,33 +483,6 @@ export function SharingSettings({
         </label>
       )}
 
-      <h3 className="group-sub">Streamable</h3>
-      <div className="setting stack-setting">
-        <span>
-          Streamable account
-          <small>
-            {have.streamablePassword
-              ? `Signed in as ${s.streamableEmail || "?"}. The password is stored encrypted on this PC.`
-              : "Only needed to upload to Streamable. The password is stored encrypted on this PC."}
-          </small>
-        </span>
-        {have.streamablePassword ? (
-          <div className="row" style={{ gap: 8 }}>
-            <span style={{ flex: 1 }} />
-            <button className="btn small" onClick={() => savePw("")}>
-              Sign out
-            </button>
-          </div>
-        ) : (
-          <div className="cred-row">
-            <input className="text-input" placeholder="Email" value={s.streamableEmail} onChange={(e) => set({ streamableEmail: e.target.value })} aria-label="Streamable email" />
-            <input className="text-input" type="password" placeholder="Password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Streamable password" />
-            <button className="btn small" disabled={!pw || !s.streamableEmail} onClick={() => savePw(pw)}>
-              Save
-            </button>
-          </div>
-        )}
-      </div>
     </section>
   );
 }

@@ -105,6 +105,8 @@ export type Settings = {
   litterboxTime: "1h" | "12h" | "24h" | "72h";
   autoUpload: boolean;
   postLinkToDiscord: boolean;
+  /** A clip over Catbox's 200 MB is compressed to fit instead of refused. */
+  catboxShrink: boolean;
   streamableEmail: string;
   discordWebhookName: string;
   confirmUploads: boolean;
@@ -354,8 +356,8 @@ export const UPLOAD_HOSTS: { id: UploadHost; label: string; hint: string }[] = [
 /** Catbox takes clips up to this size (bytes); bigger ones go to Litterbox. */
 export const CATBOX_LIMIT = 200 * 1_000_000;
 /** Why a host can't take a clip of this size, or null if it can. */
-export function hostRefuses(host: UploadHost, bytes: number | undefined): string | null {
-  if (host === "catbox" && bytes != null && bytes > CATBOX_LIMIT)
+export function hostRefuses(host: UploadHost, bytes: number | undefined, catboxShrink = false): string | null {
+  if (host === "catbox" && bytes != null && bytes > CATBOX_LIMIT && !catboxShrink)
     return `This clip is ${Math.ceil(bytes / 1_000_000)} MB, and Catbox takes up to 200 MB. Use Litterbox (up to 1 GB), or trim it first.`;
   return null;
 }

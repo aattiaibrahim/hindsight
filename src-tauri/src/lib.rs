@@ -1190,7 +1190,7 @@ fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload:
         emit("preparing", 0, 0, None, None, None);
         let work = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("uploads");
         let started = std::time::Instant::now();
-        let file = upload::prepare(path, host, &work)?;
+        let file = upload::prepare(path, host, &work, settings_of(&app).catbox_shrink)?;
         crate::log!(
             "[upload] {} to {}: {} MB → {} MB ({}) in {:.1}s",
             path,

@@ -109,12 +109,27 @@ pub fn valid_webhook(url: &str) -> bool {
 
 /// Make the file a host can take and Discord can play: H.264 MP4, under the size limit.
 /// Returns the file to send (the clip itself when it already fits).
-pub fn prepare(path: &str, host: Host, work: &Path) -> Result<PathBuf, String> {
+/// `shrink`: a clip over Catbox's limit is compressed to fit (Settings → Sharing, on by
+/// default) instead of refused.
+pub fn prepare(path: &str, host: Host, work: &Path, shrink: bool) -> Result<PathBuf, String> {
     let size = fs::metadata(path).map_err(|e| e.to_string())?.len();
-    // Catbox keeps clips for good, so a clip too big for it isn't squeezed (a slow,
-    // lossy re-encode): it goes to Litterbox, or is trimmed first.
+    // Catbox keeps clips for good. A clip too big for it is compressed to fit (lower
+    // quality on a long clip), or, with that off, refused: Litterbox, or trim it first.
     if host == Host::Catbox && size > host.limit() {
-        return Err(too_big_for_catbox(size));
+        if !shrink {
+            return Err(too_big_for_catbox(size));
+        }
+        fs::create_dir_all(work).map_err(|e| e.to_string())?;
+        let stem = Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "clip".into());
+        let out = work.join(format!("{stem}.mp4"));
+        let _ = fs::remove_file(&out);
+        crate::library::compress_into(path, CATBOX_SHRINK_MB, out.clone(), &Default::default())?;
+        let made = fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
+        if made > host.limit() {
+            let _ = fs::remove_file(&out);
+            return Err(format!("Couldn't get the clip under {} MB for Catbox. Try Litterbox (up to 1 GB), or trim it first.", host.limit() / 1_000_000));
+        }
+        return Ok(out);
     }
     let p = crate::library::probe(path)?;
     let is_mp4 = Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4"));
@@ -132,7 +147,7 @@ pub fn prepare(path: &str, host: Host, work: &Path) -> Result<PathBuf, String> {
     } else {
         crate::library::shareable_mp4(path, out.clone())?;
         let made = fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
-        if host == Host::Catbox && made > host.limit() {
+        if host == Host::Catbox && made > host.limit() && !shrink {
             let _ = fs::remove_file(&out);
             return Err(too_big_for_catbox(made));
         }
@@ -153,6 +168,8 @@ pub fn prepare(path: &str, host: Host, work: &Path) -> Result<PathBuf, String> {
 
 /// Catbox takes up to 200 MB.
 pub const CATBOX_LIMIT: u64 = 200 * 1_000_000;
+/// What a clip too big for Catbox is compressed to: 180 MiB (189 MB), room to spare.
+const CATBOX_SHRINK_MB: u32 = 180;
 
 fn too_big_for_catbox(bytes: u64) -> String {
     format!(
@@ -661,7 +678,7 @@ Max 200MB");
         crate::ffmpeg::run("ffmpeg", &a).unwrap();
         let s = src.to_string_lossy().into_owned();
         for host in [Host::Catbox, Host::Discord] {
-            let out = prepare(&s, host, &d.join("work")).unwrap();
+            let out = prepare(&s, host, &d.join("work"), false).unwrap();
             let p = crate::library::probe(&out.to_string_lossy()).unwrap();
             let size = fs::metadata(&out).unwrap().len();
             println!("{host:?}: {} MB, {} {}x{}", size / 1_000_000, p.codec, p.width, p.height);
@@ -672,14 +689,15 @@ Max 200MB");
             let original = fs::metadata(&src).unwrap().len();
             assert!(size <= original + original / 20, "sharing doesn't make the clip bigger ({size} > {original})");
         }
-        // Too big for Catbox: refused before any work, with the way out.
+        // Too big for Catbox, with shrinking off: refused before any work, with the way out.
         let big = d.join("big.mp4");
         fs::File::create(&big).unwrap().set_len(CATBOX_LIMIT + 1).unwrap();
-        let e = prepare(&big.to_string_lossy(), Host::Catbox, &d.join("work")).unwrap_err();
+        let e = prepare(&big.to_string_lossy(), Host::Catbox, &d.join("work"), false).unwrap_err();
         assert!(e.contains("Catbox takes up to 200 MB") && e.contains("Litterbox"), "{e}");
-        // An MP4 that already fits goes up as it is.
-        let ready = prepare(&s, Host::Catbox, &d.join("work")).unwrap();
-        assert_eq!(prepare(&ready.to_string_lossy(), Host::Catbox, &d.join("work2")).unwrap(), ready);
+        // An MP4 that already fits goes up as it is (shrinking on or off).
+        let ready = prepare(&s, Host::Catbox, &d.join("work"), false).unwrap();
+        assert_eq!(prepare(&ready.to_string_lossy(), Host::Catbox, &d.join("work2"), false).unwrap(), ready);
+        assert_eq!(prepare(&ready.to_string_lossy(), Host::Catbox, &d.join("work3"), true).unwrap(), ready);
         let _ = fs::remove_dir_all(d);
     }
 }
