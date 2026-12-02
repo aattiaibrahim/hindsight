@@ -7,6 +7,11 @@ export type ChangelogEntry = { version: string; /** RFC 3339 */ date: string; no
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.155",
+    date: "2026-12-02T11:12:20Z",
+    notes: "When an upload fails, its notice has a button to try another host (like Litterbox when Catbox is down) and one to retry, so you don't have to open the clip again. A failed upload also no longer shows its error twice.",
+  },
+  {
     version: "0.1.154",
     date: "2026-12-02T10:50:51Z",
     notes: "The row of other clips under the editor is gone, leaving more room for the video. When a trim replaces the clip you're watching, it carries on from the same moment, still playing, without flashing or starting over.",
