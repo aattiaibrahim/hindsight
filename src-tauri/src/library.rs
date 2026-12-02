@@ -66,9 +66,20 @@ pub(crate) fn is_video(p: &Path) -> bool {
     if p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) {
         return false;
     }
-    p.extension()
-        .map(|e| VIDEO_EXT.contains(&e.to_string_lossy().to_lowercase().as_str()))
-        .unwrap_or(false)
+    let Some(ext) = p.extension().map(|e| e.to_string_lossy().to_lowercase()) else { return false };
+    if !VIDEO_EXT.contains(&ext.as_str()) {
+        return false;
+    }
+    // ".ts" is also TypeScript (a code folder like Hindsight's own src looked like 13
+    // clips): only a real MPEG transport stream counts.
+    ext != "ts" || is_mpeg_ts(p)
+}
+
+/// An MPEG transport stream: 188-byte packets, each starting with the sync byte 0x47.
+fn is_mpeg_ts(p: &Path) -> bool {
+    use std::io::Read;
+    let mut b = [0u8; 189];
+    fs::File::open(p).and_then(|mut f| f.read_exact(&mut b)).is_ok() && b[0] == 0x47 && b[188] == 0x47
 }
 
 /// Where an edit is written until it's finished: a hidden ".name.part.ext" next
@@ -1926,6 +1937,33 @@ fn compress_once(path: &str, info: &Probe, video_kbps: u64, max_h: u32, fps30: b
     args.extend(ffmpeg::args(&["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"]));
     args.push(out.clone().into());
     finish(args, out)
+}
+
+#[cfg(test)]
+mod ts_tests {
+    use super::*;
+
+    #[test]
+    fn typescript_files_are_not_clips_but_transport_streams_are() {
+        let d = std::env::temp_dir().join(format!("hs-ts-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let code = d.join("api.ts");
+        fs::write(&code, "import { invoke } from \"@tauri-apps/api/core\";\n".repeat(20)).unwrap();
+        let mut packets = Vec::new();
+        for _ in 0..4 {
+            packets.push(0x47u8);
+            packets.extend(std::iter::repeat(0xffu8).take(187));
+        }
+        let stream = d.join("replay.ts");
+        fs::write(&stream, &packets).unwrap();
+        let tiny = d.join("x.ts");
+        fs::write(&tiny, [0x47u8]).unwrap();
+        assert!(!is_video(&code));
+        assert!(is_video(&stream));
+        assert!(!is_video(&tiny));
+        assert!(is_video(Path::new("C:\\nowhere\\clip.mkv")));
+        let _ = fs::remove_dir_all(d);
+    }
 }
 
 #[cfg(test)]

@@ -2180,9 +2180,14 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .more-heading small { color:var(--text-2); }
 .more-menu .text-input { width:100%;max-width:none;min-width:0;border-radius:8px; }
 .more-menu .text-input:focus { box-shadow:none;outline:1px solid var(--accent);outline-offset:1px; }
-/* No scrollbar (the wheel and keys still scroll): the edges fade where there's more. */
-.more-list { gap:3px;max-height:min(380px,50vh);scrollbar-width:none; }
-.more-list::-webkit-scrollbar { width:0;height:0; }
+/* A slim scrollbar (no gap kept for it) that shows while you point at the list, and
+   the edges fade where there's more. */
+.more-list { gap:3px;max-height:min(380px,50vh); }
+.more-list::-webkit-scrollbar { width:6px; }
+.more-list::-webkit-scrollbar-track { background:transparent; }
+.more-list::-webkit-scrollbar-thumb { background:transparent;border-radius:3px;border:0; }
+.more-list:hover::-webkit-scrollbar-thumb { background:color-mix(in srgb, var(--text) 28%, transparent); }
+.more-list::-webkit-scrollbar-thumb:hover { background:color-mix(in srgb, var(--text) 45%, transparent); }
 .more-list.more-below { mask-image:linear-gradient(to bottom,#000 calc(100% - 44px),transparent); }
 .more-list.more-above { mask-image:linear-gradient(to bottom,transparent,#000 28px); }
 .more-list.more-above.more-below { mask-image:linear-gradient(to bottom,transparent,#000 28px,#000 calc(100% - 44px),transparent); }
