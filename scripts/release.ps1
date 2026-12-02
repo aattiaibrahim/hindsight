@@ -25,8 +25,36 @@ $version = $conf.version
 $tag = "v$version"
 $repo = "aattiaibrahim/hindsight"
 if (-not (Test-Path $KeyPath)) { throw "Signing key not found at $KeyPath" }
-if (Get-Process -Name Hindsight -ErrorAction SilentlyContinue) {
-    throw "Close Hindsight before releasing so the newly built app can be tested at startup."
+# Your own Hindsight stays open while it builds. Only for the startup check below is it
+# closed (one copy runs at a time); then the test copy closes and yours opens again, on
+# the version it had: you update it yourself (Settings > Updates).
+$targetDir = Join-Path $root "src-tauri\target"
+$installedExe = $null
+$uninstall = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
+    Where-Object { $_.DisplayName -eq "Hindsight" } | Select-Object -First 1
+if ($uninstall -and $uninstall.DisplayIcon) { $installedExe = $uninstall.DisplayIcon.Trim('"') }
+$reopen = $null
+function Close-Hindsight {
+    $procs = @(Get-Process -Name Hindsight -ErrorAction SilentlyContinue)
+    foreach ($p in $procs) {
+        # Yours (or, from older releases, a test copy left running): reopen the installed one after.
+        if (-not $script:reopen) {
+            $exe = if ($p.Path -and -not $p.Path.StartsWith($targetDir, [StringComparison]::OrdinalIgnoreCase)) { $p.Path } else { $installedExe }
+            if ($exe -and (Test-Path $exe)) { $script:reopen = @{ Exe = $exe; Window = ($p.MainWindowHandle -ne 0) } }
+        }
+        Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+        $p.WaitForExit(10000) | Out-Null
+    }
+}
+function Open-Hindsight-Again {
+    if (-not $script:reopen) { return }
+    Write-Host "Opening your Hindsight again..."
+    if ($script:reopen.Window) { Start-Process -FilePath $script:reopen.Exe }
+    else { Start-Process -FilePath $script:reopen.Exe -ArgumentList "--minimized" }
+}
+# A test copy an older release left running locks the file the build replaces.
+if (Get-Process -Name Hindsight -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($targetDir, [StringComparison]::OrdinalIgnoreCase) }) {
+    Close-Hindsight
 }
 $ErrorActionPreference = "Continue"
 gh release view $tag --repo $repo *> $null
@@ -47,10 +75,12 @@ Remove-Item Env:\TAURI_SIGNING_PRIVATE_KEY, Env:\TAURI_SIGNING_PRIVATE_KEY_PASSW
 
 # Build success alone does not mean the app starts. Run the actual newly built
 # app, wait for its interface to trigger startup work, and fail closed if it
-# exits or reports a panic. Leave a successful test running for the operator.
-Write-Host "Checking the built app starts and stays running..."
+# exits or reports a panic. Then it closes, and your own Hindsight opens again.
+Write-Host "Checking the built app starts and stays running (your Hindsight closes for this)..."
+Close-Hindsight
 $appExe = Join-Path $root "src-tauri\target\release\Hindsight.exe"
 $app = Start-Process -FilePath $appExe -WindowStyle Hidden -PassThru
+try {
 Start-Sleep -Seconds 15
 $app.Refresh()
 $startupLog = Join-Path $env:APPDATA "com.rewind.app\logs\startup.log"
@@ -65,7 +95,14 @@ if ($app.HasExited -or -not ($sessionLines | Where-Object { $_ -match ' ready$' 
     ($sessionLines | Where-Object { $_ -match 'stopped with an error|couldn.t start:' })) {
     throw "Startup check failed: the newly built app exited or reported a startup error. Release was not published."
 }
-Write-Host "Startup check passed; Hindsight is running."
+Write-Host "Startup check passed."
+} finally {
+    if (-not $app.HasExited) {
+        Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+        $app.WaitForExit(10000) | Out-Null
+    }
+    Open-Hindsight-Again
+}
 
 # The build is "Hindsight_<ver>_x64-setup.exe" (builds before 0.1.32 were
 # named "Rewind_…" and are copied to the new name; the signature covers the
