@@ -2131,6 +2131,10 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .settings-nav-item:hover:not(.on) { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
 .settings-nav-item.on { color: var(--text); font-weight: 600; }
 .settings-nav > .slide-pill { background: var(--pill-on); }
+/* Each section's icon in white on its own coloured tile. */
+.nav-tile { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; border-radius: 7px; background: var(--tile); color: #fff; }
+.settings-nav-item .nav-tile { margin-left: -4px; }
+.settings-nav-item:not(.on) .nav-tile { filter: saturate(0.85); }
 .settings-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .settings-search { width: auto; max-width: 520px; }
 .search-clear { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }

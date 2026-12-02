@@ -149,18 +149,19 @@ const MONITOR_MODE_HINT: Record<Settings["monitorMode"], string> = {
     "Stays on the screen you pick below, whatever Win+P does. If that screen is unplugged it records the main display until it's back.",
 };
 
-/** Sections named for what you're doing (the ids stay the same, so saved and linked tabs still open). */
+/** Sections named for what you're doing (the ids stay the same, so saved and linked tabs
+ *  still open), each with its icon on a coloured tile (the same colour in every theme). */
 const TABS = [
-  ["general", "Basics", "basics"],
-  ["recording", "Capturing", "capture"],
-  ["audio", "Sound", "sound"],
-  ["library", "Where clips go", "folder"],
-  ["sharing", "Sharing", "share"],
-  ["appearance", "Look", "look"],
-  ["integrations", "Stream Deck", "deck"],
-  ["advanced", "Advanced", "advanced"],
-  ["about", "About", "about"],
-] as const satisfies readonly (readonly [string, string, IconName])[];
+  ["general", "Basics", "basics", "#6b7a90"],
+  ["recording", "Capturing", "capture", "#d9534f"],
+  ["audio", "Sound", "sound", "#e08e1a"],
+  ["library", "Where clips go", "folder", "#2f86e6"],
+  ["sharing", "Sharing", "share", "#2fa77d"],
+  ["appearance", "Look", "look", "#a356cc"],
+  ["integrations", "Stream Deck", "deck", "#d9568f"],
+  ["advanced", "Advanced", "advanced", "#6b7a90"],
+  ["about", "About", "about", "#6b7a90"],
+] as const satisfies readonly (readonly [string, string, IconName, string])[];
 type TabId = (typeof TABS)[number][0];
 
 const norm = (t: string) => t.toLowerCase().replace(/\s+/g, " ");
@@ -382,7 +383,7 @@ export function SettingsView({
       <div className="settings-layout">
       <nav className="settings-nav" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
         <SlidingPill glideFar />
-        {TABS.map(([id, label, icon]) => (
+        {TABS.map(([id, label, icon, tile]) => (
           <button
             key={id}
             role="tab"
@@ -390,7 +391,9 @@ export function SettingsView({
             className={`settings-nav-item ${!searching && tab === id ? "on" : ""}`}
             onClick={() => pickTab(id)}
           >
-            <Icon name={icon} size={16} />
+            <span className="nav-tile" style={{ "--tile": tile } as React.CSSProperties} aria-hidden="true">
+              <Icon name={icon} size={15} />
+            </span>
             {label}
           </button>
         ))}
