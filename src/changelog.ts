@@ -7,6 +7,11 @@ export type ChangelogEntry = { version: string; /** RFC 3339 */ date: string; no
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.154",
+    date: "2026-12-02T10:50:51Z",
+    notes: "The row of other clips under the editor is gone, leaving more room for the video. When a trim replaces the clip you're watching, it carries on from the same moment, still playing, without flashing or starting over.",
+  },
+  {
     version: "0.1.153",
     date: "2026-12-02T08:52:00Z",
     notes: "Folders that aren't games now sits right under Find the game in unsorted clips in Settings, since it only matters to the game finder.",
