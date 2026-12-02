@@ -27,6 +27,9 @@ pub struct UpdateState {
     pub version: Option<String>,
     pub notes: Option<String>,
     pub error: Option<String>,
+    /// While downloading: bytes so far, and of how many (if the server says).
+    pub downloaded: u64,
+    pub total: Option<u64>,
 }
 
 /// The test feed: the manifest of the newest test release (scripts/release.ps1 -Test).
@@ -99,10 +102,25 @@ pub async fn check(app: &AppHandle, download: bool) -> Result<Option<String>, St
             s.version = Some(version.clone());
             s.notes = update.body.clone();
             s.stage = if download { "downloading" } else { "available" }.into();
+            s.downloaded = 0;
+            s.total = None;
         });
         if download {
+            // How far it's got, for Settings: at most about 4 times a second.
+            let (a, mut got, mut told) = (app.clone(), 0u64, None::<std::time::Instant>);
+            let progress = move |chunk: usize, total: Option<u64>| {
+                got += chunk as u64;
+                let done = total.is_some_and(|t| got >= t);
+                if done || told.is_none_or(|t| t.elapsed() >= Duration::from_millis(250)) {
+                    told = Some(std::time::Instant::now());
+                    set(&a, |s| {
+                        s.downloaded = got;
+                        s.total = total;
+                    });
+                }
+            };
             // download() also checks the signature and fails on a mismatch.
-            let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+            let bytes = update.download(progress, || {}).await.map_err(|e| e.to_string())?;
             *app.state::<Updates>().ready.lock().unwrap() = Some((update, bytes));
             set(app, |s| s.stage = "ready".into());
             crate::log!("[rewind] update {version} downloaded and signature verified");

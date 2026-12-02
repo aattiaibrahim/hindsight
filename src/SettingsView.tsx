@@ -13,6 +13,7 @@ import { LibrarySettings } from "./LibrarySettings";
 import { SharingSettings } from "./Share";
 import { Slider } from "./Slider";
 import { useUpdate } from "./hooks";
+import { useSmoothPct } from "./smoothPct";
 import { SlidingPill } from "./SlidingPill";
 import { About } from "./About";
 import { FileNameSetting } from "./FileNameSetting";
@@ -288,12 +289,20 @@ export function SettingsView({
       setChecking(false);
     }
   };
+  // The update's download, counting up smoothly (like the game finder's download).
+  const updTotal = upd?.stage === "downloading" && upd.total ? upd.total : null;
+  const updPct = useSmoothPct(updTotal ? ((upd?.downloaded ?? 0) / updTotal) * 100 : null);
+  const mb = (b: number) => (b / 1_000_000).toFixed(0);
   const updateLine = (() => {
     switch (upd?.stage) {
       case "checking":
         return "Checking…";
       case "downloading":
-        return `Downloading ${upd.version}…`;
+        return updTotal
+          ? `Downloading ${upd.version}… ${mb(((updPct ?? 0) / 100) * updTotal)} of ${mb(updTotal)} MB (${updPct ?? 0}%)`
+          : upd.downloaded
+            ? `Downloading ${upd.version}… ${mb(upd.downloaded)} MB`
+            : `Downloading ${upd.version}…`;
       case "ready":
         return `Version ${upd.version} is downloaded. It installs when Hindsight restarts.`;
       case "available":
@@ -613,7 +622,16 @@ export function SettingsView({
               <span className="version-line">
                 Hindsight <strong className="mono">{upd?.current ?? "…"}</strong>
               </span>
-              <small>{updateLine}</small>
+              {upd?.stage === "downloading" ? (
+                <span className="dl-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={updPct ?? 0} aria-label="Update download">
+                  <span className={`dl-bar ${updTotal ? "" : "working"}`}>
+                    <span style={{ width: `${updTotal ? (updPct ?? 0) : 100}%` }} />
+                  </span>
+                  <small>{updateLine}</small>
+                </span>
+              ) : (
+                <small>{updateLine}</small>
+              )}
             </span>
             <span className="row" style={{ flexWrap: "nowrap", flexShrink: 0 }}>
               {(upd?.stage === "ready" || upd?.stage === "available") && (

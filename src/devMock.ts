@@ -126,7 +126,23 @@ export function installDevMock() {
   }, 1000);
 
   let mockVisionReady = !new URLSearchParams(location.search).has("aiSetup");
-  let mockAiEpoch = 0;
+  /** ?updating: an update downloading in uneven steps, then ready. */
+let mockUpdating = false;
+function mockUpdateDownload() {
+  if (mockUpdating) return;
+  mockUpdating = true;
+  const total = 38_400_000;
+  let got = 0;
+  const send = (p: object) => (listeners.get("update-state") ?? []).forEach((id) => callbacks.get(id)?.({ event: "update-state", id: 0, payload: { current: pkg.version, version: "9.9.9", notes: null, error: null, total, ...p } }));
+  const step = () => {
+    got = Math.min(total, got + 2_000_000 + Math.random() * 6_000_000);
+    send({ stage: "downloading", downloaded: got });
+    if (got < total) setTimeout(step, 400 + Math.random() * 500);
+    else setTimeout(() => send({ stage: "ready", downloaded: got }), 600);
+  };
+  setTimeout(step, 800);
+}
+let mockAiEpoch = 0;
   const mockAiProgress = (payload:unknown) => (listeners.get("montage-ai-progress")??[]).forEach(id=>callbacks.get(id)?.({event:"montage-ai-progress",id:0,payload}));
   const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
     get_settings: () => ({ ...settings }),
@@ -139,7 +155,9 @@ export function installDevMock() {
     get_status: () => status,
     // ?update in the URL: pretend an update is downloaded while a recording runs.
     get_update_state: () =>
-      pendingUpdate
+      new URLSearchParams(location.search).has("updating")
+        ? (mockUpdateDownload(), { current: pkg.version, stage: "downloading", version: "9.9.9", notes: null, error: null, downloaded: 0, total: 38_400_000 })
+        : pendingUpdate
         ? { current: "0.1.12", stage: "ready", version: "0.1.13", notes: "Sample release notes.", error: null }
         : { current: pkg.version, stage: "up-to-date", version: null, notes: null, error: null },
     "plugin:opener|open_url": () => null,

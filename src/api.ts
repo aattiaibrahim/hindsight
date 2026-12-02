@@ -196,6 +196,9 @@ export type UpdateState = {
   version: string | null;
   notes: string | null;
   error: string | null;
+  /** While downloading: bytes so far, and of how many (null: not known). */
+  downloaded?: number;
+  total?: number | null;
 };
 
 export type BenchApp = "rewind" | "obs" | "nvidia" | "medal";
