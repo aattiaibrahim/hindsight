@@ -267,6 +267,8 @@ pub fn heal(path: &str, best: (f64, f64)) -> Result<String, String> {
             .into());
     }
     let (a, b) = best;
+    // An upload of this clip waits until the healed file is in place.
+    let _replacing = crate::Replacing::start(path);
     let modified = fs::metadata(path).and_then(|m| m.modified()).ok();
     let out = rescue(path, a, b)?;
     let healed = crate::library::replace_original(path, &out, Some(b - a)).inspect_err(|_| {

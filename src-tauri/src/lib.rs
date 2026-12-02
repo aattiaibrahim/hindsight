@@ -1156,6 +1156,69 @@ fn open_folder(dir: &std::path::Path) -> Result<(), String> {
 /// Clips being uploaded right now (so one clip isn't sent twice at once).
 static UPLOADING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// Clips being saved over right now (an edit with "Replace the original", or a heal).
+/// An upload of one waits for the new file: read mid-swap it was missing, or a
+/// half-read clip went up as a broken link.
+static REPLACING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+fn path_key(p: &str) -> String {
+    p.replace('/', "\\").to_lowercase()
+}
+/// Marks a clip as being saved over until it's dropped.
+pub(crate) struct Replacing(String);
+impl Replacing {
+    pub(crate) fn start(path: &str) -> Self {
+        let k = path_key(path);
+        REPLACING.lock().unwrap().push(k.clone());
+        Replacing(k)
+    }
+}
+impl Drop for Replacing {
+    fn drop(&mut self) {
+        let mut v = REPLACING.lock().unwrap();
+        if let Some(i) = v.iter().position(|p| *p == self.0) {
+            v.remove(i);
+        }
+    }
+}
+fn being_replaced(path: &str) -> bool {
+    let k = path_key(path);
+    REPLACING.lock().unwrap().iter().any(|p| *p == k)
+}
+
+/// A clip's size and date, to tell whether it changed.
+fn stamp(path: &str) -> Option<(u64, Option<std::time::SystemTime>)> {
+    std::fs::metadata(path).ok().map(|m| (m.len(), m.modified().ok()))
+}
+
+/// Wait until a clip can be read whole: not being saved over, there, and the same size
+/// and date half a second apart (a NAS can hold a just-swapped file for a few seconds).
+fn wait_until_settled(path: &str) -> Result<(u64, Option<std::time::SystemTime>), String> {
+    let saving_until = Instant::now() + Duration::from_secs(15 * 60);
+    while being_replaced(path) {
+        if Instant::now() > saving_until {
+            return Err("The clip is still being saved. Try again once it's done.".into());
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+    let until = Instant::now() + Duration::from_secs(20);
+    let mut last = None;
+    loop {
+        let now = stamp(path).filter(|s| s.0 > 0);
+        if now.is_some() && now == last {
+            return Ok(now.unwrap());
+        }
+        if Instant::now() > until {
+            return match (now, std::fs::metadata(path)) {
+                (Some(s), _) => Ok(s),
+                (None, Err(e)) => Err(e.to_string()),
+                (None, Ok(_)) => Err("The clip is empty: it may still be being written. Try again in a moment.".into()),
+            };
+        }
+        last = now;
+        thread::sleep(Duration::from_millis(500));
+    }
+}
+
 #[derive(serde::Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct UploadProgress {
@@ -1190,7 +1253,22 @@ fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload:
         emit("preparing", 0, 0, None, None, None);
         let work = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("uploads");
         let started = std::time::Instant::now();
-        let file = upload::prepare(path, host, &work, settings_of(&app).catbox_shrink)?;
+        // Saved over while it was being read (a trim with "Replace the original"):
+        // start again from the new file rather than send a broken one.
+        let mut file = None;
+        for _ in 0..2 {
+            let before = wait_until_settled(path)?;
+            let made = upload::prepare(path, host, &work, settings_of(&app).catbox_shrink)?;
+            if stamp(path) == Some(before) {
+                file = Some(made);
+                break;
+            }
+            crate::log!("[upload] {path} changed while it was being prepared; starting again");
+            if made != std::path::Path::new(path) {
+                let _ = std::fs::remove_file(&made);
+            }
+        }
+        let file = file.ok_or("The clip kept changing while it was being prepared. Try again in a moment.")?;
         crate::log!(
             "[upload] {} to {}: {} MB → {} MB ({}) in {:.1}s",
             path,
@@ -1477,6 +1555,8 @@ async fn edit(
     f: impl FnOnce(&str) -> Result<String, String> + Send + 'static,
 ) -> Result<String, String> {
     let original = path.clone();
+    // An upload of this clip waits until the edit is in place.
+    let _replacing = replace.then(|| Replacing::start(&original));
     // A network folder has no Recycle Bin. A clip in your NAS folder is replaced by
     // setting the original aside there (kept 30 days); other network folders can't be.
     let (nas_dir, nas_server) = { let s = settings_of(&app); (s.nas_dir, s.nas_server) };
@@ -2631,6 +2711,45 @@ fn bench_state() -> (bool, Option<bench::run::Report>) {
 fn hide_flyout(app: AppHandle) {
     if let Some(f) = app.get_webview_window("flyout") {
         let _ = f.hide();
+    }
+}
+
+#[cfg(test)]
+mod upload_wait_tests {
+    use super::*;
+
+    #[test]
+    fn an_upload_waits_for_a_save_over_the_clip_then_reads_the_new_file() {
+        let d = std::env::temp_dir().join(format!("hs-upwait-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let clip = d.join("Clip.mp4");
+        std::fs::write(&clip, vec![1u8; 1000]).unwrap();
+        let path = clip.to_string_lossy().into_owned();
+
+        // A settled clip goes straight through (after one half-second look).
+        let t = Instant::now();
+        assert_eq!(wait_until_settled(&path).unwrap().0, 1000);
+        assert!(t.elapsed() < Duration::from_secs(3));
+
+        // Being saved over: gone for a moment, then the new (smaller) file is there.
+        // Marked with other slashes and case: still the same clip.
+        let saving = Replacing::start(&path.replace('\\', "/").to_uppercase());
+        assert!(being_replaced(&path));
+        let (c, p2) = (clip.clone(), path.clone());
+        let saver = thread::spawn(move || {
+            std::fs::remove_file(&c).unwrap();
+            thread::sleep(Duration::from_millis(600));
+            std::fs::write(&c, vec![2u8; 400]).unwrap();
+            drop(saving);
+            p2
+        });
+        let got = wait_until_settled(&path).unwrap();
+        saver.join().unwrap();
+        assert_eq!(got.0, 400, "read the new file, not the old one or nothing");
+        assert!(!being_replaced(&path));
+
+        std::fs::remove_file(&clip).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
 
