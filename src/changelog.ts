@@ -7,6 +7,11 @@ export type ChangelogEntry = { version: string; /** RFC 3339 */ date: string; no
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.152",
+    date: "2026-12-02T07:11:22Z",
+    notes: "Leaving a clip while it saves and opening it again keeps the save's progress on the button, still counting smoothly up to 100%, instead of losing it.",
+  },
+  {
     version: "0.1.151",
     date: "2026-12-02T06:37:27Z",
     notes: "Settings has a coloured tile for each section, so they're quicker to tell apart. The More games list has a slim scrollbar again, showing when you point at the list. Code files ending in .ts are no longer mistaken for clips when Hindsight looks for clip folders on your drives.",
