@@ -296,6 +296,11 @@ export function installDevMock() {
       send("preparing");
       await new Promise((r) => setTimeout(r, 600));
       for (let i = 1; i <= 5; i++) { send("uploading", i * 2e6, 1e7); await new Promise((r) => setTimeout(r, 250)); }
+      // ?uploadfail: the first host tried fails, to see the error notice and its buttons.
+      if (new URLSearchParams(location.search).has("uploadfail") && host === settings.uploadHost) {
+        (listeners.get("upload-progress") ?? []).forEach((id) => callbacks.get(id)?.({ event: "upload-progress", id: 0, payload: { path, host, stage: "error", sent: 0, total: 1e7, url: null, error: `${host[0].toUpperCase()}${host.slice(1)} is having trouble right now (error 500).` } }));
+        throw new Error(`${host[0].toUpperCase()}${host.slice(1)} is having trouble right now (error 500).`);
+      }
       const up = { host, url: "https://files.catbox.moe/preview.mp4", at: Date.now(), bytes: 1e7, expires: null };
       (uploads[path] ??= []).push(up);
       send("done", 1e7, 1e7, up.url);

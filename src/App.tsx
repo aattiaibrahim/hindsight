@@ -3,7 +3,7 @@ import { requestNasSignIn } from "./NasConnect";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ShareConfirm, ShareRequest, useUploads } from "./Share";
 import { useHealth } from "./Health";
-import type { UploadProgress } from "./api";
+import type { UploadHost, UploadProgress } from "./api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import { api, ClipFile, errText, forDesktop, GameSuggestion, logUi } from "./api";
@@ -18,7 +18,7 @@ import { Notice, NotificationsPage, useNoticeState, useWhatsNew } from "./Notifi
 import { GameSortDialog, useGameSuggestions } from "./GameSort";
 import { useNasState } from "./NasProgress";
 import type { MoveOutcome, OldFolder } from "./api";
-import { fmtSize } from "./api";
+import { fmtSize, hostRefuses, UPLOAD_HOSTS } from "./api";
 import { hideAll, setMarked, spoilerKey } from "./spoiler";
 import { OldFolderDialog } from "./OldFolder";
 import { useAppearance, useClips, useMediaReady, useSettings, useStatus, useUpdate } from "./hooks";
@@ -62,7 +62,14 @@ const MADE_BY_EDIT = /\((trim|remux|H\.264|repaired|smoothed|audio|\d+ MB)( \(\d
 const CUT_WINDOW = 14 * 86_400_000;
 const EDIT_FOLDERS = new Set(["edits", "exports", "montages"]);
 type ToastAction = { label: string; run: () => void };
-type Toast = { id: number; text: string; sub?: string; err?: boolean; action?: ToastAction };
+type Toast = { id: number; text: string; sub?: string; err?: boolean; action?: ToastAction; actions?: ToastAction[] };
+
+/** The nearest other host to try when an upload to `failed` didn't work (one that needs
+ *  no setup and takes a clip this size), or null. */
+function fallbackHost(failed: UploadHost, bytes: number | undefined, catboxShrink: boolean): UploadHost | null {
+  const order: UploadHost[] = failed === "catbox" ? ["litterbox"] : ["catbox", "litterbox"];
+  return order.find((h) => h !== failed && !hostRefuses(h, bytes, catboxShrink)) ?? null;
+}
 type PendingDelete = { paths: string[]; resolve: (deleted: boolean) => void };
 
 /** Hindsight's own game folders (not other recorders', not the NAS) every clip of which is in `paths`. */
@@ -108,11 +115,18 @@ export default function App() {
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const toast = useCallback((text: string, err = false, sub?: string, action?: ToastAction) => {
+  const toast = useCallback((text: string, err = false, sub?: string, action?: ToastAction, actions?: ToastAction[]) => {
     const id = nextId.current++;
-    setToasts((t) => [...t.slice(-2), { id, text, err, sub, action }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), err || action ? 8000 : 4500);
+    // The same message already showing (a failed upload reports both as an event and as
+    // the call's error): keep the first, which has the buttons.
+    setToasts((t) => (t.some((x) => x.text === text && !!x.err === err) ? t : [...t.slice(-2), { id, text, err, sub, action, actions }]));
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), actions ? 12000 : err || action ? 8000 : 4500);
   }, []);
+  // For the upload error notice: the clip's size and the Catbox setting, read when it fails.
+  const clipsNow = useRef(clips);
+  clipsNow.current = clips;
+  const settingsNow = useRef(settings);
+  settingsNow.current = settings;
   const dropToast = (id: number) => setToasts((t) => t.filter((x) => x.id !== id));
 
   // Same game under different folder names (this PC vs the NAS): a notice once,
@@ -252,7 +266,16 @@ export default function App() {
           run: () => openUrl(url).catch(() => {}),
         });
       } else if (p.stage === "error") {
-        toast(p.error ?? "Upload failed", true, name);
+        // Try another host, or the same one again, from the notice itself.
+        const path = p.path;
+        const bytes = clipsNow.current?.find((c) => c.path === path)?.size ?? (p.total || undefined);
+        const alt = fallbackHost(p.host, bytes, !!settingsNow.current?.catboxShrink);
+        const send = (h: UploadHost) => api.uploadClip(path, h).catch((err) => toast(errText(err), true, name));
+        const label = (h: UploadHost) => UPLOAD_HOSTS.find((x) => x.id === h)?.label ?? h;
+        toast(p.error ?? "Upload failed", true, name, undefined, [
+          ...(alt ? [{ label: `Try ${label(alt)}`, run: () => send(alt) }] : []),
+          { label: "Retry", run: () => send(p.host) },
+        ]);
       }
     });
     return () => {
@@ -942,6 +965,22 @@ export default function App() {
               <span>{t.text}</span>
               {t.sub && <small>{t.sub}</small>}
             </div>
+            {t.actions && (
+              <div className="toast-actions">
+                {t.actions.map((a, i) => (
+                  <button
+                    key={a.label}
+                    className={`btn small ${i === 0 ? "primary" : ""}`}
+                    onClick={() => {
+                      a.run();
+                      dropToast(t.id);
+                    }}
+                  >
+                    {a.label}
+                  </button>
+                ))}
+              </div>
+            )}
             {t.action && (
               <button
                 className="btn small"
