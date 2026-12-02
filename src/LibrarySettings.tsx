@@ -514,18 +514,15 @@ export function LibrarySettings({
   );
 }
 
-/** Settings → Library: finding the game in unsorted clips from the picture. */
-/** Your own folders the game finder should never take for a game. */
+/** Your own folders the game finder should never take for a game: a sub-row of
+ *  "Find the game in unsorted clips", shown while that's on. */
 function NotGameSetting({ count }: { count: number }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="setting">
+    <div className="setting sub">
       <span>
-        Folders that aren't games
-        <small>
-          {count ? `${count} folder${count === 1 ? "" : "s"} marked. ` : ""}Your own folders, like aim practice or a video you're making: the
-          game finder won't learn from them or offer them as a clip's game.
-        </small>
+        Folders that aren't games{count ? ` (${count})` : ""}
+        <small>Your own folders, like aim practice or a video you're making. It won't learn from them or offer them as a game.</small>
       </span>
       <button className="btn small" onClick={() => setOpen(true)}>
         Choose…
