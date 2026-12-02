@@ -7,6 +7,11 @@ export type ChangelogEntry = { version: string; /** RFC 3339 */ date: string; no
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.156",
+    date: "2026-12-02T11:22:25Z",
+    notes: "Sharing a clip right after trimming it no longer fails or sends a broken file: the upload waits for the save to finish, then sends the trimmed clip.",
+  },
+  {
     version: "0.1.155",
     date: "2026-12-02T11:12:20Z",
     notes: "When an upload fails, its notice has a button to try another host (like Litterbox when Catbox is down) and one to retry, so you don't have to open the clip again. A failed upload also no longer shows its error twice.",
