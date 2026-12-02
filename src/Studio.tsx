@@ -275,45 +275,6 @@ function appWindow() {
   }
 }
 
-function StripItem({ clip, current, onOpen }: { clip: ClipFile; current: boolean; onOpen: (p: string) => void }) {
-  const thumb = useThumb(clip.path, clip.modified);
-  const ref = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    // Scroll only the strip sideways: scrollIntoView would also scroll the
-    // editor down to the strip, hiding the top of the video in a short window.
-    const el = ref.current;
-    const strip = el?.parentElement;
-    if (!current || !el || !strip) return;
-    const l = el.offsetLeft - strip.offsetLeft;
-    if (l < strip.scrollLeft) strip.scrollLeft = l;
-    else if (l + el.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = l + el.offsetWidth - strip.clientWidth;
-  }, [current]);
-  return (
-    <button
-      ref={ref}
-      className={`strip-item ${current ? "on" : ""}`}
-      onClick={() => !current && onOpen(clip.path)}
-      title={clip.path}
-      aria-current={current ? "true" : undefined}
-    >
-      <div className="strip-thumb">{thumb && <img src={thumb} alt="" loading="lazy" />}</div>
-      <span>{clip.name}</span>
-    </button>
-  );
-}
-
-/** Thumbnails of recent clips, to jump between them. */
-function ClipStrip({ clips, current, onOpen }: { clips: ClipFile[]; current: string; onOpen: (p: string) => void }) {
-  if (clips.length < 2) return null;
-  return (
-    <div className="strip" role="list" aria-label="Clips">
-      {clips.map((c) => (
-        <StripItem key={c.path} clip={c} current={c.path === current} onOpen={onOpen} />
-      ))}
-    </div>
-  );
-}
-
 function PickerCard({ clip, onOpen }: { clip: ClipFile; onOpen: (p: string) => void }) {
   const thumb = useThumb(clip.path, clip.modified);
   const when = new Date(clip.modified).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -659,6 +620,42 @@ export function Studio({
   const clipModified = (clips ?? []).find((c) => c.path === path)?.modified ?? 0;
   // What the player plays: the clip, or its preview copy.
   const playSrc = path ? mediaSrc(smooth?.for === path && smooth.copy ? smooth.copy : path, `${clipModified}-${reload}`) : undefined;
+  // The same clip loads again after a save replaced it, when the library sees the new
+  // file, and when the scrubbing copy is remade. Each time it carries on from where you
+  // were (still playing), and the last frame stays up until the new one is there, so
+  // watching it doesn't flash or start over.
+  const hold = useRef<HTMLCanvasElement>(null);
+  const holdTimer = useRef(0);
+  const holdUntilSeek = useRef(false);
+  const holdFrame = (v: HTMLVideoElement) => {
+    const c = hold.current;
+    if (!c || !v.videoWidth || v.readyState < 2) return;
+    try {
+      c.width = v.videoWidth;
+      c.height = v.videoHeight;
+      c.getContext("2d")?.drawImage(v, 0, 0);
+    } catch {
+      return;
+    }
+    c.classList.add("on");
+    window.clearTimeout(holdTimer.current);
+    holdTimer.current = window.setTimeout(() => c.classList.remove("on"), 3000);
+  };
+  const letGo = () => {
+    holdUntilSeek.current = false;
+    window.clearTimeout(holdTimer.current);
+    hold.current?.classList.remove("on");
+  };
+  const lastSrc = useRef<{ path: string | null; src: string | undefined }>({ path: null, src: undefined });
+  if (path && playSrc && lastSrc.current.path === path && lastSrc.current.src !== playSrc) {
+    // Read before the player is handed the new file (it starts again from 0:00 then).
+    const v = video.current;
+    if (v && v.readyState >= 1) {
+      if (resume.current?.path !== path) resume.current = { path, time: v.currentTime, playing: !v.paused };
+      holdFrame(v);
+    }
+  }
+  lastSrc.current = { path, src: playSrc };
   useEffect(() => {
     if (!path) return;
     let alive = true;
@@ -1120,6 +1117,7 @@ export function Studio({
         // were watching (in the saved clip), still playing if it was.
         const v = video.current;
         if (v) resume.current = { path: out, time: Math.max(0, mapTime(v.currentTime)), playing: !v.paused };
+        if (v) holdFrame(v);
         v?.pause();
         onOpen(out);
         setReload((k) => k + 1);
@@ -1446,6 +1444,8 @@ export function Studio({
                 if (r && r.path === path) {
                   resume.current = null;
                   const v = e.currentTarget;
+                  // Keep the held frame up until it has got there.
+                  if (r.time > 0.05) holdUntilSeek.current = true;
                   v.currentTime = r.time;
                   if (r.playing) v.play().catch(() => {});
                 }
@@ -1481,7 +1481,11 @@ export function Studio({
                 setPlaying(false);
                 syncExtra();
               }}
-              onSeeked={onSeeked}
+              onLoadedData={() => !holdUntilSeek.current && letGo()}
+              onSeeked={() => {
+                if (holdUntilSeek.current) letGo();
+                onSeeked();
+              }}
               onRateChange={() => syncExtra()}
               onWaiting={() => extraAudio.current.forEach((a) => a.pause())}
               onPlaying={() => syncExtra(true)}
@@ -1495,6 +1499,7 @@ export function Studio({
             />
             {/* No picture yet (a codec this PC can't show): the thumbnail stands in while the
                 sound plays and the H.264 copy is made. */}
+            <canvas ref={hold} className="vid-hold" aria-hidden="true" />
             {waitingPicture && !playError && poster && <img className="vid-poster" src={poster} alt="" aria-hidden="true" />}
             {waitingPicture && !playError && (
               <div
@@ -1969,7 +1974,6 @@ export function Studio({
           <div className="tl-foot">
             <span>Space play · &lt; &gt; speed · hold the picture for fast · V split tool · I / O set points · S split · Del cut out part · ← → 5 s · Shift+← → one frame · ↑ ↓ volume · M mute · C crop · T hide or show tools · F fullscreen</span>
           </div>
-          {!theater && <ClipStrip clips={(clips ?? []).slice(0, 30)} current={path} onOpen={onOpen} />}
         </div>
 
         <aside className="side" ref={sideRef}>
