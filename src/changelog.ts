@@ -16,6 +16,14 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.168",
+    date: "2026-12-03T07:54:14Z",
+    features: [
+      { icon: "keys", color: "#2f86e6", title: "Shortcut keys in Studio", text: "Each editing button shows its key, and Ctrl+S saves your trim." },
+    ],
+    notes: "What's new now shows new features as cards, each with a short description and a button that takes you there. Studio's buttons show their keyboard shortcuts (Crop C, Split S, Cut Del, Start I, End O, Tags G), and Ctrl+S saves a trim.",
+  },
+  {
     version: "0.1.167",
     date: "2026-12-03T07:50:00Z",
     features: [
