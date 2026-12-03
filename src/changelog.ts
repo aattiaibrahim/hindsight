@@ -7,6 +7,11 @@ export type ChangelogEntry = { version: string; /** RFC 3339 */ date: string; no
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.159",
+    date: "2026-12-03T00:46:28Z",
+    notes: "The sidebar has coloured tiles behind each icon, like Settings.",
+  },
+  {
     version: "0.1.158",
     date: "2026-12-02T22:35:12Z",
     notes: "While an update downloads, Settings → Updates shows a progress bar with how many MB have come in and the percentage, counting up smoothly.",
