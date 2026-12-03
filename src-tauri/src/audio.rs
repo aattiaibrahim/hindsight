@@ -439,6 +439,17 @@ impl AudioRing {
         self.data.len() * 4
     }
 
+    /// An empty ring the caller fills itself (tests).
+    #[cfg(test)]
+    pub fn new_for_test(rate: u32, channels: u16, start: Instant, seconds: u32) -> AudioRing {
+        AudioRing { rate, channels, start, base: 0, data: VecDeque::new(), max_frames: rate as usize * seconds as usize }
+    }
+
+    #[cfg(test)]
+    pub fn push_for_test(&mut self, frames: &[f32]) {
+        self.push(frames);
+    }
+
     /// Time of the newest frame held.
     pub fn end_time(&self) -> Instant {
         let frames = self.base + (self.data.len() / self.channels as usize) as u64;

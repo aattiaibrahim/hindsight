@@ -61,6 +61,9 @@ pub struct EncoderConfig {
     pub quality: u32,
     /// Keyframe every this many frames (clips can start at any keyframe).
     pub gop: u32,
+    /// 0: constant quality (clips). Otherwise a steady bitrate in kbit/s, as live
+    /// streaming services want (CBR with a one-second buffer).
+    pub bitrate_kbps: u32,
 }
 
 pub struct Encoder {
@@ -258,6 +261,16 @@ impl Encoder {
         config.rcParams.averageBitRate = 0;
         config.rcParams.maxBitRate = 0;
         config.rcParams.targetQuality = c.quality.clamp(1, 51) as u8;
+        if c.bitrate_kbps > 0 {
+            // Live streaming: a constant bitrate the connection can be sized for.
+            let bps = c.bitrate_kbps.saturating_mul(1000);
+            config.rcParams.rateControlMode = NV_ENC_PARAMS_RC_CBR;
+            config.rcParams.averageBitRate = bps;
+            config.rcParams.maxBitRate = bps;
+            config.rcParams.vbvBufferSize = bps;
+            config.rcParams.vbvInitialDelay = bps;
+            config.rcParams.targetQuality = 0;
+        }
         config.rcParams.set_enableAQ(1);
         unsafe {
             match c.codec {

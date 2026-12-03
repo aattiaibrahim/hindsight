@@ -148,7 +148,7 @@ mod tests {
             let conv = gpu::Converter::new(&g, w, h, ow, oh, fps, None).expect("converter");
             let mut enc = nvenc::Encoder::new(
                 &g,
-                nvenc::EncoderConfig { codec, width: ow, height: oh, fps, quality: 24, gop: fps },
+                nvenc::EncoderConfig { codec, width: ow, height: oh, fps, quality: 24, gop: fps, bitrate_kbps: 0 },
             )
             .expect("encoder");
             let mut bytes = Vec::new();

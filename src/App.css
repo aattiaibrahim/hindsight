@@ -2378,3 +2378,8 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .tag-chip.on small { color: rgba(255, 255, 255, 0.85); }
 .tag-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tag); }
 .tag-chip.on .tag-dot { background: #fff; }
+
+/* The start-up animation, over everything until it fades into the app. */
+.intro { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: #0f1115; cursor: pointer; }
+.intro-mark { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.intro-word { color: #e8ecf2; font-size: 22px; font-weight: 600; letter-spacing: 0.5px; }

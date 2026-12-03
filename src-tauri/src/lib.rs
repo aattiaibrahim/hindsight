@@ -78,6 +78,7 @@ mod secrets;
 mod naming;
 mod settings;
 mod startup;
+mod stream;
 #[cfg(windows)]
 mod sound;
 // Linux and macOS: stand-ins with the same functions (docs/platforms-plan.md).
@@ -220,8 +221,9 @@ fn in_background(app: &AppHandle, job: fn(&AppHandle) -> Result<(), String>) {
 pub struct HotkeyProblems {
     save: Option<String>,
     record: Option<String>,
+    stream: Option<String>,
 }
-static HOTKEY_PROBLEMS: Mutex<HotkeyProblems> = Mutex::new(HotkeyProblems { save: None, record: None });
+static HOTKEY_PROBLEMS: Mutex<HotkeyProblems> = Mutex::new(HotkeyProblems { save: None, record: None, stream: None });
 
 fn hotkey_problem(key: &str, e: impl std::fmt::Display) -> String {
     let e = e.to_string();
@@ -249,7 +251,12 @@ fn apply_hotkeys(app: &AppHandle, s: &Settings) {
             p.record = Some(hotkey_problem(&s.record_hotkey, e));
         }
     }
-    for e in [&p.save, &p.record].into_iter().flatten() {
+    if !s.stream_hotkey.is_empty() {
+        if let Err(e) = gs.register(s.stream_hotkey.as_str()) {
+            p.stream = Some(hotkey_problem(&s.stream_hotkey, e));
+        }
+    }
+    for e in [&p.save, &p.record, &p.stream].into_iter().flatten() {
         crate::log!("{e}");
     }
     *HOTKEY_PROBLEMS.lock().unwrap() = p;
@@ -259,6 +266,103 @@ fn apply_hotkeys(app: &AppHandle, s: &Settings) {
 #[tauri::command]
 fn hotkey_problems() -> HotkeyProblems {
     HOTKEY_PROBLEMS.lock().unwrap().clone()
+}
+
+// ---------- Live streaming (stream.rs) ----------
+
+/// Go live with the saved setup. Not set up yet: opens the window on the setup instead.
+fn go_live(app: &AppHandle) -> Result<(), String> {
+    let s = settings_of(app);
+    if !s.stream_ready {
+        show_main(app);
+        let _ = app.emit("stream-setup", ());
+        return Err("Set up streaming first: pick where to stream and paste your stream key.".into());
+    }
+    if s.capture_engine != "native" || !encoders::is_nvenc() {
+        return Err("Streaming needs Native capture on an NVIDIA graphics card (Settings → Advanced → Capture engine).".into());
+    }
+    let key = secrets::get(&data_file(app, "secrets.json")?, "stream_key").unwrap_or_default();
+    if key.trim().is_empty() && s.stream_platform != "custom" {
+        return Err(format!("Add your {} stream key first (Settings → Stream).", stream::platform_label(&s.stream_platform)));
+    }
+    let server = stream::ingest(&s.stream_platform, &s.stream_server);
+    let mut codec = stream::codec_for(&s.stream_platform, &s.stream_codec);
+    if !native::nvenc::supported_codecs().iter().any(|c| c.setting() == codec) {
+        codec = "h264";
+    }
+    stream::streamer().start(stream::Target {
+        platform: s.stream_platform.clone(),
+        url: stream::full_url(&server, &key),
+        key,
+        format: stream::Format { codec, height: s.stream_height, fps: s.stream_fps, kbps: s.stream_bitrate },
+    })?;
+    let _ = app.emit("stream-status", stream::streamer().status());
+    Ok(())
+}
+
+fn end_stream(app: &AppHandle) {
+    stream::streamer().stop();
+    let _ = app.emit("stream-status", stream::streamer().status());
+}
+
+/// Alt+F8, the tray, Stream Deck: go live, or end the stream.
+pub(crate) fn toggle_stream_now(app: &AppHandle) -> Result<(), String> {
+    if stream::streamer().is_on() {
+        end_stream(app);
+        Ok(())
+    } else {
+        go_live(app)
+    }
+}
+
+#[tauri::command]
+fn stream_status() -> stream::StreamStatus {
+    stream::streamer().status()
+}
+
+#[tauri::command]
+async fn stream_start(app: AppHandle) -> Result<(), String> {
+    blocking(move || go_live(&app)).await
+}
+
+#[tauri::command]
+async fn stream_stop(app: AppHandle) -> Result<(), String> {
+    blocking(move || {
+        end_stream(&app);
+        Ok(())
+    })
+    .await
+}
+
+/// The mic in the stream: off mutes it there at once (no reconnect). On also turns the
+/// mic itself on if it was off (that restarts capture, so a live stream reconnects).
+#[tauri::command]
+fn stream_set_mic(app: AppHandle, on: bool) -> Result<(), String> {
+    stream::streamer().set_mic(on);
+    let s = settings_of(&app);
+    if on && !s.mic_enabled {
+        set_settings(app.clone(), Settings { mic_enabled: true, ..s })?;
+    }
+    let _ = app.emit("stream-status", stream::streamer().status());
+    Ok(())
+}
+
+/// The clipboard's text, for pasting a stream key into its (hidden) field.
+#[tauri::command]
+fn clipboard_text() -> Result<String, String> {
+    upload::read_clipboard().map(|t| t.trim().to_string())
+}
+
+/// Check a server (and on Twitch the key and upload) before going live. `key`: one typed
+/// but not saved yet; None uses the saved one. Nothing comes back but the verdict.
+#[tauri::command]
+async fn stream_test(app: AppHandle, platform: String, server: String, key: Option<String>, kbps: u32) -> Result<stream::TestResult, String> {
+    let file = data_file(&app, "secrets.json")?;
+    blocking(move || {
+        let key = key.filter(|k| !k.trim().is_empty()).or_else(|| secrets::get(&file, "stream_key")).unwrap_or_default();
+        Ok(stream::test(&platform, &stream::ingest(&platform, &server), &key, kbps))
+    })
+    .await
 }
 
 /// The tray's "Start / stop recording" item, shown only while recordings are on.
@@ -319,6 +423,9 @@ fn apply_autostart(app: &AppHandle, on: bool) {
 /// At launch the window waits (hidden) until the page has your clips on it, so it
 /// never opens empty and fills in: see main_ready, with a 2 s fallback.
 static MAIN_WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// This launch opens the window (not started in the tray): the start-up animation plays,
+/// once. Opening it from the tray later never plays it.
+static INTRO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn show_main(app: &AppHandle) {
     MAIN_WAITING.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -406,7 +513,15 @@ fn set_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     {
         return Err("The clip and record hotkeys can't be the same.".into());
     }
-    if old.hotkey != settings.hotkey || old.record_hotkey != settings.record_hotkey || old.recording_enabled != settings.recording_enabled {
+    let same_key = |a: &str, b: &str| !a.is_empty() && !b.is_empty() && Shortcut::from_str(a).ok() == Shortcut::from_str(b).ok();
+    if same_key(&settings.stream_hotkey, &settings.hotkey) || (recording_counts && same_key(&settings.stream_hotkey, &settings.record_hotkey)) {
+        return Err("The Go live hotkey has to be different from the clip and record hotkeys.".into());
+    }
+    if old.hotkey != settings.hotkey
+        || old.record_hotkey != settings.record_hotkey
+        || old.recording_enabled != settings.recording_enabled
+        || old.stream_hotkey != settings.stream_hotkey
+    {
         // A hotkey another app has taken is shown under it in Settings; the rest still saves.
         apply_hotkeys(&app, &settings);
     }
@@ -1452,12 +1567,17 @@ async fn check_sharing(app: AppHandle) -> Result<Vec<(upload::Host, Vec<upload::
 struct SecretsSet {
     discord_webhook: bool,
     streamable_password: bool,
+    stream_key: bool,
 }
 
 #[tauri::command]
 fn secrets_set(app: AppHandle) -> Result<SecretsSet, String> {
     let f = data_file(&app, "secrets.json")?;
-    Ok(SecretsSet { discord_webhook: secrets::is_set(&f, "discord_webhook"), streamable_password: secrets::is_set(&f, "streamable_password") })
+    Ok(SecretsSet {
+        discord_webhook: secrets::is_set(&f, "discord_webhook"),
+        streamable_password: secrets::is_set(&f, "streamable_password"),
+        stream_key: secrets::is_set(&f, "stream_key"),
+    })
 }
 
 // ---------- Clip health ----------
@@ -2750,6 +2870,12 @@ fn open_in_studio(app: AppHandle, path: String) {
     }
 }
 
+/// Play the start-up animation? Yes only once, and only when this launch opens the window.
+#[tauri::command]
+fn take_intro() -> bool {
+    INTRO.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
 #[tauri::command]
 fn show_main_window(app: AppHandle) {
     show_main(&app);
@@ -2904,6 +3030,8 @@ pub fn run() {
                     let s = settings_of(app);
                     if s.recording_enabled && Shortcut::from_str(&s.record_hotkey).ok().as_ref() == Some(shortcut) {
                         in_background(app, |a| toggle_record_now(a).map(|_| ()));
+                    } else if !s.stream_hotkey.is_empty() && Shortcut::from_str(&s.stream_hotkey).ok().as_ref() == Some(shortcut) {
+                        in_background(app, toggle_stream_now);
                     } else {
                         in_background(app, |a| save_now(a, None).map(|_| ()));
                     }
@@ -3139,6 +3267,13 @@ pub fn run() {
                     let _ = h.emit("recording-changed", false);
                 }
                 let _ = h.emit("engine-status", st);
+                // Live: the numbers for the Live page and status bar, and any notice
+                // (connection dropped, back live, stream ended) as a toast.
+                let streamer = stream::streamer();
+                for (err, text) in streamer.take_notices() {
+                    let _ = h.emit(if err { "clip-error" } else { "stream-notice" }, text);
+                }
+                let _ = h.emit("stream-status", streamer.status());
                 }
             });
 
@@ -3147,6 +3282,7 @@ pub fn run() {
             let by_command = std::env::args().any(|a| a.starts_with("--") && a != "--minimized" && !a.starts_with("--startup-retry="));
             let minimized = by_command || (std::env::args().any(|a| a == "--minimized") && s.start_minimized);
             if !minimized {
+                INTRO.store(true, std::sync::atomic::Ordering::SeqCst);
                 MAIN_WAITING.store(true, std::sync::atomic::Ordering::SeqCst);
                 let h = handle.clone();
                 std::thread::spawn(move || {
@@ -3270,6 +3406,7 @@ get_settings,
             open_in_studio,
             show_main_window,
             main_ready,
+            take_intro,
             hide_flyout,
             get_update_state,
             check_for_updates,
@@ -3286,6 +3423,12 @@ get_settings,
             copy_text,
             set_secret,
             secrets_set,
+            stream_status,
+            stream_start,
+            stream_stop,
+            stream_set_mic,
+            stream_test,
+            clipboard_text,
             check_sharing,
             clip_health,
             health_progress,
@@ -3324,7 +3467,8 @@ get_settings,
                 if settings_of(app).auto_update && updater::has_ready_update(app) {
                     let _ = updater::install(app);
                 }
-                // Finishes an active recording before quitting.
+                // Ends a live stream cleanly, and finishes an active recording, before quitting.
+                stream::streamer().stop();
                 app.state::<AppState>().engine.shutdown();
                 startup::clean_exit();
             }

@@ -174,7 +174,7 @@ fn respond(stream: &mut TcpStream, code: u16, origin: Option<&str>, body: &str) 
     stream.flush()
 }
 
-/// `Rewind.exe --save-clip [seconds]`, `--toggle-record`, `--toggle-buffer`:
+/// `Rewind.exe --save-clip [seconds]`, `--toggle-record`, `--toggle-buffer`, `--toggle-stream`:
 /// works from Stream Deck's "Open" action, AutoHotkey, Task Scheduler, etc.
 pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
     let mut it = args.iter().skip_while(|a| !a.starts_with("--"));
@@ -205,6 +205,13 @@ pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
         "--toggle-record" => {
             thread::spawn(move || {
                 if let Err(e) = crate::toggle_record_now(&app) {
+                    let _ = app.emit("clip-error", e);
+                }
+            });
+        }
+        "--toggle-stream" => {
+            thread::spawn(move || {
+                if let Err(e) = crate::toggle_stream_now(&app) {
                     let _ = app.emit("clip-error", e);
                 }
             });

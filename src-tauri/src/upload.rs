@@ -484,6 +484,49 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
         res
     }
 }
+/// The text on the clipboard (Settings → Stream's Paste button), or "" if there's none.
+#[cfg(windows)]
+pub fn read_clipboard() -> Result<String, String> {
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+    use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+    const CF_UNICODETEXT: u32 = 13;
+    unsafe {
+        let mut opened = false;
+        for _ in 0..10 {
+            if OpenClipboard(None).is_ok() {
+                opened = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        if !opened {
+            return Err("Another app is using the clipboard. Try again.".into());
+        }
+        let text = (|| {
+            let h = GetClipboardData(CF_UNICODETEXT).ok()?;
+            let mem = HGLOBAL(h.0);
+            let p = GlobalLock(mem) as *const u16;
+            if p.is_null() {
+                return None;
+            }
+            let mut n = 0;
+            while *p.add(n) != 0 && n < 1 << 20 {
+                n += 1;
+            }
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, n));
+            let _ = GlobalUnlock(mem);
+            Some(s)
+        })();
+        let _ = CloseClipboard();
+        Ok(text.unwrap_or_default())
+    }
+}
+#[cfg(not(windows))]
+pub fn read_clipboard() -> Result<String, String> {
+    Err("Pasting isn't available on this system yet.".into())
+}
+
 #[cfg(not(windows))]
 /// Linux / macOS: the interface copies the link itself (the system clipboard from here is phase 2).
 pub fn copy_to_clipboard(_text: &str) -> Result<(), String> {

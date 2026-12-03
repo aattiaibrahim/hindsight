@@ -17,6 +17,7 @@ import { useSmoothPct } from "./smoothPct";
 import { SlidingPill } from "./SlidingPill";
 import { About } from "./About";
 import { FileNameSetting } from "./FileNameSetting";
+import { StreamSetup } from "./Live";
 
 function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
@@ -129,7 +130,7 @@ function HotkeyInput({
 
 /** Which hotkeys another app has taken, kept up to date as they're changed. */
 function useHotkeyProblems() {
-  const [p, setP] = useState<{ save: string | null; record: string | null }>({ save: null, record: null });
+  const [p, setP] = useState<{ save: string | null; record: string | null; stream?: string | null }>({ save: null, record: null });
   useEffect(() => {
     const load = () => api.hotkeyProblems().then(setP).catch(() => {});
     load();
@@ -158,6 +159,7 @@ const TABS = [
   ["audio", "Sound", "sound", "#e08e1a"],
   ["library", "Where clips go", "folder", "#2f86e6"],
   ["sharing", "Sharing", "share", "#2fa77d"],
+  ["stream", "Stream", "live", "#f2542d"],
   ["appearance", "Look", "look", "#a356cc"],
   ["integrations", "Stream Deck", "deck", "#d9568f"],
   ["advanced", "Advanced", "advanced", "#6b7a90"],
@@ -812,6 +814,12 @@ export function SettingsView({
           </label>
         </section>
 
+        <section className="group" hidden={!shown("stream")}>
+          <h2>Stream</h2>
+          <StreamSetup settings={s} update={update} />
+          <HotkeyInput label="Go live / end stream hotkey" value={s.streamHotkey ?? ""} onPick={(hk) => set({ streamHotkey: hk })} problem={hotkeyProblems.stream} />
+        </section>
+
         <section className="group" hidden={!shown("integrations")}>
           <h2>Stream Deck &amp; other tools</h2>
           <div className="setting">
@@ -836,7 +844,7 @@ export function SettingsView({
               <small>
                 {s.hotkey && <>Stream Deck "Hotkey" action: {s.hotkey} saves a clip{s.recordingEnabled && s.recordHotkey ? `, ${s.recordHotkey} records` : ""}. </>}
                 Run{" "}
-                <code>Rewind.exe --save-clip</code>, <code>--toggle-record</code> or <code>--toggle-buffer</code>.
+                <code>Rewind.exe --save-clip</code>, <code>--toggle-record</code>, <code>--toggle-buffer</code> or <code>--toggle-stream</code>.
               </small>
             </span>
           </div>

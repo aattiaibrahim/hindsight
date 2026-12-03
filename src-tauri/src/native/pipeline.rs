@@ -187,7 +187,7 @@ impl Pipeline {
                         (x as u32, y as u32, aw as u32, ah as u32)
                     });
                     let conv = Converter::new(&g, w, h, out_w, out_h, fps, area).map_err(|e| format!("GPU scaler: {e}"))?;
-                    let enc = Encoder::new(&g, EncoderConfig { codec, width: out_w, height: out_h, fps, quality, gop: fps })?;
+                    let enc = Encoder::new(&g, EncoderConfig { codec, width: out_w, height: out_h, fps, quality, gop: fps, bitrate_kbps: 0 })?;
                     let recorded = area.unwrap_or((0, 0, w, h));
                     Ok((g, cap, conv, enc, recorded))
                 })();
@@ -216,6 +216,8 @@ impl Pipeline {
                 let frame = Duration::from_secs_f64(1.0 / fps as f64);
                 let mut n: u64 = 0;
                 let mut camera = CameraOverlay::default();
+                let mut stream: Option<StreamEnc> = None;
+                let tracks: Vec<(&'static str, Arc<Mutex<AudioRing>>)> = tracks_for_thread.iter().map(|t| (t.title, t.ring.clone())).collect();
                 while !stop2.load(Ordering::Relaxed) {
                     let due = t0 + frame * n as u32;
                     let now = Instant::now();
@@ -246,6 +248,8 @@ impl Pipeline {
                     }
                     buffers.video.lock().unwrap().push(vp);
                     *last2.lock().unwrap() = Instant::now();
+                    // Live: the same frame again for the stream (its own size and bitrate).
+                    stream_frame(&mut stream, &g, &conv, &src, recorded, fps, n, t0 + frame * n as u32, &tracks);
                     n += 1;
                 }
             })
@@ -482,6 +486,87 @@ impl CameraOverlay {
             c.OMSetRenderTargets(None, None);
             c.PSSetShaderResources(0, Some(&[None]));
             Some(out.clone())
+        }
+    }
+}
+
+/// The stream's encoder on the capture thread (see stream.rs): the captured frame
+/// (with the camera box), scaled on the GPU to the stream's size and encoded at a
+/// steady bitrate. Capture, conversion and camera are shared with the buffer.
+struct StreamEnc {
+    epoch: u64,
+    format: crate::stream::Format,
+    conv: Converter,
+    enc: Encoder,
+    /// Encode every `step`-th captured frame (a 30 fps stream from 60 fps capture).
+    step: u64,
+    /// The captured frame number the stream started on.
+    first: u64,
+    run: u64,
+}
+
+/// Encode frame `n` (captured at `at`) for the stream, if one is live. Starts, changes
+/// or stops the stream's encoder as the stream asks.
+#[allow(clippy::too_many_arguments)]
+fn stream_frame(
+    slot: &mut Option<StreamEnc>,
+    g: &Gpu,
+    conv: &Converter,
+    src: &ID3D11Texture2D,
+    area: (u32, u32, u32, u32),
+    fps: u32,
+    n: u64,
+    at: Instant,
+    tracks: &[(&'static str, Arc<Mutex<AudioRing>>)],
+) {
+    let (_, _, aw, ah) = area;
+    let hub = crate::stream::hub();
+    let want = hub.wanted();
+    let same = matches!((&*slot, &want), (Some(e), Some((ep, f))) if e.epoch == *ep && e.format == *f);
+    if !same {
+        *slot = None; // let go of the old encoder first
+        let Some((epoch, f)) = want else { return };
+        let (w, h) = crate::stream::stream_size(aw, ah, conv.out_w, conv.out_h, f.height);
+        let step = crate::stream::frame_step(fps, f.fps) as u64;
+        let sfps = fps / step as u32;
+        let codec = Codec::from_setting(f.codec);
+        let made = Converter::new(g, conv.in_w, conv.in_h, w, h, fps, Some(area))
+            .map_err(|e| format!("GPU scaler: {e}"))
+            .and_then(|c| {
+                // A keyframe every 2 s, as the streaming services ask.
+                let enc = Encoder::new(g, EncoderConfig { codec, width: w, height: h, fps: sfps, quality: 23, gop: sfps * 2, bitrate_kbps: f.kbps })?;
+                Ok((c, enc))
+            });
+        match made {
+            Ok((c, enc)) => {
+                let run = hub.begin_run(crate::stream::RunInfo {
+                    fps: sfps,
+                    width: w,
+                    height: h,
+                    raw_format: codec.raw_format(),
+                    start: at,
+                    tracks: tracks.to_vec(),
+                });
+                crate::log!("[stream] encoding {w}x{h} at {sfps} fps, {} {} kbps", f.codec, f.kbps);
+                *slot = Some(StreamEnc { epoch, format: f, conv: c, enc, step, first: n, run });
+            }
+            Err(e) => {
+                hub.fail(e);
+                return;
+            }
+        }
+    }
+    let Some(e) = slot.as_mut() else { return };
+    if (n - e.first) % e.step != 0 {
+        return;
+    }
+    let force = n == e.first || hub.take_key_request();
+    let packet = e.conv.convert(src, e.enc.next_input()).map_err(|x| format!("GPU scaler: {x}")).and_then(|_| e.enc.encode(force));
+    match packet {
+        Ok(p) => hub.send_video(e.run, (n - e.first) / e.step, p.key, p.data),
+        Err(x) => {
+            hub.fail(x);
+            *slot = None;
         }
     }
 }

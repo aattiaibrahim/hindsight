@@ -167,6 +167,21 @@ pub struct Settings {
     pub tags: Vec<Tag>,
     /// Each clip's tags (tag ids), by file name in lower case like `spoilers`
     pub clip_tags: std::collections::BTreeMap<String, Vec<String>>,
+    /// Live: "twitch" | "youtube" | "kick" | "custom" (the key itself is a secret, secrets.rs)
+    pub stream_platform: String,
+    /// The server for Kick ("Stream URL") and Custom RTMP; Twitch and YouTube use their own
+    pub stream_server: String,
+    /// "h264" (everywhere) | "hevc" | "av1" (YouTube and Custom only)
+    pub stream_codec: String,
+    /// Stream height: 0 = the same as clips, or 720 / 1080 / 1440
+    pub stream_height: u32,
+    pub stream_fps: u32,
+    /// kbit/s for the video
+    pub stream_bitrate: u32,
+    /// Go live / end stream (empty = no hotkey)
+    pub stream_hotkey: String,
+    /// Stream setup has been done once (the first Go live opens it)
+    pub stream_ready: bool,
 }
 
 /// A tag you can put on clips and filter by.
@@ -299,6 +314,14 @@ impl Default for Settings {
             spoilers: Vec::new(),
             tags: Vec::new(),
             clip_tags: std::collections::BTreeMap::new(),
+            stream_platform: "twitch".into(),
+            stream_server: String::new(),
+            stream_codec: "h264".into(),
+            stream_height: 1080,
+            stream_fps: 60,
+            stream_bitrate: 6000,
+            stream_hotkey: "Alt+F8".into(),
+            stream_ready: false,
         }
     }
 }
@@ -351,6 +374,19 @@ impl Settings {
         // An empty hotkey is a choice now: no hotkey.
         self.hotkey = self.hotkey.trim().to_string();
         self.record_hotkey = self.record_hotkey.trim().to_string();
+        self.stream_hotkey = self.stream_hotkey.trim().to_string();
+        if !crate::stream::PLATFORMS.contains(&self.stream_platform.as_str()) {
+            self.stream_platform = d.stream_platform.clone();
+        }
+        self.stream_server = self.stream_server.trim().to_string();
+        self.stream_codec = crate::stream::codec_for(&self.stream_platform, &self.stream_codec).into();
+        if ![0, 720, 1080, 1440].contains(&self.stream_height) {
+            self.stream_height = d.stream_height;
+        }
+        if ![30, 60].contains(&self.stream_fps) {
+            self.stream_fps = d.stream_fps;
+        }
+        self.stream_bitrate = self.stream_bitrate.clamp(1000, 50_000);
         self.external_files.dedup();
         self.nas_dir = self.nas_dir.trim().trim_end_matches(['\\', '/']).to_string();
         if self.nas_dir.is_empty() {
@@ -460,6 +496,27 @@ mod tests {
         assert!(old.recording_enabled);
         let off: Settings = serde_json::from_str(r#"{"recordingEnabled":false}"#).unwrap();
         assert!(!off.recording_enabled);
+    }
+
+    #[test]
+    fn stream_settings_stay_usable() {
+        let s = Settings {
+            stream_platform: "myspace".into(),
+            stream_codec: "av1".into(),
+            stream_height: 999,
+            stream_fps: 144,
+            stream_bitrate: 900_000,
+            stream_hotkey: " Alt+F8 ".into(),
+            ..Default::default()
+        }
+        .sanitized();
+        assert_eq!(s.stream_platform, "twitch");
+        assert_eq!(s.stream_codec, "h264", "Twitch takes H.264 only");
+        assert_eq!((s.stream_height, s.stream_fps, s.stream_bitrate), (1080, 60, 50_000));
+        assert_eq!(s.stream_hotkey, "Alt+F8");
+        let y = Settings { stream_platform: "youtube".into(), stream_codec: "av1".into(), ..Default::default() }.sanitized();
+        assert_eq!(y.stream_codec, "av1");
+        assert!(!Settings::default().stream_ready, "the first Go live opens the setup");
     }
 
     #[test]

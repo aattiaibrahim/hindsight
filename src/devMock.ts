@@ -81,6 +81,31 @@ export function installDevMock() {
     micEnabled: true, micMono: true, micDevice: "", micGainDb: 0, theme: "tinted", accent: "winblue", keepWhole: [], spoilers: new URLSearchParams(location.search).has("spoiler") ? clips.slice(0, 2).map((c) => (c.path.split(/[\\/]/).pop() ?? "").toLowerCase()) : [], reduceMotion: false, sidebar: "names",
     saveSound: true, fileNameTemplate: "{game} {date} {time}", fileNamePc: false, nasDir: "\\\\nas\\clips", nasLibraryId: "mock", nasServer: "", nasRemoveLocal: false, nasSyncWhileGaming: false, linkedFolders: [] as string[], benchmarkMode: false, uploadHost: "catbox", litterboxTime: "72h", autoUpload: false, postLinkToDiscord: false, catboxShrink: true, streamableEmail: "", discordWebhookName: "", confirmUploads: true, healthCheck: true, prepareThumbnails: true, gameDetect: true, detectDismissed: [] as string[], notGameFolders: [] as string[],
     folderNames: {} as Record<string, string>, similarDismissed: [] as string[], cleanupKept: {} as Record<string, number>, tags: [] as { id: string; name: string; color: string }[], clipTags: {} as Record<string, string[]>,
+    // Live: ?live (on air for 1:24:07), ?reconnecting, ?streamReady (set up, not live). Otherwise the first Go live opens the setup.
+    streamPlatform: "twitch", streamServer: "", streamCodec: "h264", streamHeight: 1080, streamFps: 60, streamBitrate: 6000, streamHotkey: "Alt+F8",
+    streamReady: ["live", "reconnecting", "streamReady"].some((k) => new URLSearchParams(location.search).has(k)),
+  };
+  if (settings.streamReady) secrets.stream_key = true;
+  const q = new URLSearchParams(location.search);
+  const mockStream = {
+    state: q.has("live") ? "live" : q.has("reconnecting") ? "reconnecting" : "off",
+    started: Date.now() - (q.has("live") || q.has("reconnecting") ? 5047_000 : 0),
+    mic: true,
+    reconnects: q.has("reconnecting") ? 1 : 0,
+    dropped: q.has("live") ? 12 : 0,
+  };
+  const streamPayload = () => {
+    const on = mockStream.state !== "off" && mockStream.state !== "error";
+    const secs = on ? Math.floor((Date.now() - mockStream.started) / 1000) : 0;
+    const h = settings.streamHeight || 1080;
+    return {
+      state: mockStream.state, platform: settings.streamPlatform, server: on ? "live.twitch.tv" : "", seconds: secs,
+      kbps: mockStream.state === "live" ? Math.round(settings.streamBitrate + 160 - 60 + Math.random() * 120) : 0, targetKbps: settings.streamBitrate,
+      width: Math.round((h * 16) / 9 / 2) * 2, height: h, fps: settings.streamFps, codec: settings.streamCodec,
+      frames: secs * settings.streamFps, dropped: mockStream.dropped, lagMs: mockStream.state === "live" ? 40 : 0,
+      health: mockStream.state === "live" ? "good" : "", reconnects: mockStream.reconnects, mic: mockStream.mic,
+      error: mockStream.state === "reconnecting" ? "The connection to live.twitch.tv dropped." : null,
+    };
   };
   // Same game under two folder names (preview of the merge prompt).
   let similar = [
@@ -117,12 +142,14 @@ export function installDevMock() {
       if (demo.startsWith("settings-")) send("show-view", "settings");
       if (demo === "performance") send("show-view", "performance");
       if (demo === "montage") send("show-view", "montage");
+      if (demo === "live") send("show-view", "live");
     }, 900);
   }  const emit = (event: string) =>
     (listeners.get(event) ?? []).forEach((id) => callbacks.get(id)?.({ event, id: 0, payload: null }));
   // Like the real app: the buffer's status arrives every second.
   setInterval(() => {
     (listeners.get("engine-status") ?? []).forEach((id) => callbacks.get(id)?.({ event: "engine-status", id: 0, payload: { ...status } }));
+    (listeners.get("stream-status") ?? []).forEach((id) => callbacks.get(id)?.({ event: "stream-status", id: 0, payload: streamPayload() }));
   }, 1000);
 
   let mockVisionReady = !new URLSearchParams(location.search).has("aiSetup");
@@ -353,7 +380,32 @@ let mockAiEpoch = 0;
     copy_text: () => null,
     set_secret: (a) => { secrets[a.name as string] = !!a.value; return null; },
     check_sharing: () => [["catbox", [{ host: "catbox.moe", state: "ok" }, { host: "files.catbox.moe", state: "blocked" }]], ["litterbox", [{ host: "litter.catbox.moe", state: "ok" }]], ["discord", [{ host: "discord.com", state: "ok" }]], ["streamable", [{ host: "streamable.com", state: "ok" }]]],
-    secrets_set: () => ({ discordWebhook: !!secrets.discord_webhook, streamablePassword: !!secrets.streamable_password }),
+    secrets_set: () => ({ discordWebhook: !!secrets.discord_webhook, streamablePassword: !!secrets.streamable_password, streamKey: !!secrets.stream_key }),
+    stream_status: () => streamPayload(),
+    stream_start: () => {
+      if (!settings.streamReady) throw "Set up streaming first: pick where to stream and paste your stream key.";
+      Object.assign(mockStream, { state: "connecting", started: Date.now(), dropped: 0, reconnects: 0 });
+      setTimeout(() => mockStream.state === "connecting" && (mockStream.state = "live"), 1500);
+      return null;
+    },
+    stream_stop: () => {
+      mockStream.state = "off";
+      return null;
+    },
+    stream_set_mic: (a) => {
+      mockStream.mic = !!a.on;
+      if (a.on && !settings.micEnabled) settings.micEnabled = true;
+      return null;
+    },
+    stream_test: async (a) => {
+      await new Promise((r) => setTimeout(r, a.platform === "twitch" ? 2500 : 900));
+      const kbps = a.kbps as number;
+      if (a.platform === "custom" && !String(a.server).startsWith("rtmp")) return { ok: false, server: "", ms: 0, keyChecked: false, uploadKbps: null, message: "The server address has to start with rtmp:// or rtmps://" };
+      return a.platform === "twitch" && (a.key || secrets.stream_key)
+        ? { ok: true, server: "live.twitch.tv", ms: 23, keyChecked: true, uploadKbps: kbps, message: `Connected in 23 ms. Your key works and your upload kept up with ${(kbps / 1000).toFixed(1)} Mbps.` }
+        : { ok: true, server: "a.rtmps.youtube.com", ms: 31, keyChecked: false, uploadKbps: null, message: "a.rtmps.youtube.com answered in 31 ms (secure connection). The key is checked when you go live." };
+    },
+    clipboard_text: () => "live_123456789_aBcDeFgHiJkLmNoPqRsTuV",
     plan_move_into_rewind: () => ({
       label: "Medal", count: 42, bytes: 3.2e9, otherDrive: false,
       folders: [["VALORANT", 30], ["Tom Clancys Rainbow Six Siege", 12]],
@@ -413,6 +465,7 @@ let mockAiEpoch = 0;
       { label: "NVIDIA", path: "C:\\Users\\you\\Videos\\NVIDIA", exists: false },
     ],
     hold_updates: () => {},
+    take_intro: () => new URLSearchParams(location.search).has("intro"),
     install_update: () => {
       throw "Preview mode: nothing to install.";
     },

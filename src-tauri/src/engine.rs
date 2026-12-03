@@ -872,8 +872,8 @@ fn supervise(
         // The native engine is NVENC's: AMD, Intel and other GPUs record with the FFmpeg engine.
         let use_native = s.capture_engine == "native" && crate::encoders::is_nvenc() && native.lock().unwrap().failures < NATIVE_MAX_FAILURES;
         let recording = rec.lock().unwrap().is_some() || native.lock().unwrap().rec.is_some();
-        // A recording keeps capture running even if the replay buffer is paused.
-        let want = s.buffer_enabled || recording;
+        // A recording or a live stream keeps capture running even if the replay buffer is paused.
+        let want = s.buffer_enabled || recording || crate::stream::hub().wanted().is_some();
         let mons = monitors::list();
         let picked = monitors::pick(&s.monitor_mode, &s.fixed_monitor, &s.fixed_monitor_id, &mons);
         let devices = if s.desktop_audio || s.mic_enabled { audio::default_devices() } else { (None, None) };
@@ -1509,6 +1509,75 @@ mod tests {
     #[ignore]
     fn live_ffmpeg_with_camera() {
         live_camera("ffmpeg");
+    }
+
+    /// Real capture on this PC streamed live to a local RTMP server (FFmpeg listening)
+    /// while the replay buffer runs: the stream has its own size and bitrate, one mixed
+    /// sound track, and a clip still saves mid-stream.
+    /// cargo test live_stream -- --ignored --nocapture --test-threads=1
+    #[test]
+    #[ignore]
+    fn live_stream_from_real_capture() {
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        let base = std::env::temp_dir().join(format!("rewind-test-stream-{}", std::process::id()));
+        let clips = base.join("clips");
+        let s = Settings { clips_dir: clips.to_string_lossy().into(), buffer_seconds: 20, capture_engine: "native".into(), ..Default::default() };
+        let engine = Engine::start(Arc::new(Mutex::new(s)), base.join("buffer"));
+        let t = Instant::now();
+        while engine.status().buffered_seconds < 4 {
+            assert!(t.elapsed() < Duration::from_secs(40), "buffer never filled: {:?}", engine.status().last_error);
+            thread::sleep(Duration::from_millis(250));
+        }
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        fs::create_dir_all(&base).unwrap();
+        let got = base.join("got.flv");
+        let mut server = crate::ffmpeg::cmd("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-listen", "1", "-timeout", "30", "-f", "flv", "-i"])
+            .arg(format!("rtmp://127.0.0.1:{port}/live/testkey"))
+            .args(["-c", "copy"])
+            .arg(&got)
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        thread::sleep(Duration::from_millis(800));
+        let streamer = crate::stream::Streamer::new();
+        let format = crate::stream::Format { codec: "h264", height: 720, fps: 30, kbps: 3000 };
+        streamer
+            .start(crate::stream::Target { platform: "custom".into(), url: format!("rtmp://127.0.0.1:{port}/live/testkey"), key: "testkey".into(), format })
+            .unwrap();
+        for _ in 0..10 {
+            thread::sleep(Duration::from_secs(1));
+            let st = streamer.status();
+            println!("{} {}x{}@{} {} kbps lag {} ms dropped {} health {}", st.state, st.width, st.height, st.fps, st.kbps, st.lag_ms, st.dropped, st.health);
+        }
+        let st = streamer.status();
+        assert_eq!(st.state, "live", "{:?}", st.error);
+        assert_eq!((st.height, st.fps), (720, 30));
+        assert!((1000..=6000).contains(&st.kbps), "upload {} kbps for a 3000 kbps stream", st.kbps);
+        // The buffer keeps working while live.
+        let clip = clips.join("Desktop").join("during-stream.mkv");
+        engine.save_clip(4, &clip).unwrap();
+        let c = crate::library::probe(&clip.to_string_lossy()).unwrap();
+        println!("clip while live: {:.2}s {}x{}", c.duration, c.width, c.height);
+        assert!(c.duration > 3.0);
+        assert!(c.height > 720 || c.height == engine.status().height as i64, "clips keep their own size");
+        streamer.stop();
+        let end = Instant::now() + Duration::from_secs(10);
+        while server.try_wait().ok().flatten().is_none() && Instant::now() < end {
+            thread::sleep(Duration::from_millis(100));
+        }
+        let _ = server.kill();
+        let p = crate::library::probe(&got.to_string_lossy()).expect("the server saved the stream");
+        println!("received: {:.2}s {} {}x{} {:.1} fps, {} audio track(s)", p.duration, p.codec, p.width, p.height, p.fps, p.audio_tracks);
+        assert_eq!(p.codec, "h264");
+        assert_eq!(p.height, 720);
+        assert_eq!(p.audio_tracks, 1);
+        assert!((8.0..=13.0).contains(&p.duration), "received {:.2}s", p.duration);
+        engine.shutdown();
+        let _ = fs::remove_dir_all(&base);
     }
 
     fn live_camera(kind: &str) {

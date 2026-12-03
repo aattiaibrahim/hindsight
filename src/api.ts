@@ -148,6 +148,20 @@ export type Settings = {
   cameraBorder: boolean;
   /** Zoomed in to fill a 4:3 box */
   cameraFill: boolean;
+  /** Live (stream.rs). The key itself is a secret: never in settings. */
+  streamPlatform: StreamPlatform;
+  /** Kick's "Stream URL", or your own RTMP server */
+  streamServer: string;
+  streamCodec: "h264" | "hevc" | "av1";
+  /** 0 = same as clips, or 720 / 1080 / 1440 */
+  streamHeight: number;
+  streamFps: number;
+  /** Video bitrate, kbit/s */
+  streamBitrate: number;
+  /** Go live / end stream ("" = none) */
+  streamHotkey: string;
+  /** Set up once: the first Go live opens the setup */
+  streamReady: boolean;
   /** Behind you: as it is, blurred, or removed (only you show) */
   cameraBackground: "off" | "blur" | "remove";
   externalFiles: string[];
@@ -173,6 +187,34 @@ export type Settings = {
 
 export type Theme = "tinted" | "midnight" | "graphite" | "oled" | "darkmodern" | "dracula" | "onedark" | "monokai" | "nord" | "tokyonight" | "catppuccin" | "githubdark" | "solarized" | "gruvbox";
 export type Accent = "winblue" | "system" | "theme" | "cyan" | "rose" | "lime" | "amber" | "violet" | "emerald" | "gold" | "pink" | "teal" | "mono" | "green";
+
+export type StreamPlatform = "twitch" | "youtube" | "kick" | "custom";
+
+/** The live stream, pushed every second ("stream-status"). */
+export type StreamStatus = {
+  state: "off" | "connecting" | "live" | "reconnecting" | "error";
+  platform: StreamPlatform;
+  /** Host name only, never the key */
+  server: string;
+  seconds: number;
+  /** Measured upload (video and sound) */
+  kbps: number;
+  targetKbps: number;
+  width: number;
+  height: number;
+  fps: number;
+  codec: string;
+  frames: number;
+  dropped: number;
+  lagMs: number;
+  health: "" | "good" | "fair" | "poor";
+  reconnects: number;
+  /** Mic in the stream mix */
+  mic: boolean;
+  error: string | null;
+};
+
+export type StreamTest = { ok: boolean; server: string; ms: number; keyChecked: boolean; uploadKbps: number | null; message: string };
 
 export type Status = {
   enabled: boolean;
@@ -634,7 +676,17 @@ export const api = {
   saveClip: (seconds?: number) => invoke<string>("save_clip", { seconds: seconds ?? null }),
   toggleRecording: () => invoke<string | null>("toggle_recording"),
   /** Why a hotkey couldn't be used (another app has it), per hotkey; null = fine */
-  hotkeyProblems: () => invoke<{ save: string | null; record: string | null }>("hotkey_problems"),
+  hotkeyProblems: () => invoke<{ save: string | null; record: string | null; stream: string | null }>("hotkey_problems"),
+  streamStatus: () => invoke<StreamStatus>("stream_status"),
+  /** Go live with the saved setup (fails with a reason: not set up, no key…). */
+  streamStart: () => invoke<void>("stream_start"),
+  streamStop: () => invoke<void>("stream_stop"),
+  /** The mic in the stream (off mutes it there at once, no reconnect). */
+  streamSetMic: (on: boolean) => invoke<void>("stream_set_mic", { on }),
+  /** Reach the server (Twitch: also the key and upload). key: one typed but not saved; null = the saved one. */
+  streamTest: (platform: StreamPlatform, server: string, key: string | null, kbps: number) =>
+    invoke<StreamTest>("stream_test", { platform, server, key, kbps }),
+  clipboardText: () => invoke<string>("clipboard_text"),
   listClips: () => invoke<ClipFile[]>("list_clips"),
   /** `tracked`: the caller registers with `want` (cards); anyone else always gets an answer. */
   /** Lengths already known for these clips (0 = not yet), in one call that reads no files. */
@@ -743,6 +795,8 @@ export const api = {
   showMain: () => invoke<void>("show_main_window"),
   /** The library is drawn: at launch, the window opens now (lib.rs main_ready). */
   mainReady: () => invoke<void>("main_ready"),
+  /** Play the start-up animation? Once, and only when this launch opens the window. */
+  takeIntro: () => invoke<boolean>("take_intro"),
   hideFlyout: () => invoke<void>("hide_flyout"),
   getUpdateState: () => invoke<UpdateState>("get_update_state"),
   /** The installed version's release notes and date, from GitHub. */
@@ -755,7 +809,7 @@ export const api = {
   uploadClip: (path: string, host?: UploadHost) => invoke<Upload>("upload_clip", { path, host: host ?? null }),
   uploadHistory: () => invoke<Record<string, Upload[]>>("upload_history"),
   copyText: (text: string) => invoke<void>("copy_text", { text }),
-  setSecret: (name: "discord_webhook" | "streamable_password", value: string) =>
+  setSecret: (name: "discord_webhook" | "streamable_password" | "stream_key", value: string) =>
     invoke<{ name: string; channelId: string } | null>("set_secret", { name, value }),
   checkSharing: () => invoke<[UploadHost, Reach[]][]>("check_sharing"),
   clipHealth: (paths: string[]) => invoke<Record<string, Health>>("clip_health", { paths }),
@@ -765,7 +819,7 @@ export const api = {
   healClip: (path: string) => invoke<string>("heal_clip", { path }),
   /** A full-length repaired copy, "<name> (repaired)"; the original stays. */
   repairClip: (path: string) => invoke<string>("repair_clip", { path }),
-  secretsSet: () => invoke<{ discordWebhook: boolean; streamablePassword: boolean }>("secrets_set"),
+  secretsSet: () => invoke<{ discordWebhook: boolean; streamablePassword: boolean; streamKey?: boolean }>("secrets_set"),
   syncNasNow: () => invoke<void>("sync_nas_now"),
   /** Let the game finder look through one of your own folders */
   findGameInFolder: (folder: string) => invoke<void>("find_game_in_folder", { folder }),

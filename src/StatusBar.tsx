@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api, codecLabel, errText, fmtDuration, Status } from "./api";
+import { api, codecLabel, errText, fmtDuration, Status, StreamStatus } from "./api";
+import { CamButton, LiveStrip } from "./Live";
 import { audioLine, folderLine, RecordButton } from "./BufferCard";
 import { NasProgress, useNasState } from "./NasProgress";
 import { SyncStatus } from "./SyncStatus";
@@ -20,7 +21,21 @@ export function StatusBar({
   onFitScreen,
   onSyncWhilePlaying,
   onOpenClip,
+  stream = null,
+  streamHotkey = "",
+  onGoLive,
+  camera = null,
+  onCamera,
+  onToast,
 }: {
+  /** Live: the stream's status, its hotkey, and Go live (opens the setup the first time) */
+  stream?: StreamStatus | null;
+  streamHotkey?: string;
+  onGoLive?: () => void;
+  /** The camera box on or off (null: settings not loaded yet) */
+  camera?: boolean | null;
+  onCamera?: (on: boolean) => void;
+  onToast?: (text: string, err?: boolean) => void;
   /** Open a clip in Studio (a trim running there, from its status) */
   onOpenClip?: (path: string) => void;
   status: Status | null;
@@ -118,10 +133,12 @@ export function StatusBar({
       <span style={{ flex: 1 }} />
       {err && <span className="sb-item bad">{err}</span>}
       {version && <span className="sb-item quiet sb-version">v{version} beta</span>}
+      {camera !== null && onCamera && <CamButton on={camera} onChange={onCamera} />}
       <RecordButton status={status} hotkey={recordHotkey} className="small" />
       <button className="btn small primary" disabled={!bufferOn || busy} onClick={save} title={`Save the last ${status ? fmtDuration(status.bufferSeconds) : "moments"}${hotkey ? ` (${hotkey})` : ""}`}>
         {busy ? "Saving…" : hotkey ? `Save clip · ${hotkey}` : "Save clip"}
       </button>
+      {onGoLive && <LiveStrip stream={stream} hotkey={streamHotkey} onGoLive={onGoLive} onToast={onToast} />}
     </footer>
   );
 }

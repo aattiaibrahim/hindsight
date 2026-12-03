@@ -11,8 +11,10 @@ import { finished, leave, started, stay, useJobs } from "./activity";
 import { bufferClusters } from "./trimRules";
 import { setTagActions, setTagState, tagKey } from "./tags";
 import { TagMenu } from "./TagMenu";
+import { Intro } from "./Intro";
 import { keptClips, KeptView } from "./Kept";
 import { StatusBar } from "./StatusBar";
+import { LivePage, StreamSetupDialog, useStreamStatus } from "./Live";
 import { Icon, IconName } from "./icons";
 import { Cleanup } from "./Cleanup";
 import { ConfirmDelete } from "./ConfirmDelete";
@@ -36,7 +38,7 @@ import { MontageView } from "./Montage";
 import { flashClip } from "./flash";
 import { dupeKey, lastDupes, liveSets, lookForDupes, useDupesVersion } from "./dupes";
 
-type View = "clips" | "totrim" | "damaged" | "cleanup" | "montage" | "notifications" | "kept" | "studio" | "performance" | "settings";
+type View = "clips" | "totrim" | "damaged" | "cleanup" | "montage" | "live" | "notifications" | "kept" | "studio" | "performance" | "settings";
 /** The clip lists (Studio goes back to whichever you came from). */
 // Where a clip is (this PC, the NAS) shows on its card, so there's no separate list for each.
 type ListView = "clips" | "totrim" | "damaged";
@@ -95,6 +97,7 @@ export default function App() {
   const nextId = useRef(1);
   const status = useStatus();
   const [settings, update] = useSettings();
+  const stream = useStreamStatus();
   useAppearance(settings);
   const [clips, refresh] = useClips();
   // At launch the window stays hidden until your clips are on the page (then a moment to
@@ -265,6 +268,13 @@ export default function App() {
       toast("Clip saved", false, e.payload.split("\\").pop(), { label: "Trim", run: () => openInStudio(e.payload) }),
     );
     const b = listen<string>("clip-error", (e) => toast(e.payload, true));
+    // Live: back on air after a drop (drops and the end of a stream come as clip-error).
+    const sn = listen<string>("stream-notice", (e) => toast(e.payload));
+    // Go live pressed (Alt+F8) before streaming was set up: the setup opens.
+    const ss = listen("stream-setup", () => {
+      setView("live");
+      setStreamSetup(true);
+    });
     const c = listen<string>("open-in-studio", (e) => openInStudio(e.payload));
     const d = listen<View>("show-view", (e) => setView(e.payload));
     // Uploads (also automatic ones): say when the link is ready, or why it failed.
@@ -291,9 +301,24 @@ export default function App() {
       }
     });
     return () => {
-      [a, b, c, d, u].forEach((p) => p.then((f) => f()));
+      [a, b, c, d, u, sn, ss].forEach((p) => p.then((f) => f()));
     };
   }, [toast, openInStudio]);
+
+  // Live: Go live (the first time, the setup opens instead).
+  const [streamSetup, setStreamSetup] = useState(false);
+  const goLive = useCallback(async () => {
+    const s = await api.getSettings().catch(() => settings);
+    if (!s?.streamReady) {
+      setStreamSetup(true);
+      return;
+    }
+    try {
+      await api.streamStart();
+    } catch (e) {
+      toast(errText(e), true);
+    }
+  }, [settings, toast]);
 
   // Studio has no tab of its own: it opens when you click a clip. Performance
   // only shows in Benchmark mode (Settings → Advanced).
@@ -695,6 +720,7 @@ export default function App() {
     ["damaged", "Damaged"],
     ["cleanup", "Cleanup"],
     ["montage", "Montage"],
+    ["live", "Live"],
     ["notifications", "Notifications"],
     ["kept", "Kept"],
     ...(settings?.benchmarkMode ? ([["performance", "Performance"]] as [View, string][]) : []),
@@ -707,6 +733,7 @@ export default function App() {
     damaged: "#d9534f",
     cleanup: "#2fa77d",
     montage: "#a356cc",
+    live: "#f2542d",
     notifications: "#d9568f",
     kept: "#6b7a90",
     performance: "#1f9fb0",
@@ -886,6 +913,17 @@ export default function App() {
           />
         )}
         {view === "montage" && <MontageView clips={clips} untrimmed={trimClips} onOpen={openInStudio} />}
+        {view === "live" && settings && (
+          <LivePage
+            settings={settings}
+            update={update}
+            status={status}
+            stream={stream}
+            onGoLive={goLive}
+            onSetup={() => setStreamSetup(true)}
+            onToast={(t, err) => toast(t, !!err)}
+          />
+        )}
         {view === "notifications" && <NotificationsPage state={noticeState} whatsNew={whatsNew} />}
         {view === "kept" && settings && <KeptView clips={clips} settings={settings} update={update} onOpen={openInStudio} onToast={toast} />}
         {view === "studio" && (
@@ -927,16 +965,26 @@ export default function App() {
         )}
       </main>
       <TagMenu />
+      <Intro />
       <StatusBar
         status={status}
         hotkey={settings?.hotkey ?? "Alt+F10"}
         recordHotkey={settings?.recordingEnabled ? settings.recordHotkey : null}
         version={upd?.current}
+        stream={stream}
+        streamHotkey={settings?.streamHotkey ?? "Alt+F8"}
+        onGoLive={goLive}
+        camera={settings ? settings.cameraEnabled : null}
+        onCamera={(on) => update({ cameraEnabled: on }).catch((e) => toast(errText(e), true))}
+        onToast={(t, err) => toast(t, !!err)}
         onOpenClip={openInStudio}
         customArea={!!settings?.captureArea}
         onSyncWhilePlaying={() => update({ nasSyncWhileGaming: true }).then(() => toast("Syncing to the NAS while you play (turn it off in Settings → Library)")).catch((e) => toast(errText(e), true))}
         onFitScreen={() => update({ captureArea: null }).then(() => toast("Recording the whole screen again")).catch((e) => toast(errText(e), true))}
       />
+      {streamSetup && settings && (
+        <StreamSetupDialog settings={settings} update={update} onClose={() => setStreamSetup(false)} onGoLive={goLive} />
+      )}
       {shareReq && settings && (
         <ShareConfirm
           req={shareReq}
