@@ -84,8 +84,9 @@ export function useFlowPct(target: number | null | undefined): number | null {
       const gap = st.real - st.shown;
       let speed = Math.max(st.rate * 0.9, gap > 0 ? gap / 0.7 : 0);
       if (st.shown > st.real) speed *= Math.exp(-(st.shown - st.real) * 0.9);
-      // Putting the file in place: 90 -> 96 in about 1.5 s, 98 by 2.5 s, 99 by 3.5 s.
-      if (finishing && st.shown >= st.real) speed = (99.9 - st.shown) / 1.5;
+      // Putting the file in place (seconds on a NAS): 90 -> 95 in about 3 s, 98 by 7 s,
+      // 99 by 10 s, so it's still visibly moving for a slow swap.
+      if (finishing && st.shown >= st.real) speed = (99.9 - st.shown) / 4;
       // Done: the rest of the way in a moment.
       if (st.real >= 100) speed = Math.max(speed, 40);
       st.shown = Math.min(cap, st.shown + speed * dt);

@@ -1647,6 +1647,7 @@ async fn edit(
         library::set_dates(std::path::Path::new(&out), d);
     }
     let o = original.clone();
+    let swap_started = Instant::now();
     let final_path = if on_nas {
         blocking(move || nas::replace_on_nas(&nas_dir, &nas_server, &o, &out, expected_secs)).await?
     } else {
@@ -1655,6 +1656,7 @@ async fn edit(
     if let Some(d) = dates {
         keep_dates(&final_path, d).await;
     }
+    crate::log!("[rewind] edit put in place in {:.1} s{}", swap_started.elapsed().as_secs_f64(), if on_nas { " (NAS)" } else { "" });
     // Keep the NAS copy in step with the edit.
     nas::edited(&settings_of(&app), std::path::Path::new(&original), std::path::Path::new(&final_path));
     remember_edited(&app, &final_path);

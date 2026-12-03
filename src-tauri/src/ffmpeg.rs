@@ -151,6 +151,32 @@ thread_local! {
     /// Set by `with_progress`: told how many seconds of output each ffmpeg run on
     /// this thread has written so far.
     static PROGRESS: std::cell::RefCell<Option<Box<dyn Fn(f64)>>> = const { std::cell::RefCell::new(None) };
+    /// What part of the bar the ffmpeg runs now fill: reported = from + secs * share.
+    static STAGE: std::cell::Cell<(f64, f64)> = const { std::cell::Cell::new((0.0, 1.0)) };
+}
+
+/// The ffmpeg runs from here on fill only part of the progress bar: `from` seconds
+/// plus `share` of each second they write. For a job that may need two goes (a quick
+/// trim, then a full re-encode if that doesn't check out), so the second go still
+/// moves the bar instead of it sitting near the end. Back to the whole bar when dropped.
+pub fn stage(from: f64, share: f64) -> Stage {
+    STAGE.with(|s| s.set((from, share)));
+    Stage
+}
+pub struct Stage;
+impl Drop for Stage {
+    fn drop(&mut self) {
+        STAGE.with(|s| s.set((0.0, 1.0)));
+    }
+}
+
+/// Tell the progress bar this many seconds are done (within the current stage's rules: raw).
+pub fn report_secs(secs: f64) {
+    PROGRESS.with(|p| {
+        if let Some(report) = p.borrow().as_ref() {
+            report(secs);
+        }
+    });
 }
 
 /// Run `f`, telling `report` how far each ffmpeg it runs (on this thread) has got,
@@ -223,11 +249,8 @@ pub fn run_limited<S: AsRef<std::ffi::OsStr>>(name: &str, args: &[S], limit: Opt
         {
             last_report = Instant::now();
             if let Some(secs) = progress_secs(f) {
-                PROGRESS.with(|p| {
-                    if let Some(report) = p.borrow().as_ref() {
-                        report(secs);
-                    }
-                });
+                let (from, share) = STAGE.with(|s| s.get());
+                report_secs(from + secs * share);
             }
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -379,5 +402,32 @@ mod progress_tests {
         b.push(out.clone().into());
         run("ffmpeg", &b).unwrap();
         let _ = std::fs::remove_file(&out);
+    }
+}
+
+#[cfg(test)]
+mod stage_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn a_stage_fills_only_its_part_of_the_bar() {
+        init(None);
+        let seen = Arc::new(Mutex::new(Vec::<f64>::new()));
+        let s2 = seen.clone();
+        let out = std::env::temp_dir().join(format!("hindsight-stage-{}.mp4", std::process::id()));
+        with_progress(move |secs| s2.lock().unwrap().push(secs), || {
+            // The second half of a 20 s bar: from 10 s, half of each second written.
+            let _stage = stage(10.0, 0.5);
+            let mut a = args(&["-hide_banner", "-loglevel", "error", "-y", "-re", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30", "-t", "2", "-c:v", "mpeg4"]);
+            a.push(out.clone().into());
+            run("ffmpeg", &a).unwrap();
+        });
+        let _ = std::fs::remove_file(&out);
+        let seen = seen.lock().unwrap();
+        assert!(!seen.is_empty(), "it reported");
+        assert!(seen.iter().all(|s| (10.0..=12.1).contains(s)), "{seen:?}");
+        // And back to the whole bar afterwards.
+        assert_eq!(STAGE.with(|s| s.get()), (0.0, 1.0));
     }
 }

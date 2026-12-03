@@ -872,13 +872,24 @@ pub fn trim(path: &str, start: f64, end: f64, exact: bool, audio: &AudioEdit) ->
     if whole && !audio.is_empty() {
         return audio_only(path, &out, audio);
     }
+    // The quick trim fills the first half of the bar; if it doesn't check out, the
+    // full re-encode fills the second half (before, the bar sat near the end for it).
+    let len = end - start;
+    let mut _stage = None;
     if exact {
         let part = part_of(&out);
+        let quick = ffmpeg::stage(0.0, 0.5);
         match smart_trim(path, start, end, &part, audio) {
-            Ok(()) => return publish(&part, &out),
+            Ok(()) => {
+                drop(quick);
+                ffmpeg::report_secs(len);
+                return publish(&part, &out);
+            }
             Err(e) => {
                 crate::log!("[rewind] smart trim not used ({e}); re-encoding the whole range");
                 let _ = fs::remove_file(&part);
+                drop(quick);
+                _stage = Some(ffmpeg::stage(len * 0.5, 0.5));
             }
         }
     }
