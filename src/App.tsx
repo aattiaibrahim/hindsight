@@ -158,6 +158,11 @@ export default function App() {
   const [askUpdate, setAskUpdate] = useState(false);
   const interrupts = updateInterrupts(status);
   const jobsNow = useJobs();
+  // An update waits for every save the window has going (between its steps too).
+  const holding = jobsNow.length > 0;
+  useEffect(() => {
+    api.holdUpdates(holding).catch(() => {});
+  }, [holding]);
   const installNow = async () => {
     setInstalling(true);
     // Never mid-trim: Hindsight waits for it, then restarts.

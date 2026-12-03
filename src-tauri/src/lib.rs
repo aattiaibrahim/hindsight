@@ -1177,13 +1177,20 @@ impl Drop for Editing {
         e.0 = e.0.saturating_sub(1);
     }
 }
+/// The window has a save going (a trim on its way to the backend, or between steps).
+static UI_SAVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub(crate) fn edits_running() -> usize {
-    EDITS.lock().unwrap().0
+    EDITS.lock().unwrap().0 + UI_SAVING.load(std::sync::atomic::Ordering::SeqCst) as usize
+}
+/// The window says whether any of its saves are running: an update waits for them too.
+#[tauri::command]
+fn hold_updates(on: bool) {
+    UI_SAVING.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 /// The update may install: no trim running, and none may start now. False while one runs.
 pub(crate) fn begin_update_install() -> bool {
     let mut e = EDITS.lock().unwrap();
-    if e.0 > 0 {
+    if e.0 > 0 || UI_SAVING.load(std::sync::atomic::Ordering::SeqCst) {
         return false;
     }
     e.1 = true;
@@ -3234,6 +3241,7 @@ get_settings,
             get_update_state,
             check_for_updates,
             install_update,
+            hold_updates,
             get_nas_state,
             sync_nas_now,
             stop_nas_sync,

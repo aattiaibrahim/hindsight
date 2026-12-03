@@ -2131,6 +2131,12 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .nav .nav-tile { width: 26px; height: 26px; border-radius: 8px; flex-shrink: 0; }
 .nav .nav-item:not(.on) .nav-tile { filter: saturate(0.85); }
 .shell.side-names .nav-item, .shell.side-hover .nav-item { padding-left: 9px; }
+/* On the icons-only rail a count sits on its tile's corner: solid, with a ring the
+   sidebar's colour, so it reads over any tile. */
+.shell.side-icons .nav .nav-badge, .shell.side-hover:not(.side-open) .nav .nav-badge { box-shadow: 0 0 0 2px var(--bg); }
+.shell.side-icons .nav .nav-badge.quiet, .shell.side-hover:not(.side-open) .nav .nav-badge.quiet {
+  background: color-mix(in srgb, var(--text) 88%, var(--bg)); color: var(--bg);
+}
 .settings-nav-item:not(.on) .nav-tile { filter: saturate(0.85); }
 .settings-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .settings-search { width: auto; max-width: 520px; }

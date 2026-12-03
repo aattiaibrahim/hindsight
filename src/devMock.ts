@@ -409,6 +409,7 @@ let mockAiEpoch = 0;
       { label: "OBS", path: "C:\\Users\\you\\Videos\\OBS", exists: true },
       { label: "NVIDIA", path: "C:\\Users\\you\\Videos\\NVIDIA", exists: false },
     ],
+    hold_updates: () => {},
     install_update: () => {
       throw "Preview mode: nothing to install.";
     },

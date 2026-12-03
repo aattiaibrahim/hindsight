@@ -742,6 +742,8 @@ export const api = {
   /** The installed version's release notes and date, from GitHub. */
   checkForUpdates: () => invoke<string | null>("check_for_updates"),
   installUpdate: () => invoke<void>("install_update"),
+  /** Any save running in the window: an update waits until it's done. */
+  holdUpdates: (on: boolean) => invoke<void>("hold_updates", { on }),
   getNasState: () => invoke<NasState>("get_nas_state"),
   openLogFolder: () => invoke<void>("open_log_folder"),
   uploadClip: (path: string, host?: UploadHost) => invoke<Upload>("upload_clip", { path, host: host ?? null }),
