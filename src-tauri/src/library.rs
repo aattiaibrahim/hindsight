@@ -1389,9 +1389,36 @@ pub fn dates_of(p: &Path) -> Option<(std::time::SystemTime, Option<std::time::Sy
 /// Give an edit its clip's dates, so a trim keeps its place in the library
 /// instead of jumping to today. 1 ms later, so players and thumbnails (which
 /// go by the date) still see that the file changed.
-pub fn set_dates(p: &Path, (modified, created): (std::time::SystemTime, Option<std::time::SystemTime>)) {
-    let Ok(f) = fs::OpenOptions::new().write(true).open(p) else { return };
-    let mut t = fs::FileTimes::new().set_modified(modified + std::time::Duration::from_millis(1));
+/// Tries for up to 2 s; see `set_dates_patiently`.
+pub fn set_dates(p: &Path, dates: (std::time::SystemTime, Option<std::time::SystemTime>)) -> bool {
+    set_dates_patiently(p, dates, std::time::Duration::from_secs(2))
+}
+
+/// The same, trying again for up to `wait` while the file is busy: a NAS app reads
+/// every new file as it appears, and while it does the date can't be changed (a trim
+/// then stayed dated today and showed under Today). Checks the date really took,
+/// and says in the log when it couldn't. True when it took.
+pub fn set_dates_patiently(p: &Path, (modified, created): (std::time::SystemTime, Option<std::time::SystemTime>), wait: std::time::Duration) -> bool {
+    let want = modified + std::time::Duration::from_millis(1);
+    let until = std::time::Instant::now() + wait;
+    let mut why;
+    loop {
+        match try_set_dates(p, want, created) {
+            Ok(()) => return true,
+            Err(e) => why = e,
+        }
+        if std::time::Instant::now() >= until || !p.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    crate::log!("[rewind] couldn't give {} its clip's date: {why}", p.display());
+    false
+}
+
+fn try_set_dates(p: &Path, modified: std::time::SystemTime, created: Option<std::time::SystemTime>) -> Result<(), String> {
+    let f = fs::OpenOptions::new().write(true).open(p).map_err(|e| e.to_string())?;
+    let mut t = fs::FileTimes::new().set_modified(modified);
     #[cfg(windows)]
     if let Some(c) = created {
         use std::os::windows::fs::FileTimesExt;
@@ -1399,7 +1426,17 @@ pub fn set_dates(p: &Path, (modified, created): (std::time::SystemTime, Option<s
     }
     #[cfg(not(windows))]
     let _ = created;
-    let _ = f.set_times(t);
+    // Some network folders won't take a created date: the modified one is what counts.
+    if f.set_times(t).is_err() {
+        f.set_times(fs::FileTimes::new().set_modified(modified)).map_err(|e| e.to_string())?;
+    }
+    drop(f);
+    let got = fs::metadata(p).and_then(|m| m.modified()).map_err(|e| e.to_string())?;
+    let off = got.duration_since(modified).or_else(|e| Ok::<_, ()>(e.duration())).unwrap_or_default();
+    if off > std::time::Duration::from_secs(2) {
+        return Err("the date didn't stick".into());
+    }
+    Ok(())
 }
 
 pub fn replace_original(original: &str, edited: &str, expected_secs: Option<f64>) -> Result<String, String> {
@@ -3004,5 +3041,44 @@ mod live_twin {
             }
         }
         println!("freed clips whose old thumbnail is reused: {found} of {total}");
+    }
+}
+
+#[cfg(all(test, windows))]
+mod edit_dates_tests {
+    use super::*;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::time::{Duration, SystemTime};
+
+    /// Another program (the NAS app scanning new files) holds the edit without sharing it.
+    fn hold(p: &Path, for_ms: u64) -> std::thread::JoinHandle<()> {
+        let f = fs::OpenOptions::new().read(true).share_mode(0).open(p).unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(for_ms));
+            drop(f);
+        })
+    }
+
+    #[test]
+    fn an_edit_gets_its_clips_date_even_while_something_reads_it() {
+        let d = std::env::temp_dir().join(format!("hindsight-dates-{}", std::process::id()));
+        let _ = fs::create_dir_all(&d);
+        let p = d.join("clip (trim).mp4");
+        fs::write(&p, b"edit").unwrap();
+        let taken = SystemTime::UNIX_EPOCH + Duration::from_secs(1_715_000_000); // May 2024
+        let date = |p: &Path| fs::metadata(p).unwrap().modified().unwrap();
+
+        // Busy for a second: it waits, then the date takes.
+        let h = hold(&p, 1000);
+        assert!(set_dates_patiently(&p, (taken, Some(taken)), Duration::from_secs(5)));
+        h.join().unwrap();
+        assert!(date(&p).duration_since(taken).unwrap() < Duration::from_secs(1), "dated like its clip");
+
+        // Busy the whole time: it says so instead of pretending.
+        fs::write(&p, b"edit again").unwrap();
+        let h = hold(&p, 1500);
+        assert!(!set_dates_patiently(&p, (taken, Some(taken)), Duration::from_millis(500)));
+        h.join().unwrap();
+        let _ = fs::remove_dir_all(d);
     }
 }

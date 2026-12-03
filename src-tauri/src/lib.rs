@@ -1630,7 +1630,7 @@ async fn edit(
     let out = blocking(move || ffmpeg::with_progress(report, || f(&path))).await?;
     if !replace {
         if let Some(d) = dates {
-            library::set_dates(std::path::Path::new(&out), d);
+            keep_dates(&out, d).await;
         }
         remember_edited(&app, &out);
         // A copy of a spoiler is one too.
@@ -1653,7 +1653,7 @@ async fn edit(
         blocking(move || library::replace_original(&o, &out, expected_secs)).await?
     };
     if let Some(d) = dates {
-        library::set_dates(std::path::Path::new(&final_path), d);
+        keep_dates(&final_path, d).await;
     }
     // Keep the NAS copy in step with the edit.
     nas::edited(&settings_of(&app), std::path::Path::new(&original), std::path::Path::new(&final_path));
@@ -1665,6 +1665,12 @@ async fn edit(
         let _ = set_settings(app, s);
     }
     Ok(final_path)
+}
+
+/// Give a saved edit its clip's dates, waiting up to 20 s if the NAS app is reading it.
+async fn keep_dates(path: &str, d: (std::time::SystemTime, Option<std::time::SystemTime>)) {
+    let p = PathBuf::from(path);
+    let _ = blocking(move || Ok(library::set_dates_patiently(&p, d, Duration::from_secs(20)))).await;
 }
 
 fn duration_of(path: &str) -> Option<f64> {
@@ -1743,7 +1749,7 @@ async fn cut_clip(
     let made = blocking(move || ffmpeg::with_progress(report, || library::cut_separately(&p, &pieces, &audio, crop))).await?;
     for m in &made {
         if let Some(d) = dates {
-            library::set_dates(std::path::Path::new(m), d);
+            keep_dates(m, d).await;
         }
         remember_edited(&app, m);
     }
