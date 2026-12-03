@@ -7,6 +7,11 @@ export type ChangelogEntry = { version: string; /** RFC 3339 */ date: string; no
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.163",
+    date: "2026-12-03T05:04:35Z",
+    notes: "Trimming keeps counting smoothly on clips Hindsight didn't record, where the quick trim falls back to a full re-encode: before, the bar sat near the end for all of it. The last stretch on the NAS counts on more steadily too.",
+  },
+  {
     version: "0.1.162",
     date: "2026-12-03T02:43:49Z",
     notes: "A trim saved on the NAS keeps its clip's date instead of showing up under Today: Hindsight now waits while the NAS app is reading the new file.",
