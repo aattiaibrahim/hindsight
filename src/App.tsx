@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import { api, ClipFile, errText, forDesktop, GameSuggestion, logUi } from "./api";
 import { finished, leave, started, stay, useJobs } from "./activity";
+import { bufferClusters } from "./trimRules";
 import { StatusBar } from "./StatusBar";
 import { Icon, IconName } from "./icons";
 import { Cleanup } from "./Cleanup";
@@ -461,16 +462,15 @@ export default function App() {
     const tail = (p: string) => p.replace(/\//g, "\\").toLowerCase().split("\\").slice(-2).join("\\");
     const keep = new Set((keepWhole ?? []).map(tail));
     const done = new Set([...edited].map(tail));
-    return clips.filter(
-      (c) =>
-        !EDIT_FOLDERS.has(c.folder.toLowerCase()) &&
-        !MADE_BY_EDIT.test(c.name) &&
-        !done.has(tail(c.path)) &&
-        !keep.has(tail(c.path)) &&
-        // Shorter than the buffer it was saved from: already trimmed (here or in another app).
-        // A recording (started and stopped by hand) has no buffer length: it stays until trimmed.
-        (RECORDING.test(c.name) || isWholeSave(lengths.get(c.path) ?? 0, bufferLength)),
+    const untouched = clips.filter(
+      (c) => !EDIT_FOLDERS.has(c.folder.toLowerCase()) && !MADE_BY_EDIT.test(c.name) && !done.has(tail(c.path)) && !keep.has(tail(c.path)),
     );
+    // Shorter than the buffer it was saved from: already trimmed (here or in another app).
+    // A recording (started and stopped by hand) has no buffer length: it stays until trimmed.
+    const whole = (c: ClipFile) => RECORDING.test(c.name) || isWholeSave(lengths.get(c.path) ?? 0, bufferLength);
+    // Another recorder's buffer length (85 s, say), told by many clips sharing it.
+    const saves = bufferClusters(untouched.filter((c) => !whole(c)).map((c) => ({ path: c.path, name: c.name, seconds: lengths.get(c.path) ?? 0 })));
+    return untouched.filter((c) => whole(c) || saves.has(c.path));
   }, [clips, edited, keepWhole, lengths, bufferLength]);
   // Same "<game folder>\<file>" matching as above. Both the original and the cut leave
   // To trim: a cut of 55 seconds would otherwise pass for a whole 1-minute save.

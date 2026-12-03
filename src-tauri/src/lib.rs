@@ -1626,13 +1626,19 @@ async fn edit(
     // Edits keep the clip's date: a trim stays where the clip was, not under today.
     let dates = library::dates_of(std::path::Path::new(&original));
     // Progress for Studio: seconds written so far, out of the edit's length.
-    let report = progress_to(&app, &original, expected_secs.or_else(|| duration_of(&path)));
+    let whole_secs = duration_of(&path);
+    let report = progress_to(&app, &original, expected_secs.or(whole_secs));
+    // Only an edit that cut something takes the clip off To trim: a shrink, a convert,
+    // or a change to the sound alone leaves it as long as the save it was.
+    let cut = cut_something(expected_secs, whole_secs);
     let out = blocking(move || ffmpeg::with_progress(report, || f(&path))).await?;
     if !replace {
         if let Some(d) = dates {
             keep_dates(&out, d).await;
         }
-        remember_edited(&app, &out);
+        if cut {
+            remember_edited(&app, &out);
+        }
         // A copy of a spoiler is one too.
         let mut s = settings_of(&app);
         if s.is_spoiler(&original) && !s.is_spoiler(&out) {
@@ -1659,7 +1665,9 @@ async fn edit(
     crate::log!("[rewind] edit put in place in {:.1} s{}", swap_started.elapsed().as_secs_f64(), if on_nas { " (NAS)" } else { "" });
     // Keep the NAS copy in step with the edit.
     nas::edited(&settings_of(&app), std::path::Path::new(&original), std::path::Path::new(&final_path));
-    remember_edited(&app, &final_path);
+    if cut {
+        remember_edited(&app, &final_path);
+    }
     // Keep an imported file in the list even if its extension changed.
     let mut s = settings_of(&app);
     if let Some(p) = s.external_files.iter_mut().find(|p| **p == original) {
@@ -1774,6 +1782,15 @@ async fn export_h264(app: AppHandle, path: String, replace: bool, audio: Option<
     let secs = duration_of(&path);
     let audio = audio.unwrap_or_default();
     edit(app, path, replace, secs, move |p| library::export_h264(p, &audio, crop)).await
+}
+
+/// Did an edit `expected` seconds long cut anything from a clip `whole` seconds long?
+/// (Not known: counted as a cut, as before.)
+fn cut_something(expected: Option<f64>, whole: Option<f64>) -> bool {
+    match (expected, whole) {
+        (Some(e), Some(w)) if w > 0.0 => e < w - 1.0,
+        _ => true,
+    }
 }
 
 /// Clips changed in the app (trimmed, healed, exported in place), for the
@@ -3325,5 +3342,19 @@ mod update_waits_for_trims_tests {
         assert!(again.is_ok(), "the install didn't happen: trims work again");
         drop(again);
         assert_eq!(edits_running(), 0);
+    }
+}
+
+#[cfg(test)]
+mod cut_something_tests {
+    use super::cut_something;
+
+    #[test]
+    fn only_an_edit_that_cut_takes_a_clip_off_to_trim() {
+        assert!(cut_something(Some(40.0), Some(120.0)), "a trim");
+        assert!(!cut_something(Some(120.0), Some(120.0)), "a shrink or convert of the whole clip");
+        assert!(!cut_something(Some(119.6), Some(120.0)), "the sound alone, ends rounded");
+        assert!(cut_something(Some(60.0), None), "length unknown: as before");
+        assert!(cut_something(None, Some(120.0)));
     }
 }
