@@ -7,6 +7,11 @@ export type ChangelogEntry = { version: string; /** RFC 3339 */ date: string; no
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.167",
+    date: "2026-12-03T07:50:00Z",
+    notes: "Live streaming: stream to Twitch, YouTube, Kick or any RTMP server from the new Live page, the status bar or Alt+F8. It uses the same screen capture as the replay buffer, with a second encode on your graphics card, so clips and recordings keep working while you're live. Set it up once (platform, stream key kept encrypted on this PC, quality, bitrate, encoder) and test the connection first; the Live page shows bitrate, dropped frames and connection health, and a dropped connection reconnects on its own. Nothing is injected into games, so it's safe with Vanguard and other anti-cheats. Needs the default capture engine and an NVIDIA card. Also new: a short start-up animation when Hindsight opens its window.",
+  },
+  {
     version: "0.1.166",
     date: "2026-12-03T07:06:36Z",
     notes: "Tags: tag clips (Aim, Good shot, Funny moments…) with a colour each, from a clip's tag button, several selected clips, or Studio (G). Tagged clips show coloured dots, and the tag chips over each list show only those clips. New Kept page (under Notifications): every clip you kept whole or kept in Cleanup, with a way to send it back. Running the cleanup check no longer brings kept clips back.",
