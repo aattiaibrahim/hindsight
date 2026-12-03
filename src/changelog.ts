@@ -9,7 +9,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "0.1.160",
     date: "2026-12-03T02:09:52Z",
-    notes: "The counts on the sidebar's icons are readable again. An update also waits while the window has any save going, not only while ffmpeg runs.",
+    notes: "Trimming counts up smoothly from 0 to 100 instead of jumping. The counts on the sidebar's icons are readable again. An update also waits while the window has any save going, not only while ffmpeg runs.",
   },
   {
     version: "0.1.159",

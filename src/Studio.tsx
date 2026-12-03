@@ -1,5 +1,5 @@
 import { Select } from "./Select";
-import { useSmoothPct } from "./smoothPct";
+import { useFlowPct, useSmoothPct } from "./smoothPct";
 import { JoinStyle, RAMPS, outLen, segmentsLen, sides, speedAt, through, throughLen, throughOutAt, throughSourceAt, throughSpeedAt } from "./ramp";
 import { useSpoiler } from "./spoiler";
 import { listen } from "@tauri-apps/api/event";
@@ -564,7 +564,8 @@ export function Studio({
     wasFollowing.current = following ? path : null;
   }, [following, path]);
   // Counts up one by one rather than jumping (see smoothPct).
-  const jobPct = useSmoothPct(job?.pct);
+  // The save button fills steadily (see useFlowPct), not in ffmpeg's jumps.
+  const jobPct = useFlowPct(job?.pct);
   const jobSeq = useRef(0);
   const openPath = useRef(path);
   openPath.current = path;

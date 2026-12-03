@@ -36,6 +36,59 @@ export function useSmoothPct(target: number | null | undefined): number | null {
   return shown == null || want == null ? want : Math.min(shown, want);
 }
 
+/**
+ * A trim's percentage, moving all the time instead of jump-and-wait. ffmpeg reports
+ * every half second or more in uneven steps; this learns how fast the save is going
+ * and keeps counting at that speed in between, at most 4 ahead of the last report
+ * (slowing as it gets there) and never past 99 until the save is done. A gap after
+ * a big step closes in about 0.7 s. null in, null out; a lower value starts over.
+ */
+export function useFlowPct(target: number | null | undefined): number | null {
+  const want = target == null || !Number.isFinite(target) ? null : Math.max(0, Math.min(100, target));
+  const [shown, setShown] = useState<number | null>(want);
+  const s = useRef({ shown: want ?? 0, real: want ?? 0, rate: 0, at: 0, timer: 0 });
+  useEffect(() => {
+    const st = s.current;
+    window.clearTimeout(st.timer);
+    if (want == null) {
+      st.rate = 0;
+      setShown(null);
+      return;
+    }
+    const now = performance.now();
+    if (want < st.real || shown == null) {
+      // A new save: its first report counts up from 0 rather than jumping there. (Far
+      // along already: a save you came back to, which carries on from where it is.)
+      const from = want < 25 ? 0 : want;
+      Object.assign(st, { shown: from, real: want, rate: 0, at: now });
+      setShown(Math.floor(from));
+    } else if (want > st.real) {
+      const r = (want - st.real) / Math.max(0.05, (now - st.at) / 1000);
+      st.rate = st.rate ? st.rate * 0.6 + r * 0.4 : r;
+      st.real = want;
+      st.at = now;
+    }
+    // A timer, not animation frames: it keeps counting with the window in the background.
+    let last = now;
+    const tick = () => {
+      const t = performance.now();
+      const dt = Math.min(0.1, (t - last) / 1000);
+      last = t;
+      const cap = st.real >= 100 ? 100 : Math.min(99, st.real + 4);
+      const gap = st.real - st.shown;
+      let speed = Math.max(st.rate * 0.9, gap > 0 ? gap / 0.7 : 0);
+      if (st.shown > st.real) speed *= Math.exp(-(st.shown - st.real) * 0.9);
+      st.shown = Math.min(cap, st.shown + speed * dt);
+      setShown(Math.floor(st.shown));
+      if (st.shown < cap - 0.01 && speed > 0.05) st.timer = window.setTimeout(tick, 33);
+    };
+    st.timer = window.setTimeout(tick, 33);
+    return () => window.clearTimeout(st.timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [want]);
+  return want == null ? null : shown;
+}
+
 /** The same, as an element: for lists, where a hook per item can't be called. */
 export function SmoothPct({ value }: { value: number }) {
   return <>{useSmoothPct(value)}</>;

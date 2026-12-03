@@ -1716,7 +1716,7 @@ p.small { font-size: 12px; margin: 0; }
 
 /* Saving an edit: the button fills up as ffmpeg goes, and the side panel shows a bar. */
 .btn.primary.saving { opacity: 1; cursor: progress; font-variant-numeric: tabular-nums;
-  background: linear-gradient(to right, #fff var(--pct, 0%), #bdbdbd var(--pct, 0%)); transition: background 0.25s; }
+  background: linear-gradient(to right, #fff var(--pct, 0%), #bdbdbd var(--pct, 0%)); }
 .job-progress { display: flex; flex-direction: column; gap: 6px; font-variant-numeric: tabular-nums; }
 .job-bar { display: block; height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
 .job-bar > span { display: block; height: 100%; background: var(--accent); transition: width 0.25s; }
