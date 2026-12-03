@@ -776,7 +776,67 @@ pub(crate) fn ext_of(p: &Path) -> String {
 /// `-c:v <codec>_nvenc`), on AMD / Intel / other GPUs the same quality from their
 /// own encoder (see encoders.rs).
 fn venc(codec: &str, rate: crate::encoders::Rate, nvenc: &[&str]) -> Vec<OsString> {
-    crate::encoders::args(codec, rate, crate::encoders::Speed::Good, nvenc).into_iter().map(OsString::from).collect()
+    let a: Vec<OsString> = crate::encoders::args(codec, rate, crate::encoders::Speed::Good, nvenc).into_iter().map(OsString::from).collect();
+    LAST_VENC.with(|l| *l.borrow_mut() = Some((a.clone(), rate)));
+    a
+}
+
+thread_local! {
+    /// The encoder arguments venc() last gave on this thread, and the quality asked
+    /// for: so a GPU encoder that can't take the video can be swapped for the CPU one.
+    static LAST_VENC: std::cell::RefCell<Option<(Vec<OsString>, crate::encoders::Rate)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The graphics card's encoder couldn't start: NVENC refuses a video narrower than
+/// 145 pixels (a 64×114 clip did nothing but fail), and other GPUs have limits of
+/// their own. The same command with the CPU encoder (OpenH264), or None if the GPU
+/// wasn't the problem.
+fn cpu_instead(args: &[OsString], err: &str) -> Option<Vec<OsString>> {
+    use crate::encoders::{video_args, Kind, Rate, Speed};
+    let opening = ["Could not open encoder", "Error while opening encoder", "Error initializing output stream", "InitializeEncoder failed", "OpenEncodeSessionEx failed"];
+    if !opening.iter().any(|m| err.contains(m)) {
+        return None;
+    }
+    let (block, rate) = LAST_VENC.with(|l| l.borrow().clone())?;
+    let name = block.get(1)?.to_string_lossy().into_owned();
+    if block.first().map(|a| a != "-c:v").unwrap_or(true) || name == "libopenh264" {
+        return None;
+    }
+    let at = args.windows(block.len()).position(|w| w == block.as_slice())?;
+    // A bitrate for the video's size (OpenH264 has no constant quality; the 1080p
+    // figures would make a tiny clip huge).
+    let input = args.iter().position(|a| a == "-i").and_then(|i| args.get(i + 1));
+    let pixels = input.and_then(|i| probe(&i.to_string_lossy()).ok()).map(|p| (p.width * p.height).max(1) as f64).unwrap_or(1920.0 * 1080.0);
+    let share = (pixels / (1920.0 * 1080.0)).min(1.0);
+    let rate = match rate {
+        Rate::Quality(q) => {
+            let full = if q <= 18 { 16_000.0 } else if q <= 23 { 10_000.0 } else { 6_000.0 };
+            let kbps = (full * share).max(300.0) as u64;
+            Rate::Bitrate { kbps, max_kbps: kbps, buf_kbps: kbps * 2 }
+        }
+        r => r,
+    };
+    let cpu: Vec<OsString> = video_args(Kind::OpenH264, "h264", rate, Speed::Good).into_iter().map(OsString::from).collect();
+    crate::log!("[rewind] {name} couldn't start for this video; using the CPU encoder instead");
+    let mut out = args[..at].to_vec();
+    out.extend(cpu);
+    out.extend_from_slice(&args[at + block.len()..]);
+    Some(out)
+}
+
+/// Run an ffmpeg edit; if the GPU encoder can't take the video, again on the CPU.
+fn run_edit(args: &[OsString], out: &Path) -> Result<String, String> {
+    match ffmpeg::run("ffmpeg", args) {
+        Err(e) => match cpu_instead(args, &e) {
+            Some(cpu) => {
+                // The failed try may have left its output behind (ffmpeg won't overwrite it).
+                let _ = fs::remove_file(out);
+                ffmpeg::run("ffmpeg", &cpu)
+            }
+            None => Err(e),
+        },
+        ok => ok,
+    }
 }
 
 /// Run ffmpeg into `out` (the last argument): written under a hidden name
@@ -789,7 +849,7 @@ fn finish(mut args: Vec<OsString>, out: PathBuf) -> Result<String, String> {
     } else {
         return run_into(args, out);
     }
-    match ffmpeg::run("ffmpeg", &args) {
+    match run_edit(&args, &part) {
         Ok(_) => publish(&part, &out),
         Err(e) => {
             let _ = fs::remove_file(&part);
@@ -799,7 +859,7 @@ fn finish(mut args: Vec<OsString>, out: PathBuf) -> Result<String, String> {
 }
 
 fn run_into(args: Vec<OsString>, out: PathBuf) -> Result<String, String> {
-    match ffmpeg::run("ffmpeg", &args) {
+    match run_edit(&args, &out) {
         Ok(_) => Ok(out.to_string_lossy().into_owned()),
         Err(e) => {
             let _ = fs::remove_file(&out);
@@ -3091,5 +3151,62 @@ mod edit_dates_tests {
         assert!(!set_dates_patiently(&p, (taken, Some(taken)), Duration::from_millis(500)));
         h.join().unwrap();
         let _ = fs::remove_dir_all(d);
+    }
+}
+
+#[cfg(test)]
+mod tiny_video_tests {
+    use super::*;
+
+    fn os(xs: &[&str]) -> Vec<OsString> {
+        xs.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn a_gpu_encoder_that_wont_start_is_swapped_for_the_cpu_one() {
+        let block = os(&["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "20", "-b:v", "0"]);
+        LAST_VENC.with(|l| *l.borrow_mut() = Some((block.clone(), crate::encoders::Rate::Quality(20))));
+        let mut args = os(&["-i", "no-such-clip.mp4", "-map", "0:v:0"]);
+        args.extend(block.clone());
+        args.extend(os(&["-g", "60", "out.mp4"]));
+        let err = "[enc:h264_nvenc @ 0] Could not open encoder before EOF";
+        let cpu = cpu_instead(&args, err).expect("swapped");
+        let s: Vec<String> = cpu.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        let at = s.iter().position(|a| a == "-c:v").unwrap();
+        assert_eq!(s[at + 1], "libopenh264");
+        assert!(!s.iter().any(|a| a == "h264_nvenc" || a == "-cq"), "{s:?}");
+        assert_eq!(&s[..4], ["-i", "no-such-clip.mp4", "-map", "0:v:0"]);
+        assert_eq!(&s[s.len() - 3..], ["-g", "60", "out.mp4"]);
+        // Some other failure: left alone.
+        assert!(cpu_instead(&args, "No such file or directory").is_none());
+        // Already on the CPU: nothing to swap to.
+        let block = os(&["-c:v", "libopenh264", "-b:v", "10000k"]);
+        LAST_VENC.with(|l| *l.borrow_mut() = Some((block.clone(), crate::encoders::Rate::Quality(20))));
+        let mut args = os(&["-i", "x.mp4"]);
+        args.extend(block);
+        assert!(cpu_instead(&args, err).is_none());
+    }
+
+    /// A 64×114 clip (too narrow for NVENC) trims exactly instead of failing.
+    #[test]
+    fn a_tiny_video_trims() {
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("hindsight-tiny-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("tiny.mp4");
+        let mut a = crate::ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=64x114:rate=30", "-f", "lavfi", "-i", "sine", "-t", "4", "-c:v", "libopenh264", "-b:v", "300k", "-c:a", "aac", "-shortest"]);
+        a.push(src.clone().into());
+        crate::ffmpeg::run("ffmpeg", &a).unwrap();
+        let out = trim(&src.to_string_lossy(), 1.0, 3.0, true, &AudioEdit::default()).expect("trimmed");
+        let p = probe(&out).unwrap();
+        assert_eq!((p.width, p.height), (64, 114));
+        assert!((p.duration - 2.0).abs() < 0.3, "{}", p.duration);
+        // A small file, not one at a 1080p bitrate.
+        assert!(fs::metadata(&out).unwrap().len() < 500_000);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

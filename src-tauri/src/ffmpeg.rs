@@ -413,6 +413,9 @@ mod stage_tests {
     #[test]
     fn a_stage_fills_only_its_part_of_the_bar() {
         init(None);
+        if skip_media_tests() {
+            return;
+        }
         let seen = Arc::new(Mutex::new(Vec::<f64>::new()));
         let s2 = seen.clone();
         let out = std::env::temp_dir().join(format!("hindsight-stage-{}.mp4", std::process::id()));
