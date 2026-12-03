@@ -649,6 +649,17 @@ export default function App() {
     ...(settings?.benchmarkMode ? ([["performance", "Performance"]] as [View, string][]) : []),
     ["settings", "Settings"],
   ];
+  // Each section's tile colour in the sidebar (like Settings' own tiles).
+  const navTile: Partial<Record<View, string>> = {
+    clips: "#2f86e6",
+    totrim: "#e08e1a",
+    damaged: "#d9534f",
+    cleanup: "#2fa77d",
+    montage: "#a356cc",
+    notifications: "#d9568f",
+    performance: "#1f9fb0",
+    settings: "#6b7a90",
+  };
   // Where Studio's Back goes: the page it was opened from (a list goes back to the list you were on).
   const backTo: View = isList(backView) ? listView : backView;
   const navOn = (id: View) => view === id || (id === backTo && view === "studio");
@@ -733,7 +744,9 @@ export default function App() {
             aria-label={label}
             aria-current={navOn(id) ? "page" : undefined}
           >
-            <Icon name={id as IconName} size={20} />
+            <span className="nav-tile" style={{ "--tile": navTile[id] ?? "#6b7a90" } as React.CSSProperties} aria-hidden="true">
+              <Icon name={id as IconName} size={16} />
+            </span>
             <span className="nav-label" role="tooltip">
               {label}
             </span>
