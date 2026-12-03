@@ -138,18 +138,34 @@ pub async fn check(app: &AppHandle, download: bool) -> Result<Option<String>, St
     result
 }
 
+pub const TRIM_RUNNING: &str = "A trim is still saving. Hindsight will update once it's done.";
+
 /// Install the downloaded update (Hindsight closes and reopens on the new version).
+/// Never while a trim (or other save) is running: that would cut it off.
 pub fn install(app: &AppHandle) -> Result<(), String> {
+    if !app.state::<Updates>().ready.lock().unwrap().is_some() && std::env::var("REWIND_UPDATE_DRYRUN").is_err() {
+        return Err("No update has been downloaded yet.".into());
+    }
+    if !crate::begin_update_install() {
+        crate::log!("[rewind] update waits: a trim is still saving");
+        return Err(TRIM_RUNNING.into());
+    }
     if std::env::var("REWIND_UPDATE_DRYRUN").is_ok() {
         crate::log!("[rewind] dry run: would install the update now");
+        crate::update_install_failed();
         return Ok(());
     }
     let Some((update, bytes)) = app.state::<Updates>().ready.lock().unwrap().take() else {
+        crate::update_install_failed();
         return Err("No update has been downloaded yet.".into());
     };
     // Finish any recording and stop ffmpeg before the installer runs.
     app.state::<crate::AppState>().engine.shutdown();
-    update.install(bytes).map_err(|e| e.to_string())
+    let r = update.install(bytes).map_err(|e| e.to_string());
+    if r.is_err() {
+        crate::update_install_failed();
+    }
+    r
 }
 
 /// Background loop: check after launch, then every 6 hours.
@@ -180,7 +196,12 @@ pub fn safe_to_restart(app: &AppHandle) -> bool {
     // Not while a clip is copying to the NAS or clips are moving into Hindsight either:
     // nothing would be lost (copies are checked before they count), but it'd start over.
     let nas = crate::nas::state();
-    !st.recording && st.game.is_none() && crate::engine::saves_in_progress() == 0 && nas.copying.is_none() && !crate::move_running()
+    !st.recording
+        && st.game.is_none()
+        && crate::engine::saves_in_progress() == 0
+        && nas.copying.is_none()
+        && !crate::move_running()
+        && crate::edits_running() == 0
 }
 
 async fn tokio_sleep(d: Duration) {

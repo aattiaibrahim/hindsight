@@ -1156,6 +1156,44 @@ fn open_folder(dir: &std::path::Path) -> Result<(), String> {
 /// Clips being uploaded right now (so one clip isn't sent twice at once).
 static UPLOADING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// Trims and other saves running now, and whether an update is installing. An update
+/// never installs while one runs, and none starts once the update has begun.
+static EDITS: Mutex<(usize, bool)> = Mutex::new((0, false));
+/// Marks a trim (or other save) as running until it's dropped.
+pub(crate) struct Editing;
+impl Editing {
+    pub(crate) fn start() -> Result<Self, String> {
+        let mut e = EDITS.lock().unwrap();
+        if e.1 {
+            return Err("Hindsight is restarting to update. Try again once it's back.".into());
+        }
+        e.0 += 1;
+        Ok(Editing)
+    }
+}
+impl Drop for Editing {
+    fn drop(&mut self) {
+        let mut e = EDITS.lock().unwrap();
+        e.0 = e.0.saturating_sub(1);
+    }
+}
+pub(crate) fn edits_running() -> usize {
+    EDITS.lock().unwrap().0
+}
+/// The update may install: no trim running, and none may start now. False while one runs.
+pub(crate) fn begin_update_install() -> bool {
+    let mut e = EDITS.lock().unwrap();
+    if e.0 > 0 {
+        return false;
+    }
+    e.1 = true;
+    true
+}
+/// The install didn't happen after all: trims may start again.
+pub(crate) fn update_install_failed() {
+    EDITS.lock().unwrap().1 = false;
+}
+
 /// Clips being saved over right now (an edit with "Replace the original", or a heal).
 /// An upload of one waits for the new file: read mid-swap it was missing, or a
 /// half-read clip went up as a broken link.
@@ -1458,6 +1496,7 @@ async fn repair_clip(app: AppHandle, path: String) -> Result<String, String> {
 /// Replace a damaged clip with its longest good part (original to the Recycle Bin).
 #[tauri::command]
 async fn heal_clip(app: AppHandle, path: String) -> Result<String, String> {
+    let _editing = Editing::start()?;
     let cache = data_file(&app, "health.json")?;
     let app2 = app.clone();
     let report = progress_to(&app, &path, duration_of(&path));
@@ -1563,6 +1602,8 @@ async fn edit(
     expected_secs: Option<f64>,
     f: impl FnOnce(&str) -> Result<String, String> + Send + 'static,
 ) -> Result<String, String> {
+    // An update waits for this to finish.
+    let _editing = Editing::start()?;
     let original = path.clone();
     // An upload of this clip waits until the edit is in place.
     let _replacing = replace.then(|| Replacing::start(&original));
@@ -1840,6 +1881,7 @@ fn edited_clips(app: AppHandle) -> Vec<String> {
 /// Render a montage into <clips>/Montages; "montage-progress" events carry 0..1.
 #[tauri::command]
 async fn render_montage(app: AppHandle, montage: montage::Montage) -> Result<String, String> {
+    let _editing = Editing::start()?;
     let s = settings_of(&app);
     let out = montage::out_path(std::path::Path::new(&s.clips_dir));
     let a = app.clone();
@@ -2505,6 +2547,7 @@ async fn export_audio(
     label: String,
     audio: Option<audio_edit::AudioEdit>,
 ) -> Result<String, String> {
+    let _editing = Editing::start()?;
     let audio = audio.unwrap_or_default();
     blocking(move || library::export_audio(&path, start, end, track, &label, &audio)).await
 }
@@ -2698,7 +2741,13 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
     if !updater::has_ready_update(&app) {
         updater::check(&app, true).await?;
     }
-    updater::install(&app)
+    // A trim is saving: restart once it's done (and any that start meanwhile).
+    loop {
+        match updater::install(&app) {
+            Err(e) if e == updater::TRIM_RUNNING => blocking(|| Ok(thread::sleep(Duration::from_millis(500)))).await?,
+            r => return r,
+        }
+    }
 }
 
 #[tauri::command]
@@ -3239,4 +3288,24 @@ get_settings,
                 startup::clean_exit();
             }
         });
+}
+
+#[cfg(test)]
+mod update_waits_for_trims_tests {
+    use super::*;
+
+    #[test]
+    fn an_update_never_installs_mid_trim_and_no_trim_starts_mid_update() {
+        let trim = Editing::start().unwrap();
+        assert_eq!(edits_running(), 1);
+        assert!(!begin_update_install(), "a trim is running");
+        drop(trim);
+        assert!(begin_update_install(), "nothing running now");
+        assert!(Editing::start().is_err(), "no trim starts while the update installs");
+        update_install_failed();
+        let again = Editing::start();
+        assert!(again.is_ok(), "the install didn't happen: trims work again");
+        drop(again);
+        assert_eq!(edits_running(), 0);
+    }
 }

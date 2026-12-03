@@ -7,7 +7,7 @@ import type { UploadHost, UploadProgress } from "./api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import { api, ClipFile, errText, forDesktop, GameSuggestion, logUi } from "./api";
-import { finished, leave, started, stay } from "./activity";
+import { finished, leave, started, stay, useJobs } from "./activity";
 import { StatusBar } from "./StatusBar";
 import { Icon, IconName } from "./icons";
 import { Cleanup } from "./Cleanup";
@@ -157,8 +157,11 @@ export default function App() {
     upd && (upd.stage === "ready" || upd.stage === "available") && upd.version;
   const [askUpdate, setAskUpdate] = useState(false);
   const interrupts = updateInterrupts(status);
+  const jobsNow = useJobs();
   const installNow = async () => {
     setInstalling(true);
+    // Never mid-trim: Hindsight waits for it, then restarts.
+    if (jobsNow.length) toast("Updating once the trim is done", false, "Hindsight restarts when it's saved.");
     try {
       await api.installUpdate();
     } catch (e) {

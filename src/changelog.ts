@@ -9,7 +9,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "0.1.159",
     date: "2026-12-03T00:46:28Z",
-    notes: "The sidebar has coloured tiles behind each icon, like Settings.",
+    notes: "The sidebar has coloured tiles behind each icon, like Settings. An update never installs while a trim is saving: Restart to update waits for it, then restarts.",
   },
   {
     version: "0.1.158",
