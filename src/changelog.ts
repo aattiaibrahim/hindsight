@@ -16,6 +16,11 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.169",
+    date: "2026-12-03T22:07:55Z",
+    notes: "If Windows' Controlled folder access (ransomware protection) stops a clip from saving, Hindsight now says so and how to allow it, instead of showing a 'No such file or directory' error. And when the screen capture freezes and restarts, the log now records why.",
+  },
+  {
     version: "0.1.168",
     date: "2026-12-03T07:54:14Z",
     features: [
