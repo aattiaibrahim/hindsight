@@ -7,6 +7,11 @@ export type ChangelogEntry = { version: string; /** RFC 3339 */ date: string; no
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.164",
+    date: "2026-12-03T06:53:11Z",
+    notes: "Very small videos (like a 64×114 clip) can be trimmed again: when the graphics card can't encode a video that small, Hindsight uses the CPU instead of doing nothing.",
+  },
+  {
     version: "0.1.163",
     date: "2026-12-03T05:04:35Z",
     notes: "Trimming keeps counting smoothly on clips Hindsight didn't record, where the quick trim falls back to a full re-encode: before, the bar sat near the end for all of it. The last stretch on the NAS counts on more steadily too.",
