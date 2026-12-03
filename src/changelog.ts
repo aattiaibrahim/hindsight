@@ -7,6 +7,11 @@ export type ChangelogEntry = { version: string; /** RFC 3339 */ date: string; no
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.166",
+    date: "2026-12-03T07:06:36Z",
+    notes: "Tags: tag clips (Aim, Good shot, Funny moments…) with a colour each, from a clip's tag button, several selected clips, or Studio (G). Tagged clips show coloured dots, and the tag chips over each list show only those clips. New Kept page (under Notifications): every clip you kept whole or kept in Cleanup, with a way to send it back. Running the cleanup check no longer brings kept clips back.",
+  },
+  {
     version: "0.1.165",
     date: "2026-12-03T06:58:55Z",
     notes: "To trim finds clips saved from another app's replay buffer (a length many clips share, like 85 seconds) that it used to take for trims. And shrinking or converting a clip, or changing only its sound, no longer takes it off To trim: only cutting does.",
