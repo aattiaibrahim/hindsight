@@ -2338,3 +2338,43 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .host-row > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .host-row > span small { color: var(--muted); font-size: 11.5px; line-height: 1.4; }
 @media (max-width: 760px) { .host-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Kept: a quiet sidebar item under Notifications (full strength when open or pointed at). */
+.nav .nav-item.nav-faint:not(.on) { opacity: 0.5; transition: opacity var(--fast) var(--ease); }
+.nav .nav-item.nav-faint:not(.on):hover, .nav .nav-item.nav-faint:focus-visible { opacity: 1; }
+
+/* Tags: coloured dots on the picture (top right; the card's buttons take that place on hover). */
+.tag-dots { position: absolute; right: 9px; top: 9px; z-index: 2; display: flex; gap: 4px; padding: 3px; border-radius: 99px; background: rgba(14, 16, 20, 0.55); transition: opacity var(--fast); }
+.tag-dots > span { width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); }
+.card:hover .tag-dots, .card:focus-within .tag-dots { opacity: 0; }
+.tag-dots.inline { position: static; background: none; padding: 0; }
+.studio-tags { max-width: 220px; }
+.studio-tags { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The tag menu. */
+.tag-menu { position: fixed; z-index: 400; width: 236px; padding: 6px; border-radius: 10px; background: var(--float); border: 1px solid var(--float-line); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column; gap: 2px; }
+.tag-menu-head { padding: 4px 6px 6px; font-size: 12px; color: var(--muted); }
+.tag-row { display: flex; align-items: center; border-radius: 7px; }
+.tag-row:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.tag-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 6px; border: 0; background: none; color: var(--text); font-size: 13px; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-box { width: 16px; height: 16px; flex-shrink: 0; border-radius: 4px; border: 2px solid var(--tag); display: inline-flex; align-items: center; justify-content: center; color: #fff; }
+.tag-box.on, .tag-box.some { background: var(--tag); }
+.tag-del { opacity: 0; border: 0; background: none; color: var(--muted); padding: 5px 6px; border-radius: 6px; cursor: pointer; display: inline-flex; }
+.tag-row:hover .tag-del, .tag-del:focus-visible { opacity: 1; }
+.tag-del:hover { color: var(--danger); }
+.tag-new { display: flex; gap: 6px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
+.tag-new input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); font-size: 13px; }
+.tag-colors { display: flex; gap: 6px; padding: 7px 4px 3px; }
+.tag-swatch { width: 18px; height: 18px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; box-shadow: 0 0 0 2px transparent; transition: box-shadow var(--fast); }
+.tag-swatch.on { box-shadow: 0 0 0 2px var(--float), 0 0 0 4px var(--text); }
+
+/* The tag filter over a clip list. */
+.tag-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; }
+.tag-filter .label { font-size: 12px; color: var(--muted); margin-right: 2px; }
+.tag-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 99px; border: 1px solid color-mix(in srgb, var(--tag) 60%, transparent); background: none; color: var(--text); font-size: 12px; cursor: pointer; transition: background-color var(--fast) var(--ease); }
+.tag-chip small { color: var(--muted); font-size: 11px; }
+.tag-chip:hover { background: color-mix(in srgb, var(--tag) 14%, transparent); }
+.tag-chip.on { background: var(--tag); border-color: var(--tag); color: #fff; font-weight: 600; }
+.tag-chip.on small { color: rgba(255, 255, 255, 0.85); }
+.tag-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tag); }
+.tag-chip.on .tag-dot { background: #fff; }

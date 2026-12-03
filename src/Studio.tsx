@@ -27,6 +27,7 @@ import {
   FastForward,
   Eraser,
   EyeOff,
+  Tag as TagIcon,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc } from "./api";
@@ -41,6 +42,7 @@ import { HealReview } from "./HealReview";
 import { HealthNotice } from "./Health";
 import { StudioNas } from "./NasProgress";
 import { Slider } from "./Slider";
+import { closeTagMenu, menuPoint, openTagMenu, useTags } from "./tags";
 import { Crop, CROP_PRESETS, CropBox, cropPixels, fitRatio, isWhole, WHOLE } from "./CropBox";
 
 /** A save in progress: which clip it is for (it carries on if you open another one). */
@@ -504,6 +506,9 @@ export function Studio({
   }, [setSpeed]);
   // Marked as a spoiler: covered (and kept from playing) until clicked.
   const spoiler = useSpoiler(path ?? "");
+  const tagsHere = useTags().of(path ?? "");
+  // A menu left open for the clip before closes when another clip opens.
+  useEffect(() => closeTagMenu, [path]);
   useEffect(() => {
     const v = video.current;
     if (!spoiler.hidden || !v) return;
@@ -1015,6 +1020,13 @@ export function Studio({
       else if ((e.key === "Escape" || e.key === "Enter") && cropping) setCropping(false);
       else if (e.key === "Escape" && !document.querySelector(".modal-backdrop")) onBack();
       else if ((e.key === "t" || e.key === "T") && !e.ctrlKey && !e.altKey && !fullscreen) toggleTheater();
+      else if ((e.key === "g" || e.key === "G") && !e.ctrlKey && !e.altKey && !e.metaKey && !fullscreen) {
+        // G: tag it (the button's menu, under the button).
+        const b = document.querySelector<HTMLElement>(".studio-tags");
+        const r = b?.getBoundingClientRect();
+        e.preventDefault();
+        openTagMenu([path], r ? { x: r.left, y: r.bottom + 4 } : { x: 200, y: 120 });
+      }
       else if ((e.key === "c" || e.key === "C") && !e.ctrlKey && !e.altKey && !fullscreen) setCropping((v) => !v);
       else if ((e.key === "s" || e.key === "S") && !e.ctrlKey && !e.altKey && !e.metaKey) cutKeys.current.split(v.currentTime);
       else if ((e.key === "Delete" || e.key === "Backspace") && !document.querySelector(".modal-backdrop")) cutKeys.current.toggle();
@@ -1362,6 +1374,20 @@ export function Studio({
           >
             <EyeOff size={15} strokeWidth={2} aria-hidden="true" />
             {spoiler.marked ? "Spoiler" : "Mark as spoiler"}
+          </button>
+        )}
+        {path && (
+          <button className="btn studio-tags" onClick={(e) => openTagMenu([path], menuPoint(e))} title="Tag it (G): Aim, Good shot… to find it again in the library">
+            {tagsHere.length ? (
+              <span className="tag-dots inline" aria-hidden="true">
+                {tagsHere.map((t) => (
+                  <span key={t.id} style={{ background: t.color }} />
+                ))}
+              </span>
+            ) : (
+              <TagIcon size={15} strokeWidth={2} aria-hidden="true" />
+            )}
+            {tagsHere.length ? tagsHere.map((t) => t.name).join(", ") : "Tags"}
           </button>
         )}
         {/* One button both ways, with its key, so nobody has to know about T. */}

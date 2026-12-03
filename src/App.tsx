@@ -9,6 +9,9 @@ import "./App.css";
 import { api, ClipFile, errText, forDesktop, GameSuggestion, logUi } from "./api";
 import { finished, leave, started, stay, useJobs } from "./activity";
 import { bufferClusters } from "./trimRules";
+import { setTagActions, setTagState, tagKey } from "./tags";
+import { TagMenu } from "./TagMenu";
+import { keptClips, KeptView } from "./Kept";
 import { StatusBar } from "./StatusBar";
 import { Icon, IconName } from "./icons";
 import { Cleanup } from "./Cleanup";
@@ -33,7 +36,7 @@ import { MontageView } from "./Montage";
 import { flashClip } from "./flash";
 import { dupeKey, lastDupes, liveSets, lookForDupes, useDupesVersion } from "./dupes";
 
-type View = "clips" | "totrim" | "damaged" | "cleanup" | "montage" | "notifications" | "studio" | "performance" | "settings";
+type View = "clips" | "totrim" | "damaged" | "cleanup" | "montage" | "notifications" | "kept" | "studio" | "performance" | "settings";
 /** The clip lists (Studio goes back to whichever you came from). */
 // Where a clip is (this PC, the NAS) shows on its card, so there's no separate list for each.
 type ListView = "clips" | "totrim" | "damaged";
@@ -564,6 +567,45 @@ export default function App() {
   // Spoilers: the marks from Settings, blurred again each time you leave a page (but
   // not when you open a clip in Studio, so one you just showed stays shown there).
   useEffect(() => setMarked(settings?.spoilers ?? []), [settings?.spoilers]);
+  // Tags: read everywhere from tags.ts, saved here (Settings is App's).
+  useEffect(() => setTagState(settings?.tags, settings?.clipTags), [settings?.tags, settings?.clipTags]);
+  useEffect(() => {
+    if (!settings) return;
+    const withTag = (clipTags: Record<string, string[]>, paths: string[], id: string, on: boolean) => {
+      const next = { ...clipTags };
+      for (const k of new Set(paths.map(tagKey))) {
+        const have = (next[k] ?? []).filter((t) => t !== id);
+        if (on) have.push(id);
+        if (have.length) next[k] = have;
+        else delete next[k];
+      }
+      return next;
+    };
+    setTagActions({
+      toggle: (paths, id, on) => update({ clipTags: withTag(settings.clipTags ?? {}, paths, id, on) }),
+      create: (name, color, paths) => {
+        const id = `t${Date.now().toString(36)}`;
+        update({ tags: [...(settings.tags ?? []), { id, name, color }], clipTags: withTag(settings.clipTags ?? {}, paths, id, true) });
+      },
+      remove: (id) => {
+        const before = { tags: settings.tags ?? [], clipTags: settings.clipTags ?? {} };
+        const tag = before.tags.find((t) => t.id === id);
+        const clipTags: Record<string, string[]> = {};
+        let n = 0;
+        for (const [k, ids] of Object.entries(before.clipTags)) {
+          if (ids.includes(id)) n++;
+          const rest = ids.filter((t) => t !== id);
+          if (rest.length) clipTags[k] = rest;
+        }
+        update({ tags: before.tags.filter((t) => t.id !== id), clipTags });
+        toast(`Deleted the tag ${tag?.name ?? ""}`, false, n ? `Taken off ${n} clip${n === 1 ? "" : "s"}.` : undefined, { label: "Undo", run: () => update(before) });
+      },
+    });
+  }, [settings, update, toast]);
+  const keptCount = useMemo(() => {
+    const k = keptClips(clips, settings ?? null);
+    return k.whole.length + k.cleanup.length;
+  }, [clips, settings]);
   useEffect(() => {
     if (view !== "studio") hideAll();
   }, [view]);
@@ -654,6 +696,7 @@ export default function App() {
     ["cleanup", "Cleanup"],
     ["montage", "Montage"],
     ["notifications", "Notifications"],
+    ["kept", "Kept"],
     ...(settings?.benchmarkMode ? ([["performance", "Performance"]] as [View, string][]) : []),
     ["settings", "Settings"],
   ];
@@ -665,6 +708,7 @@ export default function App() {
     cleanup: "#2fa77d",
     montage: "#a356cc",
     notifications: "#d9568f",
+    kept: "#6b7a90",
     performance: "#1f9fb0",
     settings: "#6b7a90",
   };
@@ -743,7 +787,7 @@ export default function App() {
         {nav.map(([id, label, sub]) => (
           <button
             key={id}
-            className={`nav-item ${sub ? "nav-sub" : ""} ${navOn(id) ? "on" : ""} ${id === "settings" ? "nav-bottom" : ""}`}
+            className={`nav-item ${sub ? "nav-sub" : ""} ${navOn(id) ? "on" : ""} ${id === "settings" ? "nav-bottom" : ""} ${id === "kept" ? "nav-faint" : ""}`}
             onClick={() => {
               logUi(`navigation: section clicked: ${id}`);
               if (id === view && isList(id)) window.dispatchEvent(new Event("rewind-top"));
@@ -780,6 +824,11 @@ export default function App() {
             {id === "notifications" && noticeState.shown.length > 0 && (
               <span className="nav-badge notif-count" title={`${noticeState.shown.length} notification${noticeState.shown.length === 1 ? "" : "s"}`}>
                 {noticeState.shown.length}
+              </span>
+            )}
+            {id === "kept" && keptCount > 0 && (
+              <span className="nav-badge quiet" title={`${keptCount} kept clip${keptCount === 1 ? "" : "s"}`}>
+                {keptCount}
               </span>
             )}
             {id === "montage" && <span className="nav-badge beta-tag" title="Montage is in beta: it doesn't fully work yet">BETA</span>}
@@ -838,6 +887,7 @@ export default function App() {
         )}
         {view === "montage" && <MontageView clips={clips} untrimmed={trimClips} onOpen={openInStudio} />}
         {view === "notifications" && <NotificationsPage state={noticeState} whatsNew={whatsNew} />}
+        {view === "kept" && settings && <KeptView clips={clips} settings={settings} update={update} onOpen={openInStudio} onToast={toast} />}
         {view === "studio" && (
           <Studio
             path={studioPath}
@@ -876,6 +926,7 @@ export default function App() {
           />
         )}
       </main>
+      <TagMenu />
       <StatusBar
         status={status}
         hotkey={settings?.hotkey ?? "Alt+F10"}

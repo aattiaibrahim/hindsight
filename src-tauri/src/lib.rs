@@ -2215,6 +2215,12 @@ async fn rename_clip(app: AppHandle, path: String, name: String) -> Result<Strin
         let mut changed = false;
         for (from, to) in &renamed {
             let (old, new) = (settings::spoiler_key(from), settings::spoiler_key(to));
+            if old != new {
+                if let Some(t) = s.clip_tags.remove(&old) {
+                    s.clip_tags.insert(new.clone(), t);
+                    changed = true;
+                }
+            }
             if old != new && s.spoilers.contains(&old) {
                 s.spoilers.retain(|k| *k != old);
                 if !s.spoilers.contains(&new) {

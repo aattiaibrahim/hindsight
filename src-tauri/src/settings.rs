@@ -101,7 +101,7 @@ pub struct Settings {
     pub folder_names: std::collections::BTreeMap<String, String>,
     /// Games whose folder spellings the user chose to keep separate (game keys)
     pub similar_dismissed: Vec<String>,
-    /// Cleanup: clips the user chose to keep (path → size then), hidden until the next cleanup check
+    /// Cleanup: clips the user chose to keep (path → size then): hidden from Cleanup, listed under Kept
     pub cleanup_kept: std::collections::BTreeMap<String, u64>,
     /// Show the Performance page (benchmark against other recorders)
     pub benchmark_mode: bool,
@@ -163,6 +163,20 @@ pub struct Settings {
     /// Clips marked as a spoiler (blurred in the app until clicked, posted to Discord as a
     /// spoiler), by file name in lower case: the mark stays through moves and NAS copies.
     pub spoilers: Vec<String>,
+    /// Your tags ("Aim", "Good shot"…), each with its colour, in the order they're shown
+    pub tags: Vec<Tag>,
+    /// Each clip's tags (tag ids), by file name in lower case like `spoilers`
+    pub clip_tags: std::collections::BTreeMap<String, Vec<String>>,
+}
+
+/// A tag you can put on clips and filter by.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Tag {
+    pub id: String,
+    pub name: String,
+    /// "#rrggbb"
+    pub color: String,
 }
 
 /// A rectangle of the screen, as fractions (0..1) of the monitor.
@@ -283,6 +297,8 @@ impl Default for Settings {
             camera_fill: false,
             camera_background: "off".into(),
             spoilers: Vec::new(),
+            tags: Vec::new(),
+            clip_tags: std::collections::BTreeMap::new(),
         }
     }
 }

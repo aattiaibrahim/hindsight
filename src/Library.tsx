@@ -26,7 +26,8 @@ import { useSmoothPct } from "./smoothPct";
 
 /** A thumbnail fades in once its picture has loaded (not before, which looked like a pop). */
 const fadeIn = (e: React.SyntheticEvent<HTMLImageElement>) => e.currentTarget.classList.add("in");
-import { AudioLines, Check, Eye, EyeOff, FolderOpen, Share2, Trash2 } from "lucide-react";
+import { AudioLines, Check, Eye, EyeOff, FolderOpen, Share2, Tag as TagIcon, Trash2 } from "lucide-react";
+import { menuPoint, openTagMenu, tagIdsOf, useTags } from "./tags";
 
 /** Where each list (all clips, damaged clips) was scrolled to, kept while you're in Studio (the page itself unmounts). */
 const memories: Record<string, { scroll: number; folder: string; query: string; filters?: Filters }> = {};
@@ -34,8 +35,8 @@ const memories: Record<string, { scroll: number; folder: string; query: string; 
 type ViewMode = "gallery" | "folders" | "list";
 type Sort = "new" | "old" | "big";
 /** where: "" any, "pc" on this PC, "nas" on the NAS; sources: "Hindsight", "Medal"…; from/to: YYYY-MM-DD; minMb: 0 = any */
-type Filters = { where: "" | "pc" | "nas"; sources: string[]; from: string; to: string; minMb: number };
-const NO_FILTERS: Filters = { where: "", sources: [], from: "", to: "", minMb: 0 };
+type Filters = { where: "" | "pc" | "nas"; sources: string[]; from: string; to: string; minMb: number; tags: string[] };
+const NO_FILTERS: Filters = { where: "", sources: [], from: "", to: "", minMb: 0, tags: [] };
 /** Cards built straight away (a couple of screens), then this many more at a time. */
 const FIRST_CARDS = 40;
 const MORE_CARDS = 80;
@@ -178,11 +179,14 @@ function ClipCard({
   nasOn,
   onKeepWhole,
   onSpoiler,
+  onTags,
   copying,
   view,
 }: {
   /** Mark or unmark it (and the rest of the selection) as a spoiler */
   onSpoiler?: (on: boolean) => void;
+  /** Open the tag menu for it (and the rest of the selection) */
+  onTags?: (at: { x: number; y: number }) => void;
   /** Which list it's in (its NAS badge depends on it) */
   view?: string;
   /** The file the NAS sync is copying right now */
@@ -246,6 +250,8 @@ function ClipCard({
   const soundOnly = !!info && info.width === 0 && info.height === 0 && info.duration > 0;
   // Marked as a spoiler: blurred (useThumbStatus) until clicked; that first click only shows it.
   const spoiler = useSpoiler(clip.path);
+  // Its tags, as coloured dots on the picture (names on hover).
+  const tags = useTags().of(clip.path);
 
   return (
     <button
@@ -294,6 +300,13 @@ function ClipCard({
             </span>
           )
         )}
+        {tags.length > 0 && !spoiler.hidden && (
+          <span className="tag-dots" title={tags.map((t) => t.name).join(", ")} aria-label={`Tags: ${tags.map((t) => t.name).join(", ")}`}>
+            {tags.map((t) => (
+              <span key={t.id} style={{ background: t.color }} />
+            ))}
+          </span>
+        )}
         <div className="card-actions">
           {/* No one-click MP4 here: it sat next to the checkbox and was easy to hit by mistake. It's in Studio. */}
           <span
@@ -332,6 +345,20 @@ function ClipCard({
               data-tip={spoiler.marked ? "Not a spoiler" : "Mark as spoiler"}
             >
               {spoiler.marked ? <Eye size={15} strokeWidth={2} aria-hidden="true" /> : <EyeOff size={15} strokeWidth={2} aria-hidden="true" />}
+            </span>
+          )}
+          {onTags && (
+            <span
+              role="button"
+              tabIndex={0}
+              onClick={(e) => {
+                e.stopPropagation();
+                onTags(menuPoint(e));
+              }}
+              aria-label="Tags: tag it (Aim, Good shot…) to find it again"
+              data-tip="Tags"
+            >
+              <TagIcon size={15} strokeWidth={2} aria-hidden="true" />
             </span>
           )}
           {onKeepWhole && (
@@ -532,7 +559,10 @@ function LibraryView({
     memory.filters = next;
     setFiltersState(next);
   };
-  const activeFilters = (filters.where ? 1 : 0) + filters.sources.length + (filters.from || filters.to ? 1 : 0) + (filters.minMb ? 1 : 0);
+  const activeFilters = (filters.where ? 1 : 0) + filters.sources.length + (filters.from || filters.to ? 1 : 0) + (filters.minMb ? 1 : 0) + (filters.tags?.length ?? 0);
+  // Tags: a chip each over the list; clips with any of the picked tags are shown.
+  const tagState = useTags();
+  const pickedTags = (filters.tags ?? []).filter((id) => tagState.defs.some((t) => t.id === id));
   const sources = useMemo(() => {
     const m = new Map<string, number>();
     for (const c of clips ?? []) m.set(sourceOf(c), (m.get(sourceOf(c)) ?? 0) + 1);
@@ -600,12 +630,14 @@ function LibraryView({
       if (filters.from && day < filters.from) return false;
       if (filters.to && day > filters.to) return false;
       if (filters.minMb && c.size < filters.minMb * 1_048_576) return false;
+      if (pickedTags.length && !tagIdsOf(c.path).some((id) => pickedTags.includes(id))) return false;
       return true;
     });
     if (sort === "old") list.reverse();
     if (sort === "big") list.sort((a, b) => b.size - a.size);
     return list;
-  }, [shownClips, query, filters, sort]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownClips, query, filters, sort, tagState.version]);
 
   const groups = useMemo(() => {
     const want = gameKey(folder);
@@ -1012,6 +1044,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
                       onShare={() => onShare?.({ path: c.path, size: c.size })}
                       onKeepWhole={onKeepWhole ? () => { void onKeepWhole([c.path]); } : undefined}
                       onSpoiler={onSpoiler ? (on) => onSpoiler(selected.has(c.path) ? [...selected] : [c.path], on) : undefined}
+                      onTags={(at) => openTagMenu(selected.has(c.path) ? [...selected] : [c.path], at)}
                     />
                   ))}
                 </div>
@@ -1173,6 +1206,34 @@ clips === null ? null : clips.length === 0 && trimMode ? (
           </div>
         </div>
       )}
+      {tagState.defs.length > 0 && (
+        <div className="tag-filter" role="group" aria-label="Show clips with these tags">
+          <span className="label">Tags</span>
+          {tagState.defs.map((t) => {
+            const on = pickedTags.includes(t.id);
+            const n = (clips ?? []).filter((c) => tagIdsOf(c.path).includes(t.id)).length;
+            return (
+              <button
+                key={t.id}
+                className={`tag-chip ${on ? "on" : ""}`}
+                style={{ "--tag": t.color } as React.CSSProperties}
+                aria-pressed={on}
+                onClick={() => setFilters({ tags: on ? pickedTags.filter((x) => x !== t.id) : [...pickedTags, t.id] })}
+                title={on ? `Showing clips tagged ${t.name}: click to stop` : `Show only clips tagged ${t.name}`}
+              >
+                <span className="tag-dot" aria-hidden="true" />
+                {t.name}
+                <small>{n}</small>
+              </button>
+            );
+          })}
+          {pickedTags.length > 0 && (
+            <button className="btn small" onClick={() => setFilters({ tags: [] })}>
+              Show all
+            </button>
+          )}
+        </div>
+      )}
       {damagedMode && <DamagedStatus count={clips?.length ?? 0} />}
       {trimMode && !!clips?.length && <TrimStatus clips={clips} />}
       {mode === "clips" && viewMode === "gallery" && !selecting && !query && folder === "All" && activeFilters === 0 && clips && (
@@ -1229,6 +1290,9 @@ clips === null ? null : clips.length === 0 && trimMode ? (
               Mark as spoiler
             </button>
           )}
+          <button className="btn small" onClick={(e) => openTagMenu([...selected], menuPoint(e))} title="Tag the selected clips">
+            Tags…
+          </button>
           {onMoveTo && (
             <button className="btn small" onClick={() => setMovingTo("ask")} title="Move the selected clips into a folder, on this PC and the NAS">
               Move to…

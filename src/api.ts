@@ -20,6 +20,8 @@ if (typeof window !== "undefined") {
   window.addEventListener("unhandledrejection", (e) => logUi(`unhandled: ${errText(e.reason)}`));
 }
 
+/** A tag you can put on clips and filter by. */
+export type Tag = { id: string; name: string; color: string };
 export type Encoder = "auto" | "av1" | "hevc" | "h264";
 /** A recorder's folder with no clips left in it (they all moved into Hindsight). */
 export type OldFolder = { path: string; label: string; moved: number; files: number; bytes: number };
@@ -123,6 +125,10 @@ export type Settings = {
   keepWhole: string[];
   /** Clips marked as a spoiler, by file name in lower case (see spoiler.ts) */
   spoilers: string[];
+  /** Your tags, in the order they're shown */
+  tags: Tag[];
+  /** Each clip's tag ids, by file name in lower case */
+  clipTags: Record<string, string[]>;
   /** Game logos from Steam (only the game's name is sent) */
   onlineGameLogos: boolean;
   startMinimized: boolean;

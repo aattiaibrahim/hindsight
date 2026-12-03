@@ -69,7 +69,7 @@ function Row({
       </div>
       <div className="clean-size">{fmtSize(clip.size)}</div>
       <div className="row" style={{ flexWrap: "nowrap" }}>
-        <button className="btn small" disabled={!!busy} onClick={run("Keeping…", onKeep)} title="Hide it until the next cleanup check">
+        <button className="btn small" disabled={!!busy} onClick={run("Keeping…", onKeep)} title="Hide it from Cleanup (it's listed under Kept)">
           Keep
         </button>
         {clip.onNas ? (
@@ -505,7 +505,7 @@ function AlreadyTrimmed({
                 </button>
               </span>
               <span className="muted dupe-size">{fmtSize(p.original.size)}</span>
-              <button className="btn small" onClick={() => onKeep(p.original)} title="Keep the full-length original too (until the next cleanup check)">
+              <button className="btn small" onClick={() => onKeep(p.original)} title="Keep the full-length original too (it's listed under Kept)">
                 Keep it
               </button>
             </div>
@@ -559,8 +559,8 @@ function GameSorting({ list, onReview }: { list: GameSuggestion[]; onReview: () 
 
 /**
  * Cleanup: the biggest clips, so you can free up space. Delete (Recycle Bin), Shrink
- * (re-encode smaller, original to the Recycle Bin) or Keep (hidden until the next
- * cleanup check).
+ * (re-encode smaller, original to the Recycle Bin) or Keep (hidden from here, listed under
+ * Kept, from where it can be sent back).
  */
 export function Cleanup({
   clips,
@@ -621,11 +621,8 @@ export function Cleanup({
         <h1 style={{ flex: 1 }}>Cleanup</h1>
         <button
           className="btn primary"
-          onClick={() => {
-            update({ cleanupKept: {} });
-            setCheckRun((n) => n + 1);
-          }}
-          title="List every clip again, including the ones you kept, and look for duplicates again"
+          onClick={() => setCheckRun((n) => n + 1)}
+          title="Look for duplicates again (clips you kept stay kept: they're under Kept)"
         >
           Run cleanup check
         </button>
@@ -637,9 +634,9 @@ export function Cleanup({
           ? `These ${biggest.length} biggest ones take ${fmtSize(shown)}. `
           : "Nothing left to look at: every big clip has been kept or cleaned up. "}
         Delete sends a clip to the Recycle Bin (never for clips that are only on the NAS), Shrink re-encodes it to about 40%
-        of the size after asking, Remove from this PC frees a clip that's safely on the NAS, and Keep hides it until your next
-        cleanup check. Nothing is deleted if it couldn't really go to the Recycle Bin.
-        {keptCount > 0 && ` ${keptCount} kept since the last check.`}
+        of the size after asking, Remove from this PC frees a clip that's safely on the NAS, and Keep hides it from Cleanup for good
+        (it's listed under Kept, where you can send it back). Nothing is deleted if it couldn't really go to the Recycle Bin.
+        {keptCount > 0 && ` ${keptCount} kept.`}
       </p>
       {onSortReview && <GameSorting list={sortList} onReview={onSortReview} />}
       <AlreadyTrimmed

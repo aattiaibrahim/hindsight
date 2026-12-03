@@ -6,6 +6,7 @@
 import {
   AlertTriangle,
   Bell,
+  Bookmark,
   Check,
   ChevronRight,
   Clapperboard,
@@ -45,6 +46,7 @@ export const Icons = {
   cleanup: Sparkles,
   montage: Clapperboard,
   notifications: Bell,
+  kept: Bookmark,
   performance: Gauge,
   settings: Settings,
   nas: HardDrive,
