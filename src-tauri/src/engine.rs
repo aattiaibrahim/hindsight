@@ -672,6 +672,15 @@ const FREEZE_GRACE: Duration = Duration::from_secs(10);
 /// Segments finish every 2 s; 3 missed in a row means the grabber is stuck.
 const FREEZE_AFTER: Duration = Duration::from_secs(SEG_SECONDS as u64 * 3 + 1);
 
+/// ffmpeg's last few lines, for the "capture froze" log line ("" none).
+fn freeze_note(log: &VecDeque<String>) -> String {
+    let last: Vec<&str> = log.iter().rev().map(|l| l.trim()).filter(|l| !l.is_empty()).take(3).collect();
+    if last.is_empty() {
+        return "; ffmpeg said nothing".into();
+    }
+    format!("; ffmpeg said: {}", last.into_iter().rev().collect::<Vec<_>>().join(" | "))
+}
+
 /// How long ago the running capture last finished a segment.
 fn segment_age(r: &Running) -> Duration {
     match &r.ram {
@@ -939,7 +948,10 @@ fn supervise(
                 // Restart it rather than keep re-saving old footage.
                 Ok(None) if r.started.elapsed() > FREEZE_GRACE && segment_age(r) > FREEZE_AFTER => {
                     let age = segment_age(r).as_secs();
-                    crate::log!("[rewind] capture froze (no new video for {age} s), restarting");
+                    // What ffmpeg said last, so a log shows why (a friend's AMD PC froze
+                    // every few seconds and the log couldn't say).
+                    let said = freeze_note(&r.log.lock().unwrap());
+                    crate::log!("[rewind] capture froze (no new video for {age} s), restarting{said}");
                     let mut st = status.lock().unwrap();
                     st.last_error = Some(format!("Capture froze for {age} s and was restarted automatically."));
                     st.restarts += 1;
@@ -1402,6 +1414,16 @@ mod tests {
         // A healthy one (segment just arrived) must not.
         ring.push(1, vec![0]);
         assert!(segment_age(&r) < FREEZE_AFTER);
+    }
+
+    #[test]
+    fn a_freeze_logs_what_ffmpeg_said_last() {
+        let mut log = VecDeque::new();
+        assert_eq!(freeze_note(&log), "; ffmpeg said nothing");
+        for l in ["old", "", "  [Parsed_ddagrab_0] Failed to capture frame: -5  ", "Duplication lost", "AMF error"] {
+            log.push_back(l.to_string());
+        }
+        assert_eq!(freeze_note(&log), "; ffmpeg said: [Parsed_ddagrab_0] Failed to capture frame: -5 | Duplication lost | AMF error");
     }
 
     #[test]

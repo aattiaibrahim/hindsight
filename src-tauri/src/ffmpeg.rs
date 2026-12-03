@@ -265,7 +265,89 @@ pub fn run_limited<S: AsRef<std::ffi::OsStr>>(name: &str, args: &[S], limit: Opt
     } else {
         let err = String::from_utf8_lossy(&stderr);
         let tail: Vec<&str> = err.lines().rev().take(4).collect();
-        Err(tail.into_iter().rev().collect::<Vec<_>>().join("\n"))
+        Err(explain_blocked(tail.into_iter().rev().collect::<Vec<_>>().join("\n")))
+    }
+}
+
+/// ffmpeg couldn't create its output file, and Windows' Controlled folder access
+/// ("Ransomware protection") is on: it guards Videos, Documents, Desktop… and lets
+/// Hindsight make the game folder but stops ffmpeg.exe writing in it, which ffmpeg
+/// reports as "No such file or directory" (a friend's saves all failed like that).
+/// Said plainly, with what to do; the raw error goes to the log.
+fn explain_blocked(err: String) -> String {
+    if !could_be_blocked(&err) || !controlled_folder_access() {
+        return err;
+    }
+    crate::log!("[ffmpeg] output blocked (Controlled folder access is on): {err}");
+    blocked_message(&exe("ffmpeg"))
+}
+
+/// ffmpeg failed to open its output file (no folder, or no permission).
+fn could_be_blocked(err: &str) -> bool {
+    let opening = err.contains("Error opening output") || err.contains("Could not open file");
+    opening && (err.contains("No such file or directory") || err.contains("Permission denied"))
+}
+
+fn blocked_message(ffmpeg: &std::path::Path) -> String {
+    format!(
+        "Windows blocked the save: Controlled folder access (ransomware protection) is on and stops Hindsight's video tool writing in this folder. In Windows Security, open Virus & threat protection > Manage ransomware protection > Allow an app through Controlled folder access, and add {} (or choose a clips folder outside Videos, Documents and Desktop in Settings).",
+        ffmpeg.display()
+    )
+}
+
+/// Is Windows Security's Controlled folder access on? (1 blocks; 2 is audit only, which blocks nothing.)
+#[cfg(windows)]
+pub fn controlled_folder_access() -> bool {
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows::core::HSTRING;
+    const KEYS: [&str; 2] = [
+        r"SOFTWARE\Microsoft\Windows Defender\Windows Defender Exploit Guard\Controlled Folder Access",
+        r"SOFTWARE\Policies\Microsoft\Windows Defender\Windows Defender Exploit Guard\Controlled Folder Access",
+    ];
+    KEYS.iter().any(|k| {
+        let (mut v, mut len) = (0u32, 4u32);
+        let ok = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                &HSTRING::from(*k),
+                &HSTRING::from("EnableControlledFolderAccess"),
+                RRF_RT_REG_DWORD,
+                None,
+                Some((&mut v as *mut u32).cast()),
+                Some(&mut len),
+            )
+            .is_ok()
+        };
+        ok && v == 1
+    })
+}
+#[cfg(not(windows))]
+pub fn controlled_folder_access() -> bool {
+    false
+}
+
+#[cfg(test)]
+mod blocked_tests {
+    use super::*;
+
+    #[test]
+    fn a_blocked_save_is_recognised() {
+        // What the friend's saves said (0.1.162: the folder was made, ffmpeg.exe was blocked).
+        let friend = "[out#0/matroska @ 000001ff921a0700] Error opening output C:\\Users\\x\\Videos\\Hindsight\\Desktop\\Desktop 2026-12-03 16-17-45.mkv: No such file or directory\nError opening output file C:\\Users\\x\\Videos\\Hindsight\\Desktop\\Desktop 2026-12-03 16-17-45.mkv.\nError opening output files: No such file or directory";
+        assert!(could_be_blocked(friend));
+        assert!(could_be_blocked("Error opening output out.mp4: Permission denied"));
+        // Other failures keep their own message.
+        assert!(!could_be_blocked("in.mkv: No such file or directory")); // a missing input
+        assert!(!could_be_blocked("Error opening output files: Invalid argument"));
+        assert!(!could_be_blocked("Conversion failed!"));
+        let m = blocked_message(std::path::Path::new(r"C:\App\ffmpeg.exe"));
+        assert!(m.contains("Controlled folder access") && m.contains(r"C:\App\ffmpeg.exe"), "{m}");
+    }
+
+    #[test]
+    fn reading_the_setting_does_not_fail() {
+        // On or off depends on the PC; it only has to answer.
+        let _ = controlled_folder_access();
     }
 }
 
