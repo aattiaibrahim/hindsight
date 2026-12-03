@@ -1,6 +1,29 @@
 import { useEffect, useState } from "react";
 import pkg from "../package.json";
-import { CHANGELOG, ChangelogEntry } from "./changelog";
+import { CHANGELOG, ChangelogEntry, Feature } from "./changelog";
+import { Bookmark, Keyboard, Play, Radio, Scissors, Tag } from "lucide-react";
+import "./Notifications.css";
+
+const FEATURE_ICONS = { tag: Tag, kept: Bookmark, trim: Scissors, live: Radio, intro: Play, keys: Keyboard };
+
+/** A new feature's card in What's new; its button opens the page (App listens for "hindsight-go"). */
+function FeatureCard({ f }: { f: Feature }) {
+  const I = FEATURE_ICONS[f.icon] ?? Tag;
+  return (
+    <div className="feat-card">
+      <span className="feat-ic" style={{ background: f.color }} aria-hidden="true">
+        <I size={16} strokeWidth={2} />
+      </span>
+      <b>{f.title}</b>
+      <span className="feat-text">{f.text}</span>
+      {f.go && (
+        <button className="btn small" onClick={() => window.dispatchEvent(new CustomEvent("hindsight-go", { detail: f.go }))}>
+          {f.button ?? "Try it"}
+        </button>
+      )}
+    </div>
+  );
+}
 import { Icon, IconName } from "./icons";
 
 export type NoticeKind = "update" | "folders" | "damaged" | "dupes" | "sort" | "nas";
@@ -150,6 +173,17 @@ export function newsSince(hidden: string, version = pkg.version, log: ChangelogE
     .slice(0, NEWS_MAX);
 }
 
+/** A version's notes: folded under "All the changes" when it has feature cards. */
+function NotesList({ features, children }: { features: boolean; children: React.ReactNode }) {
+  if (!features) return <>{children}</>;
+  return (
+    <details className="feat-more">
+      <summary>All the changes</summary>
+      {children}
+    </details>
+  );
+}
+
 /** The app's What's new (kept for App's prop; there's nothing to load any more). */
 export function useWhatsNew() {
   return { version: pkg.version };
@@ -209,6 +243,14 @@ export function NotificationsPage({ state, whatsNew }: { state: ReturnType<typeo
                     {ago(Date.parse(e.date))}
                   </time>
                 )}
+                {!!e.features?.length && (
+                  <div className="feat-grid">
+                    {e.features.map((f) => (
+                      <FeatureCard key={f.title} f={f} />
+                    ))}
+                  </div>
+                )}
+                <NotesList features={!!e.features?.length}>
                 <ul>
                   {e.notes
                     .split(/(?<=[.!?])\s+(?=[A-Z"“])|\r?\n+/)
@@ -218,6 +260,7 @@ export function NotificationsPage({ state, whatsNew }: { state: ReturnType<typeo
                       <li key={i}>{l}</li>
                     ))}
                 </ul>
+                </NotesList>
               </div>
             ))}
           </div>

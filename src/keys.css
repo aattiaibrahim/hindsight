@@ -1,0 +1,4 @@
+/* A button's keyboard shortcut, shown on the button itself (Start I, Split S, Save trim Ctrl+S…). */
+.key-hint { display: inline-block; margin-left: 6px; padding: 0 5px; min-width: 16px; border-radius: 4px; font: 600 10px/16px var(--mono, ui-monospace, monospace); text-align: center; color: var(--muted); background: color-mix(in srgb, var(--text) 9%, transparent); vertical-align: 1px; }
+.btn.primary .key-hint { color: inherit; background: color-mix(in srgb, currentColor 16%, transparent); opacity: 0.85; }
+.btn.on .key-hint { color: inherit; }

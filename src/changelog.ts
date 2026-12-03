@@ -3,17 +3,35 @@
  * (Notifications.tsx). It ships inside the app, so it needs no internet. Each release
  * adds its entry here, with the same text as its GitHub release notes.
  */
-export type ChangelogEntry = { version: string; /** RFC 3339 */ date: string; notes: string };
+export type ChangelogEntry = {
+  version: string;
+  /** RFC 3339 */
+  date: string;
+  notes: string;
+  /** New features to show off in What's new, a card each (the notes fold away under them) */
+  features?: Feature[];
+};
+/** A new feature's card: an icon on a coloured tile, its name, one line, and where "Try it" goes. */
+export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys"; color: string; title: string; text: string; go?: string; button?: string };
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "0.1.167",
     date: "2026-12-03T07:50:00Z",
+    features: [
+      { icon: "live", color: "#9146ff", title: "Go live", text: "Stream to Twitch, YouTube or Kick from the same capture, while clips keep working.", go: "live", button: "Set it up" },
+      { icon: "intro", color: "#4cc2ff", title: "Start-up animation", text: "A short intro when Hindsight opens its window (not from the tray)." },
+    ],
     notes: "Live streaming: stream to Twitch, YouTube, Kick or any RTMP server from the new Live page, the status bar or Alt+F8. It uses the same screen capture as the replay buffer, with a second encode on your graphics card, so clips and recordings keep working while you're live. Set it up once (platform, stream key kept encrypted on this PC, quality, bitrate, encoder) and test the connection first; the Live page shows bitrate, dropped frames and connection health, and a dropped connection reconnects on its own. Nothing is injected into games, so it's safe with Vanguard and other anti-cheats. Needs the default capture engine and an NVIDIA card. Also new: a short start-up animation when Hindsight opens its window.",
   },
   {
     version: "0.1.166",
     date: "2026-12-03T07:06:36Z",
+    features: [
+      { icon: "tag", color: "#e24b4a", title: "Tags", text: "Tag clips like Aim or Funny moments, each with a colour, and show only those.", go: "clips", button: "Try it" },
+      { icon: "kept", color: "#6b7a90", title: "Kept", text: "Every clip you kept whole or kept in Cleanup, in one place.", go: "kept", button: "Open Kept" },
+      { icon: "trim", color: "#e08e1a", title: "Smarter To trim", text: "Finds untrimmed saves from other recorders, like 85-second ones.", go: "totrim", button: "See To trim" },
+    ],
     notes: "Tags: tag clips (Aim, Good shot, Funny moments…) with a colour each, from a clip's tag button, several selected clips, or Studio (G). Tagged clips show coloured dots, and the tag chips over each list show only those clips. New Kept page (under Notifications): every clip you kept whole or kept in Cleanup, with a way to send it back. Running the cleanup check no longer brings kept clips back.",
   },
   {

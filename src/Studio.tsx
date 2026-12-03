@@ -43,6 +43,7 @@ import { HealthNotice } from "./Health";
 import { StudioNas } from "./NasProgress";
 import { Slider } from "./Slider";
 import { closeTagMenu, menuPoint, openTagMenu, useTags } from "./tags";
+import "./keys.css";
 import { Crop, CROP_PRESETS, CropBox, cropPixels, fitRatio, isWhole, WHOLE } from "./CropBox";
 
 /** A save in progress: which clip it is for (it carries on if you open another one). */
@@ -507,6 +508,7 @@ export function Studio({
   // Marked as a spoiler: covered (and kept from playing) until clicked.
   const spoiler = useSpoiler(path ?? "");
   const tagsHere = useTags().of(path ?? "");
+  const saveButton = useRef<HTMLButtonElement>(null);
   // A menu left open for the clip before closes when another clip opens.
   useEffect(() => closeTagMenu, [path]);
   useEffect(() => {
@@ -990,6 +992,12 @@ export function Studio({
   useEffect(() => {
     if (!path) return;
     const onKey = (e: KeyboardEvent) => {
+      // Ctrl+S: the Save button (Save trim, Save cut…), when it can save.
+      if ((e.key === "s" || e.key === "S") && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        if (saveButton.current && !saveButton.current.disabled && !document.querySelector(".modal-backdrop")) saveButton.current.click();
+        return;
+      }
       if ((e.target as HTMLElement).tagName === "INPUT" || (e.target as HTMLElement).tagName === "SELECT") return;
       const v = video.current;
       if (!v) return;
@@ -1388,6 +1396,7 @@ export function Studio({
               <TagIcon size={15} strokeWidth={2} aria-hidden="true" />
             )}
             {tagsHere.length ? tagsHere.map((t) => t.name).join(", ") : "Tags"}
+            <kbd className="key-hint">G</kbd>
           </button>
         )}
         {/* One button both ways, with its key, so nobody has to know about T. */}
@@ -1404,6 +1413,7 @@ export function Studio({
         </button>
         </span>
         <button
+          ref={saveButton}
           className={`btn primary ${job ? "saving" : ""}`}
           style={jobPct != null ? ({ "--pct": `${jobPct}%` } as React.CSSProperties) : undefined}
           disabled={busy || (wholeFile && !audioEdited && !cropped && !cutting && !joining) || (cutting && keptPieces.length === 0)}
@@ -1432,6 +1442,7 @@ export function Studio({
                     ? "Save sped up"
                     : "Save with ramps"
               : wholeFile && cropped ? "Save crop" : wholeFile && audioEdited ? "Save audio changes" : "Save trim"}
+          {!job && <kbd className="key-hint">Ctrl+S</kbd>}
         </button>
       </div>
       <div className={`studio-body ${theater ? "theater" : ""} ${narrow ? "narrow" : ""}`}>
@@ -1774,7 +1785,7 @@ export function Studio({
                 }}
               >
                 <CropIcon size={15} strokeWidth={2} aria-hidden="true" />
-                <span className="pill-label">{cropped ? "Cropped" : "Crop"}</span>
+                <span className="pill-label">{cropped ? "Cropped" : "Crop"} <kbd className="key-hint">C</kbd></span>
               </button>
               <span className="pill-divider" aria-hidden="true" />
               <button
@@ -1786,7 +1797,7 @@ export function Studio({
                 disabled={!duration}
               >
                 <Scissors size={15} strokeWidth={2} aria-hidden="true" />
-                <span className="pill-label">Split</span>
+                <span className="pill-label">Split <kbd className="key-hint">S</kbd></span>
               </button>
               {/* Always here (dimmed until there's a split), so nothing moves when you split. */}
               <button
@@ -1797,7 +1808,7 @@ export function Studio({
                 onClick={toggleCut}
               >
                 <Eraser size={15} strokeWidth={2} aria-hidden="true" />
-                <span className="pill-label">{currentPart?.cut ? "Keep part" : "Cut out part"}</span>
+                <span className="pill-label">{currentPart?.cut ? "Keep part" : "Cut out part"} <kbd className="key-hint">Del</kbd></span>
               </button>
               <button
                 className={`btn pill fast-part ${currentPart?.fast ? "on" : ""}`}
@@ -1826,14 +1837,14 @@ export function Studio({
             <span className="transport-pill trim-points">
               <button className="btn pill" aria-label="Start" title="Start the trim here (I)" onClick={() => setRange(([, y]) => [Math.min(time, y - 0.1), y])}>
                 {Icon.markIn}
-                <span className="pill-label">Start</span>
+                <span className="pill-label">Start <kbd className="key-hint">I</kbd></span>
               </button>
               <span className="mono tl-times" title="Start, end and length of the trim">
                 {fmtTime(a)} – {fmtTime(b)} <span className="muted">· {fmtTime(Math.max(0, b - a))}</span>
               </span>
               <button className="btn pill" aria-label="End" title="End the trim here (O)" onClick={() => setRange(([x]) => [x, Math.max(time, x + 0.1)])}>
                 {Icon.markOut}
-                <span className="pill-label">End</span>
+                <span className="pill-label">End <kbd className="key-hint">O</kbd></span>
               </button>
               <button className="round icon" aria-label="Reset trim" title="Use the whole clip" onClick={() => setRange([0, duration])}>
                 {Icon.reset}

@@ -91,6 +91,12 @@ export default function App() {
   useEffect(() => {
     logUi(`navigation: section rendered: ${view}`);
   }, [view]);
+  // What's new cards' "Try it" buttons (Notifications.tsx) go to a page.
+  useEffect(() => {
+    const go = (e: Event) => setView((e as CustomEvent<View>).detail);
+    window.addEventListener("hindsight-go", go);
+    return () => window.removeEventListener("hindsight-go", go);
+  }, []);
   const [studioPath, setStudioPath] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const navRef = useRef<HTMLElement>(null);

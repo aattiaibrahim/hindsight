@@ -1,0 +1,9 @@
+/* What's new: a card per new feature, the full notes folded under them. */
+.feat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin: 8px 0 4px; }
+.feat-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; border-radius: 10px; background: var(--raised); }
+.feat-card b { font-size: 13px; color: var(--text); }
+.feat-text { font-size: 12px; line-height: 1.5; color: var(--text-2); flex: 1; }
+.feat-card .btn { margin-top: 2px; }
+.feat-ic { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: #fff; }
+.feat-more { margin-top: 6px; font-size: 13px; color: var(--text-2); }
+.feat-more summary { cursor: pointer; color: var(--muted); font-size: 12px; }
