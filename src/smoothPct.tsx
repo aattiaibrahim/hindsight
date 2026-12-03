@@ -42,7 +42,12 @@ export function useSmoothPct(target: number | null | undefined): number | null {
  * and keeps counting at that speed in between, at most 4 ahead of the last report
  * (slowing as it gets there) and never past 99 until the save is done. A gap after
  * a big step closes in about 0.7 s. null in, null out; a lower value starts over.
+ * From 90 (ffmpeg is done: the file is being checked and put in place, which reports
+ * nothing) it keeps going towards 99, quickly at first and then slower and slower.
  */
+/** edit-progress at this or above: ffmpeg is done (lib.rs progress_to). */
+const FINISHING = 90;
+
 export function useFlowPct(target: number | null | undefined): number | null {
   const want = target == null || !Number.isFinite(target) ? null : Math.max(0, Math.min(100, target));
   const [shown, setShown] = useState<number | null>(want);
@@ -74,13 +79,18 @@ export function useFlowPct(target: number | null | undefined): number | null {
       const t = performance.now();
       const dt = Math.min(0.1, (t - last) / 1000);
       last = t;
-      const cap = st.real >= 100 ? 100 : Math.min(99, st.real + 4);
+      const finishing = st.real >= FINISHING && st.real < 100;
+      const cap = st.real >= 100 ? 100 : finishing ? 99.9 : Math.min(99, st.real + 4);
       const gap = st.real - st.shown;
       let speed = Math.max(st.rate * 0.9, gap > 0 ? gap / 0.7 : 0);
       if (st.shown > st.real) speed *= Math.exp(-(st.shown - st.real) * 0.9);
+      // Putting the file in place: 90 -> 96 in about 1.5 s, 98 by 2.5 s, 99 by 3.5 s.
+      if (finishing && st.shown >= st.real) speed = (99.9 - st.shown) / 1.5;
+      // Done: the rest of the way in a moment.
+      if (st.real >= 100) speed = Math.max(speed, 40);
       st.shown = Math.min(cap, st.shown + speed * dt);
-      setShown(Math.floor(st.shown));
-      if (st.shown < cap - 0.01 && speed > 0.05) st.timer = window.setTimeout(tick, 33);
+      setShown(Math.min(st.real >= 100 ? 100 : 99, Math.floor(st.shown)));
+      if (st.shown < cap - 0.01 && speed > 0.02) st.timer = window.setTimeout(tick, 33);
     };
     st.timer = window.setTimeout(tick, 33);
     return () => window.clearTimeout(st.timer);

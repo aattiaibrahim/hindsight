@@ -1,9 +1,9 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
-import { useSmoothPct } from "./smoothPct";
+import { useFlowPct } from "./smoothPct";
 
 /**
- * How far an ffmpeg job on `path` has got (0–99), from the "edit-progress" events
+ * How far an ffmpeg job on `path` has got (0–99, counting steadily), from the "edit-progress" events
  * lib.rs sends for edits, Shrink, repair, heal and Change to .mp4. null until the
  * first report, and again when `on` goes false.
  */
@@ -19,7 +19,7 @@ export function useEditProgress(path: string | null | undefined, on: boolean): n
       un.then((f) => f());
     };
   }, [path, on]);
-  return useSmoothPct(pct);
+  return useFlowPct(pct);
 }
 
 /** (done, total) from a "move-progress" / "dupes-progress" style event while `on`. */

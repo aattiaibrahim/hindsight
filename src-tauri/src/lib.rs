@@ -1578,7 +1578,9 @@ fn progress_to(app: &AppHandle, path: &str, total: Option<f64>) -> impl Fn(f64) 
     let (a, which, total) = (app.clone(), path.to_string(), total.filter(|t| *t > 0.0));
     move |secs| {
         if let Some(t) = total {
-            let pct = (secs / t * 100.0).clamp(0.0, 99.0).round() as u32;
+            // ffmpeg's part is 0-90: the rest is putting the file in place (checking it,
+            // swapping it in, the NAS), which the page counts on through to 99 by itself.
+            let pct = (secs / t * 90.0).clamp(0.0, 90.0).round() as u32;
             let _ = a.emit("edit-progress", serde_json::json!({ "path": which, "pct": pct }));
         }
     }

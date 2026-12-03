@@ -1108,6 +1108,8 @@ export function Studio({
     try {
       const out = await fn();
       made = out;
+      // Saved: the button runs on to 100% (it's cleared a moment later, below).
+      setJob((j) => (j && j.id === id ? { ...j, pct: 100 } : j));
       onDone();
       if (!stillHere()) {
         onSavedElsewhere?.(replaces ? "Saved your edit over the original" : "Saved your edit", out);
@@ -1135,7 +1137,9 @@ export function Studio({
       else onSavedElsewhere?.(`Couldn't save your edit of ${(from ?? "").split("\\").pop()}`, null, true);
     } finally {
       un.then((f) => f());
-      setJob((j) => (j && j.id === id ? null : j));
+      const clear = () => setJob((j) => (j && j.id === id ? null : j));
+      if (made) window.setTimeout(clear, 350);
+      else clear();
       if (from) finished([from], made ? [made] : []);
     }
   };

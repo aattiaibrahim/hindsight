@@ -331,7 +331,7 @@ let mockAiEpoch = 0;
     heal_clip: async (a) => (await new Promise((r) => setTimeout(r, 900)), a.path as string),
     // A save that takes a few seconds, to try leaving the clip while it runs.
     cut_clip: async (a) => {
-      for (let pct = 0; pct <= 100; pct += 25) {
+      for (let pct = 0; pct <= 90; pct += 22.5) {
         (listeners.get("edit-progress") ?? []).forEach((id) => callbacks.get(id)?.({ event: "edit-progress", id: 0, payload: { path: a.path, pct } }));
         await new Promise((r) => setTimeout(r, 400));
       }
@@ -341,9 +341,9 @@ let mockAiEpoch = 0;
     },
     trim_clip: async (a) => {
       let pct = 0;
-      while (pct < 99) {
+      while (pct < 90) {
         await new Promise((r) => setTimeout(r, 400 + Math.random() * 1100));
-        pct = Math.min(99, Math.round(pct + 4 + Math.random() * 16));
+        pct = Math.min(90, Math.round(pct + 4 + Math.random() * 14));
         (listeners.get("edit-progress") ?? []).forEach((id) => callbacks.get(id)?.({ event: "edit-progress", id: 0, payload: { path: a.path, pct } }));
       }
       await new Promise((r) => setTimeout(r, 2000));
