@@ -7,6 +7,11 @@ export type ChangelogEntry = { version: string; /** RFC 3339 */ date: string; no
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.161",
+    date: "2026-12-03T02:21:53Z",
+    notes: "Trimming no longer sits at 99%: it keeps counting while the file is checked and put in place, then runs to 100%. Shrink and heal count up smoothly too.",
+  },
+  {
     version: "0.1.160",
     date: "2026-12-03T02:09:52Z",
     notes: "Trimming counts up smoothly from 0 to 100 instead of jumping. The counts on the sidebar's icons are readable again. An update also waits while the window has any save going, not only while ffmpeg runs.",
