@@ -7,6 +7,11 @@ export type ChangelogEntry = { version: string; /** RFC 3339 */ date: string; no
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.165",
+    date: "2026-12-03T06:58:55Z",
+    notes: "To trim finds clips saved from another app's replay buffer (a length many clips share, like 85 seconds) that it used to take for trims. And shrinking or converting a clip, or changing only its sound, no longer takes it off To trim: only cutting does.",
+  },
+  {
     version: "0.1.164",
     date: "2026-12-03T06:53:11Z",
     notes: "Very small videos (like a 64×114 clip) can be trimmed again: when the graphics card can't encode a video that small, Hindsight uses the CPU instead of doing nothing.",
