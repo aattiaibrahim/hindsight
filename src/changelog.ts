@@ -7,6 +7,11 @@ export type ChangelogEntry = { version: string; /** RFC 3339 */ date: string; no
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.160",
+    date: "2026-12-03T02:09:52Z",
+    notes: "The counts on the sidebar's icons are readable again. An update also waits while the window has any save going, not only while ffmpeg runs.",
+  },
+  {
     version: "0.1.159",
     date: "2026-12-03T00:46:28Z",
     notes: "The sidebar has coloured tiles behind each icon, like Settings. An update never installs while a trim is saving: Restart to update waits for it, then restarts.",
