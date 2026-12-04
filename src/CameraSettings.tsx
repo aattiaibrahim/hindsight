@@ -166,14 +166,14 @@ export function CameraBox({
   /** Where the corner buttons and size slider go (under the preview) */
   tools: HTMLElement | null;
 }) {
-  const [img, setImg] = useState<string | null>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [ready, setReady] = useState(false);
   const [aspect, setAspect] = useState(s.cameraFill ? 4 / 3 : 16 / 9);
   const [why, setWhy] = useState("");
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const start = useRef<{ px: number; py: number; x: number; y: number; w: number; h: number } | null>(null);
-  const url = useRef<string | null>(null);
 
-  // The box as it will look, a few times a second while this page is open.
+  // Draw raw pixels at the camera's capture rate, without encoding PNGs.
   useEffect(() => {
     let stop = false;
     let t = 0;
@@ -184,14 +184,24 @@ export function CameraBox({
         return;
       }
       try {
+        const started = performance.now();
         const bytes = await api.cameraPreview();
         if (stop) return;
-        const u = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
-        if (url.current) URL.revokeObjectURL(url.current);
-        url.current = u;
-        setImg(u);
+        const header = new DataView(bytes);
+        const width = header.getUint32(0, true);
+        const height = header.getUint32(4, true);
+        const c = canvas.current;
+        if (c) {
+          if (c.width !== width || c.height !== height) {
+            c.width = width;
+            c.height = height;
+            setAspect(width / height);
+          }
+          c.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(bytes, 8), width, height), 0, 0);
+          setReady(true);
+        }
         setWhy("");
-        t = window.setTimeout(tick, 120);
+        t = window.setTimeout(tick, Math.max(0, 1000 / 30 - (performance.now() - started)));
       } catch (e) {
         if (stop) return;
         const w = String(e);
@@ -203,8 +213,6 @@ export function CameraBox({
     return () => {
       stop = true;
       clearTimeout(t);
-      if (url.current) URL.revokeObjectURL(url.current);
-      url.current = null;
     };
   }, []);
 
@@ -263,21 +271,10 @@ export function CameraBox({
           setDrag(null);
         }}
       >
-        {img ? (
-          <img
-            src={img}
-            alt="Your camera"
-            draggable={false}
-            onLoad={(e) => {
-              const i = e.currentTarget;
-              if (i.naturalWidth && i.naturalHeight) setAspect(i.naturalWidth / i.naturalHeight);
-            }}
-          />
-        ) : (
-          <span className="cam-box-wait">{why || "Starting the camera…"}</span>
-        )}
+        <canvas className="cam-box-picture" ref={canvas} aria-label="Your camera" hidden={!ready} />
+        {!ready && <span className="cam-box-wait">{why || "Starting the camera…"}</span>}
       </div>
-      {why && img && <div className="cam-box-err">{why}</div>}
+      {why && ready && <div className="cam-box-err">{why}</div>}
       {tools && createPortal(<CameraTools size={size} onSnap={snap} onSize={(v) => set({ cameraSize: v, cameraX: Math.min(s.cameraX, 1 - v) })} />, tools)}
     </>
   );

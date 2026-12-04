@@ -86,8 +86,8 @@ impl Gpu {
         Ok(t.unwrap())
     }
 
-    /// Copy a texture back to the CPU as BGRA rows (tests / debugging only).
-    pub fn read_bgra(&self, tex: &ID3D11Texture2D) -> Result<(u32, u32, Vec<u8>)> {
+    /// Copy a texture back to the CPU as BGRA rows.
+    pub fn bgra_staging(&self, tex: &ID3D11Texture2D) -> Result<ID3D11Texture2D> {
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         unsafe { tex.GetDesc(&mut desc) };
         let staging_desc = D3D11_TEXTURE2D_DESC {
@@ -99,17 +99,28 @@ impl Gpu {
         };
         let mut staging = None;
         unsafe { self.device.CreateTexture2D(&staging_desc, None, Some(&mut staging))? };
-        let staging = staging.unwrap();
+        Ok(staging.unwrap())
+    }
+
+    #[cfg(test)]
+    pub fn read_bgra(&self, tex: &ID3D11Texture2D) -> Result<(u32, u32, Vec<u8>)> {
+        let staging = self.bgra_staging(tex)?;
+        self.read_bgra_staged(tex, &staging)
+    }
+
+    pub fn read_bgra_staged(&self, tex: &ID3D11Texture2D, staging: &ID3D11Texture2D) -> Result<(u32, u32, Vec<u8>)> {
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe { staging.GetDesc(&mut desc) };
         let mut out = vec![0u8; (desc.Width * desc.Height * 4) as usize];
         unsafe {
-            self.context.CopyResource(&staging, tex);
+            self.context.CopyResource(staging, tex);
             let mut m = D3D11_MAPPED_SUBRESOURCE::default();
-            self.context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
+            self.context.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
             for y in 0..desc.Height as usize {
                 let src = std::slice::from_raw_parts((m.pData as *const u8).add(y * m.RowPitch as usize), desc.Width as usize * 4);
                 out[y * desc.Width as usize * 4..][..desc.Width as usize * 4].copy_from_slice(src);
             }
-            self.context.Unmap(&staging, 0);
+            self.context.Unmap(staging, 0);
         }
         Ok((desc.Width, desc.Height, out))
     }
@@ -130,6 +141,15 @@ pub struct Converter {
 impl Converter {
     /// `area`: the part of the input to use, (x, y, w, h) in pixels; None = all of it.
     pub fn new(gpu: &Gpu, in_w: u32, in_h: u32, out_w: u32, out_h: u32, fps: u32, area: Option<(u32, u32, u32, u32)>) -> Result<Converter> {
+        Self::with_output(gpu, in_w, in_h, out_w, out_h, fps, area, false)
+    }
+
+    pub fn preview(gpu: &Gpu, in_w: u32, in_h: u32, out_w: u32, out_h: u32) -> Result<Converter> {
+        Self::with_output(gpu, in_w, in_h, out_w, out_h, 60, None, true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn with_output(gpu: &Gpu, in_w: u32, in_h: u32, out_w: u32, out_h: u32, fps: u32, area: Option<(u32,u32,u32,u32)>, rgb: bool) -> Result<Converter> {
         let vdev: ID3D11VideoDevice = gpu.device.cast()?;
         let vctx: ID3D11VideoContext = gpu.context.cast()?;
         let desc = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
@@ -148,7 +168,7 @@ impl Converter {
             // Desktop pixels are full-range sRGB; encoders expect BT.709 limited-range YUV.
             if let Ok(vctx1) = vctx.cast::<ID3D11VideoContext1>() {
                 vctx1.VideoProcessorSetStreamColorSpace1(&processor, 0, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
-                vctx1.VideoProcessorSetOutputColorSpace1(&processor, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
+                vctx1.VideoProcessorSetOutputColorSpace1(&processor, if rgb { DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709 } else { DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709 });
             }
             // Never let the driver "auto-process" (no sharpening, no denoise).
             vctx.VideoProcessorSetStreamAutoProcessingMode(&processor, 0, false);

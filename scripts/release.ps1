@@ -13,6 +13,7 @@
 # (never commit it; keep a backup, or existing installs can't be updated), and gh logged in.
 param(
     [switch]$Test,
+    [switch]$Push,
     [string]$Notes = "Bug fixes and improvements.",
     [string]$KeyPath = "$env:USERPROFILE\.tauri\rewind-updater.key"
 )
@@ -36,6 +37,15 @@ if ($uninstall -and $uninstall.DisplayIcon) { $installedExe = $uninstall.Display
 $reopen = $null
 function Close-Hindsight {
     $procs = @(Get-Process -Name Hindsight -ErrorAction SilentlyContinue)
+    if ($procs.Count) {
+        $captureJson = & curl.exe --silent --max-time 4 -H 'X-Rewind: 1' http://127.0.0.1:52371/status
+        if ($LASTEXITCODE -eq 0 -and $captureJson) {
+            $capture = $captureJson | ConvertFrom-Json
+            if ($capture.recording -or $capture.game) {
+                throw "Stop recording or close the active game before the startup check."
+            }
+        }
+    }
     foreach ($p in $procs) {
         # Yours (or, from older releases, a test copy left running): reopen the installed one after.
         if (-not $script:reopen) {
@@ -61,6 +71,13 @@ gh release view $tag --repo $repo *> $null
 $exists = ($LASTEXITCODE -eq 0)
 $ErrorActionPreference = "Stop"
 if ($exists) { throw "Release $tag already exists. Bump the version first." }
+
+$testedCommit = $null
+if ($Push) {
+    $testedCommit = (git rev-parse HEAD).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $testedCommit) { throw "Could not read the commit being built." }
+    if (git status --porcelain) { throw "Commit the release changes before building with -Push." }
+}
 
 Write-Host "Building Hindsight $version (signed)..."
 $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content $KeyPath -Raw
@@ -142,7 +159,16 @@ if (-not (Test-Path $plugin)) { throw "Stream Deck plugin wasn't built at $plugi
 
 $channel = if ($Test) { "--prerelease" } else { "--latest" }
 Write-Host "Publishing $tag$(if ($Test) { ' as a test release' })..."
-gh release create $tag $exe $latest $plugin --repo $repo --title "Hindsight $version" --notes-file $notesFile $channel
+$target = @()
+if ($Push) {
+    if ((git rev-parse HEAD).Trim() -ne $testedCommit -or (git status --porcelain)) {
+        throw "The source changed during the build. Run the release checks again."
+    }
+    git push origin ($testedCommit + ':refs/heads/main')
+    if ($LASTEXITCODE -ne 0) { throw "Push failed; the release was not published." }
+    $target = @("--target", $testedCommit)
+}
+gh release create $tag $exe $latest $plugin --repo $repo --title "Hindsight $version" --notes-file $notesFile $channel @target
 $published = $LASTEXITCODE -eq 0
 Remove-Item $notesFile
 # GitHub sometimes answers 500: don't claim success, and say how to retry without rebuilding.

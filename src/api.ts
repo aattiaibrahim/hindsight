@@ -216,6 +216,8 @@ export type StreamStatus = {
 
 export type StreamTest = { ok: boolean; server: string; ms: number; keyChecked: boolean; uploadKbps: number | null; message: string };
 
+export type CaptureWindowId = { handle: number; pid: number };
+
 export type Status = {
   enabled: boolean;
   running: boolean;
@@ -667,7 +669,10 @@ export const api = {
   /** A small PNG of the screen being recorded (refused while a game runs). */
   screenPreview: () => invoke<ArrayBuffer>("screen_preview"),
   /** The live preview's frame: width, height (u32 LE each), then RGBA. For this screen, else the one recorded. */
-  screenFrame: (name?: string, id?: string) => invoke<ArrayBuffer>("screen_frame", { name: name ?? null, id: id ?? null }),
+  captureWindows: () => invoke<{ id: CaptureWindowId; title: string }[]>("capture_windows"),
+  captureWindow: () => invoke<CaptureWindowId | null>("capture_window"),
+  selectCaptureWindow: (window: CaptureWindowId | null) => invoke<void>("select_capture_window", { window }),
+  screenFrame: (name?: string, id?: string, live = false) => invoke<ArrayBuffer>("screen_frame", { name: name ?? null, id: id ?? null, live }),
   listCameras: () => invoke<CameraInfo[]>("list_cameras"),
   /** The camera box as it will look (PNG); fails with "starting" while the camera opens. */
   cameraPreview: () => invoke<ArrayBuffer>("camera_preview"),

@@ -477,6 +477,9 @@ let mockAiEpoch = 0;
     ],
     screen_preview: () => fetch("/thumb-cs2a.jpg").then((r) => r.arrayBuffer()),
     // A made-up screen: a colour that drifts, so the preview can be seen updating (and which screen it is).
+    capture_windows: () => [{ id: { handle: 1, pid: 42 }, title: "Sample app window" }],
+    capture_window: () => null,
+    select_capture_window: () => undefined,
     screen_frame: (a) => {
       const w = 320;
       const h = 180;
@@ -520,7 +523,12 @@ let mockAiEpoch = 0;
         g.roundRect(0, 0, w, h, Math.min(w, h) * 0.12);
         g.stroke();
       }
-      return (await c.convertToBlob({ type: "image/png" })).arrayBuffer();
+      const bytes = new Uint8Array(8 + w * h * 4);
+      const header = new DataView(bytes.buffer);
+      header.setUint32(0, w, true);
+      header.setUint32(4, h, true);
+      bytes.set(g.getImageData(0, 0, w, h).data, 8);
+      return bytes.buffer;
     },
     list_audio_inputs: () => [],
     search_games: (a) => ["Overwatch 2", "Overcooked! 2", "Outer Wilds", "Overload"].filter((g) => g.toLowerCase().includes(String(a.term).toLowerCase())),

@@ -194,9 +194,13 @@ fn toggle_record_now(app: &AppHandle) -> Result<Option<String>, String> {
         let _ = app.emit("recording-changed", false);
         Ok(files.into_iter().next())
     } else {
+        let settings = settings_of(app);
+        if native::window::selected().is_some() && (settings.capture_engine != "native" || !encoders::is_nvenc()) {
+            return Err("Select Screen in Live or turn on Native capture before recording.".into());
+        }
         #[cfg(windows)]
         ai_gate.recording_starting()?;
-        let out = output_path(&settings_of(app), true);
+        let out = output_path(&settings, true);
         if let Err(e) = st.engine.start_recording(&out) {
             #[cfg(windows)]
             ai_gate.recording_stopped();
@@ -272,6 +276,10 @@ fn hotkey_problems() -> HotkeyProblems {
 
 /// Go live with the saved setup. Not set up yet: opens the window on the setup instead.
 fn go_live(app: &AppHandle) -> Result<(), String> {
+    let st = app.state::<AppState>();
+    #[cfg(windows)]
+    let _source_lock = st.ai_gate.lock().map_err(|_| "Capture safety lock failed")?;
+    st.engine.check_window_source(false)?;
     let s = settings_of(app);
     if !s.stream_ready {
         show_main(app);
@@ -639,31 +647,50 @@ fn list_monitors() -> Vec<monitors::Monitor> {
     monitors::list()
 }
 
-/// A live picture of the screen that gets recorded, for picking the recording
-/// area in Settings. Refused while a game runs, so it never costs game FPS.
-/// The live preview's frame as raw pixels: width and height (4 bytes each, little-endian),
-/// then RGBA. For the screen Settings shows (`name` / `id`, so a new pick shows at
-/// once), else the one recorded. Refused while a game runs, so it never costs game FPS.
 #[tauri::command]
-async fn screen_frame(app: AppHandle, name: Option<String>, id: Option<String>) -> Result<tauri::ipc::Response, String> {
+fn capture_windows() -> Vec<native::window::CaptureWindow> {
+    native::window::list()
+}
+
+#[tauri::command]
+fn capture_window() -> Option<native::window::WindowId> {
+    native::window::selected()
+}
+
+#[tauri::command]
+fn select_capture_window(app: AppHandle, window: Option<native::window::WindowId>) -> Result<(), String> {
+    let st = app.state::<AppState>();
+    #[cfg(windows)]
+    let _source_lock = st.ai_gate.lock().map_err(|_| "Capture safety lock failed")?;
+    if st.engine.is_recording() || stream::hub().wanted().is_some() {
+        return Err("Stop recording or streaming before changing capture sources.".into());
+    }
+    if let Some(window) = window {
+        if settings_of(&app).capture_engine != "native" || !encoders::is_nvenc() {
+            return Err("App window capture currently needs Native capture on an NVIDIA graphics card.".into());
+        }
+        if !native::window::list().iter().any(|row| row.id == window) {
+            return Err("That app window is no longer available. Refresh the list.".into());
+        }
+    }
+    st.engine.change_window_source(window);
+    Ok(())
+}
+
+/// Width and height in little-endian followed by RGBA pixels. Empty if unchanged.
+#[tauri::command]
+async fn screen_frame(app: AppHandle, name: Option<String>, id: Option<String>, live: Option<bool>) -> Result<tauri::ipc::Response, String> {
     let s = settings_of(&app);
     tauri::async_runtime::spawn_blocking(move || {
-        if let Some(g) = games::current_game() {
-            return Err(format!("game:{g}"));
+        if live != Some(true) && games::playing_now() {
+            return Err("game:foreground".into());
         }
-        let mons = monitors::list();
-        let m = name
-            .as_deref()
-            .filter(|n| !n.is_empty())
-            .and_then(|n| monitors::find_fixed(n, id.as_deref().unwrap_or(""), &mons).cloned())
-            .or_else(|| monitors::pick(&s.monitor_mode, &s.fixed_monitor, &s.fixed_monitor_id, &mons))
-            .ok_or("No screen found")?;
-        let (w, h, px) = monitors::preview_rgba(&m, 960, s.draw_cursor)?;
-        let mut out = Vec::with_capacity(8 + px.len());
-        out.extend_from_slice(&w.to_le_bytes());
-        out.extend_from_slice(&h.to_le_bytes());
-        out.extend_from_slice(&px);
-        Ok(tauri::ipc::Response::new(out))
+        let monitor = monitors::preview_source(
+            name.as_deref().unwrap_or(""), id.as_deref().unwrap_or(""),
+            &s.monitor_mode, &s.fixed_monitor, &s.fixed_monitor_id,
+        )?;
+        let window = if live == Some(true) { native::window::selected() } else { None };
+        native::preview::frame(monitor, window, s.draw_cursor).map(tauri::ipc::Response::new)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -699,10 +726,10 @@ fn camera_note() -> Option<String> {
     camera::note()
 }
 
-/// The camera box as it will look, for the Settings preview (PNG). "starting" while it opens.
+/// The camera box as it will look in Live and Settings. "starting" while it opens.
 #[tauri::command]
 async fn camera_preview() -> Result<tauri::ipc::Response, String> {
-    tauri::async_runtime::spawn_blocking(|| camera::preview_png().map(tauri::ipc::Response::new))
+    tauri::async_runtime::spawn_blocking(|| camera::preview_frame().map(tauri::ipc::Response::new))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -3339,6 +3366,9 @@ get_settings,
             set_settings,
             screen_preview,
             screen_frame,
+            capture_windows,
+            capture_window,
+            select_capture_window,
             list_cameras,
             camera_preview,
             camera_note,

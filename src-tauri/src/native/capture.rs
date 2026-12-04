@@ -2,7 +2,7 @@
 //! Each new frame is copied (GPU to GPU) into `latest`, stamped with the time
 //! it was captured on the shared high-precision clock.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
 use windows::Foundation::TypedEventHandler;
@@ -35,13 +35,41 @@ pub struct Capture {
     pool: Direct3D11CaptureFramePool,
     session: GraphicsCaptureSession,
     pub latest: Arc<Mutex<Latest>>,
+    pub arrived: Arc<Condvar>,
 }
 
 impl Capture {
     pub fn start(gpu: &Gpu, monitor: HMONITOR, cursor: bool) -> Result<Capture> {
         let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
         let item: GraphicsCaptureItem = unsafe { interop.CreateForMonitor(monitor)? };
+        Self::start_item(gpu, item, cursor, false)
+    }
+
+    pub fn start_window(gpu: &Gpu, window: super::window::WindowId, cursor: bool) -> Result<Capture> {
+        let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+        if window.dimensions().is_none() {
+            return Err(windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL));
+        }
+        let item: GraphicsCaptureItem = unsafe { interop.CreateForWindow(window.hwnd())? };
+        Self::start_item(gpu, item, cursor, false)
+    }
+
+    pub fn start_preview(gpu: &Gpu, monitor: HMONITOR, window: Option<super::window::WindowId>, cursor: bool) -> Result<Capture> {
+        let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+        let item: GraphicsCaptureItem = unsafe {
+            match window {
+                Some(id) => interop.CreateForWindow(id.hwnd())?,
+                None => interop.CreateForMonitor(monitor)?,
+            }
+        };
+        Self::start_item(gpu, item, cursor, true)
+    }
+
+    fn start_item(gpu: &Gpu, item: GraphicsCaptureItem, cursor: bool, preview: bool) -> Result<Capture> {
         let size = item.Size()?;
+        if size.Width <= 0 || size.Height <= 0 {
+            return Err(windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL));
+        }
         let (w, h) = (size.Width as u32, size.Height as u32);
 
         let dxgi: IDXGIDevice = gpu.device.cast()?;
@@ -53,6 +81,12 @@ impl Capture {
             size,
         )?;
         let session = pool.CreateCaptureSession(&item)?;
+        if preview {
+            // Leave headroom above 60 Hz so capture and WebView paint can run
+            // on separate clocks. Windows versions without this setting use
+            // their built-in interval. It only applies to the visible preview.
+            let _ = session.SetMinUpdateInterval(windows::Foundation::TimeSpan { Duration: 100_000 });
+        }
         let _ = session.SetIsCursorCaptureEnabled(cursor);
         // No yellow "being captured" border (Windows 11).
         let _ = session.SetIsBorderRequired(false);
@@ -61,6 +95,8 @@ impl Capture {
         let texture = gpu.texture(w, h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET)?;
         let latest = Arc::new(Mutex::new(Latest { texture, width: w, height: h, captured_at: None, frames: 0, size_changed: false }));
 
+        let arrived = Arc::new(Condvar::new());
+        let signal = arrived.clone();
         let ctx = gpu.context.clone();
         let l = latest.clone();
         pool.FrameArrived(&TypedEventHandler::new(move |sender: windows::core::Ref<Direct3D11CaptureFramePool>, _| {
@@ -78,10 +114,11 @@ impl Capture {
             unsafe { ctx.CopyResource(&latest.texture, &tex) };
             latest.captured_at = Some(now);
             latest.frames += 1;
+            signal.notify_all();
             Ok(())
         }))?;
         session.StartCapture()?;
-        Ok(Capture { _item: item, pool, session, latest })
+        Ok(Capture { _item: item, pool, session, latest, arrived })
     }
 }
 

@@ -149,8 +149,8 @@ pub fn note() -> Option<String> {
     SHARED.lock().unwrap().note.clone()
 }
 
-/// The Settings preview: the box as it looks (at a small size), as a PNG.
-pub fn preview_png() -> Result<Vec<u8>, String> {
+/// Small RGBA image with an eight-byte width and height header.
+pub fn preview_frame() -> Result<Vec<u8>, String> {
     let (raw, layout, mask) = {
         let mut g = SHARED.lock().unwrap();
         g.wanted = Some(Instant::now());
@@ -168,14 +168,10 @@ pub fn preview_png() -> Result<Vec<u8>, String> {
     for px in rgba.chunks_exact_mut(4) {
         px.swap(0, 2);
     }
-    let mut out = Vec::new();
-    {
-        let mut enc = png::Encoder::new(&mut out, w, h);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        let mut wr = enc.write_header().map_err(|e| e.to_string())?;
-        wr.write_image_data(&rgba).map_err(|e| e.to_string())?;
-    }
+    let mut out = Vec::with_capacity(8 + rgba.len());
+    out.extend_from_slice(&w.to_le_bytes());
+    out.extend_from_slice(&h.to_le_bytes());
+    out.extend_from_slice(&rgba);
     Ok(out)
 }
 
@@ -808,5 +804,26 @@ mod tests {
             n < 5
         })
         .unwrap();
+        apply(&crate::settings::Settings {
+            camera_enabled: true,
+            camera_id: c.id.clone(),
+            camera_name: c.name.clone(),
+            ..Default::default()
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let data = loop {
+            match preview_frame() {
+                Ok(data) => break data,
+                Err(e) if e == "starting" && Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(e) => panic!("Live camera preview failed: {e}"),
+            }
+        };
+        let width = u32::from_le_bytes(data[..4].try_into().unwrap());
+        let height = u32::from_le_bytes(data[4..8].try_into().unwrap());
+        assert_eq!(data.len(), 8 + (width * height * 4) as usize);
+        eprintln!("Live camera preview received {width}x{height} RGBA.");
+        apply(&crate::settings::Settings::default());
     }
 }

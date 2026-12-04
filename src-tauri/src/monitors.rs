@@ -28,6 +28,22 @@ pub struct Monitor {
     pub primary: bool,
 }
 
+/// Resolve the display at most twice a second rather than once per preview frame.
+pub fn preview_source(name: &str, id: &str, mode: &str, fixed: &str, fixed_id: &str) -> Result<String, String> {
+    use std::{sync::Mutex, time::{Duration, Instant}};
+    type Cached = (String, Instant, Option<String>);
+    static SOURCE: Mutex<Option<Cached>> = Mutex::new(None);
+    let key = format!("{name}|{id}|{mode}|{fixed}|{fixed_id}");
+    let mut source = SOURCE.lock().unwrap();
+    if source.as_ref().is_none_or(|(old, at, _)| old != &key || at.elapsed() >= Duration::from_millis(500)) {
+        let monitors = list();
+        let monitor = (!name.is_empty()).then(|| find_fixed(name, id, &monitors)).flatten().cloned()
+            .or_else(|| pick(mode, fixed, fixed_id, &monitors));
+        *source = Some((key, Instant::now(), monitor.map(|m| m.name)));
+    }
+    source.as_ref().and_then(|(_, _, name)| name.clone()).ok_or_else(|| "No screen found".into())
+}
+
 impl Monitor {
     pub fn label(&self) -> String {
         let short = if self.friendly.is_empty() {

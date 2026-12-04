@@ -1,7 +1,10 @@
+import { CameraBox } from "./CameraSettings";
+import { WHOLE } from "./CropBox";
+import { useCapturePreview } from "./useCapturePreview";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errText, Settings, Status, StreamPlatform, StreamStatus, StreamTest } from "./api";
+import { api, CaptureWindowId, errText, Settings, Status, StreamPlatform, StreamStatus, StreamTest } from "./api";
 import { Icon, IconName } from "./icons";
 import { Select } from "./Select";
 import "./Live.css";
@@ -446,61 +449,27 @@ function SwitchRow({
   );
 }
 
-/** The screen as it is now, about once a second (paused while a game runs, to spare its FPS). */
-function Preview({ stream }: { stream: StreamStatus | null }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [paused, setPaused] = useState("");
-  const [frame, setFrame] = useState(false);
-  useEffect(() => {
-    let stop = false;
-    let timer = 0;
-    const tick = async () => {
-      if (stop) return;
-      if (document.hidden) {
-        timer = window.setTimeout(tick, 1000);
-        return;
-      }
-      try {
-        const buf = await api.screenFrame();
-        if (stop) return;
-        const dv = new DataView(buf);
-        const w = dv.getUint32(0, true);
-        const h = dv.getUint32(4, true);
-        const c = canvas.current;
-        if (c && w && h) {
-          if (c.width !== w || c.height !== h) {
-            c.width = w;
-            c.height = h;
-          }
-          c.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(buf, 8, w * h * 4), w, h), 0, 0);
-          setFrame(true);
-        }
-        setPaused("");
-        timer = window.setTimeout(tick, 1000);
-      } catch (e) {
-        if (stop) return;
-        const why = String(e);
-        setPaused(why.startsWith("game:") ? why.slice(5) : "-");
-        timer = window.setTimeout(tick, 3000);
-      }
-    };
-    tick();
-    return () => {
-      stop = true;
-      clearTimeout(timer);
-    };
-  }, []);
+function Preview({ stream, settings, update, sourceKey }: {
+  stream: StreamStatus | null;
+  settings: Settings;
+  update: (patch: Partial<Settings>) => Promise<void>;
+  sourceKey: string;
+}) {
+  const { canvas, shape, error, fps } = useCapturePreview("", "", true, sourceKey);
   const on = isOn(stream);
   const state = stream?.state;
   return (
-    <div className="live-preview">
-      <canvas ref={canvas} aria-label="Preview of your screen" style={{ opacity: frame ? 1 : 0 }} />
-      {!frame && !paused && <div className="live-preview-note">Preview starting…</div>}
-      {paused && (
-        <div className="live-preview-note">
-          {paused === "-" ? "No preview right now." : `Preview paused while you play ${paused}, to keep your FPS. The stream itself carries on.`}
-        </div>
-      )}
+    <div className="live-preview" style={shape ? { aspectRatio: shape.width / shape.height } : undefined}>
+      <canvas ref={canvas} aria-label="Capture preview" style={{ opacity: shape && !error ? 1 : 0 }} />
+      {!shape && !error && <div className="live-preview-note">Preview starting…</div>}
+      {error && <div className="live-preview-note">{error}</div>}
+      {settings.cameraEnabled && <CameraBox
+        s={settings}
+        set={(patch) => { void update(patch).catch(() => {}); }}
+        area={sourceKey ? WHOLE : settings.captureArea ?? WHOLE}
+        tools={null}
+      />}
+      {!error && fps > 0 && <span className="capture-preview-fps">{fps} FPS preview</span>}
       <div className="live-badges">
         {on ? (
           <span className={`live-badge ${state === "live" ? "" : "wait"}`}>
@@ -568,6 +537,29 @@ export function LivePage({
   const total = (stream?.frames ?? 0) + (stream?.dropped ?? 0);
   const dropPct = total ? ((stream!.dropped / total) * 100).toFixed(1) : "0.0";
   const hk = s.streamHotkey;
+  const [source, setSource] = useState<CaptureWindowId | null>(null);
+  const [windows, setWindows] = useState<{ id: CaptureWindowId; title: string }[]>([]);
+  const [sourceBusy, setSourceBusy] = useState(true);
+  const sourceKey = source ? `${source.handle}:${source.pid}` : "";
+  const refreshWindows = async () => {
+    try { setWindows(await api.captureWindows()); }
+    catch (e) { onToast(errText(e), true); }
+  };
+  useEffect(() => {
+    let active = true;
+    Promise.all([api.captureWindow(), api.captureWindows()]).then(([current, rows]) => {
+      if (active) { setSource(current); setWindows(rows); }
+    }).catch(e => { if (active) onToast(errText(e), true); })
+      .finally(() => { if (active) setSourceBusy(false); });
+    return () => { active = false; };
+  }, []);
+  const chooseSource = async (key: string) => {
+    const next = windows.find(({ id }) => `${id.handle}:${id.pid}` === key)?.id ?? null;
+    setSourceBusy(true);
+    try { await api.selectCaptureWindow(next); setSource(next); }
+    catch (e) { onToast(errText(e), true); }
+    finally { setSourceBusy(false); }
+  };
   return (
     <div className="page live-page">
       <div className="toolbar">
@@ -579,7 +571,19 @@ export function LivePage({
       </div>
       <div className="live-grid">
         <section className="live-left">
-          <Preview stream={stream} />
+          <div className="row live-source">
+            <label htmlFor="live-capture-source">Capture source</label>
+            <select id="live-capture-source" className="text-input" value={sourceKey} disabled={on || !!status?.recording || sourceBusy}
+              onChange={(e) => void chooseSource(e.target.value)}>
+              <option value="">Screen</option>
+              {source && !windows.some(({ id }) => id.handle === source.handle && id.pid === source.pid)
+                && <option value={sourceKey}>Previously selected window</option>}
+              {windows.map(({ id, title }) => <option key={id.handle} value={`${id.handle}:${id.pid}`}>{title}</option>)}
+            </select>
+            <button className="btn small" onClick={() => void refreshWindows()}>Refresh windows</button>
+          </div>
+          <small className="muted">Recordings, streams and replays use this source. Changing it clears the replay buffer. Audio follows your existing settings.</small>
+          <Preview stream={stream} settings={s} sourceKey={sourceKey} update={update} />
           <div className="live-stats">
             <div className="live-stat">
               <small>Platform</small>

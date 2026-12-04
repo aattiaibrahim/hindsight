@@ -115,6 +115,10 @@ pub struct Pipeline {
 
 impl Pipeline {
     pub fn start(s: &Settings, m: &monitors::Monitor, out_w: u32, out_h: u32, key: String) -> Result<Pipeline, String> {
+        Self::start_source(s, m, out_w, out_h, key, None)
+    }
+
+    pub fn start_source(s: &Settings, m: &monitors::Monitor, out_w: u32, out_h: u32, key: String, window: Option<super::window::WindowId>) -> Result<Pipeline, String> {
         let monitor_name = m.name.clone();
         let codec = Codec::from_setting(&s.encoder);
         let fps = s.fps;
@@ -165,7 +169,7 @@ impl Pipeline {
 
         let quality = s.quality;
         let cursor = s.draw_cursor;
-        let capture_area = s.capture_area;
+        let capture_area = if window.is_some() { None } else { s.capture_area };
         let tracks_for_thread = tracks.clone();
         let (stop2, last2, err2, rec2) = (stop.clone(), last_frame.clone(), error.clone(), rec.clone());
         let thread = thread::Builder::new()
@@ -176,7 +180,19 @@ impl Pipeline {
                     let (adapter, hmon, adapter_name) =
                         gpu::find_output(&monitor_name).ok_or("Monitor not found on any GPU")?;
                     let g = Gpu::new(&adapter, adapter_name).map_err(|e| format!("GPU: {e}"))?;
-                    let cap = Capture::start(&g, hmon, cursor).map_err(|e| format!("Screen capture: {e}"))?;
+                    let cap = match window {
+                        Some(id) => Capture::start_window(&g, id, cursor),
+                        None => Capture::start(&g, hmon, cursor),
+                    }.map_err(|e| format!("Screen capture: {e}"))?;
+                    if window.is_some() {
+                        let deadline = Instant::now() + Duration::from_secs(2);
+                        while cap.latest.lock().unwrap().frames == 0 {
+                            if Instant::now() >= deadline {
+                                return Err("The app window did not provide a frame.".into());
+                            }
+                            thread::sleep(Duration::from_millis(10));
+                        }
+                    }
                     let (w, h) = {
                         let l = cap.latest.lock().unwrap();
                         (l.width, l.height)

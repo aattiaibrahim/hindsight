@@ -210,6 +210,7 @@ struct NativeState {
 }
 
 struct NativeRun {
+    window: Option<native::window::WindowId>,
     p: native::pipeline::Pipeline,
     sig: String,
     started: Instant,
@@ -254,6 +255,36 @@ impl Engine {
         (std::mem::take(&mut st.finished_recordings), st.recording_error.take())
     }
 
+    pub fn change_window_source(&self, window: Option<native::window::WindowId>) {
+        let mut state = self.native.lock().unwrap();
+        let mut selected = native::window::SELECTED.lock().unwrap();
+        if *selected != window {
+            state.runs.clear();
+            state.failures = 0;
+            state.gave_up_at = None;
+            *selected = window;
+        }
+        drop(selected);
+        drop(state);
+        self.restart();
+    }
+
+    pub fn check_window_source(&self, require_buffer: bool) -> Result<(), String> {
+        if let Some(window) = native::window::selected() {
+            if window.dimensions().is_none() {
+                return Err("Restore the selected app window or choose another source in Live.".into());
+            }
+            let state = self.native.lock().unwrap();
+            let mismatched = state.run.as_ref().is_some_and(|run| run.window != Some(window) || run.p.failed().is_some());
+            if mismatched || (require_buffer && state.run.is_none()) {
+                return Err("The selected app capture is getting ready. Try again in a moment.".into());
+            }
+        } else if self.native.lock().unwrap().run.as_ref().is_some_and(|run| run.window.is_some()) {
+            return Err("The screen capture is getting ready. Try again in a moment.".into());
+        }
+        Ok(())
+    }
+
     pub fn restart(&self) {
         let _ = self.tx.lock().unwrap().send(Cmd::Restart);
     }
@@ -281,6 +312,7 @@ impl Engine {
     pub fn save_clip(&self, seconds: u32, out: &Path) -> Result<(), String> {
         let _saving = SaveGuard::new();
         check_space(out, MIN_FREE_FOR_CLIP)?;
+        self.check_window_source(true)?;
         let native_runs = self.native.lock().unwrap().runs.clone();
         if !native_runs.is_empty() {
             return native::pipeline::save(&native_runs, seconds, out, &self.buffer_root);
@@ -306,6 +338,8 @@ impl Engine {
         if self.is_recording() {
             return Err("Already recording.".into());
         }
+        self.check_window_source(false)?;
+        let window = native::window::selected();
         check_space(out, MIN_FREE_FOR_RECORDING)?;
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
         let tmp = out
@@ -317,7 +351,7 @@ impl Engine {
         // Native engine: the running pipeline streams straight into `tmp`.
         {
             let mut n = self.native.lock().unwrap();
-            if n.run.is_some() || !n.runs.is_empty() {
+            if window.is_some() || n.run.is_some() || !n.runs.is_empty() {
                 let mut rec = NativeRec { tmp: tmp.clone(), out: out.to_path_buf(), started: Instant::now(), next_part: 0, last_disk_check: Instant::now() };
                 if let Some(run) = n.run.as_mut() {
                     run.p.begin_recording(&tmp, rec.next_part)?;
@@ -709,6 +743,7 @@ struct NativeTick {
 #[allow(clippy::too_many_arguments)]
 fn supervise_native(
     s: &Settings,
+    window: Option<native::window::WindowId>,
     picked: Option<&monitors::Monitor>,
     sig: &str,
     want: bool,
@@ -726,6 +761,8 @@ fn supervise_native(
             } else if run.sig != sig {
                 crate::log!("[rewind] restarting native capture: settings or displays/devices changed");
                 Some(None)
+            } else if window.is_some_and(|id| id.dimensions().is_none()) {
+                Some(Some("Selected app window is unavailable. Restore it to resume capture.".into()))
             } else if let Some(e) = run.p.failed() {
                 Some(Some(format!("Capture restarted: {e}")))
             } else if run.started.elapsed() > FREEZE_GRACE && run.p.frame_age() > Duration::from_secs(3) {
@@ -751,11 +788,27 @@ fn supervise_native(
     // 2. Start one if needed.
     let need_start = want && Instant::now() >= *retry_at && native.lock().unwrap().run.is_none();
     if need_start && let Some(m) = picked {
-        let (w, h) = capture_size(s, m);
-        let key = format!("{w}x{h}_{}_{}", s.encoder, s.fps);
-        match native::pipeline::Pipeline::start(s, m, w as u32, h as u32, key.clone()) {
+        let (w, h) = match window {
+            Some(id) => {
+                let Some((width, height)) = id.dimensions() else {
+                    status.lock().unwrap().last_error = Some("Restore the selected app window or choose another source in Live.".into());
+                    *retry_at = Instant::now() + Duration::from_secs(1);
+                    return NativeTick { running: false, buffered: 0, ram_mb: 0, rec_secs: native.lock().unwrap().rec.as_ref().map(|r| r.started.elapsed().as_secs() as u32) };
+                };
+                let (width, height) = output_size(&monitors::Monitor { width, height, ..m.clone() }, s.output_height);
+                ((width & !1).max(2), (height & !1).max(2))
+            }
+            None => capture_size(s, m),
+        };
+        // Native recording parts also use the format key as a filename.
+        let source = window.map_or_else(|| "screen".to_owned(), |id| format!("window-{}-{}", id.pid, id.handle));
+        let key = format!("{w}x{h}_{}_{}_{source}", s.encoder, s.fps);
+        match native::pipeline::Pipeline::start_source(s, m, w as u32, h as u32, key.clone(), window) {
             Ok(p) => {
                 let mut n = native.lock().unwrap();
+                if native::window::selected() != window {
+                    return NativeTick { running: false, buffered: 0, ram_mb: 0, rec_secs: None };
+                }
                 n.failures = 0;
                 if n.runs.last().is_some_and(|b| b.key != key) {
                     n.runs.clear(); // different format: older footage can't be joined
@@ -770,7 +823,7 @@ fn supervise_native(
                 st.audio = p.labels.clone();
                 st.audio_error = p.audio_error.clone();
                 drop(st);
-                n.run = Some(NativeRun { p, sig: sig.to_string(), started: Instant::now(), recording_part: None });
+                n.run = Some(NativeRun { p, window, sig: sig.to_string(), started: Instant::now(), recording_part: None });
             }
             Err(e) => {
                 let mut n = native.lock().unwrap();
@@ -778,7 +831,7 @@ fn supervise_native(
                 if n.failures >= NATIVE_MAX_FAILURES {
                     n.gave_up_at = Some(Instant::now());
                 }
-                let msg = if n.failures >= NATIVE_MAX_FAILURES {
+                let msg = if n.failures >= NATIVE_MAX_FAILURES && window.is_none() {
                     format!("Native capture couldn't start ({e}). Using compatibility capture instead.")
                 } else {
                     format!("Native capture couldn't start: {e}")
@@ -879,7 +932,9 @@ fn supervise(
             }
         }
         // The native engine is NVENC's: AMD, Intel and other GPUs record with the FFmpeg engine.
-        let use_native = s.capture_engine == "native" && crate::encoders::is_nvenc() && native.lock().unwrap().failures < NATIVE_MAX_FAILURES;
+        let window = native::window::selected();
+        let use_native = s.capture_engine == "native" && crate::encoders::is_nvenc()
+            && (window.is_some() || native.lock().unwrap().failures < NATIVE_MAX_FAILURES);
         let recording = rec.lock().unwrap().is_some() || native.lock().unwrap().rec.is_some();
         // A recording or a live stream keeps capture running even if the replay buffer is paused.
         let want = s.buffer_enabled || recording || crate::stream::hub().wanted().is_some();
@@ -908,14 +963,15 @@ fn supervise(
         // Compatibility capture draws the camera with FFmpeg at a fixed place: a new
         // place or size (or the camera opening, which gives its shape) starts it afresh.
         // The native engine follows such changes live.
+        let sig = format!("{sig}|{window:?}");
         let sig = if use_native { sig } else { format!("{sig}|{:?}", compat_camera(&s)) };
 
         // Native engine (default): run it and skip the FFmpeg engine entirely.
-        let native_tick = if use_native {
+        let native_tick = if use_native || window.is_some() {
             if let Some(r) = cur.take() {
                 stop(r);
             }
-            Some(supervise_native(&s, picked.as_ref(), &sig, want, &native, &status, &root, &mut retry_at))
+            Some(supervise_native(&s, window, picked.as_ref(), &sig, want && use_native, &native, &status, &root, &mut retry_at))
         } else {
             let mut n = native.lock().unwrap();
             if n.run.is_some() || !n.runs.is_empty() {
@@ -925,7 +981,7 @@ fn supervise(
             None
         };
 
-        if !use_native && let Some(r) = cur.as_mut() {
+        if !use_native && window.is_none() && let Some(r) = cur.as_mut() {
             match r.child.try_wait() {
                 Ok(Some(code)) => {
                     let log = r.log.lock().unwrap();
@@ -964,7 +1020,7 @@ fn supervise(
             }
         }
 
-        if !use_native && cur.is_none() && want && Instant::now() >= retry_at {
+        if !use_native && window.is_none() && cur.is_none() && want && Instant::now() >= retry_at {
             match picked {
                 Some(m) => {
                     gen_no += 1;

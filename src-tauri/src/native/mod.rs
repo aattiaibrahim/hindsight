@@ -2,6 +2,8 @@
 //! convert/resize → NVENC, everything on the GPU and stamped on one clock.
 
 pub mod capture;
+pub mod window;
+pub mod preview;
 pub mod gpu;
 pub mod nvenc;
 pub mod pipeline;

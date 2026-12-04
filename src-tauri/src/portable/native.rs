@@ -2,6 +2,28 @@
 //! `encoders::is_nvenc()` is false, so the recorder never starts it.
 #![allow(dead_code)]
 
+pub mod window {
+    #[derive(Clone, Copy, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+    pub struct WindowId {
+        pub handle: usize,
+        pub pid: u32,
+    }
+    impl WindowId {
+        pub fn dimensions(self) -> Option<(i32, i32)> { None }
+    }
+    #[derive(serde::Serialize)]
+    pub struct CaptureWindow { pub id: WindowId }
+    pub static SELECTED: std::sync::Mutex<Option<WindowId>> = std::sync::Mutex::new(None);
+    pub fn selected() -> Option<WindowId> { None }
+    pub fn list() -> Vec<CaptureWindow> { Vec::new() }
+}
+
+pub mod preview {
+    pub fn frame(_: String, _: Option<super::window::WindowId>, _: bool) -> Result<Vec<u8>, String> {
+        Err("Screen preview is only available on Windows.".into())
+    }
+}
+
 pub mod nvenc {
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     pub enum Codec {
@@ -68,6 +90,9 @@ pub mod pipeline {
     impl Pipeline {
         pub fn start(_s: &Settings, _m: &monitors::Monitor, _w: u32, _h: u32, _key: String) -> Result<Pipeline, String> {
             Err(WINDOWS_ONLY.into())
+        }
+        pub fn start_source(s: &Settings, m: &monitors::Monitor, w: u32, h: u32, key: String, _: Option<super::window::WindowId>) -> Result<Pipeline, String> {
+            Self::start(s, m, w, h, key)
         }
         pub fn failed(&self) -> Option<String> {
             Some(WINDOWS_ONLY.into())
