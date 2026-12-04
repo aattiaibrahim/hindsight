@@ -3494,7 +3494,7 @@ get_settings,
                 #[cfg(windows)]
                 if let Ok(mut gate) = app.state::<AppState>().ai_gate.lock() { let _ = gate.finish(); }
                 // A downloaded update installs on quit (after the engine stops).
-                if settings_of(app).auto_update && updater::has_ready_update(app) {
+                if settings_of(app).auto_update && updater::has_ready_update(app) && !updater::ready_is_blocked(app) {
                     let _ = updater::install(app);
                 }
                 // Ends a live stream cleanly, and finishes an active recording, before quitting.

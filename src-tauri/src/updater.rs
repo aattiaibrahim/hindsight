@@ -30,6 +30,55 @@ pub struct UpdateState {
     /// While downloading: bytes so far, and of how many (if the server says).
     pub downloaded: u64,
     pub total: Option<u64>,
+    /// Windows refused to start this version's installer (Smart App Control and the
+    /// like): Notifications explains, and it isn't tried again at each launch.
+    pub blocked: bool,
+}
+
+/// Shown when Windows won't start the installer.
+pub const BLOCKED: &str = "The update didn't install: Windows stopped its installer. Smart App Control (or another security setting) stops apps that aren't code-signed. In Windows Security, open App & browser control > Smart App Control settings; if it's On, turn it Off, then update again.";
+
+/// Windows refused to start the installer, as opposed to a download or file problem.
+/// ShellExecute says "Access is denied" (os error 5) for a blocked program, and also
+/// when someone declines the administrator prompt.
+fn refused(err: &str) -> bool {
+    err.contains("os error 5") || err.contains("os error 1260") || err.to_lowercase().contains("access is denied")
+}
+
+/// The version whose installer Windows refused, remembered across launches.
+fn blocked_file(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("update-blocked.txt"))
+}
+pub fn blocked_version(app: &AppHandle) -> Option<String> {
+    std::fs::read_to_string(blocked_file(app)?).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+/// The version whose installer was just started (Hindsight quits for it): if Hindsight
+/// opens again on the old version, the install didn't take. A friend's PC went round
+/// and round: install at launch, the installer failed, the old version reopened and
+/// installed again, leaving copies of Hindsight behind.
+fn attempt_file(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("update-attempt.txt"))
+}
+
+/// At launch: an install started last time that didn't take is treated as refused.
+fn check_last_attempt(app: &AppHandle) {
+    let Some(f) = attempt_file(app) else { return };
+    let Ok(tried) = std::fs::read_to_string(&f) else { return };
+    let _ = std::fs::remove_file(&f);
+    let tried = tried.trim().to_string();
+    let now = app.package_info().version.to_string();
+    if !tried.is_empty() && tried != now {
+        crate::log!("[rewind] the update to {tried} didn't install (still {now}): not installing it by itself again");
+        if let Some(b) = blocked_file(app) {
+            let _ = std::fs::write(b, &tried);
+        }
+    }
+}
+
+/// The update waiting to install is one Windows already refused.
+pub fn ready_is_blocked(app: &AppHandle) -> bool {
+    let ready = app.state::<Updates>().ready.lock().unwrap().as_ref().map(|(u, _)| u.version.clone());
+    ready.is_some() && ready == blocked_version(app)
 }
 
 /// The test feed: the manifest of the newest test release (scripts/release.ps1 -Test).
@@ -49,6 +98,20 @@ async fn check_test_feed(app: &AppHandle) -> Option<Update> {
             crate::log!("[rewind] test feed check failed, using the normal one: {e}");
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_installer_is_told_apart() {
+        // What a friend's PC said each time (ShellExecute refused the installer).
+        assert!(refused("Access is denied. (os error 5)"));
+        assert!(refused("This program is blocked by group policy. (os error 1260)"));
+        assert!(!refused("the system is out of memory or resources"));
+        assert!(!refused("signature verification failed"));
     }
 }
 
@@ -86,6 +149,7 @@ pub async fn check(app: &AppHandle, download: bool) -> Result<Option<String>, St
     }
     set(app, |s| {
         s.stage = "checking".into();
+        s.blocked = false;
         s.error = None;
     });
     let result: Result<Option<String>, String> = async {
@@ -122,7 +186,12 @@ pub async fn check(app: &AppHandle, download: bool) -> Result<Option<String>, St
             // download() also checks the signature and fails on a mismatch.
             let bytes = update.download(progress, || {}).await.map_err(|e| e.to_string())?;
             *app.state::<Updates>().ready.lock().unwrap() = Some((update, bytes));
-            set(app, |s| s.stage = "ready".into());
+            let blocked = blocked_version(app).as_deref() == Some(version.as_str());
+            set(app, |s| {
+                s.stage = "ready".into();
+                s.blocked = blocked;
+                s.error = blocked.then(|| BLOCKED.into());
+            });
             crate::log!("[rewind] update {version} downloaded and signature verified");
         }
         Ok(Some(version))
@@ -161,15 +230,38 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
     };
     // Finish any recording and stop ffmpeg before the installer runs.
     app.state::<crate::AppState>().engine.shutdown();
-    let r = update.install(bytes).map_err(|e| e.to_string());
-    if r.is_err() {
-        crate::update_install_failed();
+    let version = update.version.clone();
+    if let Some(f) = attempt_file(app) {
+        let _ = std::fs::write(f, &version);
     }
-    r
+    let r = update.install(bytes).map_err(|e| e.to_string());
+    // Only a failure gets here (a started installer ends Hindsight). Hindsight keeps
+    // running, so it records again: it stopped for the installer and, before, stayed
+    // stopped until it was reopened.
+    let Err(e) = r else { return Ok(()) };
+    if let Some(f) = attempt_file(app) {
+        let _ = std::fs::remove_file(f);
+    }
+    crate::update_install_failed();
+    app.state::<crate::AppState>().engine.resume();
+    crate::log!("[rewind] update {version} didn't install: {e}");
+    if !refused(&e) {
+        return Err(e);
+    }
+    if let Some(f) = blocked_file(app) {
+        let _ = std::fs::write(f, &version);
+    }
+    set(app, |s| {
+        s.stage = "error".into();
+        s.error = Some(BLOCKED.into());
+        s.blocked = true;
+    });
+    Err(BLOCKED.into())
 }
 
 /// Background loop: check after launch, then every 6 hours.
 pub fn start(app: AppHandle) {
+    check_last_attempt(&app);
     tauri::async_runtime::spawn(async move {
         tokio_sleep(Duration::from_secs(8)).await;
         let mut first = true;
@@ -179,6 +271,7 @@ pub fn start(app: AppHandle) {
                 && auto
                 && first
                 && has_ready_update(&app)
+                && !ready_is_blocked(&app)
                 && safe_to_restart(&app)
             {
                 crate::log!("[rewind] installing update found at launch");

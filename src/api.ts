@@ -249,6 +249,8 @@ export type UpdateState = {
   /** While downloading: bytes so far, and of how many (null: not known). */
   downloaded?: number;
   total?: number | null;
+  /** Windows refused to start this version's installer (Smart App Control and the like). */
+  blocked?: boolean;
 };
 
 export type BenchApp = "rewind" | "obs" | "nvidia" | "medal";

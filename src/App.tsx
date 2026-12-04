@@ -167,7 +167,7 @@ export default function App() {
   const requestShare = useCallback((r: ShareRequest) => setShareReq(r), []);
 
   const showBanner =
-    upd && (upd.stage === "ready" || upd.stage === "available") && upd.version;
+    upd && !upd.blocked && (upd.stage === "ready" || upd.stage === "available") && upd.version;
   const [askUpdate, setAskUpdate] = useState(false);
   const interrupts = updateInterrupts(status);
   const jobsNow = useJobs();
@@ -367,6 +367,17 @@ export default function App() {
       detail: status?.recording ? "Restarting stops and saves your recording." : "It also installs by itself the next time Hindsight closes.",
       tone: "good",
       actions: [{ label: "Restart to update", run: () => requestInstall(), primary: true }],
+    });
+  // Windows wouldn't start the installer: say why and how, instead of retrying.
+  if (upd?.blocked && upd.version)
+    notices.push({
+      id: `update-blocked:${upd.version}`,
+      kind: "update",
+      title: `Windows blocked the update to ${upd.version}`,
+      detail:
+        "Smart App Control (or another Windows security setting) stops apps that aren't code-signed. In Windows Security, open App & browser control > Smart App Control settings; if it's On, turn it Off, then try again. Hindsight keeps recording meanwhile.",
+      tone: "warn",
+      actions: [{ label: "Try again", run: () => requestInstall(), primary: true }],
     });
   if (similar.length)
     notices.push({

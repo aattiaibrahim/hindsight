@@ -296,6 +296,7 @@ export function SettingsView({
   const updPct = useSmoothPct(updTotal ? ((upd?.downloaded ?? 0) / updTotal) * 100 : null);
   const mb = (b: number) => (b / 1_000_000).toFixed(0);
   const updateLine = (() => {
+    if (upd?.blocked && upd.error) return upd.error;
     switch (upd?.stage) {
       case "checking":
         return "Checking…";

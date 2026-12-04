@@ -194,6 +194,7 @@ pub struct Engine {
     native: Arc<Mutex<NativeState>>,
     tx: Mutex<Sender<Cmd>>,
     buffer_root: PathBuf,
+    settings: Arc<Mutex<Settings>>,
 }
 
 /// The native engine (WGC + NVENC, see native/): the running pipeline, the
@@ -240,9 +241,26 @@ impl Engine {
         let gens = Arc::new(Mutex::new(Vec::new()));
         let rec = Arc::new(Mutex::new(None));
         let native = Arc::new(Mutex::new(NativeState::default()));
-        let (s, g, r, n, root) = (status.clone(), gens.clone(), rec.clone(), native.clone(), buffer_root.clone());
-        thread::spawn(move || supervise(settings, s, g, r, n, root, rx));
-        Engine { status, gens, rec, native, tx: Mutex::new(tx), buffer_root }
+        let (s, g, r, n, root, set) = (status.clone(), gens.clone(), rec.clone(), native.clone(), buffer_root.clone(), settings.clone());
+        thread::spawn(move || supervise(set, s, g, r, n, root, rx));
+        Engine { status, gens, rec, native, tx: Mutex::new(tx), buffer_root, settings }
+    }
+
+    /// Capture again after `shutdown`, for when the app keeps running after all (Windows
+    /// refused to start an update's installer: Hindsight had stopped capturing for it
+    /// and, before, stayed that way until it was reopened). The old buffer is gone.
+    pub fn resume(&self) {
+        self.gens.lock().unwrap().clear();
+        {
+            let mut n = self.native.lock().unwrap();
+            n.run = None;
+            n.runs.clear();
+        }
+        let _ = fs::create_dir_all(&self.buffer_root);
+        let (tx, rx) = channel();
+        *self.tx.lock().unwrap() = tx;
+        let (s, g, r, n, root, set) = (self.status.clone(), self.gens.clone(), self.rec.clone(), self.native.clone(), self.buffer_root.clone(), self.settings.clone());
+        thread::spawn(move || supervise(set, s, g, r, n, root, rx));
     }
 
     pub fn status(&self) -> Status {
