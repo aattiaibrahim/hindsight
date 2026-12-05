@@ -44,16 +44,24 @@ p { margin: 0; color: var(--text-2); }
 .top nav a:hover, .top nav a[aria-current] { color: var(--text); }
 @media (max-width: 760px) { .top nav { display: none; } .top .btn { margin-left: auto; } }
 
-/* Hero */
-.hero { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.25fr); gap: 40px; align-items: center; }
-.hero .lead { font-size: 18px; margin: 16px 0 26px; max-width: 30em; }
-.facts { margin-top: 14px; font-size: 13.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 14px; }
-.demo { border-radius: 10px; overflow: hidden; background: #000; aspect-ratio: 1400 / 822; }
+/* Hero: centred, with the demo full width underneath. */
+.hero { text-align: center; padding: 56px 40px 40px; }
+.hero .lead { font-size: 18px; margin: 16px auto 24px; max-width: 34em; }
+.cta { display: flex; gap: 10px; flex-wrap: wrap; }
+.hero .cta { justify-content: center; }
+.facts { font-size: 13.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: center; margin: 14px 0 32px; }
+.facts span:empty { display: none; }
+.demo { max-width: 1040px; margin: 0 auto; border-radius: 10px; overflow: hidden; background: #000; aspect-ratio: 1400 / 822; box-shadow: 0 0 0 1px var(--line); }
 .demo video { width: 100%; height: 100%; object-fit: cover; }
-@media (max-width: 900px) { .hero { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .hero { padding: 36px 18px 24px; } }
+
+/* Download strip above the questions. */
+.get { display: flex; align-items: center; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; padding: 28px 32px; }
+.get h3 { margin-bottom: 4px; }
 
 /* Feature rows: picture one side, a few plain sentences the other. */
-.row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 40px; align-items: center; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 32px; align-items: center; padding-top: 32px; padding-bottom: 32px; }
+.row h2 { font-size: clamp(22px, 2.6vw, 28px); }
 .row.flip { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
 .row.flip .text { order: 2; }
 .row .shot { border-radius: 10px; overflow: hidden; background: #000; }

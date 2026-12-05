@@ -19,11 +19,7 @@
       <a class="brand" href="./"><img src="logo.svg" width="26" height="26" alt="">Hindsight</a>
       <nav aria-label="Site">
         <a href="#features">Features</a>
-        <a href="#live">Live</a>
-        <a href="#nas">NAS</a>
-        <a href="#privacy">Privacy</a>
-        <a href="#compare">Compare</a>
-        <a href="changelog.html">Changelog</a>
+        <a href="changelog.html">What's new</a>
         <a href="https://github.com/aattiaibrahim/hindsight">GitHub</a>
       </nav>
       <a class="btn primary small" href="https://github.com/aattiaibrahim/hindsight/releases/latest">Download</a>
@@ -31,20 +27,20 @@
 
     <main style="display:contents">
       <section class="panel hero">
-        <div>
-          <h1>Clip it, trim it, share it. Without slowing your game.</h1>
-          <p class="lead">A free replay buffer, clip editor and stream tool for Windows. Save the last minutes with a key, trim them, tag them, share them or go live. No account, no watermark, no ads.</p>
-          <a class="btn primary" href="https://github.com/aattiaibrahim/hindsight/releases/latest" data-download-label>Download 0.1.171</a>
-          <div class="facts">
-            <span id="fact-version">Version 0.1.171</span>
-            <span id="fact-size">52 MB</span>
-            <span id="fact-date">Released November 7, 2026</span>
-            <span id="fact-downloads"></span>
-            <span>Windows 10 and 11 · NVIDIA, AMD or Intel graphics</span>
-            <a href="#install-help">Windows blocked it?</a>
-          </div>
+        <h1>Clip it, trim it, share it.<br>Without slowing your game.</h1>
+        <p class="lead">A free replay buffer, editor and stream tool for Windows. No account, no watermark, nothing in your games.</p>
+        <div class="cta">
+          <a class="btn primary" href="https://github.com/aattiaibrahim/hindsight/releases/latest" data-download-label>Download 0.1.172</a>
+          <a class="btn" href="#demo">Watch the demo</a>
         </div>
-        <div class="demo">
+        <div class="facts">
+          <span id="fact-version">Version 0.1.172</span>
+          <span id="fact-size">52 MB</span>
+          <span id="fact-downloads"></span>
+          <span>Windows 10 and 11 · NVIDIA, AMD or Intel</span>
+          <a href="#install-help">Windows blocked it?</a>
+        </div>
+        <div class="demo" id="demo">
           <video src="img/demo.mp4" poster="img/demo-poster.jpg" autoplay muted loop playsinline width="1400" height="822" aria-label="Opening a clip in Hindsight, marking its start and end, and saving the trim"></video>
         </div>
       </section>
@@ -63,7 +59,6 @@
         <div class="text">
           <h2>Save the moment</h2>
           <p>Hindsight keeps the last few minutes in memory while you play. Press Alt+F10 and they're a clip in under a second, in a folder named after the game.</p>
-          <p>It records on your graphics card's video encoder, NVIDIA, AMD or Intel, so the game keeps the GPU's power. On NVIDIA it costs about 3% of one CPU core at 1080p60. Your game, your microphone and Discord are three separate audio tracks, and a mic on an audio interface (a Focusrite, a GoXLR) records at full volume.</p>
         </div>
         <div class="saved" aria-label="Pressing Alt+F10 saves the last two minutes as a clip">
           <div class="keys"><kbd>Alt</kbd><span>+</span><kbd>F10</kbd></div>
@@ -80,7 +75,6 @@
         <div class="text">
           <h2>Trim it exactly</h2>
           <p>Set a start and an end and save. The cut lands on the frame you chose, and the rest of the video is copied as it is, so it's quick and keeps full quality. Compress any clip to 10, 25, 50, 100, 200, 300 or 500 MB.</p>
-          <p>Each audio track gets its own waveform: mute a stretch, turn your friends down, or save just the audio.</p>
         </div>
         <div class="shot"><img src="img/studio.jpg" alt="Studio: a clip with its trim timeline, audio tracks and the keys on each button" width="2000" height="1175" loading="lazy"></div>
       </section>
@@ -89,7 +83,6 @@
         <div class="text">
           <h2>Go live from the same capture</h2>
           <p>Stream to Twitch, YouTube, Kick or any RTMP server from the Live page, the status bar or Alt+F8. It uses the capture that's already running, with a second encode on your graphics card, so clips and recordings keep working while you're live.</p>
-          <p>Test the connection first, watch bitrate and dropped frames while you stream, and a dropped connection reconnects on its own. Your stream key is kept encrypted on your PC. Nothing is injected into games, so it's safe with Vanguard and other anti-cheats.</p>
         </div>
         <div class="shot"><img src="img/live.jpg" alt="The Live page: stream preview, platform, and connection health" width="2000" height="1175" loading="lazy"></div>
       </section>
@@ -98,7 +91,6 @@
         <div class="text">
           <h2>A library that keeps itself tidy</h2>
           <p>Your clips by game and by day, with the game's logo. Hover a clip to watch it, click it for a full player with a scrubber. Select a few and Move them to any folder, on your PC and NAS together, with undo. To trim lists every clip you haven't cut down yet and how much space trimming would free.</p>
-          <p>Clips from Medal, OBS, NVIDIA and other recorders show up in the same place, even in folders inside folders. Damaged clips, duplicates (OBS's MKV next to its MP4 too), clips waiting for their game's folder and folders spelled two ways are pointed out, never changed without asking, and Cleanup clears them in one go.</p>
         </div>
         <div class="shot"><img src="img/totrim.jpg" alt="To trim: clips not trimmed yet, grouped by day, with how much space trimming would free" width="2000" height="1175" loading="lazy"></div>
       </section>
@@ -107,7 +99,6 @@
         <div class="text">
           <h2>On your NAS, checked</h2>
           <p>Clips save to your PC first, then copy to your NAS once you've closed the game (or while you play, if you'd rather). Each copy is read back and compared byte for byte before it counts, so a crash, a restart or a pulled cable never costs you a clip: the copy just starts again.</p>
-          <p>The status bar shows what it's doing, which game it's waiting for, and when it last synced.</p>
           <p>The Hindsight Server app runs on TrueNAS or any Docker host and puts your library in the browser, on any phone or PC at home. <a href="https://github.com/aattiaibrahim/hindsight/tree/main/server">Set it up</a>.</p>
         </div>
         <div class="flow" aria-label="Your PC saves the clip, your NAS keeps a checked copy, and you watch it on a phone or laptop">
@@ -123,7 +114,6 @@
         <div class="text">
           <h2>Share to Discord</h2>
           <p>Upload to Catbox, Litterbox, Streamable or a Discord channel and the link is copied. It's converted so it plays inside Discord for everyone, no Nitro needed.</p>
-          <p>Nothing leaves your PC unless you press Share.</p>
         </div>
         <div class="shot narrow"><img src="img/share.jpg" alt="The editor's side panel: the clip's details, Share with Upload and copy link, and the other ways to save it" width="440" height="1021" loading="lazy"></div>
       </section>
@@ -148,7 +138,6 @@
         <div class="text">
           <h2>Yours, not ours</h2>
           <p>No ads, no account, no tracking. Hindsight doesn't make money from you, so there's nothing to sell: not your clips, not your playtime, not what games you play.</p>
-          <p>Your clips stay on your PC and your NAS. Nothing is uploaded to anyone's cloud unless you press Share, and then only to the host you pick. The source code is open, so anyone can check that.</p>
         </div>
         <ul class="perks" aria-label="What you don't get with Hindsight">
           <li><b>No ads</b><small>in the app or on your clips</small></li>
@@ -181,6 +170,17 @@
           </table>
         </div>
         <p class="note">Last checked November 2026 against <a href="https://medal.tv">medal.tv</a>, <a href="https://www.nvidia.com/en-us/software/nvidia-app/">NVIDIA App</a> and <a href="https://obsproject.com">obsproject.com</a>. Something out of date? <a href="https://github.com/aattiaibrahim/hindsight/issues/new?template=bug_report.yml">Tell us</a>.</p>
+      </section>
+
+      <section class="panel get">
+        <div>
+          <h3>Download for Windows 10 and 11</h3>
+          <p>NVIDIA, AMD or Intel graphics. Windows blocked it? Install help covers SmartScreen and Smart App Control.</p>
+        </div>
+        <div class="cta">
+          <a class="btn primary" href="https://github.com/aattiaibrahim/hindsight/releases/latest">Download</a>
+          <a class="btn" href="#install-help">Install help</a>
+        </div>
       </section>
 
       <section class="panel" id="faq">
