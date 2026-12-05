@@ -162,6 +162,10 @@ export type Settings = {
   streamHotkey: string;
   /** Set up once: the first Go live opens the setup */
   streamReady: boolean;
+  /** Live streaming shown: the Live page, Go live in the status bar, its hotkey. Off for new installs. */
+  liveEnabled?: boolean;
+  /** Pause the Live and recording-area previews while a game is open. On by default. */
+  pausePreviewInGame?: boolean;
   /** Behind you: as it is, blurred, or removed (only you show) */
   cameraBackground: "off" | "blur" | "remove";
   externalFiles: string[];
@@ -676,7 +680,8 @@ export const api = {
   captureWindows: () => invoke<{ id: CaptureWindowId; title: string }[]>("capture_windows"),
   captureWindow: () => invoke<CaptureWindowId | null>("capture_window"),
   selectCaptureWindow: (window: CaptureWindowId | null) => invoke<void>("select_capture_window", { window }),
-  screenFrame: (name?: string, id?: string, live = false) => invoke<ArrayBuffer>("screen_frame", { name: name ?? null, id: id ?? null, live }),
+  /** force: show it even while a game is open (Show anyway). */
+  screenFrame: (name?: string, id?: string, live = false, force = false) => invoke<ArrayBuffer>("screen_frame", { name: name ?? null, id: id ?? null, live, force }),
   listCameras: () => invoke<CameraInfo[]>("list_cameras"),
   /** The camera box as it will look (PNG); fails with "starting" while the camera opens. */
   cameraPreview: () => invoke<ArrayBuffer>("camera_preview"),

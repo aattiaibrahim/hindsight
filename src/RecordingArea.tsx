@@ -4,6 +4,7 @@ import { CameraBox } from "./CameraSettings";
 import { CropBox, cropPixels, fitRatio, isWhole, WHOLE } from "./CropBox";
 
 import { useCapturePreview } from "./useCapturePreview";
+import { PreviewPaused } from "./PreviewPaused";
 
 const SHAPES: [string, number | null][] = [
   ["Free", null],
@@ -31,7 +32,8 @@ export function RecordingArea({
   camera?: { s: Settings; set: (p: Partial<Settings>) => void };
 }) {
   const [camTools, setCamTools] = useState<HTMLDivElement | null>(null);
-  const { canvas, shape, error, fps } = useCapturePreview(screen?.name, screen?.id);
+  const { canvas, shape, error, paused, showAnyway, fps } = useCapturePreview(screen?.name, screen?.id);
+  const off = !!error || paused !== undefined;
   const [draft, setDraft] = useState<CropRect>(area ?? WHOLE);
   const [ratio, setRatio] = useState<number | null>(null);
 
@@ -47,12 +49,13 @@ export function RecordingArea({
   return (
     <div className="rec-area">
       <div className="rec-area-view" style={{ aspectRatio: `${sw} / ${sh}` }}>
-        <canvas ref={canvas} className="rec-area-canvas" style={{ visibility: shape && !error ? "visible" : "hidden" }} />
+        <canvas ref={canvas} className="rec-area-canvas" style={{ visibility: shape && !off ? "visible" : "hidden" }} />
         {!shape && <div className="rec-area-blank" />}
         <CropBox value={draft} onChange={setDraft} ratio={ratio} videoAr={ar} editing label={isWhole(draft) ? "Whole screen" : `${pw} × ${ph}`} />
         {camera && <CameraBox s={camera.s} set={camera.set} area={area ?? WHOLE} tools={camTools} />}
         {error && <div className="rec-area-paused">{error}</div>}
-        {!error && fps > 0 && <span className="capture-preview-fps">{fps} FPS preview</span>}
+        {paused !== undefined && <PreviewPaused game={paused} onShow={showAnyway} compact />}
+        {!off && fps > 0 && <span className="capture-preview-fps">{fps} FPS preview</span>}
       </div>
       {camera && <div className="row rec-area-tools cam-tools" ref={setCamTools} />}
       <div className="row rec-area-tools">

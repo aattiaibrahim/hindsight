@@ -102,3 +102,7 @@
 .sb-live-health { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); }
 
 .capture-preview-fps { position: absolute; right: 10px; top: 10px; padding: 4px 7px; border-radius: 5px; background: rgba(0,0,0,.72); color: white; font-size: 12px; pointer-events: none; }
+/* Paused while a game is open: why, and Show anyway. */
+.live-preview-note.preview-paused { flex-direction: column; gap: 6px; z-index: 3; }
+.preview-paused b { color: var(--text); font-size: 14px; font-weight: 600; }
+.preview-paused .btn { margin-top: 6px; }

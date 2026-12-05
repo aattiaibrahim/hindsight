@@ -186,6 +186,13 @@ pub struct Settings {
     pub stream_hotkey: String,
     /// Stream setup has been done once (the first Go live opens it)
     pub stream_ready: bool,
+    /// Live streaming: the Live page, Go live in the status bar and its hotkey. Off for
+    /// new installs; a settings file from before this option keeps it if streaming was
+    /// set up (see `load`).
+    pub live_enabled: bool,
+    /// Pause the Live and recording-area previews while a game is open (in front or
+    /// not), so the game gets the graphics card. On by default.
+    pub pause_preview_in_game: bool,
 }
 
 /// A tag you can put on clips and filter by.
@@ -319,6 +326,8 @@ impl Default for Settings {
             spoilers: Vec::new(),
             tags: Vec::new(),
             clip_tags: std::collections::BTreeMap::new(),
+            live_enabled: false,
+            pause_preview_in_game: true,
             stream_platform: "twitch".into(),
             stream_server: String::new(),
             stream_codec: "h264".into(),
@@ -448,7 +457,13 @@ pub fn load(path: &Path) -> Settings {
         return Settings::default();
     };
     match serde_json::from_str::<Settings>(&text) {
-        Ok(s) => s.sanitized(),
+        Ok(mut s) => {
+            // Before the Live switch: keep Live for whoever had set streaming up.
+            if !text.contains("\"liveEnabled\"") {
+                s.live_enabled = s.stream_ready;
+            }
+            s.sanitized()
+        }
         Err(_) => {
             let _ = std::fs::copy(path, path.with_extension("json.bak"));
             Settings::default()
@@ -491,6 +506,22 @@ mod tests {
         assert_eq!(odd.sanitized().icon_style, "plain");
         let tiles = Settings { icon_style: "tiles".into(), ..Settings::default() };
         assert_eq!(tiles.sanitized().icon_style, "tiles");
+    }
+
+    #[test]
+    fn live_is_off_unless_streaming_was_set_up() {
+        let dir = std::env::temp_dir().join(format!("hindsight-live-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("settings.json");
+        assert!(!Settings::default().live_enabled);
+        assert!(Settings::default().pause_preview_in_game);
+        std::fs::write(&f, r#"{"streamReady": true}"#).unwrap();
+        assert!(load(&f).live_enabled, "set up before the switch: Live stays");
+        std::fs::write(&f, r#"{"streamReady": false}"#).unwrap();
+        assert!(!load(&f).live_enabled, "never set up: Live is hidden");
+        std::fs::write(&f, r#"{"streamReady": true, "liveEnabled": false}"#).unwrap();
+        assert!(!load(&f).live_enabled, "turned off: stays off");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

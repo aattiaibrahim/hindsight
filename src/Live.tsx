@@ -1,6 +1,7 @@
 import { CameraBox } from "./CameraSettings";
 import { WHOLE } from "./CropBox";
 import { useCapturePreview } from "./useCapturePreview";
+import { PreviewPaused } from "./PreviewPaused";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -455,21 +456,23 @@ function Preview({ stream, settings, update, sourceKey }: {
   update: (patch: Partial<Settings>) => Promise<void>;
   sourceKey: string;
 }) {
-  const { canvas, shape, error, fps } = useCapturePreview("", "", true, sourceKey);
+  const { canvas, shape, error, paused, showAnyway, fps } = useCapturePreview("", "", true, sourceKey);
+  const off = !!error || paused !== undefined;
   const on = isOn(stream);
   const state = stream?.state;
   return (
     <div className="live-preview" style={shape ? { aspectRatio: shape.width / shape.height } : undefined}>
-      <canvas ref={canvas} aria-label="Capture preview" style={{ opacity: shape && !error ? 1 : 0 }} />
-      {!shape && !error && <div className="live-preview-note">Preview starting…</div>}
+      <canvas ref={canvas} aria-label="Capture preview" style={{ opacity: shape && !off ? 1 : 0 }} />
+      {!shape && !off && <div className="live-preview-note">Preview starting…</div>}
       {error && <div className="live-preview-note">{error}</div>}
+      {paused !== undefined && <PreviewPaused game={paused} onShow={showAnyway} />}
       {settings.cameraEnabled && <CameraBox
         s={settings}
         set={(patch) => { void update(patch).catch(() => {}); }}
         area={sourceKey ? WHOLE : settings.captureArea ?? WHOLE}
         tools={null}
       />}
-      {!error && fps > 0 && <span className="capture-preview-fps">{fps} FPS preview</span>}
+      {!off && fps > 0 && <span className="capture-preview-fps">{fps} FPS preview</span>}
       <div className="live-badges">
         {on ? (
           <span className={`live-badge ${state === "live" ? "" : "wait"}`}>

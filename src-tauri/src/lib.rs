@@ -255,7 +255,7 @@ fn apply_hotkeys(app: &AppHandle, s: &Settings) {
             p.record = Some(hotkey_problem(&s.record_hotkey, e));
         }
     }
-    if !s.stream_hotkey.is_empty() {
+    if s.live_enabled && !s.stream_hotkey.is_empty() {
         if let Err(e) = gs.register(s.stream_hotkey.as_str()) {
             p.stream = Some(hotkey_problem(&s.stream_hotkey, e));
         }
@@ -281,6 +281,9 @@ fn go_live(app: &AppHandle) -> Result<(), String> {
     let _source_lock = st.ai_gate.lock().map_err(|_| "Capture safety lock failed")?;
     st.engine.check_window_source(false)?;
     let s = settings_of(app);
+    if !s.live_enabled {
+        return Err("Live streaming is off. Turn it on in Settings → Stream.".into());
+    }
     if !s.stream_ready {
         show_main(app);
         let _ = app.emit("stream-setup", ());
@@ -522,19 +525,26 @@ fn set_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
         return Err("The clip and record hotkeys can't be the same.".into());
     }
     let same_key = |a: &str, b: &str| !a.is_empty() && !b.is_empty() && Shortcut::from_str(a).ok() == Shortcut::from_str(b).ok();
-    if same_key(&settings.stream_hotkey, &settings.hotkey) || (recording_counts && same_key(&settings.stream_hotkey, &settings.record_hotkey)) {
+    if settings.live_enabled
+        && (same_key(&settings.stream_hotkey, &settings.hotkey) || (recording_counts && same_key(&settings.stream_hotkey, &settings.record_hotkey)))
+    {
         return Err("The Go live hotkey has to be different from the clip and record hotkeys.".into());
     }
     if old.hotkey != settings.hotkey
         || old.record_hotkey != settings.record_hotkey
         || old.recording_enabled != settings.recording_enabled
         || old.stream_hotkey != settings.stream_hotkey
+        || old.live_enabled != settings.live_enabled
     {
         // A hotkey another app has taken is shown under it in Settings; the rest still saves.
         apply_hotkeys(&app, &settings);
     }
     if old.recording_enabled != settings.recording_enabled {
         show_tray_record(&app, settings.recording_enabled);
+    }
+    // Live turned off while on air: the stream ends with it.
+    if old.live_enabled && !settings.live_enabled && stream::streamer().is_on() {
+        end_stream(&app);
     }
     // The camera box moves, changes or turns off at once, without restarting capture.
     camera::apply(&settings);
@@ -679,11 +689,25 @@ fn select_capture_window(app: AppHandle, window: Option<native::window::WindowId
 
 /// Width and height in little-endian followed by RGBA pixels. Empty if unchanged.
 #[tauri::command]
-async fn screen_frame(app: AppHandle, name: Option<String>, id: Option<String>, live: Option<bool>) -> Result<tauri::ipc::Response, String> {
+async fn screen_frame(
+    app: AppHandle,
+    name: Option<String>,
+    id: Option<String>,
+    live: Option<bool>,
+    force: Option<bool>,
+) -> Result<tauri::ipc::Response, String> {
     let s = settings_of(&app);
     tauri::async_runtime::spawn_blocking(move || {
-        if live != Some(true) && games::playing_now() {
-            return Err("game:foreground".into());
+        // A game open (in front or behind Hindsight) pauses the preview, so the game
+        // gets the graphics card, unless you pressed Show anyway or turned that off.
+        if force != Some(true) {
+            if s.pause_preview_in_game {
+                if let Some(g) = games::open_game() {
+                    return Err(format!("game:{g}"));
+                }
+            } else if live != Some(true) && games::playing_now() {
+                return Err("game:foreground".into());
+            }
         }
         let monitor = monitors::preview_source(
             name.as_deref().unwrap_or(""), id.as_deref().unwrap_or(""),
@@ -3057,7 +3081,7 @@ pub fn run() {
                     let s = settings_of(app);
                     if s.recording_enabled && Shortcut::from_str(&s.record_hotkey).ok().as_ref() == Some(shortcut) {
                         in_background(app, |a| toggle_record_now(a).map(|_| ()));
-                    } else if !s.stream_hotkey.is_empty() && Shortcut::from_str(&s.stream_hotkey).ok().as_ref() == Some(shortcut) {
+                    } else if s.live_enabled && !s.stream_hotkey.is_empty() && Shortcut::from_str(&s.stream_hotkey).ok().as_ref() == Some(shortcut) {
                         in_background(app, toggle_stream_now);
                     } else {
                         in_background(app, |a| save_now(a, None).map(|_| ()));

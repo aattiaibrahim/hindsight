@@ -846,8 +846,23 @@ export function SettingsView({
 
         <section className="group" hidden={!shown("stream")}>
           <h2>Stream</h2>
-          <StreamSetup settings={s} update={update} />
-          <HotkeyInput label="Go live / end stream hotkey" value={s.streamHotkey ?? ""} onPick={(hk) => set({ streamHotkey: hk })} problem={hotkeyProblems.stream} />
+          <label className="setting">
+            <span>
+              Live streaming
+              <small>
+                {s.liveEnabled
+                  ? `Live is in the sidebar, Go live in the status bar, and ${s.streamHotkey || "the hotkey"} goes live.`
+                  : "Adds Live to the sidebar, Go live to the status bar, and the Go live hotkey. Off until you need it."}
+              </small>
+            </span>
+            <Toggle label="Live streaming" checked={!!s.liveEnabled} onChange={(v) => set({ liveEnabled: v })} />
+          </label>
+          {s.liveEnabled && (
+            <>
+              <StreamSetup settings={s} update={update} />
+              <HotkeyInput label="Go live / end stream hotkey" value={s.streamHotkey ?? ""} onPick={(hk) => set({ streamHotkey: hk })} problem={hotkeyProblems.stream} />
+            </>
+          )}
         </section>
 
         <section className="group" hidden={!shown("integrations")}>
@@ -1040,7 +1055,7 @@ export function SettingsView({
               Recording area
               <small>
                 Record only part of the screen, like OBS: drag the box on the live preview, then press Use this area. The
-                preview only runs on this page, and pauses while a game is open.
+                preview only runs on this page.
                 {s.captureArea ? " Clips are the size of the area." : ""}
               </small>
             </span>
@@ -1053,6 +1068,20 @@ export function SettingsView({
               />
             )}
           </div>
+          <label className="setting">
+            <span>
+              Pause previews while a game is open
+              <small>
+                The Live and recording-area previews stop while a game runs, even behind Hindsight, so the game gets
+                your graphics card. Show anyway turns one back on. Turn this off to always show them.
+              </small>
+            </span>
+            <Toggle
+              label="Pause previews while a game is open"
+              checked={s.pausePreviewInGame ?? true}
+              onChange={(v) => set({ pausePreviewInGame: v })}
+            />
+          </label>
           <label className="setting">
             <span>Show mouse cursor in clips</span>
             <Toggle label="Capture cursor" checked={s.drawCursor} onChange={(v) => set({ drawCursor: v })} />

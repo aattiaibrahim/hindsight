@@ -103,6 +103,9 @@ export function installDevMock() {
     // Live: ?live (on air for 1:24:07), ?reconnecting, ?streamReady (set up, not live). Otherwise the first Go live opens the setup.
     streamPlatform: "twitch", streamServer: "", streamCodec: "h264", streamHeight: 1080, streamFps: 60, streamBitrate: 6000, streamHotkey: "Alt+F8",
     streamReady: ["live", "reconnecting", "streamReady"].some((k) => new URLSearchParams(location.search).has(k)),
+    // ?liveOn: Live turned on without being set up. ?ingame: a game is open, so previews pause.
+    liveEnabled: ["live", "reconnecting", "streamReady", "liveOn"].some((k) => new URLSearchParams(location.search).has(k)),
+    pausePreviewInGame: true,
   };
   if (settings.streamReady) secrets.stream_key = true;
   const q = new URLSearchParams(location.search);
@@ -501,6 +504,7 @@ let mockAiEpoch = 0;
     select_capture_window: () => undefined,
     // Live's preview: a game frame (public/thumb-cs2b.jpg, local only) when there is one.
     screen_frame: async (a) => {
+      if (q.has("ingame") && settings.pausePreviewInGame && !a.force) throw "game:League of Legends";
       if (a.live) {
         const pic = await liveFrame();
         if (pic) return pic.slice(0);

@@ -326,6 +326,12 @@ export default function App() {
     }
   }, [settings, toast]);
 
+  // Live is hidden until it's turned on in Settings → Stream (a stream still on air keeps it).
+  const liveOn = !!settings?.liveEnabled || stream?.state === "live" || stream?.state === "reconnecting";
+  useEffect(() => {
+    if (settings && !liveOn && view === "live") setView("clips");
+  }, [settings, liveOn, view]);
+
   // Studio has no tab of its own: it opens when you click a clip. Performance
   // only shows in Benchmark mode (Settings → Advanced).
   // Damaged clips (found by the background health check), for their own section.
@@ -737,7 +743,7 @@ export default function App() {
     ["damaged", "Damaged"],
     ["cleanup", "Cleanup"],
     ["montage", "Montage"],
-    ["live", "Live"],
+    ...(liveOn ? ([["live", "Live"]] as [View, string][]) : []),
     ["notifications", "Notifications"],
     ["kept", "Kept"],
     ...(settings?.benchmarkMode ? ([["performance", "Performance"]] as [View, string][]) : []),
@@ -990,7 +996,7 @@ export default function App() {
         version={upd?.current}
         stream={stream}
         streamHotkey={settings?.streamHotkey ?? "Alt+F8"}
-        onGoLive={goLive}
+        onGoLive={liveOn ? goLive : undefined}
         camera={settings ? settings.cameraEnabled : null}
         onCamera={(on) => update({ cameraEnabled: on }).catch((e) => toast(errText(e), true))}
         onToast={(t, err) => toast(t, !!err)}

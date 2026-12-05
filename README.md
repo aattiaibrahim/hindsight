@@ -54,7 +54,7 @@
 - **Sorted for you**: clips go into a folder per game, with the game's official logo. Clips from Medal, OBS, NVIDIA and other recorders show up too.
 - **Studio**: frame-exact trims in seconds, crop, split, cut, audio lanes for game, mic and Discord, and shortcut keys.
 - **Share**: one click uploads and copies a link that plays in Discord (Catbox, Litterbox, a Discord webhook or Streamable).
-- **Live streaming**: Twitch, YouTube, Kick or any RTMP server, with a connection test and automatic reconnects.
+- **Live streaming**: Twitch, YouTube, Kick or any RTMP server, with a connection test and automatic reconnects. Turn it on in Settings → Stream.
 - **Your NAS**: clips copy to a network folder in the background, checked byte for byte, and never while you're playing.
 - **Stream Deck plugin**, a local API, themes, accent colours and icon styles.
 

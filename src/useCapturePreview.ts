@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errText } from "./api";
 
 const FRAME_MS = 1000 / 60;
 
-/** One frame in flight. Capture and drawing count toward the frame budget. */
+/** One frame in flight. Capture and drawing count toward the frame budget.
+ *  While a game is open the preview pauses (`paused`: the game's name, "" for "the game
+ *  in front"); `showAnyway` shows it regardless until the page closes. */
 export function useCapturePreview(name = "", id = "", live = false, sourceKey = "") {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [shape, setShape] = useState<{ width: number; height: number }>();
   const [error, setError] = useState("");
+  const [paused, setPaused] = useState<string>();
+  const [force, setForce] = useState(false);
   const [fps, setFps] = useState(0);
 
   useEffect(() => {
@@ -22,6 +26,7 @@ export function useCapturePreview(name = "", id = "", live = false, sourceKey = 
     const context = canvas.current?.getContext("2d");
     setShape(undefined);
     setError("");
+    setPaused(undefined);
     setFps(0);
     const paint = (now: number) => {
       if (stopped) return;
@@ -62,15 +67,23 @@ export function useCapturePreview(name = "", id = "", live = false, sourceKey = 
       const requestedAt = performance.now();
       let delay = 8;
       try {
-        const buffer = await api.screenFrame(name, id, live);
+        const buffer = await api.screenFrame(name, id, live, force);
         if (stopped) return;
         if (buffer.byteLength) pending = buffer;
         setError("");
+        setPaused(undefined);
       } catch (e) {
         if (stopped) return;
         pending = undefined;
         const reason = errText(e);
-        setError(reason.startsWith("game:") ? "Preview paused while the game is in front." : reason);
+        if (reason.startsWith("game:")) {
+          const game = reason.slice(5);
+          setPaused(game === "foreground" ? "" : game);
+          setError("");
+        } else {
+          setPaused(undefined);
+          setError(reason);
+        }
         setFps(0);
         delay = 1000;
       }
@@ -79,7 +92,8 @@ export function useCapturePreview(name = "", id = "", live = false, sourceKey = 
     animation = requestAnimationFrame(paint);
     void tick();
     return () => { stopped = true; clearTimeout(timer); cancelAnimationFrame(animation); };
-  }, [name, id, live, sourceKey]);
+  }, [name, id, live, sourceKey, force]);
 
-  return { canvas, shape, error, fps };
+  const showAnyway = useCallback(() => setForce(true), []);
+  return { canvas, shape, error, paused, showAnyway, fps };
 }

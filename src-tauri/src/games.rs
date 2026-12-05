@@ -278,6 +278,90 @@ pub fn playing_now() -> bool {
     foreground_game().is_some()
 }
 
+/// Programs in game-library folders that run without a game being played (launchers'
+/// helpers, Wallpaper Engine…), and library folders that aren't games. Only for
+/// `open_game`'s scan of everything running; a window in front is judged by `classify`.
+const NOT_OPEN_GAMES: &[&str] = &[
+    "wallpaper32", "wallpaper64", "webwallpaper32", "ui32", "epicwebhelper", "epiconlineservices",
+    "epiconlineserviceshost", "epiconlineservicesuserhelper", "crashreportclient", "unrealcefsubprocess",
+    "easyanticheat", "easyanticheat_eos", "beservice", "beservice_x64", "vgc", "vgtray", "steamservice",
+    "gamelaunchhelper", "eosoverlayrenderer-win64-shipping", "eosoverlayrenderer-win32-shipping",
+];
+const NOT_GAME_FOLDERS: &[&str] = &[
+    "launcher", "riot client", "steamworks shared", "wallpaper engine", "steamvr", "epic online services",
+    "directx", "redist", "_commonredist",
+];
+
+/// The game a running program belongs to, for `open_game`: like `classify` with no
+/// window, minus programs that run without a game being played.
+pub fn open_game_of(exe_path: &str) -> Option<String> {
+    let stem = Path::new(exe_path).file_stem()?.to_string_lossy().to_lowercase();
+    if NOT_OPEN_GAMES.contains(&stem.as_str()) {
+        return None;
+    }
+    let game = classify(exe_path, "", false)?;
+    (!NOT_GAME_FOLDERS.contains(&game.to_lowercase().as_str())).then_some(game)
+}
+
+/// A game that's open right now, in front or behind other windows: the one in front,
+/// the last one played if it's still running, or any running program that's a known
+/// game or installed in a game library. For pausing previews while you play (they
+/// compete with the game for the graphics card). The scan runs at most every 3 seconds.
+pub fn open_game() -> Option<String> {
+    if let Some(g) = running_game() {
+        return Some(g);
+    }
+    static SCAN: std::sync::Mutex<Option<(std::time::Instant, Option<String>)>> = std::sync::Mutex::new(None);
+    let mut scan = SCAN.lock().unwrap();
+    if let Some((at, game)) = scan.as_ref()
+        && at.elapsed() < std::time::Duration::from_secs(3)
+    {
+        return game.clone();
+    }
+    let game = running_programs().iter().find_map(|p| open_game_of(p));
+    *scan = Some((std::time::Instant::now(), game.clone()));
+    game
+}
+
+/// Full paths of the running programs (those Hindsight may look at).
+#[cfg(windows)]
+fn running_programs() -> Vec<String> {
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    };
+    let mut pids = Vec::new();
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return Vec::new() };
+        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        if Process32FirstW(snap, &mut e).is_ok() {
+            loop {
+                pids.push(e.th32ProcessID);
+                if Process32NextW(snap, &mut e).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snap);
+    }
+    let me = std::process::id();
+    pids.into_iter()
+        .filter(|&pid| pid > 4 && pid != me)
+        .filter_map(|pid| unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut buf = [0u16; 1024];
+            let mut len = buf.len() as u32;
+            let r = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
+            let _ = CloseHandle(h);
+            r.ok()?;
+            Some(String::from_utf16_lossy(&buf[..len as usize]))
+        })
+        .collect()
+}
+#[cfg(not(windows))]
+fn running_programs() -> Vec<String> {
+    Vec::new()
+}
+
 /// Clip folder for right now: the game's name, or "Desktop".
 pub fn clip_folder() -> String {
     current_game().map(|g| folder_name(&g)).unwrap_or_else(|| DESKTOP_FOLDER.into())
@@ -417,6 +501,28 @@ unsafe fn is_fullscreen(hwnd: HWND) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_games_are_games_not_helpers() {
+        let league = r"C:\Riot Games\League of Legends\Game\League of Legends.exe";
+        assert_eq!(open_game_of(league).as_deref(), Some("League of Legends"));
+        let client = r"C:\Riot Games\League of Legends\LeagueClientUx.exe";
+        assert_eq!(open_game_of(client).as_deref(), Some("League of Legends"), "the client counts too");
+        let cs = r"D:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe";
+        assert_eq!(open_game_of(cs).as_deref(), Some("Counter-Strike 2"));
+        for not in [
+            r"C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine\wallpaper64.exe",
+            r"C:\Program Files (x86)\Steam\steamapps\common\Wallpaper Engine\ui32.exe",
+            r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicWebHelper.exe",
+            r"C:\Program Files (x86)\Epic Games\Launcher\Engine\Binaries\Win64\CrashReportClient.exe",
+            r"C:\Riot Games\Riot Client\RiotClientServices.exe",
+            r"C:\Program Files (x86)\Steam\steamapps\common\Steamworks Shared\_CommonRedist\x.exe",
+            r"C:\Program Files (x86)\Steam\steam.exe",
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        ] {
+            assert_eq!(open_game_of(not), None, "{not}");
+        }
+    }
 
     #[test]
     fn known_exe() {

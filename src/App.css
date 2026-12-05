@@ -2388,3 +2388,4 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .intro { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: #0f1115; cursor: pointer; }
 .intro-mark { display: flex; flex-direction: column; align-items: center; gap: 16px; }
 .intro-word { color: #e8ecf2; font-size: 22px; font-weight: 600; letter-spacing: 0.5px; }
+.preview-paused-compact { display: flex; align-items: center; gap: 10px; }
