@@ -6,8 +6,7 @@
 
 <p align="center">
   <b>The lightweight game clipper for Windows.</b><br />
-  Always-on replay buffer on your NVIDIA, AMD or Intel GPU, a frame-exact trimmer, and one-click sharing that plays inside Discord.<br />
-  Free and open source. No ads, no account, no watermark, no tracking: your clips stay on your PC and your NAS.
+  Free and open source. No account, no ads, no watermark, no tracking.
 </p>
 
 <p align="center">
@@ -15,44 +14,52 @@
   &nbsp;·&nbsp;
   <a href="https://aattiaibrahim.github.io/hindsight/">Website</a>
   &nbsp;·&nbsp;
-  <a href="benchmarks/README.md">Benchmarks</a>
-  &nbsp;·&nbsp;
-  <a href="#stream-deck-and-other-tools">Stream Deck</a>
+  <a href="https://aattiaibrahim.github.io/hindsight/changelog.html">What's new</a>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/studio.jpg" alt="Hindsight's Studio: a clip open with the trim timeline, audio lanes and share panel" width="900" />
+  <img src="docs/screenshots/library.jpg" alt="Hindsight's library: clips by game and day, with tags and game logos" width="900" />
 </p>
 
 <table>
   <tr>
-    <td width="50%" valign="top">
-      <img src="docs/screenshots/totrim.jpg" alt="To trim: clips not trimmed yet, by game and day" />
-      <p><b>Your clips, by game and day.</b> To trim lists every clip you haven't cut down yet (still as long as the buffer it was saved from, 2, 3 or 5 minutes; a recording until you trim it) and how much space trimming would free. Clips from Medal, OBS and NVIDIA sit in the same place, with official game logos.</p>
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/screenshots/notifications.jpg" alt="The notifications page" />
-      <p><b>One page for what needs a look.</b> Folder names to merge, damaged clips to repair, duplicates, games found for unsorted clips, and old recorder folders that are empty now.</p>
-    </td>
+    <td width="50%" valign="top"><b>Replay buffer on your GPU</b><br />NVIDIA, AMD or Intel. Press <code>Alt+F10</code> and the last few minutes are saved in under a second.</td>
+    <td width="50%" valign="top"><b>Trim, tag and share</b><br />A frame-exact Studio, coloured tags, and links that play right inside Discord.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top">
-      <img src="docs/screenshots/appearance.jpg" alt="Appearance settings with four themes and thirteen accent colours" />
-      <p><b>Yours to style.</b> Tinted, Midnight, Graphite or OLED black, 13 accent colours (Windows blue by default, or follow your Windows accent), and a Reduce motion switch.</p>
-    </td>
-    <td width="50%" valign="top">
-      <p><b>Light on your game.</b></p>
-      <ul>
-        <li>Encodes on the GPU's own NVENC chip: about 2.5 ms per frame and around 3% of one CPU core at 1080p60.</li>
-        <li>The replay buffer lives in RAM, so no constant SSD writes.</li>
-        <li>Saving a 2-minute clip takes under a second.</li>
-        <li>A built-in <a href="benchmarks/README.md">performance test</a> measures the cost against OBS, NVIDIA Instant Replay and Medal on your own PC.</li>
-      </ul>
-      <p>Needs Windows 10/11 and an NVIDIA (GTX 10-series or newer), AMD or Intel GPU (AV1 needs an RTX 40/50, a Radeon RX 7000 or an Intel Arc). The installer isn't code-signed yet, so SmartScreen may warn you: click <b>More info → Run anyway</b>.</p>
-    </td>
+    <td width="50%" valign="top"><b>Go live</b><br />Stream to Twitch, YouTube or Kick from the same capture, while clips keep working.</td>
+    <td width="50%" valign="top"><b>Keeps your library tidy</b><br />To trim, Cleanup, Kept, duplicates, and a copy of everything on your NAS.</td>
   </tr>
 </table>
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/studio.jpg" alt="Studio: trim timeline, audio lanes and shortcut keys" /><br /><sub><b>Studio</b>: crop, split, cut and mix, with the keys on every button</sub></td>
+    <td width="33%"><img src="docs/screenshots/live.jpg" alt="The Live page" /><br /><sub><b>Live</b>: go live from the same capture</sub></td>
+    <td width="33%"><img src="docs/screenshots/totrim.jpg" alt="To trim" /><br /><sub><b>To trim</b>: every clip you haven't cut down yet</sub></td>
+  </tr>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/whatsnew.jpg" alt="What's new in Notifications" /><br /><sub><b>What's new</b>: new features, one card each</sub></td>
+    <td width="33%"><img src="docs/screenshots/tags.jpg" alt="Tagging a clip" /><br /><sub><b>Tags</b>: colour-code clips and filter by them</sub></td>
+    <td width="33%"><img src="docs/screenshots/appearance.jpg" alt="Appearance settings" /><br /><sub><b>Appearance</b>: themes, accents and icon styles</sub></td>
+  </tr>
+</table>
+
 ## Features
+
+- **Save the moment**: the last 15 seconds to 20 minutes with `Alt+F10`, or record with `Alt+F9`. The buffer lives in RAM, so there are no constant SSD writes.
+- **Light on your game**: encoding runs on the graphics card (about 2.5 ms a frame and 3% of one CPU core at 1080p60).
+- **Sorted for you**: clips go into a folder per game, with the game's official logo. Clips from Medal, OBS, NVIDIA and other recorders show up too.
+- **Studio**: frame-exact trims in seconds, crop, split, cut, audio lanes for game, mic and Discord, and shortcut keys.
+- **Share**: one click uploads and copies a link that plays in Discord (Catbox, Litterbox, a Discord webhook or Streamable).
+- **Live streaming**: Twitch, YouTube, Kick or any RTMP server, with a connection test and automatic reconnects.
+- **Your NAS**: clips copy to a network folder in the background, checked byte for byte, and never while you're playing.
+- **Stream Deck plugin**, a local API, themes, accent colours and icon styles.
+
+<details>
+<summary><b>Every feature in detail</b></summary>
 
 - **Replay buffer on your GPU**: NVENC, AMD AMF or Intel Quick Sync (see [Graphics cards](#graphics-cards)). AV1, HEVC or H.264, 15 s to 20 min, constant-quality mode. **Auto** (the default) checks what your GPU can encode and uses the best: AV1 on an RTX 40/50, a Radeon RX 7000 or an Intel Arc, else HEVC, else H.264. A saved choice your GPU can't do falls back the same way.
 - **Buffer in RAM by default**: no constant SSD writes. A disk mode remains for very long buffers.
@@ -117,15 +124,42 @@
 - **Replace original** option: trims, exports and compresses overwrite the edited file, and the old one goes to the Recycle Bin.
 - **Performance test** (Performance page, shown when **Settings → Advanced → Benchmark mode** is on): compares your game's FPS, 1% lows and GPU time per frame with nothing recording vs Hindsight, OBS replay buffer, NVIDIA Instant Replay and Medal. Hindsight switches each recorder on and off by itself (it opens and closes OBS and Medal, and presses your NVIDIA Instant Replay shortcut), so you just keep playing, and puts them back the way they were afterwards. After a warm-up, runs alternate nothing → recorder → nothing over several rounds in a shuffled order; each recorder is compared with the runs either side of it, and results carry 95% confidence ranges, so differences inside the game's own noise are reported as "no measurable cost". Every run is checked (game in front, the right recorder encoding, nothing else encoding), and it warns about drift, V-Sync, FPS caps, CPU-bound scenes and recorders set to a different resolution, FPS or buffer length. Frame times come from Intel PresentMon. **Share on GitHub** sends your results to the [benchmarks](benchmarks/README.md) page.
 
-## Not yet
+</details>
 
-- Per-game profiles, more per-app audio tracks, the in-game overlay, text and transitions in montages, and HDR tone-mapping.
+## Install
+
+Windows 10 or 11, with an NVIDIA (GTX 10-series or newer), AMD or Intel graphics card. AV1 needs an RTX 40/50, a Radeon RX 7000 or an Intel Arc.
+
+Download the installer from the [latest release](https://github.com/aattiaibrahim/hindsight/releases/latest) and run it. Hindsight updates itself after that.
+
+<details>
+<summary><b>Windows blocked the download or the installer</b></summary>
+
+Hindsight's installer isn't code-signed yet, so Windows may stop it:
+
+- **SmartScreen** ("Windows protected your PC"): click **More info**, then **Run anyway**. In Edge, open the download's **…** menu, choose **Keep**, then **Keep anyway**.
+- **Smart App Control** (no "Run anyway" button at all): it blocks every app that isn't code-signed. In Windows Security, open **App & browser control → Smart App Control settings**. If it's On, turning it Off lets Hindsight install and update. On some versions of Windows it can't be turned back on without resetting Windows, so it's your call.
+- **Controlled folder access** (clips fail with "No such file or directory"): ransomware protection is stopping Hindsight from writing to Videos. In Windows Security, open **Virus & threat protection → Manage ransomware protection → Allow an app through Controlled folder access**, and add `%LOCALAPPDATA%\Hindsight\Hindsight.exe` and `%LOCALAPPDATA%\Hindsight\ffmpeg\ffmpeg.exe`. Or choose a clips folder outside Videos in Settings.
+- **Anti-cheat**: Hindsight never injects anything into games. It captures the screen the way Windows' own Game Bar does, so it's safe with Vanguard, Easy Anti-Cheat and BattlEye.
+
+</details>
 
 ## Feedback
 
-Hindsight is in beta. Found a bug? Open a [bug report](https://github.com/aattiaibrahim/hindsight/issues/new?template=bug_report.yml) with the diagnostics file. Have an idea? Open a [feature request](https://github.com/aattiaibrahim/hindsight/issues/new?template=feature_request.yml), or 👍 [one that's already there](https://github.com/aattiaibrahim/hindsight/issues?q=is%3Aissue+label%3A%22feature+request%22).
+Hindsight is in beta. Found a bug? Open a [bug report](https://github.com/aattiaibrahim/hindsight/issues/new?template=bug_report.yml) and attach the diagnostics file (Settings → About → Run diagnostics). Have an idea? Open a [feature request](https://github.com/aattiaibrahim/hindsight/issues/new?template=feature_request.yml).
 
-## How it works (native engine, default)
+<details>
+<summary><b>Coming later</b></summary>
+
+- Per-game profiles, more per-app audio tracks, the in-game overlay, text and transitions in montages, and HDR tone-mapping.
+
+</details>
+
+---
+
+## For developers
+
+### How it works (native engine, default)
 
 This is the engine on NVIDIA GPUs. The pipeline works the same way OBS's does. Everything stays on the GPU, and audio and video share one clock:
 
@@ -139,7 +173,7 @@ Measured on an RTX 5080 at 1080p60: about 2.5 ms of GPU encode per frame, about 
 
 If the native engine can't start (driver problem), Hindsight falls back to the FFmpeg engine below. It can also be picked under **Settings → Display & capture → Capture engine**.
 
-## Graphics cards
+### Graphics cards
 
 `src-tauri/src/encoders.rs` picks the video encoder once, with a short test encode of each candidate, so a missing or old driver is skipped instead of breaking recording:
 
@@ -153,13 +187,13 @@ If the native engine can't start (driver problem), Hindsight falls back to the F
 
 AV1, HEVC and H.264 are each tested, and Auto records the best one the card has. Trimming, exports, compressing, healing, montages and scrub previews use the same encoder; on NVIDIA they're unchanged. On other GPUs an exact trim re-encodes the whole range (still frame-exact), and Compress makes the picture smaller if the encoder overshoots the size. `HINDSIGHT_ENCODER=amf|qsv|mf|openh264` forces one, for testing.
 
-## How it works (compatibility engine)
+### How it works (compatibility engine)
 
 ffmpeg's `ddagrab` captures the monitor on the GPU and feeds frames straight into NVENC, with no CPU copy. On AMD, Intel and other GPUs each frame is copied off the GPU and converted to NV12 on the CPU first, then encoded on the GPU's own encoder. Output goes to 2-second MKV segments in a rolling ring. In RAM mode, ffmpeg streams each finished segment to Hindsight over localhost and nothing touches the disk. In disk mode, segments go under `%LOCALAPPDATA%\com.rewind.app\buffer`. Saving joins the newest segments without re-encoding (`-c copy`), so it is instant and lossless.
 
 A supervisor thread (`src-tauri/src/engine.rs`) checks the monitor layout every second. If it changes, or ffmpeg exits, it starts a new capture "generation" on the right monitor. ffmpeg runs in a Windows job object, so it always dies with the app.
 
-## Stream Deck and other tools
+### Stream Deck and other tools
 
 - **Stream Deck plugin**: download `Hindsight.streamDeckPlugin` from the [latest release](https://github.com/aattiaibrahim/hindsight/releases/latest) and double-click it (do the same to update it). Its keys look like the app's own buttons. It has four actions:
   - **Save Clip**: full buffer or a set length per key.
@@ -169,11 +203,11 @@ A supervisor thread (`src-tauri/src/engine.rs`) checks the monitor layout every 
 - **No plugin needed**: Stream Deck's built-in *Hotkey* action works with `Alt+F10` / `Alt+F9`, or run `Rewind.exe --save-clip [seconds]`, `--toggle-record` or `--toggle-buffer`.
 - **Local API** (127.0.0.1:52371 only, header `X-Rewind: 1` required): `GET /status`, `POST /save?seconds=30`, `POST /record/toggle`, `POST /buffer/toggle`, `POST /quality?height=1080&cq=22`.
 
-## Quality
+### Quality
 
 Clip resolution can be **same as screen** (captured fully on the GPU), 4K, 1440p, 1080p or 720p. A different size is resized on the CPU, at about 1–5% CPU. Quality presets are Small / Balanced / High / Max, with a CQ slider for fine-tuning.
 
-## Safety
+### Safety
 
 - An edit only replaces the original after the new file is checked: it must be non-empty, readable and about the right length. The original goes to the Recycle Bin, never straight to deletion.
 - Settings are written atomically. A corrupted settings file falls back to defaults and is kept as `settings.json.bak`.
@@ -183,7 +217,7 @@ Clip resolution can be **same as screen** (captured fully on the GPU), 4K, 1440p
 - When Windows shuts down, signs out or an installer needs Hindsight closed, it finishes a recording or a save and quits (it stays in the tray otherwise), and starts nothing new once Windows is shutting down.
 - ffmpeg runs in a job object, so it can't outlive the app.
 
-## Tests
+### Tests
 
 ```powershell
 cd src-tauri
@@ -191,7 +225,7 @@ cargo test                                   # unit + file-tool tests (HINDSIGHT
 cargo test live_ -- --ignored --nocapture    # real capture: buffer, clip, recording, recovery
 ```
 
-## Develop
+### Develop
 
 Requirements: Rust, Node + pnpm, Visual Studio C++ Build Tools. The media tests make their sample clips with NVENC, so they need an NVIDIA GPU.
 
@@ -203,6 +237,6 @@ pnpm tauri dev
 
 Build an installer with `pnpm tauri build`. It bundles FFmpeg next to the app.
 
-## License notes
+### License notes
 
 Hindsight bundles an LGPL build of FFmpeg and Intel's PresentMon (MIT, for the Performance test). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

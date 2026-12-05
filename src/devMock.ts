@@ -72,6 +72,23 @@ export function installDevMock() {
   clips.sort((a, b) => b.modified - a.modified); // newest first, like Hindsight's own list
   const bin: Clip[] = [];
   const uploads: Record<string, unknown[]> = {};
+  let liveFrameCache: Promise<ArrayBuffer | null> | null = null;
+  const liveFrame = () =>
+    (liveFrameCache ??= (async () => {
+      try {
+        const img = await createImageBitmap(await (await fetch("/thumb-cs2b.jpg")).blob());
+        const c = new OffscreenCanvas(640, 360);
+        c.getContext("2d")!.drawImage(img, 0, 0, 640, 360);
+        const px = c.getContext("2d")!.getImageData(0, 0, 640, 360).data;
+        const out = new Uint8Array(8 + px.length);
+        new DataView(out.buffer).setUint32(0, 640, true);
+        new DataView(out.buffer).setUint32(4, 360, true);
+        out.set(px, 8);
+        return out.buffer;
+      } catch {
+        return null;
+      }
+    })());
   const secrets: Record<string, boolean> = {};
   const settings = {
     clipsDir: "C:\\Users\\you\\Videos\\Hindsight", encoder: "auto", quality: 24, fps: 60, bufferSeconds: 120,
@@ -80,7 +97,9 @@ export function installDevMock() {
     keepOriginalAfterRemux: true, replaceOriginalOnEdit: true, detailedLog: true, cameraEnabled: false, cameraId: "", cameraName: "", cameraX: 0.76, cameraY: 0.71, cameraSize: 0.22, cameraMirror: false, cameraBorder: false, cameraFill: false, cameraBackground: "off", externalFiles: [], desktopAudio: true, discordTrack: true,
     micEnabled: true, micMono: true, micDevice: "", micGainDb: 0, theme: "tinted", accent: "winblue", keepWhole: [], spoilers: new URLSearchParams(location.search).has("spoiler") ? clips.slice(0, 2).map((c) => (c.path.split(/[\\/]/).pop() ?? "").toLowerCase()) : [], reduceMotion: false, sidebar: "names",
     saveSound: true, fileNameTemplate: "{game} {date} {time}", fileNamePc: false, nasDir: "\\\\nas\\clips", nasLibraryId: "mock", nasServer: "", nasRemoveLocal: false, nasSyncWhileGaming: false, linkedFolders: [] as string[], benchmarkMode: false, uploadHost: "catbox", litterboxTime: "72h", autoUpload: false, postLinkToDiscord: false, catboxShrink: true, streamableEmail: "", discordWebhookName: "", confirmUploads: true, healthCheck: true, prepareThumbnails: true, gameDetect: true, detectDismissed: [] as string[], notGameFolders: [] as string[],
-    folderNames: {} as Record<string, string>, similarDismissed: [] as string[], cleanupKept: {} as Record<string, number>, tags: [] as { id: string; name: string; color: string }[], clipTags: {} as Record<string, string[]>,
+    folderNames: {} as Record<string, string>, similarDismissed: [] as string[], cleanupKept: {} as Record<string, number>, // ?tags: a few tags on the first clips (for screenshots).
+    tags: (new URLSearchParams(location.search).has("tags") ? [{ id: "aim", name: "Aim", color: "#e24b4a" }, { id: "funny", name: "Funny moments", color: "#ef9f27" }, { id: "clutch", name: "Clutch", color: "#7f77dd" }] : []) as { id: string; name: string; color: string }[],
+    clipTags: (new URLSearchParams(location.search).has("tags") ? Object.fromEntries(clips.slice(0, 5).map((c, i) => [(c.path.split(/[\\/]/).pop() ?? "").toLowerCase(), [["aim"], ["funny"], ["aim", "clutch"], [], ["clutch"]][i]])) : {}) as Record<string, string[]>,
     // Live: ?live (on air for 1:24:07), ?reconnecting, ?streamReady (set up, not live). Otherwise the first Go live opens the setup.
     streamPlatform: "twitch", streamServer: "", streamCodec: "h264", streamHeight: 1080, streamFps: 60, streamBitrate: 6000, streamHotkey: "Alt+F8",
     streamReady: ["live", "reconnecting", "streamReady"].some((k) => new URLSearchParams(location.search).has(k)),
@@ -480,7 +499,12 @@ let mockAiEpoch = 0;
     capture_windows: () => [{ id: { handle: 1, pid: 42 }, title: "Sample app window" }],
     capture_window: () => null,
     select_capture_window: () => undefined,
-    screen_frame: (a) => {
+    // Live's preview: a game frame (public/thumb-cs2b.jpg, local only) when there is one.
+    screen_frame: async (a) => {
+      if (a.live) {
+        const pic = await liveFrame();
+        if (pic) return pic.slice(0);
+      }
       const w = 320;
       const h = 180;
       const out = new Uint8Array(8 + w * h * 4);
