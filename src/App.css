@@ -2130,6 +2130,11 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 /* The main sidebar's tiles: a little bigger, and the same in both sidebar styles. */
 .nav .nav-tile { width: 26px; height: 26px; border-radius: 8px; flex-shrink: 0; }
 .nav .nav-item:not(.on) .nav-tile { filter: saturate(0.85); }
+/* Icon styles (Settings > Appearance): tiles are the look above; the others drop the tile. */
+:is([data-icons="plain"], [data-icons="color"], [data-icons="accent"]) :is(.nav, .settings-nav-item) .nav-tile { background: transparent; filter: none; }
+[data-icons="plain"] :is(.nav, .settings-nav-item) .nav-tile { color: inherit; }
+[data-icons="color"] :is(.nav, .settings-nav-item) .nav-tile { color: var(--tile); }
+[data-icons="accent"] :is(.nav, .settings-nav-item) .nav-tile { color: var(--accent); }
 .shell.side-names .nav-item, .shell.side-hover .nav-item { padding-left: 9px; }
 /* On the icons-only rail a count sits on its tile's corner: solid, with a ring the
    sidebar's colour, so it reads over any tile. */

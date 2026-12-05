@@ -77,6 +77,10 @@ pub struct Settings {
     /// hover of each icon). "hover" (opening when the cursor was on it) was removed: it
     /// becomes "names".
     pub sidebar: String,
+    /// The sidebar's (and Settings') icons, in every theme: "plain" (no colour, like the
+    /// text; the default), "color" (each page's colour), "tiles" (on a coloured tile, the
+    /// old look) or "accent" (all in the accent colour).
+    pub icon_style: String,
     /// Play a short chime when a clip or recording is saved (and a low one if it fails)
     pub save_sound: bool,
     /// New clips' file names (see naming.rs): "{game} {date} {time}" by default
@@ -271,6 +275,7 @@ impl Default for Settings {
             tips_seen: Vec::new(),
             animations: String::new(),
             sidebar: "names".into(),
+            icon_style: "plain".into(),
             save_sound: true,
             file_name_template: crate::naming::DEFAULT_TEMPLATE.into(),
             file_name_pc: false,
@@ -346,6 +351,9 @@ impl Settings {
         }
         if self.sidebar != "icons" {
             self.sidebar = "names".into();
+        }
+        if !["plain", "color", "tiles", "accent"].contains(&self.icon_style.as_str()) {
+            self.icon_style = d.icon_style.clone();
         }
         if !["native", "ffmpeg"].contains(&self.capture_engine.as_str()) {
             self.capture_engine = d.capture_engine.clone();
@@ -477,6 +485,12 @@ mod tests {
         let icons: Settings = serde_json::from_str(r#"{"sidebar":"icons"}"#).unwrap();
         assert_eq!(icons.sanitized().sidebar, "icons");
         assert_eq!(Settings::default().sidebar, "names");
+        // Icons: plain by default, and an unknown style (or none, from older settings) is plain.
+        assert_eq!(Settings::default().icon_style, "plain");
+        let odd = Settings { icon_style: "neon".into(), ..Settings::default() };
+        assert_eq!(odd.sanitized().icon_style, "plain");
+        let tiles = Settings { icon_style: "tiles".into(), ..Settings::default() };
+        assert_eq!(tiles.sanitized().icon_style, "tiles");
     }
 
     #[test]

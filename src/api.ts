@@ -183,6 +183,8 @@ export type Settings = {
   animations?: "" | "system" | "on" | "off";
   /** "names" (always open, the default) or "icons" (names on hover of each icon). "Open on hover" is gone: it reads as "names". */
   sidebar?: "icons" | "names";
+  /** Sidebar icons: no colour (default), each page's colour, on coloured tiles, or the accent */
+  iconStyle?: "plain" | "color" | "tiles" | "accent";
 };
 
 export type Theme = "tinted" | "midnight" | "graphite" | "oled" | "darkmodern" | "dracula" | "onedark" | "monokai" | "nord" | "tokyonight" | "catppuccin" | "githubdark" | "solarized" | "gruvbox";

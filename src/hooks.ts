@@ -210,14 +210,19 @@ export function useAppearance(settings: Settings | null) {
     if (!settings) return;
     // "reduce": off. "on": on even when Windows has its animations off. "full": as Windows says.
     const mode = settings.animations || (settings.reduceMotion ? "off" : "system");
-    const look = { theme: settings.theme ?? "tinted", accent: settings.accent ?? "winblue", motion: mode === "off" ? "reduce" : mode === "on" ? "on" : "full" };
+    const look = {
+      theme: settings.theme ?? "tinted",
+      accent: settings.accent ?? "winblue",
+      motion: mode === "off" ? "reduce" : mode === "on" ? "on" : "full",
+      icons: settings.iconStyle ?? "plain",
+    };
     applyAppearance(look);
     try {
       localStorage.setItem("rewind.appearance", JSON.stringify(look));
     } catch {
       /* only a start-up nicety */
     }
-  }, [settings?.theme, settings?.accent, settings?.reduceMotion, settings?.animations]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [settings?.theme, settings?.accent, settings?.reduceMotion, settings?.animations, settings?.iconStyle]); // eslint-disable-line react-hooks/exhaustive-deps
   // "Follow Windows": Windows' accent, checked again whenever Hindsight comes back to the front.
   useEffect(() => {
     if (settings?.accent !== "system") return;
@@ -240,11 +245,12 @@ export function useAppearance(settings: Settings | null) {
   }, [settings?.accent]);
 }
 
-export function applyAppearance(look: { theme: string; accent: string; motion: string }) {
+export function applyAppearance(look: { theme: string; accent: string; motion: string; icons?: string }) {
   const el = document.documentElement;
   el.dataset.theme = look.theme;
   el.dataset.accent = look.accent;
   el.dataset.motion = look.motion;
+  el.dataset.icons = look.icons ?? "plain";
 }
 
 /** Paint in the last-used theme before anything loads. */

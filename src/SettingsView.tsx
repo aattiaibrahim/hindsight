@@ -538,6 +538,35 @@ export function SettingsView({
           </div>
           <div className="setting">
             <span>
+              Sidebar icons
+              <small>
+                {
+                  {
+                    plain: "No colour: the icons match the text.",
+                    color: "Each page's icon in its own colour.",
+                    tiles: "Each icon on a coloured tile.",
+                    accent: "Every icon in your accent colour.",
+                  }[s.iconStyle ?? "plain"]
+                }
+              </small>
+            </span>
+            <div className="seg" role="radiogroup" aria-label="Sidebar icons">
+              {(
+                [
+                  ["plain", "Plain"],
+                  ["color", "Coloured"],
+                  ["tiles", "Tiles"],
+                  ["accent", "Accent"],
+                ] as const
+              ).map(([v, label]) => (
+                <button key={v} role="radio" aria-checked={(s.iconStyle ?? "plain") === v} className={(s.iconStyle ?? "plain") === v ? "on" : ""} onClick={() => set({ iconStyle: v })}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="setting">
+            <span>
               Animations
               <small>
                 {(() => {
