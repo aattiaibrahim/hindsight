@@ -16,6 +16,11 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.172",
+    date: "2026-12-05T00:25:24Z",
+    notes: "Sidebar icons now have no colour by default, matching the text. To change it, open Settings, then Look, then Sidebar icons: Coloured, Tiles or Accent.",
+  },
+  {
     version: "0.1.171",
     date: "2026-12-04T22:12:31Z",
     notes: "If Windows won't let an update install (Smart App Control blocks apps that aren't code-signed), Hindsight no longer keeps closing and reopening to try again, and it keeps recording. Notifications says what happened and how to fix it.",
