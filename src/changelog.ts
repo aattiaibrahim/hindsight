@@ -16,6 +16,11 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.173",
+    date: "2026-12-05T23:21:26Z",
+    notes: "Live is now off until you turn it on in Settings, then Stream. If you had already set up streaming, it stays on. Previews now pause while any game is open, even one behind Hindsight like League of Legends. Press Show anyway to see the preview, or turn off Pause previews while a game is open in Settings, then Capturing.",
+  },
+  {
     version: "0.1.172",
     date: "2026-12-05T00:25:24Z",
     notes: "Sidebar icons now have no colour by default, matching the text. To change it, open Settings, then Look, then Sidebar icons: Coloured, Tiles or Accent.",
