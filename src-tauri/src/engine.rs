@@ -23,7 +23,7 @@ use std::process::{Child, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::io::{ErrorKind, Read};
 use std::net::TcpListener;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -168,6 +168,8 @@ struct Running {
     dir: PathBuf,
     _audio: Vec<audio::Capture>,
     ram: Option<Arc<RamRing>>,
+    /// Grabbing with Windows Graphics Capture (gfxcapture) rather than ddagrab
+    wgc: bool,
 }
 
 impl Drop for Running {
@@ -179,6 +181,7 @@ impl Drop for Running {
 }
 
 struct Spawned {
+    wgc: bool,
     child: Child,
     log: Arc<Mutex<VecDeque<String>>>,
     audio: Vec<audio::Capture>,
@@ -722,6 +725,73 @@ pub fn capture_size(s: &Settings, m: &monitors::Monitor) -> (i32, i32) {
     output_size(&monitors::Monitor { width: w, height: h, ..m.clone() }, s.output_height)
 }
 
+/// Compatibility capture's screen grabber. ddagrab (Desktop Duplication) can lose the
+/// screen with 887a0026 (DXGI_ERROR_ACCESS_LOST) over and over: a friend's RX 9070 XT
+/// with Ryzen graphics did every 10-60 s while gaming, 7-10 s of footage lost each
+/// time. Windows Graphics Capture (ffmpeg's gfxcapture, what the native engine uses)
+/// doesn't, so after the first loss the rest of the session grabs with it. Everyone
+/// else keeps ddagrab. If gfxcapture won't run, it's back to ddagrab for good.
+static GRABBER: AtomicU8 = AtomicU8::new(GRAB_DDA);
+const GRAB_DDA: u8 = 0;
+const GRAB_WGC: u8 = 1;
+const GRAB_WGC_FAILED: u8 = 2;
+#[cfg(test)]
+static WGC_RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// A gfxcapture run that fails sooner than this after starting doesn't work here.
+const WGC_TRIAL: Duration = Duration::from_secs(30);
+
+/// Did ddagrab lose the screen (rather than, say, a UAC prompt hanging it)?
+fn lost_the_screen(log: &VecDeque<String>) -> bool {
+    log.iter().any(|l| l.contains("887a0026") || l.contains("DDA ReleaseFrame failed"))
+}
+
+/// Which grabber to use next, after a capture stopped or froze.
+fn next_grabber(now: u8, wgc: bool, ran_for: Duration, log: &VecDeque<String>) -> u8 {
+    match now {
+        GRAB_WGC if wgc && ran_for < WGC_TRIAL => GRAB_WGC_FAILED,
+        GRAB_DDA if !wgc && lost_the_screen(log) => GRAB_WGC,
+        other => other,
+    }
+}
+
+/// After a capture stopped or froze: switch grabbers if that's what it needs.
+fn grabber_after_failure(wgc: bool, ran_for: Duration, log: &VecDeque<String>) {
+    let now = GRABBER.load(Ordering::Relaxed);
+    let next = next_grabber(now, wgc, ran_for, log);
+    if next == now || GRABBER.compare_exchange(now, next, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+        return;
+    }
+    if next == GRAB_WGC {
+        crate::log!("[rewind] ddagrab lost the screen (887a0026): switching to Windows Graphics Capture for this session");
+    } else {
+        crate::log!("[rewind] Windows Graphics Capture failed {} s after starting: back to ddagrab", ran_for.as_secs());
+    }
+}
+
+/// The ffmpeg source for the screen: ddagrab, or gfxcapture on this monitor's handle.
+fn screen_source(s: &Settings, m: &monitors::Monitor, hmonitor: Option<u64>) -> String {
+    let (ax, ay, aw, ah) = area_px(s, m);
+    let cursor = if s.draw_cursor { 1 } else { 0 };
+    match hmonitor {
+        Some(h) => {
+            let mut src = format!("gfxcapture=hmonitor={h}:max_framerate={}:capture_cursor={cursor}", s.fps);
+            if s.capture_area.is_some() {
+                let right = (m.width - ax - aw).max(0);
+                let bottom = (m.height - ay - ah).max(0);
+                src.push_str(&format!(":crop_left={}:crop_top={}:crop_right={right}:crop_bottom={bottom}", ax.max(0), ay.max(0)));
+            }
+            src
+        }
+        None => {
+            let mut src = format!("ddagrab=output_idx={}:framerate={}:draw_mouse={cursor}", m.index, s.fps);
+            if s.capture_area.is_some() {
+                src.push_str(&format!(":offset_x={ax}:offset_y={ay}:video_size={aw}x{ah}"));
+            }
+            src
+        }
+    }
+}
+
 /// Don't judge a capture that has only just started.
 const FREEZE_GRACE: Duration = Duration::from_secs(10);
 /// Segments finish every 2 s; 3 missed in a row means the grabber is stuck.
@@ -1006,6 +1076,7 @@ fn supervise(
             match r.child.try_wait() {
                 Ok(Some(code)) => {
                     let log = r.log.lock().unwrap();
+                    grabber_after_failure(r.wgc, r.started.elapsed(), &log);
                     let tail: Vec<String> = log.iter().rev().take(3).rev().cloned().collect();
                     let mut st = status.lock().unwrap();
                     st.last_error = Some(format!("ffmpeg stopped ({code}). {}", tail.join(" ")));
@@ -1029,6 +1100,7 @@ fn supervise(
                     // every few seconds and the log couldn't say).
                     let said = freeze_note(&r.log.lock().unwrap());
                     crate::log!("[rewind] capture froze (no new video for {age} s), restarting{said}");
+                    grabber_after_failure(r.wgc, r.started.elapsed(), &r.log.lock().unwrap());
                     let mut st = status.lock().unwrap();
                     st.last_error = Some(format!("Capture froze for {age} s and was restarted automatically."));
                     st.restarts += 1;
@@ -1076,6 +1148,7 @@ fn supervise(
                                 dir: gens.lock().unwrap().last().map(|g| g.dir.clone()).unwrap_or_default(),
                                 _audio: sp.audio,
                                 ram: sp.ram,
+                                wgc: sp.wgc,
                             });
                         }
                         Err(e) => {
@@ -1311,16 +1384,18 @@ fn spawn(s: &Settings, m: &monitors::Monitor, generation: &Gen) -> Result<Spawne
 
     let per = segs_needed(s.buffer_seconds);
     let nvenc = crate::encoders::is_nvenc();
-    let mut src = format!(
-        "ddagrab=output_idx={}:framerate={}:draw_mouse={}",
-        m.index,
-        s.fps,
-        if s.draw_cursor { 1 } else { 0 }
-    );
-    let (ax, ay, aw, ah) = area_px(s, m);
-    if s.capture_area.is_some() {
-        src.push_str(&format!(":offset_x={ax}:offset_y={ay}:video_size={aw}x{ah}"));
+    let hmonitor = if GRABBER.load(Ordering::Relaxed) == GRAB_WGC {
+        crate::native::gpu::find_output(&m.name).map(|(_, h, _)| h.0 as usize as u64)
+    } else {
+        None
+    };
+    if hmonitor.is_some() {
+        crate::log!("[rewind] capture: Windows Graphics Capture on {}", m.name);
+        #[cfg(test)]
+        WGC_RUNS.fetch_add(1, Ordering::Relaxed);
     }
+    let mut src = screen_source(s, m, hmonitor);
+    let (_, _, aw, ah) = area_px(s, m);
     let (w, h) = capture_size(s, m);
     // The camera is laid over on the CPU, so with it the frames come off the GPU too.
     let camera = camera_feed(s, w, h);
@@ -1427,6 +1502,7 @@ fn spawn(s: &Settings, m: &monitors::Monitor, generation: &Gen) -> Result<Spawne
     }
     let labels = caps.iter().map(|(_, _, _, l)| l.clone()).collect();
     Ok(Spawned {
+        wgc: hmonitor.is_some(),
         child,
         log,
         audio: caps.into_iter().map(|(c, _, _, _)| c).collect(),
@@ -1486,6 +1562,7 @@ mod tests {
             dir: PathBuf::new(),
             _audio: Vec::new(),
             ram: Some(ring.clone()),
+            wgc: false,
         };
         assert!(r.started.elapsed() > FREEZE_GRACE && segment_age(&r) > FREEZE_AFTER, "frozen capture must trip the watchdog");
         // A healthy one (segment just arrived) must not.
@@ -1592,6 +1669,55 @@ mod tests {
     #[ignore]
     fn live_ffmpeg_disk_buffer() {
         live_run("ffmpeg", false);
+    }
+
+    /// Compatibility capture after the switch: Windows Graphics Capture, end to end.
+    #[test]
+    #[ignore]
+    fn live_ffmpeg_windows_graphics_capture() {
+        GRABBER.store(GRAB_WGC, Ordering::Relaxed);
+        let before = WGC_RUNS.load(Ordering::Relaxed);
+        let ran = std::panic::catch_unwind(|| live_run("ffmpeg", true));
+        let state = GRABBER.swap(GRAB_DDA, Ordering::Relaxed);
+        ran.unwrap();
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        assert!(WGC_RUNS.load(Ordering::Relaxed) > before, "never captured with gfxcapture");
+        assert_eq!(state, GRAB_WGC, "gfxcapture was given up on");
+    }
+
+    #[test]
+    fn ddagrab_is_unchanged_and_gfxcapture_crops_the_area() {
+        let m = monitors::Monitor { index: 1, name: String::new(), id: String::new(), friendly: String::new(), x: 0, y: 0, width: 2560, height: 1440, primary: true };
+        let s = Settings { fps: 60, draw_cursor: true, ..Default::default() };
+        assert_eq!(screen_source(&s, &m, None), "ddagrab=output_idx=1:framerate=60:draw_mouse=1");
+        assert_eq!(screen_source(&s, &m, Some(42)), "gfxcapture=hmonitor=42:max_framerate=60:capture_cursor=1");
+        let s = Settings { capture_area: Some(crate::settings::Area { x: 0.25, y: 0.25, w: 0.5, h: 0.5 }), draw_cursor: false, ..s };
+        let (ax, ay, aw, ah) = area_px(&s, &m);
+        assert_eq!(screen_source(&s, &m, None), format!("ddagrab=output_idx=1:framerate=60:draw_mouse=0:offset_x={ax}:offset_y={ay}:video_size={aw}x{ah}"));
+        let wgc = screen_source(&s, &m, Some(42));
+        assert!(wgc.ends_with(&format!(":crop_left={ax}:crop_top={ay}:crop_right={}:crop_bottom={}", 2560 - ax - aw, 1440 - ay - ah)), "{wgc}");
+    }
+
+    #[test]
+    fn only_a_lost_screen_switches_to_windows_graphics_capture() {
+        let log = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<VecDeque<String>>();
+        let lost = log(&["[Parsed_ddagrab_0 @ 0001] AcquireNextFrame failed: 887a0026", "EOF timestamp not reliable"]);
+        let release = log(&["[Parsed_ddagrab_0 @ 0001] DDA ReleaseFrame failed!"]);
+        let uac = log(&["something else"]);
+        let long = Duration::from_secs(600);
+        let short = Duration::from_secs(5);
+        assert_eq!(next_grabber(GRAB_DDA, false, long, &lost), GRAB_WGC);
+        assert_eq!(next_grabber(GRAB_DDA, false, long, &release), GRAB_WGC);
+        assert_eq!(next_grabber(GRAB_DDA, false, long, &uac), GRAB_DDA, "a freeze for another reason keeps ddagrab");
+        // gfxcapture failing straight away: back to ddagrab, and never again.
+        assert_eq!(next_grabber(GRAB_WGC, true, short, &uac), GRAB_WGC_FAILED);
+        assert_eq!(next_grabber(GRAB_WGC_FAILED, false, long, &lost), GRAB_WGC_FAILED);
+        // gfxcapture failing after running a while: keep it, just restart.
+        assert_eq!(next_grabber(GRAB_WGC, true, long, &uac), GRAB_WGC);
+        // A ddagrab run that was already going when the switch happened changes nothing.
+        assert_eq!(next_grabber(GRAB_WGC, false, short, &lost), GRAB_WGC);
     }
 
     /// The real recorder with the real camera drawn in (needs a camera), on both engines,
