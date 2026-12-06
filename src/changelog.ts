@@ -16,6 +16,11 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.176",
+    date: "2026-12-06T04:48:09Z",
+    notes: "Montage: Find highlights now listens for gunfire, explosions, loud voice chat and the moments you saved, then lets you tick the ones to keep. New Make one for me builds a montage from your best moments of a game, today or this week. New Mark a moment hotkey in Settings tags the spot for the next clip you save.",
+  },
+  {
     version: "0.1.175",
     date: "2026-12-06T03:32:11Z",
     notes: "Clips save again when Windows' ransomware protection (Controlled folder access) is on: before, saving from a replay buffer kept in memory could fail with \"The system cannot find the file specified\". A trim that failed once no longer fails every time after with \"File exists\". If Windows still blocks it, an Allow Hindsight button asks Windows once (you confirm its prompt) and adds Hindsight to the allowed list, so your clips stay where they are. Thanks to vorzapz for the report.",
