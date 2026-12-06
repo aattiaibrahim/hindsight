@@ -16,6 +16,11 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.177",
+    date: "2026-12-06T05:30:28Z",
+    notes: "Fixes capture freezing every few seconds on some AMD PCs: when Windows takes the screen away from Hindsight's grabber, it switches to Windows Graphics Capture, so no footage is lost.",
+  },
+  {
     version: "0.1.176",
     date: "2026-12-06T04:48:09Z",
     notes: "Montage: Find highlights now listens for gunfire, explosions, loud voice chat and the moments you saved, then lets you tick the ones to keep. New Make one for me builds a montage from your best moments of a game, today or this week. New Mark a moment hotkey in Settings tags the spot for the next clip you save.",
