@@ -16,6 +16,11 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.180",
+    date: "2026-12-06T23:23:08Z",
+    notes: "Clip lists: choose how big clips are, from Tiny to Huge, with the slider above the clips or Clip size in Settings → Look. One size for every clip list; Medium (the size until now) is the default. Tiny is a wall of pictures with each clip's length, and its name when you point at it.",
+  },
+  {
     version: "0.1.179",
     date: "2026-12-06T22:43:38Z",
     notes: "Sharing: a new setting, If Catbox fails, upload to Litterbox instead (Settings → Sharing, off by default). When Catbox sends back no link or an empty file, or gives no answer, the clip goes to Litterbox and a notice says so, with a button to try Catbox again. Litterbox links run out after a while.",
