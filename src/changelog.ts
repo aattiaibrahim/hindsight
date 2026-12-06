@@ -16,6 +16,11 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.174",
+    date: "2026-12-06T02:30:07Z",
+    notes: "Montage's Find highlights no longer stops with an \"Unterminated string\" error on busy screens like Escape From Tarkov's. A frame the AI can't read is skipped and the rest of the clip is still checked.",
+  },
+  {
     version: "0.1.173",
     date: "2026-12-05T23:21:26Z",
     notes: "Live is now off until you turn it on in Settings, then Stream. If you had already set up streaming, it stays on. Previews now pause while any game is open, even one behind Hindsight like League of Legends. Press Show anyway to see the preview, or turn off Pause previews while a game is open in Settings, then Capturing.",
