@@ -16,6 +16,11 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.178",
+    date: "2026-12-06T09:18:07Z",
+    notes: "Montage: Make one for me can cut to the beat of your song. Pick every bar or every 2 bars, and start the song where it gets loud. Every clip is trimmed so its cut lands on the beat, and its big moment lands on a beat where it can. You see the result before it's used. In the editor, the song shows its beats, each join shows whether it's on the beat, trimming snaps to the nearest beat (hold Alt not to), and you can nudge the BPM.\n\nThe beat is Hindsight's guess: listen through once.",
+  },
+  {
     version: "0.1.177",
     date: "2026-12-06T05:30:28Z",
     notes: "Fixes capture freezing every few seconds on some AMD PCs: when Windows takes the screen away from Hindsight's grabber, it switches to Windows Graphics Capture, so no footage is lost.",
