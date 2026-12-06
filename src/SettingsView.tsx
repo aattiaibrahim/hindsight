@@ -84,9 +84,12 @@ function HotkeyInput({
   label,
   onPick,
   problem,
+  hint,
 }: {
   value: string;
   label: string;
+  /** What the hotkey is for, under its name */
+  hint?: string;
   /** "" = no hotkey */
   onPick: (hk: string) => void;
   /** Why it can't be used (another app has it) */
@@ -97,6 +100,7 @@ function HotkeyInput({
     <div className="setting">
       <span>
         {label}
+        {hint && <small>{hint}</small>}
         <small>{listening ? "Press the keys now… (Esc to cancel)" : value ? "Click, then press a combo" : "No hotkey: click to set one"}</small>
         {problem && value && !listening &&<small className="err-text hotkey-problem">{problem}</small>}
       </span>
@@ -130,7 +134,7 @@ function HotkeyInput({
 
 /** Which hotkeys another app has taken, kept up to date as they're changed. */
 function useHotkeyProblems() {
-  const [p, setP] = useState<{ save: string | null; record: string | null; stream?: string | null }>({ save: null, record: null });
+  const [p, setP] = useState<{ save: string | null; record: string | null; stream?: string | null; mark?: string | null }>({ save: null, record: null });
   useEffect(() => {
     const load = () => api.hotkeyProblems().then(setP).catch(() => {});
     load();
@@ -627,6 +631,13 @@ export function SettingsView({
           </label>
           <FileNameSetting s={s} set={set} />
           <HotkeyInput label="Save clip hotkey" value={s.hotkey} onPick={(hk) => set({ hotkey: hk })} problem={hotkeyProblems.save} />
+          <HotkeyInput
+            label="Mark a moment hotkey"
+            hint="Press it mid-game when something good happens. The next clip you save remembers the spot, and Montage's Find highlights picks it first."
+            value={s.markHotkey ?? ""}
+            onPick={(hk) => set({ markHotkey: hk })}
+            problem={hotkeyProblems.mark}
+          />
           <label className="setting">
             <span>
               Full recordings

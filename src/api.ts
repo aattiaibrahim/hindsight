@@ -167,6 +167,7 @@ export type Settings = {
   /** Pause the Live and recording-area previews while a game is open. On by default. */
   pausePreviewInGame?: boolean;
   cfaAllowed?: string[];
+  markHotkey?: string;
   /** Behind you: as it is, blurred, or removed (only you show) */
   cameraBackground: "off" | "blur" | "remove";
   externalFiles: string[];
@@ -698,7 +699,7 @@ export const api = {
   saveClip: (seconds?: number) => invoke<string>("save_clip", { seconds: seconds ?? null }),
   toggleRecording: () => invoke<string | null>("toggle_recording"),
   /** Why a hotkey couldn't be used (another app has it), per hotkey; null = fine */
-  hotkeyProblems: () => invoke<{ save: string | null; record: string | null; stream: string | null }>("hotkey_problems"),
+  hotkeyProblems: () => invoke<{ save: string | null; record: string | null; stream: string | null; mark?: string | null }>("hotkey_problems"),
   streamStatus: () => invoke<StreamStatus>("stream_status"),
   /** Go live with the saved setup (fails with a reason: not set up, no key…). */
   streamStart: () => invoke<void>("stream_start"),
@@ -752,6 +753,8 @@ export const api = {
   /** `fast`: which pieces are sped through (played fast, about 1.5 s) instead of normally. */
   cutClip: (path: string, pieces: [number, number][], join: boolean, replace = false, audio?: TrackEdit[], crop?: CropRect, ramp?: string | null, fast?: boolean[]) =>
     invoke<string[]>("cut_clip", { path, pieces, join, replace, audio: audio ?? null, crop: crop ?? null, ramp: ramp ?? null, fast: fast ?? null }),
+  /** The big moments in a clip by sound, its save and marks (Montage). */
+  clipMoments: (path: string) => invoke<import("./montageMoments").Moment[]>("clip_moments", { path }),
   clipWaveforms: (path: string) => invoke<Waveform[]>("clip_waveforms", { path }),
   exportH264: (path: string, replace = false, audio?: TrackEdit[], crop?: CropRect) =>
     invoke<string>("export_h264", { path, replace, audio: audio ?? null, crop: crop ?? null }),

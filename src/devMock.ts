@@ -526,6 +526,7 @@ let mockAiEpoch = 0;
       return out.buffer;
     },
     camera_note: () => null,
+    clip_moments: async (a: Record<string, unknown>) => { await new Promise((r) => setTimeout(r, 250)); const n = [...String(a.path)].reduce((x, c) => x + c.charCodeAt(0), 0); const kinds = [["gunfire"], ["mic", "gunfire"], ["explosion"], ["friends"]]; const list = [0, 1].slice(0, 1 + (n % 2)).map((i) => { const at = 8 + i * 15 + (n % 7); return { at, start: at - 4, end: at + 3, reasons: kinds[(n + i) % 4], score: 4 + ((n + i) % 9) }; }); return [...list, { at: 43.5, start: 39.5, end: 45, reasons: ["saved"], score: 3 }]; },
     cfa_status: () => ({ on: q.has("cfa"), protectedFolder: q.has("cfa"), allowed: false, blocked: false, managed: false, needsAllow: q.has("cfa") }),
     allow_cfa: async () => { await new Promise((r) => setTimeout(r, 800)); return { on: true, protectedFolder: true, allowed: true, blocked: false, managed: false, needsAllow: false }; },
     list_cameras: () => [{ id: "cam1", name: "Insta360 Link 2C" }, { id: "cam2", name: "OBS Virtual Camera" }],

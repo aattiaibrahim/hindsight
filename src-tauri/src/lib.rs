@@ -28,6 +28,7 @@ mod cfa;
 mod segment;
 mod ramp;
 mod montage;
+mod montage_moments;
 #[cfg(windows)]
 mod montage_ai_job;
 #[cfg(windows)]
@@ -149,14 +150,55 @@ fn preview_file_name(template: String, pc: bool) -> String {
     format!("{stem}.mkv")
 }
 
+/// Moments marked with the mark key, waiting for the save that covers them.
+static MARKS: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
+/// The clip tag they're kept in: seconds before the clip's end, comma-separated.
+const MARKS_TAG: &str = "HINDSIGHT_MARKS";
+
+fn mark_now(app: &AppHandle) {
+    let now = Instant::now();
+    let mut m = MARKS.lock().unwrap();
+    m.retain(|t| now.duration_since(*t) < Duration::from_secs(1800));
+    m.push(now);
+    drop(m);
+    crate::log!("[rewind] moment marked");
+    let _ = app.emit("moment-marked", ());
+}
+
+/// The marks a clip saved at `asked` covering `seconds` holds, as seconds before its
+/// end (the save also takes in the second or so after the key: counted in). Taken
+/// marks, and ones too old for any later clip, are dropped.
+fn take_marks(marks: &mut Vec<Instant>, asked: Instant, seconds: u32) -> Vec<f64> {
+    let window = Duration::from_secs(seconds as u64);
+    let mut out = Vec::new();
+    marks.retain(|t| match asked.checked_duration_since(*t) {
+        Some(ago) if ago <= window => {
+            out.push(((ago.as_secs_f64() + 1.0) * 10.0).round() / 10.0);
+            false
+        }
+        Some(_) => false,
+        None => true, // pressed after the save started: for the next one
+    });
+    out
+}
+
 fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
     let s = settings_of(app);
     let out = output_path(&s, false);
-    let saved = app.state::<AppState>().engine.save_clip(seconds.unwrap_or(s.buffer_seconds), &out).map_err(ffmpeg::explain_own_block);
+    let asked = Instant::now();
+    let secs = seconds.unwrap_or(s.buffer_seconds);
+    let saved = app.state::<AppState>().engine.save_clip(secs, &out).map_err(ffmpeg::explain_own_block);
     if s.save_sound {
         if saved.is_ok() { sound::saved() } else { sound::failed() }
     }
     saved?;
+    let marks = take_marks(&mut MARKS.lock().unwrap(), asked, secs);
+    if !marks.is_empty() {
+        // Only clips with marks are rewritten (a quick copy): the clip is fine without them.
+        if let Err(e) = library::set_format_tag(&out, MARKS_TAG, &marks.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(",")) {
+            crate::log!("[rewind] couldn't keep {} marked moment(s) in the clip: {e}", marks.len());
+        }
+    }
     let path = out.to_string_lossy().into_owned();
     let _ = app.emit("clip-saved", &path);
     if !s.nas_dir.is_empty() {
@@ -227,8 +269,9 @@ pub struct HotkeyProblems {
     save: Option<String>,
     record: Option<String>,
     stream: Option<String>,
+    mark: Option<String>,
 }
-static HOTKEY_PROBLEMS: Mutex<HotkeyProblems> = Mutex::new(HotkeyProblems { save: None, record: None, stream: None });
+static HOTKEY_PROBLEMS: Mutex<HotkeyProblems> = Mutex::new(HotkeyProblems { save: None, record: None, stream: None, mark: None });
 
 fn hotkey_problem(key: &str, e: impl std::fmt::Display) -> String {
     let e = e.to_string();
@@ -261,7 +304,12 @@ fn apply_hotkeys(app: &AppHandle, s: &Settings) {
             p.stream = Some(hotkey_problem(&s.stream_hotkey, e));
         }
     }
-    for e in [&p.save, &p.record, &p.stream].into_iter().flatten() {
+    if !s.mark_hotkey.is_empty() {
+        if let Err(e) = gs.register(s.mark_hotkey.as_str()) {
+            p.mark = Some(hotkey_problem(&s.mark_hotkey, e));
+        }
+    }
+    for e in [&p.save, &p.record, &p.stream, &p.mark].into_iter().flatten() {
         crate::log!("{e}");
     }
     *HOTKEY_PROBLEMS.lock().unwrap() = p;
@@ -531,11 +579,18 @@ fn set_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     {
         return Err("The Go live hotkey has to be different from the clip and record hotkeys.".into());
     }
+    if same_key(&settings.mark_hotkey, &settings.hotkey)
+        || (recording_counts && same_key(&settings.mark_hotkey, &settings.record_hotkey))
+        || (settings.live_enabled && same_key(&settings.mark_hotkey, &settings.stream_hotkey))
+    {
+        return Err("The mark hotkey has to be different from your other hotkeys.".into());
+    }
     if old.hotkey != settings.hotkey
         || old.record_hotkey != settings.record_hotkey
         || old.recording_enabled != settings.recording_enabled
         || old.stream_hotkey != settings.stream_hotkey
         || old.live_enabled != settings.live_enabled
+        || old.mark_hotkey != settings.mark_hotkey
     {
         // A hotkey another app has taken is shown under it in Settings; the rest still saves.
         apply_hotkeys(&app, &settings);
@@ -1957,6 +2012,23 @@ async fn cut_clip(
     Ok(made)
 }
 
+/// The big moments in a clip by sound, where it was saved and where you marked it
+/// (Montage: Find highlights, Make one for me). Uses the waveforms Studio caches.
+#[tauri::command]
+async fn clip_moments(app: AppHandle, path: String) -> Result<Vec<montage_moments::Moment>, String> {
+    let cache = app.state::<AppState>().thumbs_dir.with_file_name("preview");
+    blocking(move || {
+        let info = prepare::probe(&path)?;
+        let n = info.audio_tracks.min(8);
+        let waves = audio_edit::waveforms(&path, n, &cache)?;
+        let roles = montage_moments::roles(&library::track_titles(&path), waves.len());
+        let name = Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let marks = montage_moments::parse_marks(&library::format_tag(&path, MARKS_TAG));
+        Ok(montage_moments::moments(info.duration, &waves, &roles, montage_moments::is_replay_save(&name), &marks))
+    })
+    .await
+}
+
 /// Loudness over time for each audio track, for Studio's audio lanes.
 #[tauri::command]
 async fn clip_waveforms(app: AppHandle, path: String) -> Result<Vec<audio_edit::Waveform>, String> {
@@ -3050,6 +3122,19 @@ mod upload_wait_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn marks_go_with_the_clip_that_covers_them() {
+        use std::time::{Duration, Instant};
+        let asked = Instant::now() + Duration::from_secs(200);
+        let at = |ago: u64| asked - Duration::from_secs(ago);
+        let mut marks = vec![at(500), at(90), at(10), asked + Duration::from_secs(1)];
+        let taken = super::take_marks(&mut marks, asked, 120);
+        // 90 s and 10 s before the save (plus the second the save takes in after the key).
+        assert_eq!(taken, vec![91.0, 11.0]);
+        // Too old for any clip: gone. Pressed after the save started: kept for the next.
+        assert_eq!(marks, vec![asked + Duration::from_secs(1)]);
+    }
+
     /// Renders the tray icon with its live dot so it can be looked at.
     /// Input/output: raw 64x64 RGBA in %TEMP%.
     #[test]
@@ -3099,7 +3184,9 @@ pub fn run() {
                         return;
                     }
                     let s = settings_of(app);
-                    if s.recording_enabled && Shortcut::from_str(&s.record_hotkey).ok().as_ref() == Some(shortcut) {
+                    if !s.mark_hotkey.is_empty() && Shortcut::from_str(&s.mark_hotkey).ok().as_ref() == Some(shortcut) {
+                        mark_now(app);
+                    } else if s.recording_enabled && Shortcut::from_str(&s.record_hotkey).ok().as_ref() == Some(shortcut) {
                         in_background(app, |a| toggle_record_now(a).map(|_| ()));
                     } else if s.live_enabled && !s.stream_hotkey.is_empty() && Shortcut::from_str(&s.stream_hotkey).ok().as_ref() == Some(shortcut) {
                         in_background(app, toggle_stream_now);
@@ -3386,6 +3473,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             cfa_status,
+            clip_moments,
             allow_cfa,
             #[cfg(windows)]
             montage_ai::montage_prompt,

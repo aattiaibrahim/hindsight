@@ -464,6 +464,35 @@ fn write_with_mix(path: &str, titles: &[String], others: &[usize]) -> Result<(),
 }
 const PART_EXT_SUFFIX: &str = ".part";
 
+/// A file-level tag ("" when it has none), any case: MKV tags come back upper case.
+pub fn format_tag(path: &str, key: &str) -> String {
+    let mut args = ffmpeg::args(&["-v", "error", "-show_entries", "format_tags", "-of", "json"]);
+    args.push(path.into());
+    let Some(v) = ffmpeg::run("ffprobe", &args).ok().and_then(|j| serde_json::from_str::<Value>(&j).ok()) else { return String::new() };
+    v["format"]["tags"]
+        .as_object()
+        .and_then(|t| t.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)))
+        .and_then(|(_, v)| v.as_str())
+        .unwrap_or("")
+        .to_string()
+}
+
+/// Write a file-level tag into a video, in place: copied (no re-encode) with every
+/// track and its name, under the hidden ".part" name, then swapped in.
+pub fn set_format_tag(path: &Path, key: &str, value: &str) -> Result<(), String> {
+    let part = part_of(path);
+    let mut args = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-i"]);
+    args.push(path.into());
+    args.extend(ffmpeg::args(&["-map", "0", "-c", "copy", "-metadata", &format!("{key}={value}")]));
+    args.extend(keep_track_names(&path.to_string_lossy()));
+    args.push(part.clone().into());
+    if let Err(e) = ffmpeg::run("ffmpeg", &args) {
+        let _ = fs::remove_file(&part);
+        return Err(e);
+    }
+    publish(&part, path).map(|_| ())
+}
+
 /// Each audio track's name: its title tag, or the name tag MP4s from Medal use. "" when none.
 pub fn track_titles(path: &str) -> Vec<String> {
     let mut args = ffmpeg::args(&["-v", "error", "-select_streams", "a", "-show_entries", "stream_tags=title,name,handler_name", "-of", "json"]);
@@ -2337,6 +2366,30 @@ mod tests {
             println!("  {m}: {:?} in {:?}", r.map(|_| "ok"), t.elapsed());
         }
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// The mark key's tag is written into a saved clip without losing a track or its name.
+    #[test]
+    fn a_tag_is_written_in_place_and_read_back() {
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("rewind-tag-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let clip = d.join("VALORANT 2026-12-05 21-04-11.mkv");
+        let mut a = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-f", "lavfi", "-i", "sine=frequency=220:sample_rate=48000", "-t", "3", "-map", "0:v", "-map", "1:a", "-map", "2:a", "-c:v", "mpeg4", "-c:a", "aac", "-metadata:s:a:0", "title=Desktop audio", "-metadata:s:a:1", "title=Microphone"]);
+        a.push(clip.clone().into());
+        ffmpeg::run("ffmpeg", &a).unwrap();
+        let p = clip.to_string_lossy().into_owned();
+        assert_eq!(format_tag(&p, "HINDSIGHT_MARKS"), "");
+        set_format_tag(&clip, "HINDSIGHT_MARKS", "12.5,3").unwrap();
+        assert_eq!(format_tag(&p, "hindsight_marks"), "12.5,3");
+        assert_eq!(track_titles(&p), vec!["Desktop audio", "Microphone"]);
+        assert!(probe(&p).unwrap().duration > 2.5);
+        assert!(!part_of(&clip).exists());
+        let _ = fs::remove_dir_all(&d);
     }
 
     /// A hidden ".name (trim).part.mkv" left by an earlier try (one Hindsight couldn't

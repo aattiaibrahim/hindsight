@@ -196,6 +196,9 @@ pub struct Settings {
     /// Programs allowed through Windows' Controlled folder access from Hindsight
     /// (Windows doesn't let an ordinary program read that list back).
     pub cfa_allowed: Vec<String>,
+    /// Mark a moment mid-game for Montage's Find highlights ("" = off, the default:
+    /// a global hotkey takes the keys from games).
+    pub mark_hotkey: String,
 }
 
 /// A tag you can put on clips and filter by.
@@ -332,6 +335,7 @@ impl Default for Settings {
             live_enabled: false,
             pause_preview_in_game: true,
             cfa_allowed: Vec::new(),
+            mark_hotkey: String::new(),
             stream_platform: "twitch".into(),
             stream_server: String::new(),
             stream_codec: "h264".into(),
@@ -395,6 +399,7 @@ impl Settings {
         // An empty hotkey is a choice now: no hotkey.
         self.hotkey = self.hotkey.trim().to_string();
         self.record_hotkey = self.record_hotkey.trim().to_string();
+        self.mark_hotkey = self.mark_hotkey.trim().to_string();
         self.stream_hotkey = self.stream_hotkey.trim().to_string();
         if !crate::stream::PLATFORMS.contains(&self.stream_platform.as_str()) {
             self.stream_platform = d.stream_platform.clone();

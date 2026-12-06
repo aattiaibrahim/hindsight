@@ -1,6 +1,9 @@
 import { AiProgress, useAiProgress } from "./AiProgress";
 import { useSmoothPct } from "./smoothPct";
 import { HighlightReview } from "./HighlightReview";
+import { MomentsReview } from "./MomentsReview";
+import { addScreenMoment, inOrder, keepReasons, pickBest, REASON_LABEL, since } from "./montageMoments";
+import type { Found, Moment } from "./montageMoments";
 import { buildHighlightProposal } from "./highlightProposal";
 import type { ProposalTrim } from "./highlightProposal";
 import { Select } from "./Select";
@@ -12,7 +15,7 @@ import { createPortal } from "react-dom";
 import { api, ClipFile, errText, fmtDb, fmtTime, Waveform, mediaSrc } from "./api";
 import { dbToGain, mediaCors, setLevel } from "./boost";
 import { useMediaReady } from "./hooks";
-import { Pause, Play, Plus, SkipBack, SkipForward } from "lucide-react";
+import { Bookmark, Eye, Pause, Play, Plus, SkipBack, SkipForward, Volume2 } from "lucide-react";
 import { GameIcon } from "./GameIcon";
 import { useThumb } from "./hooks";
 import { Slider } from "./Slider";
@@ -62,6 +65,115 @@ const PER_CLIP: [number, string][] = [
 const EDIT_MARK = /\((trim|H\.264|rescued|audio|\d+ MB)( \d+)?\)|\(trim\)/i;
 
 let nextId = 1;
+const SONG_TYPES = ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus"];
+
+/** Make one for me: one game, a stretch of days, the best moments by sound and saves. */
+function MakeForMe({ clips, games, onCreate }: { clips: ClipFile[]; games: string[]; onCreate: (pieces: Piece[], song: string | null) => void }) {
+  const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  // The game you played last, to start with.
+  const [game, setGame] = useState(() => {
+    const newest = clips.filter((c) => c.folder !== "Montages").sort((a, b) => b.modified - a.modified)[0];
+    return games.find((g) => newest && key(g) === key(newest.folder)) ?? "All";
+  });
+  const [when, setWhen] = useState<"today" | "week" | "month" | "range">("week");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [length, setLength] = useState(60);
+  const [song, setSong] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const stopped = useRef(0);
+  const pool = useMemo(() => {
+    const start = when === "range" ? (from ? new Date(from).getTime() : 0) : since(when);
+    const end = when === "range" && to ? new Date(to).getTime() + 86_400_000 : Infinity;
+    return clips
+      .filter((c) => c.folder !== "Montages" && (game === "All" || key(c.folder) === key(game)) && c.modified >= start && c.modified <= end)
+      .sort((a, b) => b.modified - a.modified)
+      .slice(0, 40);
+  }, [clips, game, when, from, to]);
+  const pickSong = async () => {
+    const f = await open({ title: "Choose a song", filters: [{ name: "Music", extensions: SONG_TYPES }] });
+    if (typeof f === "string") setSong(f);
+  };
+  const make = async () => {
+    const run = ++stopped.current;
+    setError("");
+    const found: Found<ClipFile>[] = [];
+    try {
+      // Oldest first, so the montage plays in the order it happened.
+      const list = [...pool].reverse();
+      for (let k = 0; k < list.length; k++) {
+        if (run !== stopped.current) return;
+        setBusy(`Listening to clip ${k + 1} of ${list.length}…`);
+        const clip = list[k];
+        const [moments, info] = await Promise.all([api.clipMoments(clip.path).catch(() => []), api.probe(clip.path, String(clip.modified)).catch(() => null)]);
+        if (!info || info.duration < 1) continue;
+        for (const moment of moments) found.push({ clip, length: info.duration, order: k, moment });
+      }
+      if (run !== stopped.current) return;
+      const picked = pickBest(found, length);
+      if (!picked.length) {
+        setError("No big moments found in these clips. Try a longer stretch of days, or build one yourself below.");
+        return;
+      }
+      onCreate(picked.map((f) => ({ id: nextId++, clip: f.clip, start: f.moment.start, end: f.moment.end, length: f.length })), song);
+    } catch (e) {
+      if (run === stopped.current) setError(errText(e));
+    } finally {
+      if (run === stopped.current) setBusy(null);
+    }
+  };
+  return (
+    <div className="make-for-me">
+      <div className="mfm-head">
+        <div>
+          <h3>Make one for me</h3>
+          <small className="muted">Hindsight listens to your clips for gunfire, explosions, loud voice chat and the moments you saved, then picks the best.</small>
+        </div>
+      </div>
+      <div className="mfm-grid">
+        <span className="mfm-label">Game</span>
+        <div className="chips">
+          {games.map((g) => (
+            <button key={g} className={`chip game-chip ${game === g ? "on" : ""}`} onClick={() => setGame(g)}>
+              {g !== "All" && <GameIcon name={g} size={16} />}
+              {g}
+            </button>
+          ))}
+        </div>
+        <span className="mfm-label">When</span>
+        <div className="chips">
+          {([["today", "Today"], ["week", "This week"], ["month", "This month"], ["range", "Pick dates"]] as const).map(([v, l]) => (
+            <button key={v} className={`chip ${when === v ? "on" : ""}`} onClick={() => setWhen(v)}>{l}</button>
+          ))}
+          {when === "range" && (
+            <span className="row" style={{ gap: 8 }}>
+              <input type="date" className="text-input date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
+              <span className="muted">to</span>
+              <input type="date" className="text-input date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
+            </span>
+          )}
+        </div>
+        <span className="mfm-label">Length</span>
+        <div className="chips">
+          {([[30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"]] as const).map(([s, l]) => (
+            <button key={s} className={`chip ${length === s ? "on" : ""}`} onClick={() => setLength(s)}>{l}</button>
+          ))}
+        </div>
+        <span className="mfm-label">Song</span>
+        <div className="chips">
+          <button className="chip" onClick={pickSong}><Music size={14} /> {song ? song.split(String.fromCharCode(92)).pop() : "Add a song (optional)"}</button>
+          {song && <button className="chip" onClick={() => setSong(null)}>No song</button>}
+        </div>
+      </div>
+      <div className="row mfm-go">
+        <span className="muted" role="status">{busy ?? error ?? ""}{!busy && !error ? `${pool.length} clip${pool.length === 1 ? "" : "s"} to look through${pool.length === 40 ? " (the newest 40)" : ""}.` : ""}</span>
+        {busy && <button className="btn" onClick={() => { stopped.current++; setBusy(null); }}>Stop</button>}
+        <button className="btn primary" disabled={!!busy || pool.length === 0} onClick={make}>{busy ? "Finding moments…" : "Make my montage"}</button>
+      </div>
+    </div>
+  );
+}
 
 /** Shuffled, then taking turns between games (one from each in turn), so a game
  *  with most of the clips doesn't fill the whole montage. */
@@ -99,7 +211,7 @@ function cut(length: number, seconds: number, take: Take): [number, number] {
 const total = (p: Piece[]) => p.reduce((n, x) => n + (x.end - x.start), 0);
 
 /** Step 1: what kind of montage. */
-function Setup({ clips, untrimmed, onCreate }: { clips: ClipFile[]; untrimmed: ClipFile[] | null; onCreate: (pieces: Piece[]) => void }) {
+function Setup({ clips, untrimmed, onCreate }: { clips: ClipFile[]; untrimmed: ClipFile[] | null; onCreate: (pieces: Piece[], song?: string | null) => void }) {
   const [length, setLength] = useState(120);
   const [source, setSource] = useState<Source>("random");
   const [from, setFrom] = useState("");
@@ -156,6 +268,8 @@ function Setup({ clips, untrimmed, onCreate }: { clips: ClipFile[]; untrimmed: C
 
   return (
     <div className="montage-setup">
+      <MakeForMe clips={clips} games={games} onCreate={onCreate} />
+      <div className="setup-or"><span>or build one yourself</span></div>
       <div className="setup-q">
         <h3>How long should it be?</h3>
         <div className="chips">
@@ -239,6 +353,20 @@ function Setup({ clips, untrimmed, onCreate }: { clips: ClipFile[]; untrimmed: C
   );
 }
 
+/** One kind of highlight to look for, as a tickable card. */
+function LookOpt({ icon, title, sub, on, set }: { icon: ReactNode; title: string; sub: string; on: boolean; set: (v: boolean) => void }) {
+  return (
+    <label className={`look-opt ${on ? "on" : ""}`}>
+      <span className="look-icon" aria-hidden="true">{icon}</span>
+      <span className="look-text">
+        <b>{title}</b>
+        <small>{sub}</small>
+      </span>
+      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
+    </label>
+  );
+}
+
 /** A clip block on the video track. */
 function Block({
   p,
@@ -308,12 +436,14 @@ function Editor({
   clips,
   onBack,
   onOpen,
+  initialSong,
 }: {
   pieces: Piece[];
   setPieces: (p: Piece[]) => void;
   clips: ClipFile[];
   onBack: () => void;
   onOpen: (path: string) => void;
+  initialSong?: string | null;
 }) {
   const [sel, setSel] = useState<number | null>(pieces[0]?.id ?? null);
   const [px, setPx] = useState(12); // pixels per second
@@ -337,7 +467,7 @@ function Editor({
   const [visionReady, setVisionReady] = useState(false);
   const [highlightBusy, setHighlightBusy] = useState(false);
   const [highlightError, setHighlightError] = useState("");
-  const [proposal, setProposal] = useState<{pieces:(Piece & ProposalTrim)[]; signature:string} | null>(null);
+  const [proposal, setProposal] = useState<{pieces:(Piece & ProposalTrim)[]; signature:string; fromMoments?: boolean} | null>(null);
   const [audioOpen, setAudioOpen] = useState(false);
   const audioTouched = useRef(false);
   const highlightPending = useRef(false);
@@ -391,6 +521,71 @@ function Editor({
       setProposal({pieces:pieces.map((p,i) => ({...p,...trims[i]})),signature});
     } catch(e) { if(epoch === requestEpoch.current) setHighlightError(errText(e)); }
     finally { if(epoch === requestEpoch.current) { highlightPending.current=false;setHighlightBusy(false); } }
+  };
+  // Find highlights by sound, saves and marks (and the screen, if ticked): every clip in
+  // the montage, the whole clip, then a list to pick from.
+  const [look, setLook] = useState({ sound: true, saves: true, screen: false });
+  const [momentBusy, setMomentBusy] = useState<string | null>(null);
+  const [momentList, setMomentList] = useState<Found<ClipFile>[] | null>(null);
+  const [markKey, setMarkKey] = useState("");
+  useEffect(() => { void api.getSettings().then((s) => setMarkKey(s.markHotkey ?? "")).catch(() => {}); }, []);
+  const findAll = async () => {
+    if (look.screen && !visionReady) return findHighlights(); // sets it up first
+    if (highlightPending.current || promptPending.current || momentBusy !== null) return;
+    const epoch = ++requestEpoch.current;
+    setHighlightError("");
+    video.current?.pause(); audio.current?.pause(); setPlaying(false);
+    const order = [...new Map(pieces.map((p, i) => [p.clip.path, { clip: p.clip, i }])).values()];
+    const byClip = new Map<string, { clip: ClipFile; order: number; length: number; list: Moment[] }>();
+    try {
+      if (look.sound || look.saves) {
+        for (let k = 0; k < order.length; k++) {
+          if (epoch !== requestEpoch.current) return;
+          setMomentBusy(`Listening to clip ${k + 1} of ${order.length}…`);
+          const { clip, i } = order[k];
+          const [found, info] = await Promise.all([api.clipMoments(clip.path), api.probe(clip.path, String(clip.modified))]);
+          const list = found.map((m) => keepReasons(m, look)).filter((m): m is Moment => !!m);
+          byClip.set(clip.path, { clip, order: i, length: info.duration, list });
+        }
+      }
+      if (look.screen) {
+        setMomentBusy(null);
+        highlightPending.current = true; setHighlightBusy(true);
+        const hits = await api.montageHighlights(pieces.map((p) => ({ path: p.clip.path, start: p.start, end: p.end })));
+        if (epoch !== requestEpoch.current) return;
+        for (const h of hits) {
+          const p = pieces[h.index];
+          if (!p) continue;
+          const c = byClip.get(p.clip.path) ?? { clip: p.clip, order: h.index, length: p.length, list: [] };
+          c.list = addScreenMoment(c.list, h.moment, c.length, h.evidence);
+          byClip.set(p.clip.path, c);
+        }
+      }
+      if (epoch !== requestEpoch.current) return;
+      const found = inOrder([...byClip.values()].flatMap((c) => c.list.map((moment) => ({ clip: c.clip, length: c.length, order: c.order, moment }))));
+      if (!found.length) setHighlightError("No highlights found in these clips. Try ticking more kinds, or other clips. Your montage is unchanged.");
+      else setMomentList(found);
+    } catch (e) {
+      if (epoch === requestEpoch.current) setHighlightError(errText(e));
+    } finally {
+      if (epoch === requestEpoch.current) { setMomentBusy(null); highlightPending.current = false; setHighlightBusy(false); }
+    }
+  };
+  const stopFinding = async () => {
+    if (highlightBusy) return stopAi();
+    requestEpoch.current++;
+    setMomentBusy(null);
+    setHighlightError("Stopped. Nothing was changed.");
+  };
+  const momentPieces = (picked: Found<ClipFile>[]): Piece[] => picked.map((f) => ({ id: nextId++, clip: f.clip, start: f.moment.start, end: f.moment.end, length: f.length }));
+  const useMoments = (picked: Found<ClipFile>[]) => {
+    video.current?.pause(); audio.current?.pause(); setPlaying(false); setTime(0); playingIdx.current = -1;
+    const next = momentPieces(picked);
+    setPieces(next); setSel(next[0]?.id ?? null); setMomentList(null);
+  };
+  const previewMoments = (picked: Found<ClipFile>[]) => {
+    video.current?.pause(); audio.current?.pause(); setPlaying(false);
+    setProposal({ pieces: momentPieces(picked).map((p, i) => ({ ...p, moment: picked[i].moment.at, evidence: picked[i].moment.reasons.map((r) => REASON_LABEL[r]).join(", "), aligned: false })), signature: proposalSignature, fromMoments: true });
   };
   const stopAi = async () => { requestEpoch.current++; try { await api.cancelMontagePrompt(); } catch(e) {setHighlightError(errText(e));} finally {highlightPending.current=false;setHighlightBusy(false);setHighlightError("Analysis stopped. Nothing was changed.");} };
 
@@ -633,8 +828,17 @@ function Editor({
   };
 
   const chooseSong = async () => {
-    const f = await open({ title: "Choose a song", filters: [{ name: "Music", extensions: ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus"] }] });
+    const f = await open({ title: "Choose a song", filters: [{ name: "Music", extensions: SONG_TYPES }] });
     if (typeof f !== "string") return;
+    await loadSong(f);
+  };
+  // The song picked in Make one for me, once.
+  const songTaken = useRef(false);
+  useEffect(() => {
+    if (initialSong && !songTaken.current) { songTaken.current = true; void loadSong(initialSong); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSong]);
+  const loadSong = async (f: string) => {
     const request = ++songRequest.current;
     setSongOffset(0);
     setSongWaveState("loading");
@@ -710,10 +914,11 @@ function Editor({
 
   return (
     <div className="montage-editor">
-      {proposal && <HighlightReview pieces={proposal.pieces} song={song} songOffset={songOffset} songDb={songDb} clipDb={clipDb} onClose={() => setProposal(null)} onAccept={() => {
+      {momentList && <MomentsReview found={momentList} onUse={useMoments} onPreview={previewMoments} onClose={() => setMomentList(null)} />}
+      {proposal && <HighlightReview straightCuts={!proposal.fromMoments} note={proposal.fromMoments ? "Picked from sound, saves and marks. Listen to the whole sequence before using it." : undefined} pieces={proposal.pieces} song={song} songOffset={songOffset} songDb={songDb} clipDb={clipDb} onClose={() => setProposal(null)} onAccept={() => {
         if (proposal.signature !== signatureNow.current) { setHighlightError("The montage changed. Generate a fresh proposal before applying it."); setProposal(null); return; }
         video.current?.pause();audio.current?.pause();setPlaying(false);setTime(0);playingIdx.current=-1;
-        setPieces(proposal.pieces.map(({moment: _moment,evidence: _evidence,aligned: _aligned,...p})=>p));setTransition("cut");setProposal(null);
+        setPieces(proposal.pieces.map(({moment: _moment,evidence: _evidence,aligned: _aligned,...p})=>p));if(!proposal.fromMoments)setTransition("cut");setProposal(null);setMomentList(null);
       }} />}
       <div className="me-top">
         <div className="me-monitor">
@@ -739,10 +944,15 @@ function Editor({
         </div>
         <div className="me-inspector">
           <div className="label">Find highlights <span className="beta-tag">BETA</span></div>
-          <small className="muted">Analyze the selected footage on this PC, then preview the complete proposed montage before accepting it. No analysis runs while recording or gaming.</small>
-          {!visionReady && <small className="muted">Highlight detection needs a separate vision model (about 3.3 GB). It downloads only when you choose setup.</small>}
-          <div className="row"><button className="btn small primary" disabled={highlightBusy || promptBusy || !pieces.length} onClick={findHighlights}>{visionReady ? "Find highlights & suggest montage" : "Set up highlight detection"}</button>
-          {highlightBusy && <button className="btn small" onClick={() => void stopAi()}>Stop</button>}</div>
+          <small className="muted">Look through the clips in this montage for the big moments. Runs on your PC.</small>
+          <div className="look-opts">
+            <LookOpt icon={<Volume2 size={17} />} title="Sound" sub="Gunfire bursts, explosions, you or your friends getting loud" on={look.sound} set={(v) => setLook((l) => ({ ...l, sound: v }))} />
+            <LookOpt icon={<Bookmark size={17} />} title="Your saves" sub={markKey ? `The moment you pressed the save key, or ${markKey} to mark one mid-game` : "The moment you pressed the save key. Set a mark key in Settings to mark moments mid-game"} on={look.saves} set={(v) => setLook((l) => ({ ...l, saves: v }))} />
+            <LookOpt icon={<Eye size={17} />} title="Read the screen" sub={visionReady ? "Kill banners like ELIMINATED or ACE. Slower, and never while you play" : "Kill banners like ELIMINATED or ACE. Slower, needs a 3.3 GB download"} on={look.screen} set={(v) => setLook((l) => ({ ...l, screen: v }))} />
+          </div>
+          <div className="row"><button className="btn small primary" disabled={momentBusy !== null || highlightBusy || promptBusy || !pieces.length || !(look.sound || look.saves || look.screen)} onClick={findAll}>{look.screen && !visionReady ? "Set up screen reading" : "Find highlights"}</button>
+          {(highlightBusy || momentBusy !== null) && <button className="btn small" onClick={() => void stopFinding()}>Stop</button>}</div>
+          {momentBusy !== null && <small className="muted" role="status">{momentBusy}</small>}
           {(promptBusy || highlightBusy) && <AiProgress value={progress} />}
           {highlightError && <small className="err-text" role="status">{highlightError}</small>}
           <div className="label">Describe your montage <span className="beta-tag">TRIAL</span></div>
@@ -1060,6 +1270,7 @@ function writeDraft(d: Draft | null) {
 export function MontageView({ clips, untrimmed, onOpen }: { clips: ClipFile[] | null; untrimmed: ClipFile[] | null; onOpen: (path: string) => void }) {
   const [pieces, setPiecesState] = useState<Piece[] | null>(kept);
   const [leaving, setLeaving] = useState(false);
+  const [startSong, setStartSong] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(readDraft);
   const setPieces = (p: Piece[] | null) => {
     kept = p;
@@ -1079,7 +1290,7 @@ export function MontageView({ clips, untrimmed, onOpen }: { clips: ClipFile[] | 
       const clip = by.get(p.path);
       return clip ? [{ id: nextId++, clip, start: p.start, end: p.end, length: p.length, volumeDb: p.volumeDb }] : [];
     });
-    if (back.length) setPieces(back);
+    if (back.length) { setStartSong(null); setPieces(back); }
   };
   const dLen = draft ? draft.pieces.reduce((n, p) => n + (p.end - p.start), 0) : 0;
   return (
@@ -1096,7 +1307,7 @@ export function MontageView({ clips, untrimmed, onOpen }: { clips: ClipFile[] | 
         </h1>
       </div>
       {!clips ? null : pieces ? (
-        <Editor pieces={pieces} setPieces={setPieces} clips={clips} onBack={() => setLeaving(true)} onOpen={onOpen} />
+        <Editor pieces={pieces} setPieces={setPieces} clips={clips} onBack={() => setLeaving(true)} onOpen={onOpen} initialSong={startSong} />
       ) : (
         <>
           {draft && (
@@ -1118,7 +1329,7 @@ export function MontageView({ clips, untrimmed, onOpen }: { clips: ClipFile[] | 
               </button>
             </div>
           )}
-          <Setup clips={clips} untrimmed={untrimmed} onCreate={setPieces} />
+          <Setup clips={clips} untrimmed={untrimmed} onCreate={(p, s) => { setStartSong(s ?? null); setPieces(p); }} />
         </>
       )}
       {leaving && (

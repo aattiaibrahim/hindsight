@@ -2389,3 +2389,48 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .intro-mark { display: flex; flex-direction: column; align-items: center; gap: 16px; }
 .intro-word { color: #e8ecf2; font-size: 22px; font-weight: 600; letter-spacing: 0.5px; }
 .preview-paused-compact { display: flex; align-items: center; gap: 10px; }
+
+/* Montage: Find highlights options, the moments list, and Make one for me. */
+.look-opts { display: flex; flex-direction: column; gap: 6px; }
+.look-opt { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--raised); cursor: pointer; transition: border-color var(--fast) var(--ease), background var(--fast) var(--ease); }
+.look-opt.on { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 8%, var(--raised)); }
+.look-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--panel); color: var(--muted); flex: none; }
+.look-opt.on .look-icon { color: var(--accent); }
+.look-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.look-text b { font-size: 13px; font-weight: 600; color: var(--text); }
+.look-text small { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+.look-opt input { accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+
+.moments-review { width: min(820px, 94vw); max-width: none; max-height: 88vh; display: flex; flex-direction: column; gap: 12px; }
+.moments-head { display: flex; align-items: baseline; gap: 12px; }
+.moments-head h2 { margin: 0; font-size: 18px; flex: 1; }
+.moments-list { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; flex: 1; padding-right: 4px; }
+.moment-row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; background: var(--raised); cursor: pointer; transition: opacity var(--fast) var(--ease); }
+.moment-row.off { opacity: 0.5; }
+.moment-row input { accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+.moment-thumb { position: relative; width: 112px; aspect-ratio: 16 / 9; border-radius: 6px; background: var(--panel) center / cover no-repeat; flex: none; overflow: hidden; }
+.moment-where { position: absolute; left: 6px; right: 6px; bottom: 5px; height: 4px; border-radius: 2px; background: rgba(0, 0, 0, 0.55); }
+.moment-where span { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: #fff; }
+.moment-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.moment-name { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.moment-text small { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.moment-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 46%; }
+.moment-chip { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: var(--panel); color: var(--text-2); white-space: nowrap; }
+.moment-chip.warm { background: color-mix(in srgb, #ff9f43 18%, var(--panel)); color: #ffc58a; }
+.moment-chip.own { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--accent); }
+.moment-chip.voice { background: color-mix(in srgb, #b28dff 18%, var(--panel)); color: #cdb6ff; }
+.moment-chip.screen { background: color-mix(in srgb, #4ade80 16%, var(--panel)); color: #8ff0b3; }
+.moments-actions { gap: 8px; justify-content: flex-end; }
+.moments-actions small { flex: 1; }
+
+.make-for-me { display: flex; flex-direction: column; gap: 14px; padding: 16px 18px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); background: color-mix(in srgb, var(--accent) 5%, var(--panel)); }
+.mfm-head h3 { margin: 0 0 3px; font-size: 16px; }
+.mfm-head small { font-size: 12.5px; }
+.mfm-grid { display: grid; grid-template-columns: 70px 1fr; gap: 10px 14px; align-items: center; }
+.mfm-label { font-size: 12.5px; color: var(--muted); }
+.mfm-grid .chips { align-items: center; }
+.mfm-grid .chip svg { vertical-align: -2px; }
+.mfm-go { justify-content: flex-end; gap: 10px; }
+.mfm-go > span { flex: 1; font-size: 12.5px; }
+.setup-or { display: flex; align-items: center; gap: 12px; color: var(--dim); font-size: 12.5px; }
+.setup-or::before, .setup-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
