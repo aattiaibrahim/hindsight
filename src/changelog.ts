@@ -16,6 +16,11 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.175",
+    date: "2026-12-06T03:32:11Z",
+    notes: "Clips save again when Windows' ransomware protection (Controlled folder access) is on: before, saving from a replay buffer kept in memory could fail with \"The system cannot find the file specified\". A trim that failed once no longer fails every time after with \"File exists\". If Windows still blocks a save, Hindsight says so and tells you which programs to allow.",
+  },
+  {
     version: "0.1.174",
     date: "2026-12-06T02:30:07Z",
     notes: "Montage's Find highlights no longer stops with an \"Unterminated string\" error on busy screens like Escape From Tarkov's. A frame the AI can't read is skipped and the rest of the clip is still checked.",
