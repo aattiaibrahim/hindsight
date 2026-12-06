@@ -151,7 +151,7 @@ fn preview_file_name(template: String, pc: bool) -> String {
 fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
     let s = settings_of(app);
     let out = output_path(&s, false);
-    let saved = app.state::<AppState>().engine.save_clip(seconds.unwrap_or(s.buffer_seconds), &out);
+    let saved = app.state::<AppState>().engine.save_clip(seconds.unwrap_or(s.buffer_seconds), &out).map_err(ffmpeg::explain_own_block);
     if s.save_sound {
         if saved.is_ok() { sound::saved() } else { sound::failed() }
     }

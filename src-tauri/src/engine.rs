@@ -455,19 +455,22 @@ fn wait_for_next_segment(newest: &Gen) {
     }
 }
 
-/// Join segments into `out` without re-encoding. RAM segments are written
-/// next to `out` only for the second this takes, then removed.
 /// Join finished video files (same format) into `out` without re-encoding.
 pub fn concat_files(files: &[PathBuf], out: &Path, scratch: &Path) -> Result<(), String> {
     let segs: Vec<Seg> = files.iter().cloned().map(Seg::File).collect();
     concat(&segs, out, scratch)
 }
 
+/// Join segments into `out` without re-encoding. RAM segments are written to
+/// `scratch` only for the second this takes, then removed.
 fn concat(segs: &[Seg], out: &Path, scratch: &Path) -> Result<(), String> {
     let parent = out.parent().ok_or("Bad output path")?;
     fs::create_dir_all(parent).map_err(|e| format!("Can't create clip folder: {e}"))?;
     let stamp = chrono::Local::now().format("%H%M%S%f");
-    let staging = parent.join(format!(".rewind-save-{stamp}"));
+    // In Hindsight's own buffer folder, not next to the clip: with Windows' Controlled
+    // folder access on, Hindsight may not write in Videos (only ffmpeg is allowed),
+    // and the block shows up as "cannot find the file specified".
+    let staging = scratch.join(format!("save-{stamp}"));
     let mut paths = Vec::with_capacity(segs.len());
     for (i, s) in segs.iter().enumerate() {
         match s {

@@ -111,7 +111,7 @@ fn publish(part: &Path, out: &Path) -> Result<String, String> {
     }
     fs::rename(part, out).map_err(|e| {
         let _ = fs::remove_file(part);
-        format!("Couldn't save the edit: {e}")
+        crate::ffmpeg::explain_own_block(format!("Couldn't save the edit: {e}"))
     })?;
     Ok(out.to_string_lossy().into_owned())
 }
@@ -846,6 +846,9 @@ fn finish(mut args: Vec<OsString>, out: PathBuf) -> Result<String, String> {
     if args.last().map(|a| Path::new(a) == out).unwrap_or(false) {
         args.pop();
         args.push(part.clone().into());
+        // The hidden file is ours: one left by a failed try (that Hindsight couldn't
+        // delete, as with Controlled folder access on) mustn't block the next.
+        args.insert(0, "-y".into());
     } else {
         return run_into(args, out);
     }
@@ -2334,6 +2337,30 @@ mod tests {
             println!("  {m}: {:?} in {:?}", r.map(|_| "ok"), t.elapsed());
         }
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// A hidden ".name (trim).part.mkv" left by an earlier try (one Hindsight couldn't
+    /// delete, Controlled folder access on) no longer stops the trim with "File exists".
+    #[test]
+    fn a_leftover_part_file_does_not_block_a_trim() {
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("rewind-leftover-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let src = d.join("Siege 2026-12-05 02-50-11.mkv");
+        let mut a = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30", "-t", "4", "-c:v", "mpeg4"]);
+        a.push(src.clone().into());
+        ffmpeg::run("ffmpeg", &a).unwrap();
+        let left = part_of(&d.join("Siege 2026-12-05 02-50-11 (trim).mkv"));
+        fs::write(&left, b"half-written").unwrap();
+        let out = trim(&src.to_string_lossy(), 1.0, 3.0, false, &AudioEdit::default()).unwrap();
+        assert!(out.ends_with("Siege 2026-12-05 02-50-11 (trim).mkv"), "{out}");
+        assert!(probe(&out).unwrap().duration > 1.0);
+        assert!(!left.exists());
+        let _ = fs::remove_dir_all(&d);
     }
 
     /// An older Hindsight clip gets its All audio track in place and keeps its date;

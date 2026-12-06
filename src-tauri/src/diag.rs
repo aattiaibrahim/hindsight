@@ -354,6 +354,8 @@ pub fn report(version: &str, extra: &[(&str, String)], clip: Option<&str>) -> St
         Err(_) => ctx,
     };
     let _ = writeln!(out, "{ctx}");
+    // On, it can stop saves in Videos, Documents and Desktop ("cannot find the file specified").
+    let _ = writeln!(out, "Controlled folder access (ransomware protection): {}", if crate::ffmpeg::controlled_folder_access() { "on" } else { "off" });
     section(&mut out, "Audio");
     let (speakers, mic) = crate::audio::default_devices();
     let _ = writeln!(out, "Default output: {}", speakers.unwrap_or_else(|| "none".into()));

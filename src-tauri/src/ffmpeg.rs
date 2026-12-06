@@ -288,6 +288,32 @@ fn could_be_blocked(err: &str) -> bool {
     opening && (err.contains("No such file or directory") || err.contains("Permission denied"))
 }
 
+/// Hindsight itself couldn't write or rename a file in the clips folder. Controlled
+/// folder access blocks it the same way, reported as "The system cannot find the file
+/// specified" (a friend's RAM-buffer saves, 0.1.173, after allowing only ffmpeg.exe).
+/// Use only where the file can't really be missing (a save, finishing an edit).
+pub fn explain_own_block(err: String) -> String {
+    if !own_block(&err) || !controlled_folder_access() {
+        return err;
+    }
+    crate::log!("[rewind] write blocked (Controlled folder access is on): {err}");
+    let me = std::env::current_exe().unwrap_or_else(|_| "Hindsight.exe".into());
+    own_blocked_message(&me, &exe("ffmpeg"))
+}
+
+/// Windows' "file not found" (2) or "access denied" (5), as Rust words its io errors.
+fn own_block(err: &str) -> bool {
+    err.ends_with("(os error 2)") || err.ends_with("(os error 5)")
+}
+
+fn own_blocked_message(me: &std::path::Path, ffmpeg: &std::path::Path) -> String {
+    format!(
+        "Windows blocked the save: Controlled folder access (ransomware protection) is on and stops Hindsight writing in this folder. In Windows Security, open Virus & threat protection > Manage ransomware protection > Allow an app through Controlled folder access, and add both {} and {} (or choose a clips folder outside Videos, Documents and Desktop in Settings).",
+        me.display(),
+        ffmpeg.display()
+    )
+}
+
 fn blocked_message(ffmpeg: &std::path::Path) -> String {
     format!(
         "Windows blocked the save: Controlled folder access (ransomware protection) is on and stops Hindsight's video tool writing in this folder. In Windows Security, open Virus & threat protection > Manage ransomware protection > Allow an app through Controlled folder access, and add {} (or choose a clips folder outside Videos, Documents and Desktop in Settings).",
@@ -342,6 +368,17 @@ mod blocked_tests {
         assert!(!could_be_blocked("Conversion failed!"));
         let m = blocked_message(std::path::Path::new(r"C:\App\ffmpeg.exe"));
         assert!(m.contains("Controlled folder access") && m.contains(r"C:\App\ffmpeg.exe"), "{m}");
+    }
+
+    #[test]
+    fn hindsight_itself_being_blocked_is_recognised() {
+        // The 0.1.173 friend's RAM-buffer save.
+        assert!(own_block("The system cannot find the file specified. (os error 2)"));
+        assert!(own_block("Couldn't save the edit: Access is denied. (os error 5)"));
+        assert!(!own_block("The replay buffer isn't running yet."));
+        assert!(!own_block("Not enough disk space (12 MB free)."));
+        let m = own_blocked_message(std::path::Path::new(r"C:\App\Hindsight.exe"), std::path::Path::new(r"C:\App\ffmpeg.exe"));
+        assert!(m.contains(r"C:\App\Hindsight.exe") && m.contains(r"C:\App\ffmpeg.exe"), "{m}");
     }
 
     #[test]
