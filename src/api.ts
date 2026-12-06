@@ -756,6 +756,8 @@ export const api = {
   /** The big moments in a clip by sound, its save and marks (Montage). */
   clipMoments: (path: string) => invoke<import("./montageMoments").Moment[]>("clip_moments", { path }),
   clipWaveforms: (path: string) => invoke<Waveform[]>("clip_waveforms", { path }),
+  /** A song's steady beat (Montage's cuts on the beat). null: no beat found. */
+  songTempo: (path: string) => invoke<import("./beatGrid").Tempo | null>("song_tempo", { path }),
   exportH264: (path: string, replace = false, audio?: TrackEdit[], crop?: CropRect) =>
     invoke<string>("export_h264", { path, replace, audio: audio ?? null, crop: crop ?? null }),
   /** MP3 of [start, end]: every track mixed (track null) or one track alone. */

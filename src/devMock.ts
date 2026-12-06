@@ -581,6 +581,8 @@ let mockAiEpoch = 0;
       const list = by.find(([k]) => p.toLowerCase().includes(k.toLowerCase()))?.[1] ?? ["cs2a"];
       return `/thumb-${list[p.length % list.length]}.jpg`;
     },
+    // A song at 120 BPM, its bars starting on the first beat.
+    song_tempo: async () => { await new Promise((r) => setTimeout(r, 400)); return { bpm: 120, first: 0.25, barBeat: 0, confidence: 4 }; },
     // A made-up 45 s game track (gunfire bursts) and mic (talking in stretches).
     clip_waveforms: () => {
       const n = 45 * 20;

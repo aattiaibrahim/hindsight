@@ -56,6 +56,11 @@ pub fn waveforms(path: &str, tracks: u32, cache: &Path) -> Result<Vec<Waveform>,
 }
 
 pub(crate) fn decode(path: &str, track: u32) -> Result<Waveform, String> {
+    Ok(levels(&samples(path, track, RATE)?, RATE))
+}
+
+/// One audio track as mono 16-bit samples at `rate`.
+pub(crate) fn samples(path: &str, track: u32, rate: u32) -> Result<Vec<i16>, String> {
     let mut c = ffmpeg::cmd("ffmpeg");
     c.args(["-hide_banner", "-loglevel", "error", "-i"]).arg(path).args([
         "-map",
@@ -64,7 +69,7 @@ pub(crate) fn decode(path: &str, track: u32) -> Result<Waveform, String> {
         "-ac",
         "1",
         "-ar",
-        &RATE.to_string(),
+        &rate.to_string(),
         "-f",
         "s16le",
         "-",
@@ -74,8 +79,7 @@ pub(crate) fn decode(path: &str, track: u32) -> Result<Waveform, String> {
     let mut raw = Vec::new();
     child.stdout.take().unwrap().read_to_end(&mut raw).map_err(|e| e.to_string())?;
     let _ = child.wait();
-    let samples: Vec<i16> = raw.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
-    Ok(levels(&samples, RATE))
+    Ok(raw.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect())
 }
 
 /// Peak per bucket, mapped from -54..0 dBFS to 0..255. About 20 buckets a

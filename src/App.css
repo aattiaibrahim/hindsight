@@ -2434,3 +2434,17 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .mfm-go > span { flex: 1; font-size: 12.5px; }
 .setup-or { display: flex; align-items: center; gap: 12px; color: var(--dim); font-size: 12.5px; }
 .setup-or::before, .setup-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+
+/* Montage: cuts on the beat */
+.beat-tools { display: inline-flex; align-items: center; gap: 6px; }
+.beat-tools .chip { display: inline-flex; align-items: center; gap: 5px; }
+.beat-bpm { font-size: 12px; color: var(--text-2); padding: 0 2px; }
+.cut-dot { position: absolute; bottom: 3px; width: 8px; height: 8px; border-radius: 50%; transform: translateX(-50%); pointer-events: none; z-index: 2; box-shadow: 0 0 0 2px var(--bg); }
+.cut-dot.on { background: #46d17a; }
+.cut-dot.off { background: var(--danger); }
+.beat-review { width: min(440px, 92vw); display: flex; flex-direction: column; gap: 10px; }
+.beat-review h2 { margin: 0; }
+.beat-review-stats { display: flex; gap: 8px; margin: 4px 0; }
+.beat-review-stats > div { flex: 1; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--raised); }
+.beat-review-stats strong { font-size: 18px; }
+.beat-review-actions { justify-content: flex-end; gap: 8px; margin-top: 4px; }

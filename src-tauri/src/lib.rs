@@ -40,6 +40,7 @@ mod game_detect;
 mod diag;
 mod audio;
 mod audio_edit;
+mod tempo;
 #[cfg(windows)]
 mod bench;
 // Linux and macOS: stand-ins with the same functions (docs/platforms-plan.md).
@@ -2040,6 +2041,12 @@ async fn clip_waveforms(app: AppHandle, path: String) -> Result<Vec<audio_edit::
     .await
 }
 
+/// A song's steady beat, for Montage's cuts on the beat. None: no beat to find.
+#[tauri::command]
+async fn song_tempo(path: String) -> Result<Option<tempo::Tempo>, String> {
+    blocking(move || tempo::of_file(&path)).await
+}
+
 #[tauri::command]
 async fn export_h264(app: AppHandle, path: String, replace: bool, audio: Option<audio_edit::AudioEdit>, crop: Option<library::Crop>) -> Result<String, String> {
     let secs = duration_of(&path);
@@ -3531,6 +3538,7 @@ get_settings,
             trim_clip,
             cut_clip,
             clip_waveforms,
+            song_tempo,
             export_h264,
             export_audio,
             gpu_encoders,

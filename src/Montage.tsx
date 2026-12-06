@@ -15,7 +15,11 @@ import { createPortal } from "react-dom";
 import { api, ClipFile, errText, fmtDb, fmtTime, Waveform, mediaSrc } from "./api";
 import { dbToGain, mediaCors, setLevel } from "./boost";
 import { useMediaReady } from "./hooks";
-import { Bookmark, Eye, Pause, Play, Plus, SkipBack, SkipForward, Volume2 } from "lucide-react";
+import { Bookmark, Eye, Magnet, Pause, Play, Plus, SkipBack, SkipForward, Volume2 } from "lucide-react";
+import { fitToBeats, loudestStart, onBeat, snapTrim, steady, timelineBeats } from "./beatGrid";
+import type { Mark, Tempo } from "./beatGrid";
+import { BeatReview } from "./BeatReview";
+import type { BeatResult } from "./BeatReview";
 import { GameIcon } from "./GameIcon";
 import { useThumb } from "./hooks";
 import { Slider } from "./Slider";
@@ -43,6 +47,9 @@ type Transition = "cut" | "fade" | "crossfade" | "ramp";
 type RampStrength = "subtle" | "medium" | "strong";
 type Source = "random" | "range" | "edited" | "unedited";
 type Take = "end" | "middle" | "start";
+/** Make one for me's music choices, carried into the editor, which applies them once
+ *  the song's beat is known. `peaks`: each piece's big moment, in its clip. */
+type BeatPlan = { cuts: "bar" | "2bar" | "off"; start: "begin" | "loud"; peaks: number[]; ids: number[] };
 
 const LENGTHS: [number, string][] = [
   [30, "30 s"],
@@ -68,7 +75,7 @@ let nextId = 1;
 const SONG_TYPES = ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus"];
 
 /** Make one for me: one game, a stretch of days, the best moments by sound and saves. */
-function MakeForMe({ clips, games, onCreate }: { clips: ClipFile[]; games: string[]; onCreate: (pieces: Piece[], song: string | null) => void }) {
+function MakeForMe({ clips, games, onCreate }: { clips: ClipFile[]; games: string[]; onCreate: (pieces: Piece[], song: string | null, plan: BeatPlan | null) => void }) {
   const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
   // The game you played last, to start with.
   const [game, setGame] = useState(() => {
@@ -80,6 +87,8 @@ function MakeForMe({ clips, games, onCreate }: { clips: ClipFile[]; games: strin
   const [to, setTo] = useState("");
   const [length, setLength] = useState(60);
   const [song, setSong] = useState<string | null>(null);
+  const [cuts, setCuts] = useState<BeatPlan["cuts"]>("bar");
+  const [songStart, setSongStart] = useState<BeatPlan["start"]>("loud");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const stopped = useRef(0);
@@ -116,7 +125,9 @@ function MakeForMe({ clips, games, onCreate }: { clips: ClipFile[]; games: strin
         setError("No big moments found in these clips. Try a longer stretch of days, or build one yourself below.");
         return;
       }
-      onCreate(picked.map((f) => ({ id: nextId++, clip: f.clip, start: f.moment.start, end: f.moment.end, length: f.length })), song);
+      const pieces = picked.map((f) => ({ id: nextId++, clip: f.clip, start: f.moment.start, end: f.moment.end, length: f.length }));
+      const plan: BeatPlan | null = song ? { cuts, start: songStart, peaks: picked.map((f) => f.moment.at), ids: pieces.map((p) => p.id) } : null;
+      onCreate(pieces, song, plan);
     } catch (e) {
       if (run === stopped.current) setError(errText(e));
     } finally {
@@ -165,6 +176,22 @@ function MakeForMe({ clips, games, onCreate }: { clips: ClipFile[]; games: strin
           <button className="chip" onClick={pickSong}><Music size={14} /> {song ? song.split(String.fromCharCode(92)).pop() : "Add a song (optional)"}</button>
           {song && <button className="chip" onClick={() => setSong(null)}>No song</button>}
         </div>
+        {song && (
+          <>
+            <span className="mfm-label">Cuts</span>
+            <div className="chips">
+              {([["bar", "On the beat, every bar"], ["2bar", "Slower, every 2 bars"], ["off", "Not to the music"]] as const).map(([v, l]) => (
+                <button key={v} className={`chip ${cuts === v ? "on" : ""}`} onClick={() => setCuts(v)}>{l}</button>
+              ))}
+            </div>
+            <span className="mfm-label">Song starts</span>
+            <div className="chips">
+              {([["begin", "From the beginning"], ["loud", "At the loudest part"]] as const).map(([v, l]) => (
+                <button key={v} className={`chip ${songStart === v ? "on" : ""}`} onClick={() => setSongStart(v)}>{l}</button>
+              ))}
+            </div>
+          </>
+        )}
       </div>
       <div className="row mfm-go">
         <span className="muted" role="status">{busy ?? error ?? ""}{!busy && !error ? `${pool.length} clip${pool.length === 1 ? "" : "s"} to look through${pool.length === 40 ? " (the newest 40)" : ""}.` : ""}</span>
@@ -211,7 +238,7 @@ function cut(length: number, seconds: number, take: Take): [number, number] {
 const total = (p: Piece[]) => p.reduce((n, x) => n + (x.end - x.start), 0);
 
 /** Step 1: what kind of montage. */
-function Setup({ clips, untrimmed, onCreate }: { clips: ClipFile[]; untrimmed: ClipFile[] | null; onCreate: (pieces: Piece[], song?: string | null) => void }) {
+function Setup({ clips, untrimmed, onCreate }: { clips: ClipFile[]; untrimmed: ClipFile[] | null; onCreate: (pieces: Piece[], song?: string | null, plan?: BeatPlan | null) => void }) {
   const [length, setLength] = useState(120);
   const [source, setSource] = useState<Source>("random");
   const [from, setFrom] = useState("");
@@ -406,7 +433,7 @@ function Block({
   );
 }
 
-function SongWave({ wave, width, songDuration, offset, timelineLength }: { wave: Waveform | null; width: number; songDuration: number; offset: number; timelineLength: number }) {
+function SongWave({ wave, width, songDuration, offset, timelineLength, marks }: { wave: Waveform | null; width: number; songDuration: number; offset: number; timelineLength: number; marks?: Mark[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current;
@@ -417,6 +444,18 @@ function SongWave({ wave, width, songDuration, offset, timelineLength }: { wave:
     c.height = Math.round(h * dpr);
     const g = c.getContext("2d")!;
     g.scale(dpr, dpr);
+    // The beat behind the wave: a faint tick every beat, a brighter one every bar
+    // (beats only when there's room between them).
+    if (marks?.length) {
+      const pxBeat = marks.length > 1 ? ((marks[1].at - marks[0].at) / timelineLength) * width : width;
+      for (const m of marks) {
+        if (!m.bar && pxBeat < 6) continue;
+        const x = Math.round((m.at / timelineLength) * width) + 0.5;
+        if (x > width) break;
+        g.fillStyle = m.bar ? "rgba(255, 255, 255, 0.42)" : "rgba(255, 255, 255, 0.14)";
+        g.fillRect(x, m.bar ? 0 : h * 0.6, 1, m.bar ? h : h * 0.4);
+      }
+    }
     g.fillStyle = getComputedStyle(c).color;
     for (let x = 0; x < width; x += 3) {
       const start = offset + (x / width) * timelineLength;
@@ -425,7 +464,7 @@ function SongWave({ wave, width, songDuration, offset, timelineLength }: { wave:
       const bh = Math.max(1, (peak / 255) * (h - 4));
       g.fillRect(x, (h - bh) / 2, 2, bh);
     }
-  }, [wave, width, songDuration, offset, timelineLength]);
+  }, [wave, width, songDuration, offset, timelineLength, marks]);
   return <canvas ref={ref} className="song-wave" style={{ width }} />;
 }
 
@@ -437,6 +476,8 @@ function Editor({
   onBack,
   onOpen,
   initialSong,
+  beatPlan,
+  onPlanUsed,
 }: {
   pieces: Piece[];
   setPieces: (p: Piece[]) => void;
@@ -444,6 +485,8 @@ function Editor({
   onBack: () => void;
   onOpen: (path: string) => void;
   initialSong?: string | null;
+  beatPlan?: BeatPlan | null;
+  onPlanUsed?: () => void;
 }) {
   const [sel, setSel] = useState<number | null>(pieces[0]?.id ?? null);
   const [px, setPx] = useState(12); // pixels per second
@@ -481,6 +524,12 @@ function Editor({
   }, []);
   const [songWaveState, setSongWaveState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const songRequest = useRef(0);
+  // The song's beat: found when it's added, for snapping cuts and Make one for me.
+  const [tempo, setTempo] = useState<Tempo | null>(null);
+  const [tempoState, setTempoState] = useState<"idle" | "loading" | "ready">("idle");
+  const [snap, setSnap] = useState(true);
+  const [beatNote, setBeatNote] = useState("");
+  const [beatReview, setBeatReview] = useState<{ result: BeatResult; pieces: Piece[]; signature: string } | null>(null);
   const [clipDb, setClipDb] = useState(0);
   const [height, setHeight] = useState(1080);
   const [fps, setFps] = useState(60);
@@ -496,6 +545,16 @@ function Editor({
   const audio = useRef<HTMLAudioElement>(null);
   const playingIdx = useRef(-1);
   const length = total(pieces);
+  // Cuts on the beat need straight joins: crossfades and speed ramps move them on export.
+  const beatJoins = transition === "cut" || transition === "fade" || pieces.length < 2;
+  const beatOn = !!song && song.duration > 0 && steady(tempo);
+  // A minute past the end, so a trim that lengthens the montage still finds beats.
+  const marks = useMemo(() => (song && song.duration > 0 && steady(tempo) ? timelineBeats(tempo, song.duration, songOffset, length + 60) : []), [song, tempo, songOffset, length]);
+  const marksNow = useRef(marks);
+  marksNow.current = marks;
+  const snapping = beatOn && beatJoins && snap;
+  const snappingNow = useRef(snapping);
+  snappingNow.current = snapping;
   const songBeats = useMemo(() => song?.wave && song.duration > 0
     ? beatsFromWaveform(song.wave.levels, song.wave.step, song.duration) : [], [song?.wave, song?.duration]);
   const nearbyBeats = useMemo(() => songBeats
@@ -716,7 +775,7 @@ function Editor({
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (syncOpen || proposal || e.code !== "Space" || /INPUT|TEXTAREA|SELECT/.test(t.tagName) || t.isContentEditable) return;
+      if (syncOpen || proposal || beatReview || e.code !== "Space" || /INPUT|TEXTAREA|SELECT/.test(t.tagName) || t.isContentEditable) return;
       e.preventDefault();
       togglePlay();
     };
@@ -741,11 +800,18 @@ function Editor({
     const x0 = e.clientX;
     const s0 = p.start;
     const e0 = p.end;
+    // Where this clip starts on the timeline (what's before it doesn't change while trimming).
+    const idx = pieces.findIndex((q) => q.id === p.id);
+    const cursor = pieces.slice(0, Math.max(0, idx)).reduce((n, q) => n + (q.end - q.start), 0);
     const move = (ev: PointerEvent) => {
       const d = (ev.clientX - x0) / px;
-      update(p.id, (q) =>
-        edge === "start" ? { ...q, start: Math.max(0, Math.min(e0 - 0.5, s0 + d)) } : { ...q, end: Math.min(q.length, Math.max(s0 + 0.5, e0 + d)) },
-      );
+      update(p.id, (q) => {
+        const next = edge === "start" ? { ...q, start: Math.max(0, Math.min(e0 - 0.5, s0 + d)) } : { ...q, end: Math.min(q.length, Math.max(s0 + 0.5, e0 + d)) };
+        // Snap the cut after this clip to the nearest beat (within 8 px; hold Alt not to).
+        if (!snappingNow.current || ev.altKey) return next;
+        const [start, end] = snapTrim(cursor, next.start, next.end, next.length, edge, marksNow.current, 8 / px);
+        return { ...next, start, end };
+      });
     };
     const up = () => {
       window.removeEventListener("pointermove", move);
@@ -842,6 +908,18 @@ function Editor({
     const request = ++songRequest.current;
     setSongOffset(0);
     setSongWaveState("loading");
+    setTempo(null);
+    setTempoState("loading");
+    setBeatNote("");
+    api.songTempo(f).then((t) => {
+      if (request !== songRequest.current) return;
+      setTempo(t);
+      setTempoState("ready");
+    }).catch(() => {
+      if (request !== songRequest.current) return;
+      setTempo(null);
+      setTempoState("ready");
+    });
     const info = await api.probe(f).catch(() => null);
     if (request !== songRequest.current) return;
     setSong({ path: f, name: f.split("\\").pop() ?? f, duration: info?.duration ?? 0, wave: null });
@@ -852,6 +930,54 @@ function Editor({
       setSongWaveState(wave ? "ready" : "error");
     }).catch(() => { if (request === songRequest.current) setSongWaveState("error"); });
   };
+
+  // Make one for me's music choices, once the song's beat and waveform are in: where
+  // the song starts, and the clips fitted to the beat (shown before they're used).
+  const planTaken = useRef(false);
+  useEffect(() => {
+    const plan = beatPlan;
+    if (!plan || planTaken.current || !song || song.path !== initialSong || tempoState !== "ready" || songWaveState === "loading" || songWaveState === "idle") return;
+    planTaken.current = true;
+    onPlanUsed?.();
+    const t = steady(tempo) ? tempo : null;
+    const offset = plan.start === "loud" && song.wave && song.duration > 0 ? loudestStart(song.wave.levels, song.wave.step, song.duration, t) : 0;
+    setSongOffset(offset);
+    // Edited already (it takes a moment to hear the song): leave the edit alone.
+    const asMade = pieces.length === plan.ids.length && pieces.every((p, i) => p.id === plan.ids[i]);
+    if (plan.cuts === "off" || !asMade || !pieces.length) return;
+    if (!t || song.duration <= 0) {
+      setBeatNote("Couldn't find a steady beat in this song, so the cuts aren't timed to it.");
+      return;
+    }
+    const span = pieces.reduce((n, p) => n + p.length, 0) + 60;
+    const fit = fitToBeats(pieces.map((p, i) => ({ start: p.start, end: p.end, length: p.length, at: plan.peaks[i] })), timelineBeats(t, song.duration, offset, span), plan.cuts === "2bar" ? 2 : 1);
+    const next = pieces.map((p, i) => ({ ...p, start: fit[i].start, end: fit[i].end }));
+    setBeatReview({
+      result: {
+        moments: next.length,
+        length: total(next),
+        joins: Math.max(0, next.length - 1),
+        joinsOn: fit.slice(0, -1).filter((f) => f.cutOnBeat).length,
+        peaksOn: fit.filter((f) => f.peakOnBeat).length,
+        bpm: t.bpm,
+      },
+      pieces: next,
+      signature: JSON.stringify(pieces.map((p) => [p.id, p.start, p.end])),
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [beatPlan, song, tempo, tempoState, songWaveState]);
+  const applyBeatFit = () => {
+    if (!beatReview) return;
+    setBeatReview(null);
+    if (beatReview.signature !== JSON.stringify(pieces.map((p) => [p.id, p.start, p.end]))) {
+      setBeatNote("The montage changed, so the cuts weren't timed to the beat.");
+      return;
+    }
+    video.current?.pause(); audio.current?.pause(); setPlaying(false); setTime(0); playingIdx.current = -1;
+    setPieces(beatReview.pieces);
+    setTransition("cut");
+  };
+  const nudgeBpm = (d: number) => setTempo((t) => (t ? { ...t, bpm: Math.min(300, Math.max(30, Math.round(t.bpm) + d)) } : t));
 
   const suggestMontage = async () => {
     if (promptPending.current || highlightPending.current) return;
@@ -914,6 +1040,7 @@ function Editor({
 
   return (
     <div className="montage-editor">
+      {beatReview && song && <BeatReview r={beatReview.result} song={song.name} onUse={applyBeatFit} onKeep={() => setBeatReview(null)} />}
       {momentList && <MomentsReview found={momentList} onUse={useMoments} onPreview={previewMoments} onClose={() => setMomentList(null)} />}
       {proposal && <HighlightReview straightCuts={!proposal.fromMoments} note={proposal.fromMoments ? "Picked from sound, saves and marks. Listen to the whole sequence before using it." : undefined} pieces={proposal.pieces} song={song} songOffset={songOffset} songDb={songDb} clipDb={clipDb} onClose={() => setProposal(null)} onAccept={() => {
         if (proposal.signature !== signatureNow.current) { setHighlightError("The montage changed. Generate a fresh proposal before applying it."); setProposal(null); return; }
@@ -1142,6 +1269,22 @@ function Editor({
           <span className="muted">
             {pieces.length} clips · {fmtTime(length)}
           </span>
+          {song && tempoState === "loading" && <span className="muted">Finding the beat…</span>}
+          {song && tempoState === "ready" && (!beatOn ? (
+            <span className="muted">No steady beat in this song</span>
+          ) : !beatJoins ? (
+            <span className="muted">Choose Cut or Fade through black to cut on the beat</span>
+          ) : (
+            <span className="beat-tools">
+              <button className={`chip small ${snap ? "on" : ""}`} aria-pressed={snap} onClick={() => setSnap((v) => !v)} title="Trimming a clip snaps its cut to the nearest beat. Hold Alt while dragging not to.">
+                <Magnet size={13} aria-hidden="true" /> Snap to the beat
+              </button>
+              <span className="beat-bpm mono" title="The song's tempo as Hindsight heard it. Nudge it if the beat ticks drift off the music.">{Math.round(tempo!.bpm)} BPM</span>
+              <button className="chip small" onClick={() => nudgeBpm(-1)} aria-label="Slower beat" title="Slower beat">−</button>
+              <button className="chip small" onClick={() => nudgeBpm(1)} aria-label="Faster beat" title="Faster beat">+</button>
+            </span>
+          ))}
+          {beatNote && <span className="muted" role="status">{beatNote}</span>}
           <span style={{ flex: 1 }} />
           <span className="muted">Zoom</span>
           <Slider value={px} min={2} max={60} step={1} onValue={setPx} style={{ width: 120 }} aria-label="Zoom" />
@@ -1200,6 +1343,16 @@ function Editor({
                     onDragStart={drag(p)}
                   />
                 ))}
+                {snapping && pieces.length > 1 && (() => {
+                  // A dot at each join: green on the beat, red off it. Placed by the
+                  // blocks' widths (each at least 18 px, 2 px apart) so it sits in the gap.
+                  let left = 0;
+                  return pieces.slice(0, -1).map((p, i) => {
+                    left += Math.max(18, (p.end - p.start) * px) + 2;
+                    const on = onBeat(starts[i + 1], marks);
+                    return <span key={p.id} className={`cut-dot ${on ? "on" : "off"}`} style={{ left: left - 1 }} title={on ? "This cut is on the beat" : "This cut is off the beat"} />;
+                  });
+                })()}
               </div>
             </div>
             <div className="me-track">
@@ -1207,9 +1360,9 @@ function Editor({
               <div className="me-lane">
                 {song ? (
                   <div className="song-block" style={{ width: Math.max(40, length * px) }} title={song.name}>
-                    <SongWave wave={song.wave} width={Math.max(40, length * px)} songDuration={song.duration} offset={songOffset} timelineLength={length} />
+                    <SongWave wave={song.wave} width={Math.max(40, length * px)} songDuration={song.duration} offset={songOffset} timelineLength={length} marks={beatJoins ? marks : undefined} />
                     <span className="song-name with-icon"><Music size={12} aria-hidden="true" />{song.name}</span>
-                    <button className="song-x" onClick={() => { songRequest.current++; setSong(null); setSongOffset(0); setSongWaveState("idle"); }} aria-label="Remove the song">
+                    <button className="song-x" onClick={() => { songRequest.current++; setSong(null); setSongOffset(0); setSongWaveState("idle"); setTempo(null); setTempoState("idle"); setBeatNote(""); }} aria-label="Remove the song">
                       ×
                     </button>
                   </div>
@@ -1271,6 +1424,7 @@ export function MontageView({ clips, untrimmed, onOpen }: { clips: ClipFile[] | 
   const [pieces, setPiecesState] = useState<Piece[] | null>(kept);
   const [leaving, setLeaving] = useState(false);
   const [startSong, setStartSong] = useState<string | null>(null);
+  const [startPlan, setStartPlan] = useState<BeatPlan | null>(null);
   const [draft, setDraft] = useState<Draft | null>(readDraft);
   const setPieces = (p: Piece[] | null) => {
     kept = p;
@@ -1307,7 +1461,7 @@ export function MontageView({ clips, untrimmed, onOpen }: { clips: ClipFile[] | 
         </h1>
       </div>
       {!clips ? null : pieces ? (
-        <Editor pieces={pieces} setPieces={setPieces} clips={clips} onBack={() => setLeaving(true)} onOpen={onOpen} initialSong={startSong} />
+        <Editor pieces={pieces} setPieces={setPieces} clips={clips} onBack={() => setLeaving(true)} onOpen={onOpen} initialSong={startSong} beatPlan={startPlan} onPlanUsed={() => setStartPlan(null)} />
       ) : (
         <>
           {draft && (
@@ -1329,7 +1483,7 @@ export function MontageView({ clips, untrimmed, onOpen }: { clips: ClipFile[] | 
               </button>
             </div>
           )}
-          <Setup clips={clips} untrimmed={untrimmed} onCreate={(p, s) => { setStartSong(s ?? null); setPieces(p); }} />
+          <Setup clips={clips} untrimmed={untrimmed} onCreate={(p, s, plan) => { setStartSong(s ?? null); setStartPlan(plan ?? null); setPieces(p); }} />
         </>
       )}
       {leaving && (
