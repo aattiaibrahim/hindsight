@@ -1519,6 +1519,8 @@ struct UploadProgress {
     error: Option<String>,
     /// e.g. "your network blocks files.catbox.moe"
     warning: Option<String>,
+    /// Sent to Litterbox because Catbox failed: why, e.g. "Catbox came back empty"
+    fell_back: Option<String>,
 }
 
 /// Prepare, upload, copy the link, remember it. Progress goes out as "upload-progress".
@@ -1534,8 +1536,10 @@ fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload:
     }
     let name = serde_json::to_value(host).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
     let emit = |stage, sent, total, url: Option<String>, error: Option<String>, warning: Option<String>| {
-        let _ = app.emit("upload-progress", UploadProgress { path: path.to_string(), host: name.clone(), stage, sent, total, url, error, warning });
+        let _ = app.emit("upload-progress", UploadProgress { path: path.to_string(), host: name.clone(), stage, sent, total, url, error, warning, fell_back: None });
     };
+    // Set when Catbox failed and the clip went to Litterbox instead.
+    let mut fell_back: Option<&'static str> = None;
     let result = (|| -> Result<upload::Upload, String> {
         emit("preparing", 0, 0, None, None, None);
         let work = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("uploads");
@@ -1578,20 +1582,15 @@ fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload:
             spoiler: s.is_spoiler(path),
         };
         let bytes = fs_len(&file);
-        let report = || {
+        let report = || -> Box<dyn FnMut(u64, u64) + Send> {
             let (a, p, h) = (app.clone(), path.to_string(), name.clone());
             Box::new(move |sent: u64, total: u64| {
-                let _ = a.emit("upload-progress", UploadProgress { path: p.clone(), host: h.clone(), stage: "uploading", sent, total, url: None, error: None, warning: None });
+                let _ = a.emit("upload-progress", UploadProgress { path: p.clone(), host: h.clone(), stage: "uploading", sent, total, url: None, error: None, warning: None, fell_back: None });
             })
         };
-        // Catbox sometimes answers with no link at all: once more before giving up. And
-        // a link is only handed over once it really serves the clip (see check_link).
-        let mut sent = upload::send(host, &file, &cfg, &upload::Endpoints::default(), report());
-        if host == upload::Host::Catbox && sent.as_ref().is_err_and(|e| e.contains("didn't send back a link")) {
-            crate::log!("[upload] Catbox sent back no link; trying once more");
-            sent = upload::send(host, &file, &cfg, &upload::Endpoints::default(), report());
-        }
-        let sent = sent.and_then(|url| upload::check_link(host, &url, bytes).map(|_| url));
+        // Sent, checked, and to Litterbox instead if Catbox fails and the setting says so.
+        let (host, sent, why) = upload::send_checked(host, &file, &cfg, &upload::Endpoints::default(), s.catbox_fallback, Duration::from_secs(2), report);
+        fell_back = why;
         if file != std::path::Path::new(path) {
             let _ = std::fs::remove_file(&file);
         }
@@ -1611,7 +1610,12 @@ fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload:
     match &result {
         Ok(u) => {
             crate::log!("[upload] done: {} ({} MB)", u.url, u.bytes / 1_000_000);
-            emit("done", u.bytes, u.bytes, Some(u.url.clone()), None, upload::link_warning(&u.url))
+            // Under the host it really went to (Litterbox, after a Catbox failure).
+            let host = serde_json::to_value(u.host).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| name.clone());
+            let _ = app.emit(
+                "upload-progress",
+                UploadProgress { path: path.to_string(), host, stage: "done", sent: u.bytes, total: u.bytes, url: Some(u.url.clone()), error: None, warning: upload::link_warning(&u.url), fell_back: fell_back.map(str::to_string) },
+            );
         }
         Err(e) => {
             crate::log!("[upload] {path} failed: {e}");

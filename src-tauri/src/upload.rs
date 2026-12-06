@@ -166,6 +166,22 @@ pub fn prepare(path: &str, host: Host, work: &Path, shrink: bool) -> Result<Path
     Ok(out)
 }
 
+/// Did Catbox fail in a way Litterbox may not (no link, an empty file, a server error,
+/// no answer)? A short reason for the notice; None for the rest (too big, refused...).
+pub fn catbox_trouble(error: &str) -> Option<&'static str> {
+    if error.contains("the clip isn't there") {
+        Some("Catbox came back empty")
+    } else if error.contains("didn't send back a link") {
+        Some("Catbox sent back no link")
+    } else if error.contains("it's having trouble right now") {
+        Some("Catbox is having trouble")
+    } else if error.contains("couldn't connect") {
+        Some("Catbox didn't answer")
+    } else {
+        None
+    }
+}
+
 /// Catbox takes up to 200 MB.
 pub const CATBOX_LIMIT: u64 = 200 * 1_000_000;
 /// What a clip too big for Catbox is compressed to: 180 MiB (189 MB), room to spare.
@@ -261,6 +277,8 @@ fn detail_of(body: &str) -> String {
 /// at it (Catbox did for hours on 2026-12-02: every new link played as 0 bytes). Ask
 /// for the first byte: the link is good when the host says the file is `len` bytes.
 /// A few tries, in case the file takes a moment to appear.
+/// (Uploads check through send_checked; this is for the real-links test.)
+#[cfg(test)]
 pub fn check_link(host: Host, url: &str, len: u64) -> Result<(), String> {
     check_link_waiting(host, url, len, Duration::from_secs(2))
 }
@@ -296,6 +314,41 @@ fn check_link_waiting(host: Host, url: &str, len: u64, wait: Duration) -> Result
         "{0} gave a link, but the clip isn't there: the link plays an empty file ({seen}). {0} is having trouble right now. Try another host, or try again later.",
         host.label()
     ))
+}
+
+/// Upload, and hand back a link only once it really serves the clip (check_link). Catbox
+/// gets a second try when it sends back no link. With `fallback` (Settings → Sharing), a
+/// Catbox failure Litterbox may not share (catbox_trouble) goes to Litterbox instead.
+/// Returns where it went, the link, and why it fell back.
+pub fn send_checked(
+    host: Host,
+    file: &Path,
+    cfg: &Config,
+    ep: &Endpoints,
+    fallback: bool,
+    wait: Duration,
+    mut report: impl FnMut() -> Box<dyn FnMut(u64, u64) + Send>,
+) -> (Host, Result<String, String>, Option<&'static str>) {
+    let bytes = fs::metadata(file).map(|m| m.len()).unwrap_or(0);
+    let mut sent = send(host, file, cfg, ep, report());
+    if host == Host::Catbox && sent.as_ref().is_err_and(|e| e.contains("didn't send back a link")) {
+        crate::log!("[upload] Catbox sent back no link; trying once more");
+        sent = send(host, file, cfg, ep, report());
+    }
+    let sent = sent.and_then(|url| check_link_waiting(host, &url, bytes, wait).map(|_| url));
+    let why = match (&sent, host) {
+        (Err(e), Host::Catbox) if fallback => catbox_trouble(e),
+        _ => None,
+    };
+    match why {
+        // The same file: it's under Catbox's 200 MB, so well under Litterbox's 1 GB.
+        Some(why) => {
+            crate::log!("[upload] {why}: sending it to Litterbox instead");
+            let lb = Host::Litterbox;
+            (lb, send(lb, file, cfg, ep, report()).and_then(|url| check_link_waiting(lb, &url, bytes, wait).map(|_| url)), Some(why))
+        }
+        None => (host, sent, None),
+    }
 }
 
 /// Upload `file` and return the link to share.
@@ -760,6 +813,56 @@ Max 200MB");
         check_link(Host::Catbox, "https://files.catbox.moe/3zrfum.mp4", 25_444_110).unwrap();
         println!("good link ok");
         assert!(check_link(Host::Catbox, "https://files.catbox.moe/3zrfum.mp4", 25_444_111).is_err(), "a wrong size isn't accepted");
+    }
+
+    #[test]
+    fn a_failed_catbox_upload_goes_to_litterbox_when_asked() {
+        let wait = Duration::from_millis(10);
+        let file = clip_file(5000);
+        let empty = host_answering(200, "Content-Length: 0\r\n");
+        let good = host_answering(206, "Content-Range: bytes 0-0/5000\r\nContent-Length: 1\r\n");
+        let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+        // Catbox hands back a link to an empty file; Litterbox's link works.
+        let (cat, _c) = fake(200, leak(empty.clone()));
+        let (lit, lrx) = fake(200, leak(good.clone()));
+        let ep = Endpoints { catbox: cat, litterbox: lit, streamable: String::new() };
+        let cfg = Config { litterbox_time: "72h".into(), ..Default::default() };
+        let (host, link, why) = send_checked(Host::Catbox, &file, &cfg, &ep, true, wait, || Box::new(|_, _| {}));
+        assert_eq!(host, Host::Litterbox);
+        assert_eq!(link.unwrap(), good);
+        assert_eq!(why, Some("Catbox came back empty"));
+        assert!(String::from_utf8_lossy(&lrx.recv().unwrap().1).contains("name=\"time\"\r\n\r\n72h"));
+        // The setting off: the Catbox error, nothing sent to Litterbox.
+        let (cat, _c) = fake(200, leak(empty.clone()));
+        let (lit, lrx) = fake(200, leak(good.clone()));
+        let ep = Endpoints { catbox: cat, litterbox: lit, streamable: String::new() };
+        let (host, link, why) = send_checked(Host::Catbox, &file, &cfg, &ep, false, wait, || Box::new(|_, _| {}));
+        assert_eq!((host, why), (Host::Catbox, None));
+        assert!(link.unwrap_err().contains("the clip isn't there"));
+        assert!(lrx.recv_timeout(Duration::from_millis(200)).is_err(), "Litterbox wasn't asked");
+        // No link, twice (it tries Catbox once more first): Litterbox.
+        let (cat, crx) = fake(200, "<html>oops</html>");
+        let (lit, _l) = fake(200, leak(good.clone()));
+        let ep = Endpoints { catbox: cat, litterbox: lit, streamable: String::new() };
+        let (host, _, why) = send_checked(Host::Catbox, &file, &cfg, &ep, true, wait, || Box::new(|_, _| {}));
+        assert_eq!((host, why), (Host::Litterbox, Some("Catbox sent back no link")));
+        assert_eq!(crx.try_iter().count(), 2, "Catbox was tried twice");
+        // Refused for a reason Litterbox would share (too big): no fallback.
+        let (cat, _c) = fake(413, "File too large.");
+        let (lit, lrx) = fake(200, leak(good.clone()));
+        let ep = Endpoints { catbox: cat, litterbox: lit, streamable: String::new() };
+        let (host, link, why) = send_checked(Host::Catbox, &file, &cfg, &ep, true, wait, || Box::new(|_, _| {}));
+        assert_eq!((host, why), (Host::Catbox, None));
+        assert!(link.is_err());
+        assert!(lrx.recv_timeout(Duration::from_millis(200)).is_err());
+        // Litterbox chosen in the first place: never falls back anywhere.
+        let (lit, _l) = fake(200, leak(empty.clone()));
+        let ep = Endpoints { catbox: String::new(), litterbox: lit, streamable: String::new() };
+        let (host, link, why) = send_checked(Host::Litterbox, &file, &cfg, &ep, true, wait, || Box::new(|_, _| {}));
+        assert_eq!((host, why), (Host::Litterbox, None));
+        assert!(link.is_err());
+        assert_eq!(catbox_trouble("Catbox upload failed: couldn't connect (dns error)"), Some("Catbox didn't answer"));
+        assert_eq!(catbox_trouble("Catbox upload failed: it's having trouble right now. Try again (error 502)"), Some("Catbox is having trouble"));
     }
 
     #[test]

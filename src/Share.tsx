@@ -135,6 +135,7 @@ export function ShareConfirm({
         {shrinks(host, req.size, settings.catboxShrink) && <li>{shrinks(host, req.size, settings.catboxShrink)}</li>}
         <li>{UPLOAD_HOSTS.find((h) => h.id === host)?.hint}</li>
         <li>Hindsight prepares an MP4 for sharing, uploads it, and copies the link. Discord previews depend on the hosting service and Discord.</li>
+        {host === "catbox" && settings.catboxFallback && <li>If Catbox fails, it goes to Litterbox instead (Settings → Sharing).</li>}
         {host === "catbox" && <li>If a Catbox preview fails, try the Discord webhook option to upload the clip directly to your channel. It compresses the clip to fit.</li>}
         <li>Anyone who has the link can watch the clip.</li>
         {needsSetup && (
@@ -340,6 +341,15 @@ export function SharingSettings({
                 <small>Compresses a bigger clip on your graphics card so it fits, instead of saying no. Long clips come out softer.</small>
               </span>
               <Toggle label="Shrink clips over 200 MB to fit" checked={s.catboxShrink} onChange={(v) => set({ catboxShrink: v })} />
+            </label>
+          )}
+          {s.uploadHost === "catbox" && (
+            <label className="host-row">
+              <span>
+                If Catbox fails, upload to Litterbox instead
+                <small>When Catbox sends back no link or an empty file, the clip goes to Litterbox without asking. Its links run out after a while (see Litterbox).</small>
+              </span>
+              <Toggle label="If Catbox fails, upload to Litterbox instead" checked={!!s.catboxFallback} onChange={(v) => set({ catboxFallback: v })} />
             </label>
           )}
           {s.uploadHost === "litterbox" && (

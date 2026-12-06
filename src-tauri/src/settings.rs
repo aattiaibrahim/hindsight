@@ -119,6 +119,8 @@ pub struct Settings {
     pub post_link_to_discord: bool,
     /// A clip over Catbox's 200 MB is compressed to fit (on the GPU) instead of refused
     pub catbox_shrink: bool,
+    /// A Catbox upload that fails (no link, an empty file, no answer) goes to Litterbox instead
+    pub catbox_fallback: bool,
     pub streamable_email: String,
     /// The saved Discord webhook's name (just for display; the address itself is a secret)
     pub discord_webhook_name: String,
@@ -307,6 +309,7 @@ impl Default for Settings {
             auto_upload: false,
             post_link_to_discord: false,
             catbox_shrink: true,
+            catbox_fallback: false,
             streamable_email: String::new(),
             discord_webhook_name: String::new(),
             confirm_uploads: true,

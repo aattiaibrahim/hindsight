@@ -313,7 +313,16 @@ export default function App() {
     const u = listen<UploadProgress>("upload-progress", (e) => {
       const p = e.payload;
       const name = p.path.split("\\").pop();
-      if (p.stage === "done" && p.url) {
+      if (p.stage === "done" && p.url && p.fellBack) {
+        // Catbox failed, so it went to Litterbox (Settings → Sharing): say so, and how long it lasts.
+        const url = p.url;
+        const path = p.path;
+        const lasts = ({ "1h": "1 hour", "12h": "12 hours", "24h": "24 hours", "72h": "72 hours" } as Record<string, string>)[settingsNow.current?.litterboxTime ?? "72h"] ?? "72 hours";
+        toast("Link copied · from Litterbox", false, `${p.fellBack}. Link lasts ${lasts}.`, undefined, [
+          { label: "Open", run: () => openUrl(url).catch(() => {}) },
+          { label: "Try Catbox again", run: () => api.uploadClip(path, "catbox").catch((err) => toast(errText(err), true, name)) },
+        ]);
+      } else if (p.stage === "done" && p.url) {
         const url = p.url;
         toast(p.warning ? "Link copied, but it won't open on this network" : "Link copied", !!p.warning, p.warning ?? `${name} · ${url.replace(/^https?:\/\//, "").split("?")[0]}`, {
           label: "Open",

@@ -96,7 +96,7 @@ export function installDevMock() {
     recordHotkey: "Alt+F9", recordingEnabled: true, bufferEnabled: true, launchOnStartup: false, autoUpdate: true, startMinimized: true,
     keepOriginalAfterRemux: true, replaceOriginalOnEdit: true, detailedLog: true, cameraEnabled: false, cameraId: "", cameraName: "", cameraX: 0.76, cameraY: 0.71, cameraSize: 0.22, cameraMirror: false, cameraBorder: false, cameraFill: false, cameraBackground: "off", externalFiles: [], desktopAudio: true, discordTrack: true,
     micEnabled: true, micMono: true, micDevice: "", micGainDb: 0, theme: "tinted", accent: "winblue", keepWhole: [], spoilers: new URLSearchParams(location.search).has("spoiler") ? clips.slice(0, 2).map((c) => (c.path.split(/[\\/]/).pop() ?? "").toLowerCase()) : [], reduceMotion: false, sidebar: "names",
-    saveSound: true, fileNameTemplate: "{game} {date} {time}", fileNamePc: false, nasDir: "\\\\nas\\clips", nasLibraryId: "mock", nasServer: "", nasRemoveLocal: false, nasSyncWhileGaming: false, linkedFolders: [] as string[], benchmarkMode: false, uploadHost: "catbox", litterboxTime: "72h", autoUpload: false, postLinkToDiscord: false, catboxShrink: true, streamableEmail: "", discordWebhookName: "", confirmUploads: true, healthCheck: true, prepareThumbnails: true, gameDetect: true, detectDismissed: [] as string[], notGameFolders: [] as string[],
+    saveSound: true, fileNameTemplate: "{game} {date} {time}", fileNamePc: false, nasDir: "\\\\nas\\clips", nasLibraryId: "mock", nasServer: "", nasRemoveLocal: false, nasSyncWhileGaming: false, linkedFolders: [] as string[], benchmarkMode: false, uploadHost: "catbox", litterboxTime: "72h", autoUpload: false, postLinkToDiscord: false, catboxShrink: true, catboxFallback: false, streamableEmail: "", discordWebhookName: "", confirmUploads: true, healthCheck: true, prepareThumbnails: true, gameDetect: true, detectDismissed: [] as string[], notGameFolders: [] as string[],
     folderNames: {} as Record<string, string>, similarDismissed: [] as string[], cleanupKept: {} as Record<string, number>, // ?tags: a few tags on the first clips (for screenshots).
     tags: (new URLSearchParams(location.search).has("tags") ? [{ id: "aim", name: "Aim", color: "#e24b4a" }, { id: "funny", name: "Funny moments", color: "#ef9f27" }, { id: "clutch", name: "Clutch", color: "#7f77dd" }] : []) as { id: string; name: string; color: string }[],
     clipTags: (new URLSearchParams(location.search).has("tags") ? Object.fromEntries(clips.slice(0, 5).map((c, i) => [(c.path.split(/[\\/]/).pop() ?? "").toLowerCase(), [["aim"], ["funny"], ["aim", "clutch"], [], ["clutch"]][i]])) : {}) as Record<string, string[]>,
@@ -364,6 +364,13 @@ let mockAiEpoch = 0;
       await new Promise((r) => setTimeout(r, 600));
       for (let i = 1; i <= 5; i++) { send("uploading", i * 2e6, 1e7); await new Promise((r) => setTimeout(r, 250)); }
       // ?uploadfail: the first host tried fails, to see the error notice and its buttons.
+      // ...unless it's Catbox and "If Catbox fails, upload to Litterbox instead" is on.
+      if (new URLSearchParams(location.search).has("uploadfail") && host === "catbox" && settings.catboxFallback) {
+        const up = { host: "litterbox", url: "https://litter.catbox.moe/preview.mp4", at: Date.now(), bytes: 1e7, expires: Date.now() + 72 * 3600e3 };
+        (uploads[path] ??= []).push(up);
+        (listeners.get("upload-progress") ?? []).forEach((id) => callbacks.get(id)?.({ event: "upload-progress", id: 0, payload: { path, host: "litterbox", stage: "done", sent: 1e7, total: 1e7, url: up.url, error: null, warning: null, fellBack: "Catbox came back empty" } }));
+        return up;
+      }
       if (new URLSearchParams(location.search).has("uploadfail") && host === settings.uploadHost) {
         (listeners.get("upload-progress") ?? []).forEach((id) => callbacks.get(id)?.({ event: "upload-progress", id: 0, payload: { path, host, stage: "error", sent: 0, total: 1e7, url: null, error: `${host[0].toUpperCase()}${host.slice(1)} is having trouble right now (error 500).` } }));
         throw new Error(`${host[0].toUpperCase()}${host.slice(1)} is having trouble right now (error 500).`);

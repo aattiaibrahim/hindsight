@@ -109,6 +109,8 @@ export type Settings = {
   postLinkToDiscord: boolean;
   /** A clip over Catbox's 200 MB is compressed to fit instead of refused. */
   catboxShrink: boolean;
+  /** A Catbox upload that fails (no link, an empty file, no answer) goes to Litterbox instead */
+  catboxFallback: boolean;
   streamableEmail: string;
   discordWebhookName: string;
   confirmUploads: boolean;
@@ -434,6 +436,8 @@ export type UploadProgress = {
   url: string | null;
   error: string | null;
   warning: string | null;
+  /** Sent to Litterbox because Catbox failed: why, e.g. "Catbox came back empty" */
+  fellBack?: string | null;
 };
 export type Reach = { host: string; state: "ok" | "blocked" | "unreachable" | "webhook" };
 
