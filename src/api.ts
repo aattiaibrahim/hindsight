@@ -191,6 +191,8 @@ export type Settings = {
   animations?: "" | "system" | "on" | "off";
   /** "names" (always open, the default) or "icons" (names on hover of each icon). "Open on hover" is gone: it reads as "names". */
   sidebar?: "icons" | "names";
+  /** How big clips are in the clip lists (Settings → Look, or the slider by the clips) */
+  clipSize?: ClipSize;
   /** Sidebar icons: no colour (default), each page's colour, on coloured tiles, or the accent */
   iconStyle?: "plain" | "color" | "tiles" | "accent";
 };
@@ -439,6 +441,16 @@ export type UploadProgress = {
   /** Sent to Litterbox because Catbox failed: why, e.g. "Catbox came back empty" */
   fellBack?: string | null;
 };
+export type ClipSize = "tiny" | "small" | "medium" | "large" | "huge";
+/** Clip sizes, smallest first: the name, and the narrowest a card gets (px) in the clip lists. */
+export const CLIP_SIZES: { id: ClipSize; label: string; min: number }[] = [
+  { id: "tiny", label: "Tiny", min: 110 },
+  { id: "small", label: "Small", min: 160 },
+  { id: "medium", label: "Medium", min: 210 },
+  { id: "large", label: "Large", min: 300 },
+  { id: "huge", label: "Huge", min: 440 },
+];
+export const clipSizeOf = (s: string | undefined) => CLIP_SIZES.find((c) => c.id === s) ?? CLIP_SIZES[2];
 export type Reach = { host: string; state: "ok" | "blocked" | "unreachable" | "webhook" };
 
 export type MovePlan = {

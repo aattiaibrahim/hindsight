@@ -7,7 +7,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon, IconName } from "./icons";
 import { moving } from "./activity";
-import { Accent, api, bufferEstimateMb, errText, fmtDb, GpuEncoders, Monitor, monitorLabel, Settings, Theme } from "./api";
+import { Accent, api, bufferEstimateMb, CLIP_SIZES, clipSizeOf, errText, fmtDb, GpuEncoders, Monitor, monitorLabel, Settings, Theme } from "./api";
 import { ConfirmDialog } from "./ConfirmUpdate";
 import { LibrarySettings } from "./LibrarySettings";
 import { SharingSettings } from "./Share";
@@ -517,6 +517,19 @@ export function SettingsView({
                   style={{ "--c": a.id === "system" ? "var(--system-accent, #4cc2ff)" : a.c } as React.CSSProperties}
                   onClick={() => set({ accent: a.id })}
                 />
+              ))}
+            </div>
+          </div>
+          <div className="setting">
+            <span>
+              Clip size
+              <small>How big clips are in your clip lists. The slider above the clips changes it too.</small>
+            </span>
+            <div className="seg" role="radiogroup" aria-label="Clip size">
+              {CLIP_SIZES.map((c) => (
+                <button key={c.id} role="radio" aria-checked={clipSizeOf(s.clipSize).id === c.id} className={clipSizeOf(s.clipSize).id === c.id ? "on" : ""} onClick={() => set({ clipSize: c.id })}>
+                  {c.label}
+                </button>
               ))}
             </div>
           </div>

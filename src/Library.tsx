@@ -4,7 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useSpoiler } from "./spoiler";
 import { listen } from "@tauri-apps/api/event";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, ClipFile, codecLabel, errText, fmtDuration, fmtSize, forDesktop, GameSuggestion, Health, Probe, Upload, UploadProgress, NOT_NEEDED, VIDEO_EXTENSIONS, want, logUi } from "./api";
+import { api, ClipFile, CLIP_SIZES, clipSizeOf, codecLabel, errText, fmtDuration, fmtSize, forDesktop, GameSuggestion, Health, Probe, Upload, UploadProgress, NOT_NEEDED, VIDEO_EXTENSIONS, want, logUi } from "./api";
 import { activityOf, ghost, LEAVE_MS, moving, slide, snapshot, useActivity, useJob } from "./activity";
 import { flushSync } from "react-dom";
 import { RETRY_MS, useNearView, useOnScreen, useSettings, useThumb, useThumbStatus } from "./hooks";
@@ -21,12 +21,13 @@ import { OnThisDay } from "./OnThisDay";
 import { HealReview } from "./HealReview";
 import { NasBadge, nasStatus, useNasState } from "./NasProgress";
 import { SlidingPill } from "./SlidingPill";
+import { Slider } from "./Slider";
 import { Icon } from "./icons";
 import { useSmoothPct } from "./smoothPct";
 
 /** A thumbnail fades in once its picture has loaded (not before, which looked like a pop). */
 const fadeIn = (e: React.SyntheticEvent<HTMLImageElement>) => e.currentTarget.classList.add("in");
-import { AudioLines, Check, Eye, EyeOff, FolderOpen, Share2, Tag as TagIcon, Trash2 } from "lucide-react";
+import { AudioLines, Check, LayoutGrid, Square, Eye, EyeOff, FolderOpen, Share2, Tag as TagIcon, Trash2 } from "lucide-react";
 import { menuPoint, openTagMenu, tagIdsOf, useTags } from "./tags";
 
 /** Where each list (all clips, damaged clips) was scrolled to, kept while you're in Studio (the page itself unmounts). */
@@ -43,7 +44,6 @@ const MORE_CARDS = 80;
 /** Gallery: rows per block, how far past the screen blocks are built, and the sizes used to guess heights. */
 const BLOCK_ROWS = 5;
 const NEAR = 1400;
-const CARD_MIN = 210;
 const CARD_GAP = 6;
 const DAY_HEAD = 32;
 const PAGE_GAP = 22;
@@ -518,6 +518,10 @@ function LibraryView({
   hotkey: string;
 }) {
   const memory = (memories[mode] ??= { scroll: 0, folder: "All", query: "" });
+  // Clip size: one for every list (Settings → Look, or the slider in the toolbar).
+  const [settings, updateSettings] = useSettings();
+  const size = clipSizeOf(settings?.clipSize);
+  const CARD_MIN = size.min;
   const damagedMode = mode === "damaged";
   const trimMode = mode === "totrim";
   const nas = useNasState();
@@ -1024,7 +1028,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
                     )}
                   </div>
                 )}
-                <div className="grid">
+                <div className={`grid size-${size.id}`} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${CARD_MIN}px, 100%), 1fr))` }}>
                   {built.map((c) => (
                     <ClipCard
                       view={mode}
@@ -1102,6 +1106,21 @@ clips === null ? null : clips.length === 0 && trimMode ? (
             </button>
           ))}
         </div>
+        {viewMode !== "list" && !atFolderRoot ? (
+          <label className="clip-size" title={`Clip size: ${size.label} (also in Settings → Look)`}>
+            <LayoutGrid size={14} aria-hidden />
+            <Slider
+              min={0}
+              max={CLIP_SIZES.length - 1}
+              step={1}
+              value={CLIP_SIZES.indexOf(size)}
+              onValue={(i) => updateSettings({ clipSize: CLIP_SIZES[i].id })}
+              aria-label="Clip size"
+              aria-valuetext={size.label}
+            />
+            <Square size={16} aria-hidden />
+          </label>
+        ) : null}
         <button className={`btn ${showFilters ? "on" : ""}`} onClick={() => setShowFilters((s) => !s)} aria-expanded={showFilters}>
           Filters{activeFilters > 0 && <span className="count">{activeFilters}</span>}
         </button>

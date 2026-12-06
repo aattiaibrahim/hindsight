@@ -77,6 +77,8 @@ pub struct Settings {
     /// hover of each icon). "hover" (opening when the cursor was on it) was removed: it
     /// becomes "names".
     pub sidebar: String,
+    /// How big clips are in the clip lists: "tiny" | "small" | "medium" (the default) | "large" | "huge"
+    pub clip_size: String,
     /// The sidebar's (and Settings') icons, in every theme: "plain" (no colour, like the
     /// text; the default), "color" (each page's colour), "tiles" (on a coloured tile, the
     /// old look) or "accent" (all in the accent colour).
@@ -290,6 +292,7 @@ impl Default for Settings {
             tips_seen: Vec::new(),
             animations: String::new(),
             sidebar: "names".into(),
+            clip_size: "medium".into(),
             icon_style: "plain".into(),
             save_sound: true,
             file_name_template: crate::naming::DEFAULT_TEMPLATE.into(),
@@ -456,6 +459,9 @@ impl Settings {
         {
             self.theme = d.theme.clone();
         }
+        if !["tiny", "small", "medium", "large", "huge"].contains(&self.clip_size.as_str()) {
+            self.clip_size = d.clip_size.clone();
+        }
         if !["winblue", "system", "theme", "cyan", "rose", "lime", "amber", "violet", "emerald", "gold", "pink", "teal", "mono", "green"].contains(&self.accent.as_str()) {
             self.accent = d.accent.clone();
         }
@@ -544,6 +550,16 @@ mod tests {
         assert_eq!(s.encoder, "auto");
         // A blank hotkey means "no hotkey" now.
         assert_eq!(s.hotkey, "");
+    }
+
+    #[test]
+    fn clip_size_defaults_to_medium_and_keeps_a_known_size() {
+        assert_eq!(Settings::default().clip_size, "medium");
+        assert_eq!(Settings { clip_size: "huge".into(), ..Default::default() }.sanitized().clip_size, "huge");
+        assert_eq!(Settings { clip_size: "gigantic".into(), ..Default::default() }.sanitized().clip_size, "medium");
+        // Settings saved before there was a clip size.
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.sanitized().clip_size, "medium");
     }
 
     #[test]

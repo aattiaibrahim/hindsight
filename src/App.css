@@ -889,6 +889,19 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .lib-view-content { display: flex; flex-direction: column; gap: 22px; min-width: 0; animation: lib-view-in 0.18s ease-out; }
 @keyframes lib-view-in { from { opacity: 0; } to { opacity: 1; } }
 .lib .grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
+/* Clip size (the toolbar slider). Small drops the tags; Tiny is a wall of pictures with
+   only the length, and the name on hover. */
+.clip-size { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.clip-size input[type="range"] { width: 92px; }
+.lib .grid.size-small .card-tags { display: none; }
+.lib .grid.size-tiny .card-tags, .lib .grid.size-tiny .card-game, .lib .grid.size-tiny .card-meta, .lib .grid.size-tiny .card-actions { display: none; }
+.lib .grid.size-tiny .card-over { padding: 6px; }
+.lib .grid.size-tiny .card-over .card-title { padding-right: 0; font-size: 11px; }
+.lib .grid.size-tiny .badge.br { right: 4px; bottom: 4px; font-size: 10px; padding: 2px 4px; }
+.lib .grid.size-tiny .card-nas { right: 4px; bottom: 4px; }
+.lib .grid.size-tiny .thumb.has-nas .badge.br { right: 27px; }
+.lib .grid.size-tiny .card:hover .badge.br { opacity: 1; }
+.lib .grid.size-tiny .card:hover .card-over { padding-bottom: 22px; }
 .day { display: flex; flex-direction: column; gap: 10px; }
 .day-head { display: flex; align-items: baseline; gap: 10px; }
 .day-head h3 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
