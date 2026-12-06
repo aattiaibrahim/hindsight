@@ -18,7 +18,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "0.1.175",
     date: "2026-12-06T03:32:11Z",
-    notes: "Clips save again when Windows' ransomware protection (Controlled folder access) is on: before, saving from a replay buffer kept in memory could fail with \"The system cannot find the file specified\". A trim that failed once no longer fails every time after with \"File exists\". If Windows still blocks a save, Hindsight says so and tells you which programs to allow.",
+    notes: "Clips save again when Windows' ransomware protection (Controlled folder access) is on: before, saving from a replay buffer kept in memory could fail with \"The system cannot find the file specified\". A trim that failed once no longer fails every time after with \"File exists\". If Windows still blocks it, an Allow Hindsight button asks Windows once (you confirm its prompt) and adds Hindsight to the allowed list, so your clips stay where they are. Thanks to vorzapz for the report.",
   },
   {
     version: "0.1.174",

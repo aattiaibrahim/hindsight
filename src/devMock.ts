@@ -526,6 +526,8 @@ let mockAiEpoch = 0;
       return out.buffer;
     },
     camera_note: () => null,
+    cfa_status: () => ({ on: q.has("cfa"), protectedFolder: q.has("cfa"), allowed: false, blocked: false, managed: false, needsAllow: q.has("cfa") }),
+    allow_cfa: async () => { await new Promise((r) => setTimeout(r, 800)); return { on: true, protectedFolder: true, allowed: true, blocked: false, managed: false, needsAllow: false }; },
     list_cameras: () => [{ id: "cam1", name: "Insta360 Link 2C" }, { id: "cam2", name: "OBS Virtual Camera" }],
     // A made-up camera picture in the box's shape, rounded like the real one.
     camera_preview: async () => {

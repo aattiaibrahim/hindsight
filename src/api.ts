@@ -166,6 +166,7 @@ export type Settings = {
   liveEnabled?: boolean;
   /** Pause the Live and recording-area previews while a game is open. On by default. */
   pausePreviewInGame?: boolean;
+  cfaAllowed?: string[];
   /** Behind you: as it is, blurred, or removed (only you show) */
   cameraBackground: "off" | "blur" | "remove";
   externalFiles: string[];
@@ -655,6 +656,9 @@ export function mediaSrc(path: string, bust?: string | number): string | undefin
   return `${mediaBase}${encodeURIComponent(path)}${bust != null ? `&v=${encodeURIComponent(String(bust))}` : ""}`;
 }
 
+/** Windows' Controlled folder access, as it affects saving clips (cfa.rs). */
+export type CfaStatus = { on: boolean; protectedFolder: boolean; allowed: boolean; blocked: boolean; managed: boolean; needsAllow: boolean };
+
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   setSettings: (settings: Settings) => invoke<void>("set_settings", { settings }),
@@ -687,6 +691,10 @@ export const api = {
   cameraPreview: () => invoke<ArrayBuffer>("camera_preview"),
   /** The background effect getting ready (download), or why it can't run; null = nothing to say. */
   cameraNote: () => invoke<string | null>("camera_note"),
+  /** Is Windows' ransomware protection (Controlled folder access) stopping clips saving? */
+  cfaStatus: () => invoke<CfaStatus>("cfa_status"),
+  /** Allow Hindsight and ffmpeg through it: Windows asks for an admin OK. */
+  allowCfa: () => invoke<CfaStatus>("allow_cfa"),
   saveClip: (seconds?: number) => invoke<string>("save_clip", { seconds: seconds ?? null }),
   toggleRecording: () => invoke<string | null>("toggle_recording"),
   /** Why a hotkey couldn't be used (another app has it), per hotkey; null = fine */

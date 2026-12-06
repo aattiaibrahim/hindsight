@@ -24,6 +24,7 @@ mod duplicates;
 mod trim_match;
 mod lookalike;
 mod camera;
+mod cfa;
 mod segment;
 mod ramp;
 mod montage;
@@ -1185,6 +1186,25 @@ fn find_game_in_folder(app: AppHandle, folder: String) -> Result<(), String> {
     })?;
     let _ = app.emit("detect-changed", ());
     Ok(())
+}
+
+/// Is Windows' ransomware protection stopping (or about to stop) clips saving?
+#[tauri::command]
+fn cfa_status(app: AppHandle) -> cfa::Status {
+    let s = settings_of(&app);
+    cfa::status(&s.clips_dir, &s.cfa_allowed)
+}
+
+/// Allow Hindsight and ffmpeg through it (Windows asks for an admin OK).
+#[tauri::command]
+async fn allow_cfa(app: AppHandle) -> Result<cfa::Status, String> {
+    blocking(move || {
+        let allowed = cfa::allow()?;
+        change_settings(&app, |s| s.cfa_allowed = allowed)?;
+        let s = settings_of(&app);
+        Ok(cfa::status(&s.clips_dir, &s.cfa_allowed))
+    })
+    .await
 }
 
 /// Change saved settings from the backend (same path as the Settings page).
@@ -3365,6 +3385,8 @@ pub fn run() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
+            cfa_status,
+            allow_cfa,
             #[cfg(windows)]
             montage_ai::montage_prompt,
             #[cfg(windows)]

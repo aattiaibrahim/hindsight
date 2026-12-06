@@ -26,7 +26,7 @@ function FeatureCard({ f }: { f: Feature }) {
 }
 import { Icon, IconName } from "./icons";
 
-export type NoticeKind = "update" | "folders" | "damaged" | "dupes" | "sort" | "nas";
+export type NoticeKind = "update" | "folders" | "damaged" | "dupes" | "sort" | "nas" | "blocked";
 
 export type Notice = {
   /** Stable while the notice says the same thing; hiding it hides this id. */
@@ -126,7 +126,7 @@ export function useNoticeState(notices: Notice[]) {
 }
 
 type Group = "all" | "library" | "nas" | "updates";
-const GROUP_OF: Record<NoticeKind, Group> = { update: "updates", folders: "library", damaged: "library", dupes: "library", sort: "library", nas: "nas" };
+const GROUP_OF: Record<NoticeKind, Group> = { update: "updates", folders: "library", damaged: "library", dupes: "library", sort: "library", nas: "nas", blocked: "library" };
 const GROUPS: [Group, string][] = [
   ["all", "All"],
   ["library", "Library"],
@@ -134,7 +134,7 @@ const GROUPS: [Group, string][] = [
   ["updates", "Updates"],
 ];
 
-const KIND_ICON: Record<NoticeKind, IconName> = { update: "download", folders: "folders", damaged: "damaged", dupes: "copy", sort: "cleanup", nas: "nas" };
+const KIND_ICON: Record<NoticeKind, IconName> = { update: "download", folders: "folders", damaged: "damaged", dupes: "copy", sort: "cleanup", nas: "nas", blocked: "warn" };
 
 function KindIcon({ kind }: { kind: NoticeKind }) {
   return (

@@ -1534,7 +1534,7 @@ p.small { font-size: 12px; margin: 0; }
 }
 .notif-row:hover { border-color: var(--border); background: color-mix(in srgb, var(--text) 3%, var(--card)); }
 .notif-icon { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.notif-icon.damaged, .notif-icon.nas { color: #f0a35e; background: color-mix(in srgb, #f0a35e 14%, transparent); }
+.notif-icon.damaged, .notif-icon.nas, .notif-icon.blocked { color: #f0a35e; background: color-mix(in srgb, #f0a35e 14%, transparent); }
 .notif-icon.update { color: #4fd18b; background: color-mix(in srgb, #4fd18b 14%, transparent); }
 .notif-icon.sort { color: #a78bfa; background: color-mix(in srgb, #a78bfa 14%, transparent); }
 .notif-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

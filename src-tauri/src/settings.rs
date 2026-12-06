@@ -193,6 +193,9 @@ pub struct Settings {
     /// Pause the Live and recording-area previews while a game is open (in front or
     /// not), so the game gets the graphics card. On by default.
     pub pause_preview_in_game: bool,
+    /// Programs allowed through Windows' Controlled folder access from Hindsight
+    /// (Windows doesn't let an ordinary program read that list back).
+    pub cfa_allowed: Vec<String>,
 }
 
 /// A tag you can put on clips and filter by.
@@ -328,6 +331,7 @@ impl Default for Settings {
             clip_tags: std::collections::BTreeMap::new(),
             live_enabled: false,
             pause_preview_in_game: true,
+            cfa_allowed: Vec::new(),
             stream_platform: "twitch".into(),
             stream_server: String::new(),
             stream_codec: "h264".into(),

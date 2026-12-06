@@ -279,6 +279,7 @@ fn explain_blocked(err: String) -> String {
         return err;
     }
     crate::log!("[ffmpeg] output blocked (Controlled folder access is on): {err}");
+    crate::cfa::note_blocked();
     blocked_message(&exe("ffmpeg"))
 }
 
@@ -297,6 +298,7 @@ pub fn explain_own_block(err: String) -> String {
         return err;
     }
     crate::log!("[rewind] write blocked (Controlled folder access is on): {err}");
+    crate::cfa::note_blocked();
     let me = std::env::current_exe().unwrap_or_else(|_| "Hindsight.exe".into());
     own_blocked_message(&me, &exe("ffmpeg"))
 }

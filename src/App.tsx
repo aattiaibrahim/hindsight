@@ -23,7 +23,7 @@ import { MergeDialog, spellings, useSimilarFolders } from "./FolderMerge";
 import { Notice, NotificationsPage, useNoticeState, useWhatsNew } from "./Notifications";
 import { GameSortDialog, useGameSuggestions } from "./GameSort";
 import { useNasState } from "./NasProgress";
-import type { MoveOutcome, OldFolder } from "./api";
+import type { CfaStatus, MoveOutcome, OldFolder } from "./api";
 import { fmtSize, hostRefuses, UPLOAD_HOSTS } from "./api";
 import { hideAll, setMarked, spoilerKey } from "./spoiler";
 import { OldFolderDialog } from "./OldFolder";
@@ -122,6 +122,15 @@ export default function App() {
   const health = useHealth(clips);
   const [shareReq, setShareReq] = useState<ShareRequest | null>(null);
   const upd = useUpdate();
+  // Windows' ransomware protection (Controlled folder access) blocking saves in Videos:
+  // a notice, and an "Allow Hindsight" button on any blocked save, instead of steps in
+  // Windows Security. Checked at start, when the clips folder changes and after a block.
+  const [cfa, setCfa] = useState<CfaStatus | null>(null);
+  const checkCfa = useCallback(() => {
+    api.cfaStatus().then(setCfa).catch(() => {});
+  }, []);
+  useEffect(() => checkCfa(), [checkCfa, settings?.clipsDir]);
+  const allowRef = useRef<() => void>(() => {});
   const whatsNew = useWhatsNew();
   const [installing, setInstalling] = useState(false);
   // Hiding an update notice is remembered by the notification center.
@@ -130,11 +139,28 @@ export default function App() {
 
   const toast = useCallback((text: string, err = false, sub?: string, action?: ToastAction, actions?: ToastAction[]) => {
     const id = nextId.current++;
+    if (err && text.includes("Controlled folder access")) {
+      action ??= { label: "Allow Hindsight", run: () => allowRef.current() };
+      checkCfa();
+    }
     // The same message already showing (a failed upload reports both as an event and as
     // the call's error): keep the first, which has the buttons.
     setToasts((t) => (t.some((x) => x.text === text && !!x.err === err) ? t : [...t.slice(-2), { id, text, err, sub, action, actions }]));
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), actions ? 12000 : err || action ? 8000 : 4500);
-  }, []);
+  }, [checkCfa]);
+  const [allowing, setAllowing] = useState(false);
+  const allowCfa = useCallback(() => {
+    setAllowing(true);
+    api
+      .allowCfa()
+      .then((st) => {
+        setCfa(st);
+        toast("Hindsight is allowed", false, "Windows lets it save and edit clips in your folder now.");
+      })
+      .catch((e) => toast(errText(e), true))
+      .finally(() => setAllowing(false));
+  }, [toast]);
+  allowRef.current = allowCfa;
   // For the upload error notice: the clip's size and the Catbox setting, read when it fails.
   const clipsNow = useRef(clips);
   clipsNow.current = clips;
@@ -373,6 +399,17 @@ export default function App() {
       detail: status?.recording ? "Restarting stops and saves your recording." : "It also installs by itself the next time Hindsight closes.",
       tone: "good",
       actions: [{ label: "Restart to update", run: () => requestInstall(), primary: true }],
+    });
+  if (cfa?.needsAllow)
+    notices.push({
+      id: `cfa:${cfa.blocked ? "blocked" : "protected"}`,
+      kind: "blocked",
+      title: "Windows is blocking Hindsight from saving clips",
+      detail: cfa.managed
+        ? "Windows' ransomware protection is on and set by your PC's administrator, so allowing Hindsight may not stick. If saves still fail, choose a clips folder outside Videos, Documents and Desktop in Settings."
+        : "Windows' ransomware protection is on and guards your clips folder. Allow Hindsight once (Windows asks you to confirm) and your clips stay right where they are.",
+      tone: "warn",
+      actions: [{ label: allowing ? "Waiting for Windows…" : "Allow Hindsight", run: () => !allowing && allowCfa(), primary: true }],
     });
   // Windows wouldn't start the installer: say why and how, instead of retrying.
   if (upd?.blocked && upd.version)
