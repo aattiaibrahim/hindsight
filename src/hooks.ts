@@ -202,6 +202,36 @@ export function useThumbStatus(path: string, key: string | number = "", want = t
   return { src: shown, loading: !!path && want && !shown && !failed && !(hidden && blur?.of === src) };
 }
 
+/** The sharper thumbnail while `want` (a big card on screen, its usual thumbnail
+ *  already showing): null until it's made, or if it can't be (the usual one stays). */
+export function useSharpThumb(path: string, key: string | number, want: boolean) {
+  const [src, setSrc] = useState<string | null>(() => api.sharpNow(path, String(key)));
+  useEffect(() => {
+    const now = api.sharpNow(path, String(key));
+    setSrc(now);
+    if (!path || now || !want) return;
+    let alive = true;
+    const k = "s:" + path + String(key);
+    wantThumb(k, 1);
+    let retry = 0;
+    const load = (again: boolean) =>
+      api
+        .thumbnailSharp(path, String(key))
+        .then((s) => alive && setSrc(s))
+        .catch((e) => {
+          // Told "not needed" while still wanted: ask again. Anything else: once more, later.
+          if (alive && (String(e).includes(NOT_NEEDED) || again)) retry = window.setTimeout(() => load(false), String(e).includes(NOT_NEEDED) ? 50 : 3000);
+        });
+    load(true);
+    return () => {
+      alive = false;
+      clearTimeout(retry);
+      wantThumb(k, -1);
+    };
+  }, [path, key, want]);
+  return src;
+}
+
 /** Theme, accent and motion as attributes on <html>, so the CSS can switch
  *  colours instantly (no re-render). Also remembered locally so the next
  *  launch paints in the right theme before settings have loaded. */

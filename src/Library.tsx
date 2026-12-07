@@ -7,7 +7,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { api, ClipFile, CLIP_SIZES, clipSizeOf, codecLabel, errText, fmtDuration, fmtSize, forDesktop, GameSuggestion, Health, Probe, Upload, UploadProgress, NOT_NEEDED, VIDEO_EXTENSIONS, want, logUi } from "./api";
 import { activityOf, ghost, LEAVE_MS, moving, slide, snapshot, useActivity, useJob } from "./activity";
 import { flushSync } from "react-dom";
-import { RETRY_MS, useNearView, useOnScreen, useSettings, useThumb, useThumbStatus } from "./hooks";
+import { RETRY_MS, useNearView, useOnScreen, useSettings, useSharpThumb, useThumb, useThumbStatus } from "./hooks";
 import { MoveToDialog } from "./MoveTo";
 import { NewGameDialog } from "./NewGame";
 import { FolderCheckDialog } from "./FolderCheck";
@@ -45,6 +45,8 @@ const MORE_CARDS = 80;
 const BLOCK_ROWS = 5;
 const NEAR = 1400;
 const CARD_GAP = 6;
+/** Cards wider than this (screen pixels) get the sharper thumbnail: a little over the usual 480. */
+const SHARP_PX = 520;
 const DAY_HEAD = 32;
 const PAGE_GAP = 22;
 
@@ -182,7 +184,10 @@ function ClipCard({
   onTags,
   copying,
   view,
+  sharp = false,
 }: {
+  /** Big enough on screen to want the sharper thumbnail */
+  sharp?: boolean;
   /** Mark or unmark it (and the rest of the selection) as a spoiler */
   onSpoiler?: (on: boolean) => void;
   /** Open the tag menu for it (and the rest of the selection) */
@@ -250,6 +255,8 @@ function ClipCard({
   const soundOnly = !!info && info.width === 0 && info.height === 0 && info.duration > 0;
   // Marked as a spoiler: blurred (useThumbStatus) until clicked; that first click only shows it.
   const spoiler = useSpoiler(clip.path);
+  // A big card: the sharper picture, laid over the usual one once it's made (no flash).
+  const sharpThumb = useSharpThumb(clip.path, clip.modified, sharp && near && !!thumb && !spoiler.hidden);
   // Its tags, as coloured dots on the picture (names on hover).
   const tags = useTags().of(clip.path);
 
@@ -267,6 +274,7 @@ function ClipCard({
     >
       <div className={`thumb ${nasState ? "has-nas" : ""} ${clip.folder ? "has-game" : ""} ${loading && !soundOnly ? "loading" : ""} ${soundOnly ? "sound-only" : ""}`}>
         {thumb && <img src={thumb} alt="" decoding="async" className="fade" onLoad={fadeIn} />}
+        {thumb && sharpThumb && !spoiler.hidden && <img src={sharpThumb} alt="" decoding="async" className="fade sharp" onLoad={fadeIn} />}
         {/* A file with sound but no picture (an audio recording): nothing to show, so say so. */}
         {soundOnly && !thumb && (
           <span className="sound-only-art" aria-hidden="true">
@@ -698,6 +706,9 @@ function LibraryView({
   const [measureTick, setMeasureTick] = useState(0);
   // How many cards fit in a row: blocks hold whole rows, so a cut never leaves a short row.
   const cols = Math.max(1, Math.floor(((gridWidth || 1200) + CARD_GAP) / (CARD_MIN + CARD_GAP)));
+  // A card wider on screen than the usual 480 px thumbnail fills sharply (allowing
+  // for Windows' display scaling) gets the sharper one too.
+  const sharp = !!gridWidth && ((gridWidth - CARD_GAP * (cols - 1)) / cols) * (window.devicePixelRatio || 1) > SHARP_PX;
   const blocks = useMemo(() => {
     const size = cols * BLOCK_ROWS;
     const out: { key: string; g: (typeof groups)[number]; items: ClipFile[]; first: boolean }[] = [];
@@ -1031,6 +1042,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
                 <div className={`grid size-${size.id}`} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${CARD_MIN}px, 100%), 1fr))` }}>
                   {built.map((c) => (
                     <ClipCard
+                      sharp={sharp}
                       view={mode}
                       nasOn={nasOn}
                       copying={nas?.copying}
@@ -1059,7 +1071,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
       )
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [clips, trimMode, damagedMode, hotkey, atFolderRoot, gameFolders, groups.length, activeFilters, viewMode, shownGroups, blocks, layout, range, selected, selecting, health, nasOn, nas?.copying, uploads, links, onKeepWhole, onSpoiler, onDelete, onToast, onShare, onOpen, selectRange, toggle],
+    [clips, trimMode, damagedMode, hotkey, atFolderRoot, gameFolders, groups.length, activeFilters, viewMode, shownGroups, blocks, layout, range, selected, selecting, health, nasOn, nas?.copying, uploads, links, onKeepWhole, onSpoiler, onDelete, onToast, onShare, onOpen, selectRange, toggle, sharp],
   );
 
   return (

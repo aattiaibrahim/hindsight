@@ -1796,6 +1796,13 @@ async fn thumbnail(app: AppHandle, path: String) -> Result<String, String> {
     blocking(move || library::thumbnail(&path, &dir)).await
 }
 
+/// A sharper (960 px) thumbnail, for a card too big for the usual one.
+#[tauri::command]
+async fn thumbnail_sharp(app: AppHandle, path: String) -> Result<String, String> {
+    let dir = app.state::<AppState>().thumbs_dir.clone();
+    blocking(move || library::thumbnail_sharp(&path, &dir)).await
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PreviewAudio {
@@ -3537,6 +3544,7 @@ get_settings,
             known_lengths,
             search_games,
             thumbnail,
+            thumbnail_sharp,
             preview_audio,
             remux_mp4,
             trim_clip,

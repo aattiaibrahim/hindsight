@@ -771,17 +771,52 @@ fn thumbnail_with_bars(path: &str, cache: &Path) -> Result<String, String> {
     if nas_app_thumbnail(path, &out) {
         return Ok(out.to_string_lossy().into_owned());
     }
+    grab_frame(path, &out, "scale=480:-2", "4")?;
+    Ok(out.to_string_lossy().into_owned())
+}
+
+/// One frame of the clip (1 s in, or the very start of a shorter one) as a JPEG.
+fn grab_frame(path: &str, out: &Path, scale: &str, quality: &str) -> Result<(), String> {
     for seek in ["1", "0"] {
         let mut args = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-ss", seek, "-i"]);
         args.push(path.into());
-        args.extend(ffmpeg::args(&["-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "4"]));
-        args.push(out.clone().into());
+        args.extend(ffmpeg::args(&["-frames:v", "1", "-vf", scale, "-q:v", quality]));
+        args.push(out.into());
         // A stuck ffmpeg (a drive that stopped answering) mustn't hold the thumbnail queue.
         if ffmpeg::run_limited("ffmpeg", &args, Some(std::time::Duration::from_secs(20))).is_ok() && out.exists() {
-            return Ok(out.to_string_lossy().into_owned());
+            return Ok(());
         }
     }
     Err("Couldn't make a thumbnail".into())
+}
+
+/// The sharp thumbnail's file: the small one's name with "-l".
+fn sharp_of(small: &Path) -> PathBuf {
+    let stem = small.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    small.with_file_name(format!("{stem}-l.jpg"))
+}
+
+/// A sharper thumbnail, 960 px wide (never wider than the clip), for a card bigger
+/// than the usual 480 px one fills sharply (the Large and Huge clip sizes). Only made
+/// when such a card asks, always from the clip itself (the NAS app makes only small
+/// ones), kept beside the small one as "…-l.jpg", and cut to the picture like it.
+pub fn thumbnail_sharp(path: &str, cache: &Path) -> Result<String, String> {
+    let out = sharp_of(&thumbnail_path(path, cache)?);
+    if !out.exists() {
+        // On the NAS now: the one made while it was on this PC.
+        if let Some(old) = twin_thumbnail(path, cache).map(|t| sharp_of(&t)).filter(|t| t.exists()) {
+            return Ok(without_bars(&old).to_string_lossy().into_owned());
+        }
+        fs::create_dir_all(cache).map_err(|e| e.to_string())?;
+        // Written under another name first: a half-made one is never served.
+        let part = out.with_extension("part.jpg");
+        let made = grab_frame(path, &part, "scale='min(960,iw)':-2", "3").and_then(|_| fs::rename(&part, &out).map_err(|e| e.to_string()));
+        if made.is_err() {
+            let _ = fs::remove_file(&part);
+        }
+        made?;
+    }
+    Ok(without_bars(&out).to_string_lossy().into_owned())
 }
 
 /// "<dir>/<stem><suffix>.<ext>", adding (2), (3)â€¦ if it already exists.
@@ -2206,6 +2241,52 @@ mod tests {
         assert!(bars(&px, 160, 90).is_some(), "text in the bar");
         // …but a column with real picture down it doesn't.
         assert_eq!(bars(&picture(160, 90, |x, y| (20..140).contains(&x) || (x < 20 && y < 30)), 160, 90), None);
+    }
+
+    /// The sharp thumbnail: 960 px wide from a 1280 px clip, never wider than a small
+    /// clip, with its own name, cut to the picture like the small one; the small one
+    /// stays 480 px and the same file.
+    #[test]
+    fn sharp_thumbnails_are_960_wide_and_leave_the_small_one_alone() {
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("rewind-sharp-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let cache = d.join("thumbs");
+        fs::create_dir_all(&d).unwrap();
+        let clip = |name: &str, size: &str, filter: &str| {
+            let p = d.join(name);
+            let mut a = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", &format!("smptehdbars=size={size}:rate=30"), "-t", "2", "-vf", filter, "-c:v", "mpeg4", "-q:v", "3"]);
+            a.push(p.clone().into());
+            ffmpeg::run("ffmpeg", &a).unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        let width = |p: &str| probe(p).unwrap().width;
+        let big = clip("big.mkv", "1280x720", "null");
+        let small = thumbnail(&big, &cache).unwrap();
+        let sharp = thumbnail_sharp(&big, &cache).unwrap();
+        assert_ne!(small, sharp);
+        assert!(sharp.ends_with("-l-c.jpg"), "{sharp}");
+        assert_eq!((width(&small), width(&sharp)), (480, 960));
+        // Asked again: the same file, not made again.
+        let made = fs::metadata(&sharp).unwrap().modified().unwrap();
+        assert_eq!(thumbnail_sharp(&big, &cache).unwrap(), sharp);
+        assert_eq!(fs::metadata(&sharp).unwrap().modified().unwrap(), made);
+        assert_eq!(thumbnail(&big, &cache).unwrap(), small, "the small one is untouched");
+        // A clip narrower than 960: as wide as the clip, not blown up.
+        let narrow = clip("narrow.mkv", "640x360", "null");
+        assert_eq!(width(&thumbnail_sharp(&narrow, &cache).unwrap()), 640);
+        // 4:3 in a 16:9 frame: cut to the picture, like the small one.
+        let boxed = clip("boxed.mkv", "960x720", "pad=1280:720:160:0:black");
+        let cut = thumbnail_sharp(&boxed, &cache).unwrap();
+        assert!(cut.ends_with("-l-c.jpg"), "{cut}");
+        let w = width(&cut) as f64;
+        assert!((w / probe(&cut).unwrap().height as f64 - 4.0 / 3.0).abs() < 0.05, "cut to 4:3, got {w} wide");
+        // No half-made files left behind.
+        assert!(fs::read_dir(&cache).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains(".part")));
+        let _ = fs::remove_dir_all(&d);
     }
 
     /// Real thumbnails (HINDSIGHT_LIVE_THUMBS=<thumbs folder>): how many have bars.

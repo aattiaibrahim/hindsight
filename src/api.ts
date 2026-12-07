@@ -618,6 +618,8 @@ const wanted = (key: string) => always.has(key) || !wants.has(key) || (wants.get
 
 const thumbCache = new Map<string, Promise<string>>();
 const thumbReady = new Map<string, string>();
+const sharpCache = new Map<string, Promise<string>>();
+const sharpReady = new Map<string, string>();
 const iconCache = new Map<string, Promise<string | null>>();
 const probeCache = new Map<string, Promise<Probe>>();
 
@@ -756,6 +758,18 @@ export const api = {
   },
   /** A thumbnail that's already loaded this session (no waiting, no flash). */
   thumbNow: (path: string, key = "") => thumbReady.get(path + key) ?? null,
+  /** The sharper (960 px) thumbnail, for a card bigger than the usual one fills sharply.
+   *  Waits its turn with the others, and is dropped if the card leaves first ("s:" + key). */
+  thumbnailSharp: (path: string, key = "") => {
+    const k = path + key;
+    if (!sharpCache.has(k)) {
+      const p = limited(path, () => invoke<string>("thumbnail_sharp", { path }), () => wanted("s:" + k), "s:" + k).then(convertFileSrc);
+      p.then((src) => sharpReady.set(k, src)).catch(() => sharpCache.delete(k));
+      sharpCache.set(k, p);
+    }
+    return sharpCache.get(k)!;
+  },
+  sharpNow: (path: string, key = "") => sharpReady.get(path + key) ?? null,
   startBench: (compare: BenchApp[], seconds: number, rounds: number) =>
     invoke<void>("start_bench", { options: { compare, seconds, rounds } }),
   cancelBench: () => invoke<void>("cancel_bench"),
