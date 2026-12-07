@@ -16,6 +16,11 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.183",
+    date: "2026-12-07T04:10:54Z",
+    notes: "Montage: FLAC, OGG and Opus songs now play in the preview (they were silent there, though the exported montage had them).",
+  },
+  {
     version: "0.1.182",
     date: "2026-12-07T03:39:11Z",
     notes: "Montage: Make one for me no longer plays the same few seconds of a clip twice (two moments close together in one clip could overlap once fitted to the beat). Clip lists: Ctrl + and Ctrl − make clips bigger and smaller, and Ctrl 0 goes back to Medium.",
