@@ -21,7 +21,9 @@ use std::time::Duration;
 
 static BASE: OnceLock<(u16, String)> = OnceLock::new();
 
-const KINDS: [(&str, &str); 12] = [
+/// Every kind Montage's song picker offers is here too (SONG_TYPES in Montage.tsx),
+/// or the preview plays the song silently.
+const KINDS: [(&str, &str); 15] = [
     ("mp4", "video/mp4"),
     ("m4v", "video/mp4"),
     ("mkv", "video/x-matroska"),
@@ -31,6 +33,9 @@ const KINDS: [(&str, &str); 12] = [
     ("mp3", "audio/mpeg"),
     ("aac", "audio/aac"),
     ("wav", "audio/wav"),
+    ("flac", "audio/flac"),
+    ("ogg", "audio/ogg"),
+    ("opus", "audio/ogg"),
     ("jpg", "image/jpeg"),
     ("jpeg", "image/jpeg"),
     ("png", "image/png"),
@@ -238,6 +243,12 @@ mod tests {
         assert_eq!(percent_decode("C%3A%5CUsers%5Cx%20y%5Cclip.mkv"), r"C:\Users\x y\clip.mkv");
         assert!(kind_of(Path::new("a.MKV")).is_some());
         assert!(kind_of(Path::new("settings.json")).is_none());
+        // Every song kind Montage lets you pick plays in its preview.
+        let picker = include_str!("../../src/Montage.tsx");
+        let line = picker.lines().find(|l| l.starts_with("const SONG_TYPES")).expect("SONG_TYPES");
+        for ext in line.split('"').skip(1).step_by(2) {
+            assert!(kind_of(Path::new(&format!("song.{ext}"))).is_some_and(|k| k.starts_with("audio/")), "{ext}");
+        }
     }
 
     #[test]
