@@ -38,7 +38,9 @@ export function inOrder<C>(found: Found<C>[]): Found<C>[] {
 }
 
 /** The strongest moments filling about `target` seconds, at most `perClip` from one
- *  clip (so one long fight doesn't fill it), in the order they'd play. */
+ *  clip (so one long fight doesn't fill it), in the order they'd play. Two from one clip
+ *  are at least `GAP` s apart, so the same footage never plays twice. */
+const GAP = 2;
 export function pickBest<C>(found: Found<C>[], target: number, perClip = 2): Found<C>[] {
   const used = new Map<C, number>();
   const out: Found<C>[] = [];
@@ -47,6 +49,7 @@ export function pickBest<C>(found: Found<C>[], target: number, perClip = 2): Fou
     if (total >= target) break;
     const n = used.get(f.clip) ?? 0;
     if (n >= perClip) continue;
+    if (out.some((o) => o.clip === f.clip && f.moment.start < o.moment.end + GAP && f.moment.end > o.moment.start - GAP)) continue;
     used.set(f.clip, n + 1);
     out.push(f);
     total += f.moment.end - f.moment.start;

@@ -88,6 +88,22 @@ test("nothing to fit to: clips unchanged", () => {
   assert.deepEqual(fitToBeats(p, [], 1), [{ start: 1, end: 4, cutOnBeat: false, peakOnBeat: false }]);
 });
 
+test("two pieces of one clip never overlap once fitted to the beat", () => {
+  const marks = timelineBeats(T, 120, 0, 120);
+  // Two short moments 2-3 s apart, cut every 2 bars: each is stretched to 4 s or more,
+  // which used to pull the second back into the first's footage (the same seconds twice).
+  for (const [start, at] of [[14, 15], [14, 15.8], [14.5, 16.3], [15, 16.8]]) {
+    const pieces = [{ start: 10, end: 12, length: 60, at: 11, source: "a" }, { start, end: start + 2, length: 60, at, source: "a" }];
+    const fit = fitToBeats(pieces, marks, 2);
+    assert.ok(fit[1].start >= fit[0].end - 1e-9, `${start}: ${JSON.stringify(fit)}`);
+    assert.ok(fit.every((f) => f.cutOnBeat));
+  }
+  // Without a source (or different ones), as before.
+  const free = fitToBeats([{ start: 10, end: 12, length: 60, at: 11 }, { start: 14, end: 16, length: 60, at: 15 }], marks, 2);
+  const apart = fitToBeats([{ start: 10, end: 12, length: 60, at: 11, source: "a" }, { start: 14, end: 16, length: 60, at: 15, source: "b" }], marks, 2);
+  assert.deepEqual(free, apart);
+});
+
 test("dragging a trim snaps the cut to the nearest beat", () => {
   const marks = timelineBeats(T, 300, 0.75, 60); // beats at 0, 0.5, 1, ...
   same(snapTrim(10, 2, 5.4, 20, "end", marks, 0.15), [2, 5.5]);

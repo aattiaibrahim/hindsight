@@ -523,7 +523,7 @@ export function SettingsView({
           <div className="setting">
             <span>
               Clip size
-              <small>How big clips are in your clip lists. The slider above the clips changes it too.</small>
+              <small>How big clips are in your clip lists. The slider above the clips, or Ctrl + and Ctrl − in a clip list, change it too.</small>
             </span>
             <div className="seg" role="radiogroup" aria-label="Clip size">
               {CLIP_SIZES.map((c) => (

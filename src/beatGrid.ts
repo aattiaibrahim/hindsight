@@ -100,7 +100,8 @@ export function loudestStart(levels: number[], step: number, duration: number, t
   return Math.min(best, duration - 0.001);
 }
 
-export type FitPiece = { start: number; end: number; length: number; at?: number };
+/** `source`: which clip it's from. Two pieces of one clip never overlap once fitted. */
+export type FitPiece = { start: number; end: number; length: number; at?: number; source?: string };
 export type Fitted = { start: number; end: number; cutOnBeat: boolean; peakOnBeat: boolean };
 
 /** Fit the clips to the beat: each one ends on a bar line (or every `barsPerCut`
@@ -117,8 +118,17 @@ export function fitToBeats(pieces: FitPiece[], marks: Mark[], barsPerCut: 1 | 2)
   // Where each cut was before: aiming for it keeps the montage about as long as it was
   // (rounding each clip to the nearest bar on its own would add up).
   let was_at = 0;
+  // Each fitted piece's footage, so a later piece of the same clip starts after it.
+  const done: { source: string; from: number; end: number }[] = [];
   return pieces.map((p) => {
+    const f = fit(p);
+    if (p.source !== undefined) done.push({ source: p.source, from: p.start, end: f.end });
+    return f;
+  });
+  function fit(p: FitPiece): Fitted {
     const was = { start: p.start, end: p.end, cutOnBeat: false, peakOnBeat: false };
+    // Not before the end of an earlier piece of this clip (one that came before it in the clip).
+    const floor = done.reduce((m, d) => (d.source === p.source && d.from <= p.start ? Math.max(m, d.end) : m), 0);
     if (![p.start, p.end, p.length].every(Number.isFinite) || p.end <= p.start || p.length <= 0) {
       cursor += Math.max(0, p.end - p.start);
       was_at += Math.max(0, p.end - p.start);
@@ -131,7 +141,7 @@ export function fitToBeats(pieces: FitPiece[], marks: Mark[], barsPerCut: 1 | 2)
     let c: number | null = null;
     for (const x of cuts) {
       const n = x - cursor;
-      if (n < 1 - 1e-9 || n > p.length + 1e-9) continue;
+      if (n < 1 - 1e-9 || n > p.length - floor + 1e-9) continue;
       if (c === null || Math.abs(x - want) <= Math.abs(c - want) + 1e-9) c = x;
     }
     if (c === null) {
@@ -142,9 +152,9 @@ export function fitToBeats(pieces: FitPiece[], marks: Mark[], barsPerCut: 1 | 2)
     const peak = Math.min(p.length, Math.max(0, p.at ?? (p.start + p.end) / 2));
     const margin = Math.min(0.3, n / 4);
     // Starts that keep the big moment in, within the footage.
-    let lo = Math.max(0, peak + margin - n);
+    let lo = Math.max(floor, peak + margin - n);
     let hi = Math.min(p.length - n, peak - margin);
-    if (lo > hi) lo = hi = Math.min(Math.max(0, p.start), p.length - n);
+    if (lo > hi) lo = hi = Math.min(Math.max(floor, p.start), p.length - n);
     // As before: the big moment the same share of the way in.
     const share = (peak - p.start) / (p.end - p.start);
     const s0 = Math.min(hi, Math.max(lo, peak - share * n));
@@ -160,11 +170,11 @@ export function fitToBeats(pieces: FitPiece[], marks: Mark[], barsPerCut: 1 | 2)
         peakOnBeat = true;
       }
     }
-    s = Math.min(Math.max(0, s), p.length - n);
+    s = Math.min(Math.max(floor, s), p.length - n);
     const end = Math.min(p.length, s + n);
     cursor += end - s;
     return { start: s, end, cutOnBeat: true, peakOnBeat };
-  });
+  }
 }
 
 /** Snap a trim so the cut after this clip lands on the nearest beat (within `tol` s).

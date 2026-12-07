@@ -950,7 +950,7 @@ function Editor({
       return;
     }
     const span = pieces.reduce((n, p) => n + p.length, 0) + 60;
-    const fit = fitToBeats(pieces.map((p, i) => ({ start: p.start, end: p.end, length: p.length, at: plan.peaks[i] })), timelineBeats(t, song.duration, offset, span), plan.cuts === "2bar" ? 2 : 1);
+    const fit = fitToBeats(pieces.map((p, i) => ({ start: p.start, end: p.end, length: p.length, at: plan.peaks[i], source: p.clip.path })), timelineBeats(t, song.duration, offset, span), plan.cuts === "2bar" ? 2 : 1);
     const next = pieces.map((p, i) => ({ ...p, start: fit[i].start, end: fit[i].end }));
     setBeatReview({
       result: {

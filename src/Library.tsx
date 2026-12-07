@@ -942,6 +942,26 @@ function LibraryView({
     return () => window.removeEventListener("keydown", onKey);
   }, [selected, visible, deleteSelected, active, picking]);
 
+  // Ctrl + and Ctrl − make clips bigger and smaller, like zooming; Ctrl 0 goes back to Medium.
+  const sizeShown = viewMode !== "list" && !atFolderRoot;
+  useEffect(() => {
+    if (!active || !sizeShown) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const el = e.target as HTMLInputElement;
+      if ((el.tagName === "INPUT" && el.type !== "range") || el.tagName === "SELECT" || el.tagName === "TEXTAREA" || el.isContentEditable) return;
+      if (document.querySelector(".modal-backdrop")) return;
+      const step = e.key === "=" || e.key === "+" || e.code === "NumpadAdd" ? 1 : e.key === "-" || e.code === "NumpadSubtract" ? -1 : e.key === "0" || e.code === "Numpad0" ? 0 : null;
+      if (step === null) return;
+      e.preventDefault();
+      const at = CLIP_SIZES.indexOf(size);
+      const next = step === 0 ? clipSizeOf(undefined) : CLIP_SIZES[Math.min(CLIP_SIZES.length - 1, Math.max(0, at + step))];
+      if (next.id !== size.id) updateSettings({ clipSize: next.id });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, sizeShown, size, updateSettings]);
+
   const openAny = async () => {
     const picked = await open({
       multiple: true,
@@ -1118,8 +1138,8 @@ clips === null ? null : clips.length === 0 && trimMode ? (
             </button>
           ))}
         </div>
-        {viewMode !== "list" && !atFolderRoot ? (
-          <label className="clip-size" title={`Clip size: ${size.label} (also in Settings → Look)`}>
+        {sizeShown ? (
+          <label className="clip-size" title={`Clip size: ${size.label} (Ctrl + and Ctrl − too, or Settings → Look)`}>
             <LayoutGrid size={14} aria-hidden />
             <Slider
               min={0}

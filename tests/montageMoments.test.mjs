@@ -24,6 +24,17 @@ test('the strongest moments fill the length, two per clip at most, in play order
   assert.equal(pickBest(found, 1000).length, 4); // the third from "a" is never taken
 });
 
+test('two moments of one clip are never close enough to share footage', () => {
+  const found = [
+    { clip: 'a', length: 60, order: 0, moment: m(10, 17, 9) },
+    { clip: 'a', length: 60, order: 0, moment: m(15, 22, 8) }, // overlaps the first
+    { clip: 'a', length: 60, order: 0, moment: m(18, 25, 7) }, // a second after it
+    { clip: 'a', length: 60, order: 0, moment: m(30, 37, 6) },
+    { clip: 'b', length: 60, order: 1, moment: m(15, 22, 5) }, // another clip: fine
+  ];
+  assert.deepEqual(pickBest(found, 1000).map((f) => [f.clip, f.moment.start]), [['a', 10], ['a', 30], ['b', 15]]);
+});
+
 test('a kill banner joins the sound moment it overlaps', () => {
   const list = addScreenMoment([m(10, 17, 6)], 15, 60, 'ELIMINATED');
   assert.equal(list.length, 1);
