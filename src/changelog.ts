@@ -16,6 +16,11 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.181",
+    date: "2026-12-07T01:37:48Z",
+    notes: "Clip lists: sharper thumbnails on big clips. At Large or Huge (or on a scaled display), a clip bigger than its usual thumbnail gets a sharper one, made when you scroll to it and swapped in once it is ready.",
+  },
+  {
     version: "0.1.180",
     date: "2026-12-06T23:23:08Z",
     notes: "Clip lists: choose how big clips are, from Tiny to Huge, with the slider above the clips or Clip size in Settings → Look. One size for every clip list; Medium (the size until now) is the default. Tiny is a wall of pictures with each clip's length, and its name when you point at it.",
