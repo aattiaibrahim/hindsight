@@ -16,6 +16,11 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.187",
+    date: "2026-12-08T10:07:43Z",
+    notes: "Discord status is now on unless you turn it off (Settings → Sharing → Discord status). It needs the Discord app open on this PC.",
+  },
+  {
     version: "0.1.186",
     date: "2026-12-08T09:59:10Z",
     notes: "Discord status: it now also shows Browsing clips while Hindsight is open (before, it only showed in a game or the Studio). Settings: the Mark a moment hotkey is gone from General (it stays only if you already set one, so you can clear it).",
