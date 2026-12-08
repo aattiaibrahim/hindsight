@@ -8,6 +8,10 @@ export type ChangelogEntry = {
   /** RFC 3339 */
   date: string;
   notes: string;
+  /** One line for What's new's list (else the notes' first sentence) */
+  title?: string;
+  /** What kind of change it mostly is: a pill beside the title */
+  tag?: "new" | "improved" | "fixed";
   /** New features to show off in What's new, a card each (the notes fold away under them) */
   features?: Feature[];
 };
@@ -17,46 +21,64 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "0.1.188",
+    title: "Clip sizes glide into place, and no lag typing in Settings",
+    tag: "improved",
     date: "2026-12-08T10:15:22Z",
     notes: "No more lag typing in Settings (like your Riot ID) or changing the clip size: a setting change no longer reloads your whole clip library. Changing the clip size (Ctrl + and Ctrl -, or the slider) now glides the clips to their new size, and the clip at the top of the view stays put.",
   },
   {
     version: "0.1.187",
+    title: "Discord status is on unless you turn it off",
+    tag: "improved",
     date: "2026-12-08T10:07:43Z",
     notes: "Discord status is now on unless you turn it off (Settings → Sharing → Discord status). It needs the Discord app open on this PC.",
   },
   {
     version: "0.1.186",
+    title: "Discord status while browsing; Mark a moment hotkey removed",
+    tag: "improved",
     date: "2026-12-08T09:59:10Z",
     notes: "Discord status: it now also shows Browsing clips while Hindsight is open (before, it only showed in a game or the Studio). Settings: the Mark a moment hotkey is gone from General (it stays only if you already set one, so you can clear it).",
   },
   {
     version: "0.1.185",
+    title: "Discord status: show what you're clipping on your profile",
+    tag: "new",
     date: "2026-12-08T09:46:08Z",
     notes: "Discord status (new, Settings → Sharing, off by default): your Discord profile shows what you are clipping. While you play it says Clipping (your game) with the clips you saved this session and a timer, in the Studio it says Editing clips, and friends get a Get Hindsight button. It goes through the Discord app on this PC; nothing is uploaded.",
   },
   {
     version: "0.1.184",
+    title: "Streamers: who in your Valorant match was streaming, and their view",
+    tag: "new",
     date: "2026-12-08T08:51:22Z",
     notes: "Streamers (new, Settings → Streamers, off by default): see which Twitch streamers were in your Valorant matches. Valorant clips get a purple badge with their name, and the editor's Details show In this match, with a button that opens their broadcast at that moment (at the kill, if you killed them or they killed you). Needs your Riot ID, a free HenrikDev API key and a Twitch sign-in; it looks things up after you close the game, never while you play. Also: no count next to Kept in the sidebar, and thanks to Wavvy and JERSON on the About page.",
   },
   {
     version: "0.1.183",
+    title: "FLAC, OGG and Opus songs play in the montage preview",
+    tag: "fixed",
     date: "2026-12-07T04:10:54Z",
     notes: "Montage: FLAC, OGG and Opus songs now play in the preview (they were silent there, though the exported montage had them).",
   },
   {
     version: "0.1.182",
+    title: "Montages don't repeat footage; Ctrl + and Ctrl − change clip size",
+    tag: "fixed",
     date: "2026-12-07T03:39:11Z",
     notes: "Montage: Make one for me no longer plays the same few seconds of a clip twice (two moments close together in one clip could overlap once fitted to the beat). Clip lists: Ctrl + and Ctrl − make clips bigger and smaller, and Ctrl 0 goes back to Medium.",
   },
   {
     version: "0.1.181",
+    title: "Sharper thumbnails on big clips",
+    tag: "improved",
     date: "2026-12-07T01:37:48Z",
     notes: "Clip lists: sharper thumbnails on big clips. At Large or Huge (or on a scaled display), a clip bigger than its usual thumbnail gets a sharper one, made when you scroll to it and swapped in once it is ready.",
   },
   {
     version: "0.1.180",
+    title: "Clip size: from Tiny to Huge",
+    tag: "new",
     date: "2026-12-06T23:23:08Z",
     notes: "Clip lists: choose how big clips are, from Tiny to Huge, with the slider above the clips or Clip size in Settings → Look. One size for every clip list; Medium (the size until now) is the default. Tiny is a wall of pictures with each clip's length, and its name when you point at it.",
   },

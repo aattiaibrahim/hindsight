@@ -21,14 +21,13 @@ import { OnThisDay } from "./OnThisDay";
 import { HealReview } from "./HealReview";
 import { NasBadge, nasStatus, useNasState } from "./NasProgress";
 import { SlidingPill } from "./SlidingPill";
-import { Slider } from "./Slider";
 import { useStreamerBadges } from "./Streamers";
 import { Icon } from "./icons";
 import { useSmoothPct } from "./smoothPct";
 
 /** A thumbnail fades in once its picture has loaded (not before, which looked like a pop). */
 const fadeIn = (e: React.SyntheticEvent<HTMLImageElement>) => e.currentTarget.classList.add("in");
-import { AudioLines, Check, LayoutGrid, Square, Twitch, Eye, EyeOff, FolderOpen, Share2, Tag as TagIcon, Trash2 } from "lucide-react";
+import { AudioLines, Check, Minus, Plus, Twitch, Eye, EyeOff, FolderOpen, Share2, Tag as TagIcon, Trash2 } from "lucide-react";
 import { menuPoint, openTagMenu, tagIdsOf, useTags } from "./tags";
 
 /** Where each list (all clips, damaged clips) was scrolled to, kept while you're in Studio (the page itself unmounts). */
@@ -615,6 +614,13 @@ function LibraryView({
   const activeFilters = (filters.where ? 1 : 0) + filters.sources.length + (filters.from || filters.to ? 1 : 0) + (filters.minMb ? 1 : 0) + (filters.tags?.length ?? 0);
   // Tags: a chip each over the list; clips with any of the picked tags are shown.
   const tagState = useTags();
+  // How many clips have each tag: counted when the clips or tags change (it walks the
+  // whole library, so not on every redraw while you scroll).
+  const tagCounts = useMemo(() => {
+    const n = new Map<string, number>();
+    if (tagState.defs.length) for (const c of clips ?? []) for (const id of tagIdsOf(c.path)) n.set(id, (n.get(id) ?? 0) + 1);
+    return n;
+  }, [clips, tagState]);
   const pickedTags = (filters.tags ?? []).filter((id) => tagState.defs.some((t) => t.id === id));
   const sources = useMemo(() => {
     const m = new Map<string, number>();
@@ -861,8 +867,21 @@ function LibraryView({
     window.addEventListener("rewind-top", top);
     return () => window.removeEventListener("rewind-top", top);
   }, [active]);
+  // The bar at the top stays as you scroll, slimmer once the page has moved (set on the
+  // element, not through React: no redraw per scroll), and the game row pins under it.
+  const bar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const sc = scroller.current;
+    const b = bar.current;
+    if (!sc || !b) return;
+    const ro = new ResizeObserver(() => sc.style.setProperty("--lib-bar", `${b.offsetHeight}px`));
+    ro.observe(b);
+    sc.classList.toggle("stuck", sc.scrollTop > 24);
+    return () => ro.disconnect();
+  }, []);
   const scrollFrame = useRef(0);
   const onScroll = () => {
+    if (scroller.current) scroller.current.classList.toggle("stuck", scroller.current.scrollTop > 24);
     if (scroller.current && active) memory.scroll = scroller.current.scrollTop;
     cancelAnimationFrame(scrollFrame.current);
     scrollFrame.current = requestAnimationFrame(updateRange);
@@ -1206,7 +1225,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
         />
       )}
     <div className={`page lib-page ${selecting ? "selecting" : ""}`} ref={scroller} onScroll={onScroll}>
-      <div className="toolbar">
+      <div className="toolbar lib-bar" ref={bar}>
         {/* Room for the title before it shrinks: the controls beside it wrap to a second line instead. */}
         <h1 className="lib-title" style={{ flex: folder !== "All" ? "1 1 380px" : "1 1 200px", display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
           {folder !== "All" && <GameIcon name={folder} size={26} />}
@@ -1231,19 +1250,25 @@ clips === null ? null : clips.length === 0 && trimMode ? (
           ))}
         </div>
         {sizeShown ? (
-          <label className="clip-size" title={`Clip size: ${size.label} (Ctrl + and Ctrl − too, or Settings → Look)`}>
-            <LayoutGrid size={14} aria-hidden />
-            <Slider
-              min={0}
-              max={CLIP_SIZES.length - 1}
-              step={1}
-              value={CLIP_SIZES.indexOf(size)}
-              onValue={(i) => resize(CLIP_SIZES[i].id)}
-              aria-label="Clip size"
-              aria-valuetext={size.label}
-            />
-            <Square size={16} aria-hidden />
-          </label>
+          <div className="clip-size" role="group" aria-label="Clip size" title="Clip size (Ctrl + and Ctrl − too)">
+            <button
+              aria-label="Smaller clips"
+              disabled={CLIP_SIZES.indexOf(size) === 0}
+              onClick={() => resize(CLIP_SIZES[Math.max(0, CLIP_SIZES.indexOf(size) - 1)].id)}
+            >
+              <Minus size={14} aria-hidden />
+            </button>
+            <span className="clip-size-name" aria-live="polite">
+              {size.label}
+            </span>
+            <button
+              aria-label="Bigger clips"
+              disabled={CLIP_SIZES.indexOf(size) === CLIP_SIZES.length - 1}
+              onClick={() => resize(CLIP_SIZES[Math.min(CLIP_SIZES.length - 1, CLIP_SIZES.indexOf(size) + 1)].id)}
+            >
+              <Plus size={14} aria-hidden />
+            </button>
+          </div>
         ) : null}
         <button className={`btn ${showFilters ? "on" : ""}`} onClick={() => setShowFilters((s) => !s)} aria-expanded={showFilters}>
           Filters{activeFilters > 0 && <span className="count">{activeFilters}</span>}
@@ -1354,7 +1379,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
           <span className="label">Tags</span>
           {tagState.defs.map((t) => {
             const on = pickedTags.includes(t.id);
-            const n = (clips ?? []).filter((c) => tagIdsOf(c.path).includes(t.id)).length;
+            const n = tagCounts.get(t.id) ?? 0;
             return (
               <button
                 key={t.id}
