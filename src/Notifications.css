@@ -7,3 +7,31 @@
 .feat-ic { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: #fff; }
 .feat-more { margin-top: 6px; font-size: 13px; color: var(--text-2); }
 .feat-more summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+
+/* The activity feed: what Hindsight did lately, a heading per day; what needs you on top. */
+.needs-you { display: flex; flex-direction: column; gap: 6px; }
+.feed { display: flex; flex-direction: column; gap: 14px; }
+.feed section { display: flex; flex-direction: column; }
+.feed-day { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 4px 2px; }
+.feed-day-btn { margin-left: auto; font: inherit; font-weight: 500; color: var(--muted); background: none; border: 0; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+.feed-day-btn:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.feed-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px;
+  width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left;
+}
+.feed-row.link { cursor: pointer; }
+.feed-row.link:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.feed-thumb { width: 64px; height: 36px; border-radius: 6px; overflow: hidden; display: grid; place-items: center; color: var(--dim); background: color-mix(in srgb, var(--text) 7%, transparent); }
+.feed-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.feed-icon { width: 64px; height: 36px; display: grid; place-items: center; }
+.feed-icon > * { width: 32px; height: 32px; padding: 8px; border-radius: 9px; box-sizing: border-box; }
+.feed-icon.nas-ok > *, .feed-icon.nas-info > * { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.feed-icon.nas-bad > * { color: #f0a35e; background: color-mix(in srgb, #f0a35e 14%, transparent); }
+.feed-icon.update > * { color: #4fd18b; background: color-mix(in srgb, #4fd18b 14%, transparent); }
+.feed-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.feed-title { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feed-text small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feed-new { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.feed-row:not(:has(.feed-new)) { grid-template-columns: auto minmax(0, 1fr) auto; }
+.feed-when { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.feed-older { align-self: flex-start; margin-left: 10px; }

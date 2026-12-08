@@ -20,7 +20,7 @@ import { Cleanup } from "./Cleanup";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { ConfirmUpdate, updateInterrupts } from "./ConfirmUpdate";
 import { MergeDialog, spellings, useSimilarFolders } from "./FolderMerge";
-import { Notice, NotificationsPage, useNoticeState, useWhatsNew } from "./Notifications";
+import { Notice, NotificationsPage, useActivityLog, useNoticeState, useWhatsNew } from "./Notifications";
 import { GameSortDialog, useGameSuggestions } from "./GameSort";
 import { useNasState } from "./NasProgress";
 import type { CfaStatus, MoveOutcome, OldFolder } from "./api";
@@ -394,6 +394,8 @@ export default function App() {
     return () => clearTimeout(t);
   }, [dupesKey]);
   const nasNow = useNasState();
+  // Notifications' feed: what the NAS did and the versions that ran here, noted as they happen.
+  const activityLog = useActivityLog(nasNow, whatsNew.version);
   const [sortList] = useGameSuggestions(!!settings?.gameDetect);
   const [sortOpen, setSortOpen] = useState(false);
   // A game folder's check: its finds, reviewed in the same dialog (instead of the finder's list).
@@ -992,7 +994,7 @@ export default function App() {
             onToast={(t, err) => toast(t, !!err)}
           />
         )}
-        {view === "notifications" && <NotificationsPage state={noticeState} whatsNew={whatsNew} />}
+        {view === "notifications" && <NotificationsPage state={noticeState} whatsNew={whatsNew} clips={clips} log={activityLog} onOpen={openInStudio} />}
         {view === "kept" && settings && <KeptView clips={clips} settings={settings} update={update} onOpen={openInStudio} onToast={toast} />}
         {view === "studio" && (
           <Studio

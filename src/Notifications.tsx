@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { ClipFile, NasState } from "./api";
+import { Activity, ActivityKind, FEED_DAYS, clipActivity, dayHeading, feed, mergeNasLog, nasActivity, noteVersion, updateActivity } from "./activityFeed";
+import { useNearView, useThumb } from "./hooks";
 import pkg from "../package.json";
 import { CHANGELOG, ChangelogEntry, Feature } from "./changelog";
 import { Bookmark, ChevronDown, Keyboard, Play, Radio, Scissors, Tag } from "lucide-react";
@@ -125,13 +128,14 @@ export function useNoticeState(notices: Notice[]) {
   };
 }
 
-type Group = "all" | "library" | "nas" | "updates" | "whatsnew";
-const GROUP_OF: Record<NoticeKind, Group> = { update: "updates", folders: "library", damaged: "library", dupes: "library", sort: "library", nas: "nas", blocked: "library" };
+type Group = "all" | "clips" | "nas" | "app" | "whatsnew";
+const GROUP_OF: Record<NoticeKind, Group> = { update: "app", folders: "clips", damaged: "clips", dupes: "clips", sort: "clips", nas: "nas", blocked: "app" };
+const FEED_GROUP: Record<ActivityKind, Group> = { clips: "clips", "nas-ok": "nas", "nas-info": "nas", "nas-bad": "nas", update: "app" };
 const GROUPS: [Group, string][] = [
   ["all", "All"],
-  ["library", "Library"],
+  ["clips", "Clips"],
   ["nas", "NAS"],
-  ["updates", "Updates"],
+  ["app", "App"],
   ["whatsnew", "What's new"],
 ];
 
@@ -252,25 +256,116 @@ export function useWhatsNew() {
   return { version: pkg.version };
 }
 
-export function NotificationsPage({ state, whatsNew }: { state: ReturnType<typeof useNoticeState>; whatsNew: ReturnType<typeof useWhatsNew> }) {
+const NAS_LOG_KEY = "rewind.nasLog";
+const VERSIONS_KEY = "rewind.versionsSeen";
+
+/**
+ * The feed's history that the app doesn't keep: what the NAS did (the app holds only its
+ * last 30 events, and none after a restart) and when each version first ran here. Runs
+ * in App, so it's noted while the page is closed too.
+ */
+export function useActivityLog(nas: NasState | null, version: string) {
+  const [nasLog, setNasLog] = useState(() => loadJson<NonNullable<NasState["recent"]>>(NAS_LOG_KEY, []));
+  const recent = nas?.recent;
+  useEffect(() => {
+    if (!recent?.length) return;
+    setNasLog((kept) => {
+      const next = mergeNasLog(kept, recent);
+      // The NAS reports often while copying: saved only when an event was added or dropped.
+      if (next.length === kept.length && next.every((e, i) => e.at === kept[i].at && e.text === kept[i].text)) return kept;
+      saveJson(NAS_LOG_KEY, next);
+      return next;
+    });
+  }, [recent]);
+  const [versions] = useState(() => {
+    const kept = loadJson<Record<string, number>>(VERSIONS_KEY, {});
+    const next = noteVersion(kept, version);
+    if (next !== kept) saveJson(VERSIONS_KEY, next);
+    return next;
+  });
+  return { nasLog, versions };
+}
+
+const FEED_ICON: Record<Exclude<ActivityKind, "clips">, IconName> = { "nas-ok": "nas", "nas-info": "nas", "nas-bad": "warn", update: "download" };
+const timeOfDay = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+/** The last few hours today say how long ago; the rest, the time of day (the day is the heading). */
+const when = (ms: number) => (Date.now() - ms < 3 * 3600_000 && new Date(ms).toDateString() === new Date().toDateString() ? ago(ms) : timeOfDay(ms));
+
+/** A saved clip's picture, loaded once the line comes near the screen. */
+function FeedThumb({ clip }: { clip: ClipFile }) {
+  const [ref, near] = useNearView<HTMLSpanElement>(".notif-page", "300px 0px");
+  const src = useThumb(clip.path, clip.modified, near);
+  return (
+    <span ref={ref} className="feed-thumb" aria-hidden="true">
+      {src ? <img src={src} alt="" draggable={false} /> : <Play size={14} />}
+    </span>
+  );
+}
+
+function FeedRow({ a, unread, onOpen, onNews }: { a: Activity; unread: boolean; onOpen: (path: string) => void; onNews: () => void }) {
+  const icon = a.kind === "clips" ? <FeedThumb clip={a.clip!} /> : (
+    <span className={`feed-icon ${a.kind}`} aria-hidden="true">
+      <Icon name={FEED_ICON[a.kind]} size={16} />
+    </span>
+  );
+  const text = (
+    <>
+      {icon}
+      <span className="feed-text">
+        <span className="feed-title">{a.title}</span>
+        {a.detail && <small>{a.detail}</small>}
+      </span>
+      {unread && <span className="feed-new">New</span>}
+      <time className="feed-when" dateTime={new Date(a.at).toISOString()} title={fullDate(a.at)}>
+        {when(a.at)}
+      </time>
+    </>
+  );
+  if (a.kind === "clips")
+    return (
+      <button className="feed-row link" onClick={() => onOpen(a.clip!.path)} title={a.count === 1 ? "Open this clip" : "Open the newest of these clips"}>
+        {text}
+      </button>
+    );
+  if (a.kind === "update")
+    return (
+      <button className="feed-row link" onClick={onNews} title="See what changed">
+        {text}
+      </button>
+    );
+  return <div className={`feed-row ${a.kind}`}>{text}</div>;
+}
+
+/** How many lines the feed shows before "Show older". */
+const FEED_PAGE = 60;
+
+export function NotificationsPage({
+  state,
+  whatsNew,
+  clips,
+  log,
+  onOpen,
+}: {
+  state: ReturnType<typeof useNoticeState>;
+  whatsNew: ReturnType<typeof useWhatsNew>;
+  clips: ClipFile[] | null;
+  log: ReturnType<typeof useActivityLog>;
+  onOpen: (path: string) => void;
+}) {
   const [group, setGroup] = useState<Group>("all");
   const { shown, hiddenCount, hide, hideAll, showHidden, seen } = state;
   // Newest first, so the timestamps read top to bottom.
   const byTime = [...shown].sort((a, b) => (seen[b.id] ?? 0) - (seen[a.id] ?? 0));
   // Ticks the "5 min ago"s along while the page is open.
-  const [, tick] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const t = window.setInterval(() => tick((n) => n + 1), 60_000);
+    const t = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(t);
   }, []);
-  // What's new since the version whose notes you closed (several, after skipping
-  // updates), until you close them.
+  // What's new since the version whose notes you last read.
   const [newsHidden, setNewsHidden] = useState<string>(() => loadJson(NEWS_KEY, ""));
-  const news = newsSince(newsHidden, whatsNew.version);
-  const showNews = news.length > 0 && (group === "all" || group === "updates");
-  const list = group === "whatsnew" ? [] : byTime.filter((n) => group === "all" || GROUP_OF[n.kind] === group);
+  const needsYou = group === "whatsnew" ? [] : byTime.filter((n) => group === "all" || GROUP_OF[n.kind] === group);
   const unreadCount = CHANGELOG.filter((e) => compareVersions(e.version, whatsNew.version) <= 0 && unreadVersion(e.version, newsHidden, whatsNew.version)).length;
-  const count = (g: Group) => (g === "whatsnew" ? unreadCount : shown.filter((n) => g === "all" || GROUP_OF[n.kind] === g).length);
   const readNews = () => {
     setNewsHidden(whatsNew.version);
     saveJson(NEWS_KEY, whatsNew.version);
@@ -282,6 +377,24 @@ export function NotificationsPage({ state, whatsNew }: { state: ReturnType<typeo
     setReadUpTo(newsHidden);
     readNews();
   }, [group]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const all = useMemo(() => {
+    const titleOf = (v: string) => {
+      const e = CHANGELOG.find((x) => x.version === v);
+      return e ? entryTitle(e) : undefined;
+    };
+    return feed(clipActivity(clips ?? [], now), nasActivity(log.nasLog), updateActivity(log.versions, titleOf));
+  }, [clips, log, now]);
+  const lines = group === "whatsnew" ? [] : all.filter((a) => group === "all" || FEED_GROUP[a.kind] === group);
+  const [count, setCount] = useState(FEED_PAGE);
+  useEffect(() => setCount(FEED_PAGE), [group]);
+  // A day heading over each day's lines.
+  const days: { heading: string; items: Activity[] }[] = [];
+  for (const a of lines.slice(0, count)) {
+    const h = dayHeading(a.at, now);
+    if (days[days.length - 1]?.heading !== h) days.push({ heading: h, items: [] });
+    days[days.length - 1].items.push(a);
+  }
   return (
     <div className="page notif-page">
       <div className="notif-top">
@@ -289,64 +402,35 @@ export function NotificationsPage({ state, whatsNew }: { state: ReturnType<typeo
         <div className="notif-filters" role="tablist" aria-label="Show">
           {GROUPS.map(([g, label]) => (
             <button key={g} role="tab" aria-selected={group === g} className={`chip ${group === g ? "on" : ""}`} onClick={() => setGroup(g)}>
-              {label} <span className="chip-n">{count(g)}</span>
+              {label}
+              {g === "whatsnew" && unreadCount > 0 && <span className="chip-n">{unreadCount}</span>}
             </button>
           ))}
         </div>
         <span style={{ flex: 1 }} />
-        {hiddenCount > 0 && (
+        {group !== "whatsnew" && hiddenCount > 0 && (
           <button className="btn small" onClick={showHidden} title="Show hidden notices again">
             Show {hiddenCount} hidden
           </button>
         )}
-        {shown.length > 0 && (
-          <button className="btn small" onClick={hideAll}>
-            Hide all
-          </button>
-        )}
       </div>
-      {showNews && (
-        <div className="notif-news">
-          <KindIcon kind="update" />
-          <div className="notif-text">
-            <strong>{news.length === 1 ? `Updated to ${news[0].version}` : `${news.length} updates since ${newsHidden}`}</strong>
-            <small>
-              {news
-                .slice(0, 2)
-                .map((e) => entryTitle(e))
-                .join(" · ")}
-              {news.length > 2 ? " · …" : ""}
-            </small>
-          </div>
-          <div className="notif-actions">
-            <button className="btn small primary" onClick={() => setGroup("whatsnew")}>
-              See what's new
-            </button>
-          </div>
-          <button className="notif-x" onClick={readNews} title="Hide until the next version" aria-label="Hide what's new">
-            <Icon name="close" size={16} />
-          </button>
-        </div>
-      )}
       {group === "whatsnew" && <WhatsNewList version={whatsNew.version} readUpTo={readUpTo ?? newsHidden} />}
-      {group === "whatsnew" ? null : list.length === 0 && !showNews ? (
-        <div className="notif-empty">
-          <strong>You're all caught up</strong>
-          <span className="muted">New things to look at show up here.</span>
-        </div>
-      ) : list.length > 0 ? (
-        <div className="notif-list">
-          {list.map((n) => (
+      {needsYou.length > 0 && (
+        <section className="needs-you" aria-label="Needs you">
+          <div className="feed-day">
+            Needs you
+            {needsYou.length > 1 && (
+              <button className="feed-day-btn" onClick={hideAll}>
+                Hide all
+              </button>
+            )}
+          </div>
+          {needsYou.map((n) => (
             <div key={n.id} className={`notif-row ${n.tone ?? "info"}`}>
               <KindIcon kind={n.kind} />
               <div className="notif-text">
                 <strong>{n.title}</strong>
                 {n.detail && <small>{n.detail}</small>}
-                {seen[n.id] && (
-                  <time className="notif-time" dateTime={new Date(seen[n.id]).toISOString()} title={fullDate(seen[n.id])}>
-                    {ago(seen[n.id])}
-                  </time>
-                )}
               </div>
               <div className="notif-actions">
                 {n.actions?.map((a) => (
@@ -360,8 +444,39 @@ export function NotificationsPage({ state, whatsNew }: { state: ReturnType<typeo
               </button>
             </div>
           ))}
-        </div>
-      ) : null}
+        </section>
+      )}
+      {group !== "whatsnew" &&
+        (days.length === 0 ? (
+          needsYou.length === 0 && (
+            <div className="notif-empty">
+              <strong>Nothing in the last {FEED_DAYS} days</strong>
+              <span className="muted">Saved clips, NAS copies and updates show up here.</span>
+            </div>
+          )
+        ) : (
+          <div className="feed">
+            {days.map((d) => (
+              <section key={d.heading} aria-label={d.heading}>
+                <div className="feed-day">{d.heading}</div>
+                {d.items.map((a) => (
+                  <FeedRow
+                    key={a.id}
+                    a={a}
+                    unread={a.kind === "update" && !!a.version && unreadVersion(a.version, newsHidden, whatsNew.version)}
+                    onOpen={onOpen}
+                    onNews={() => setGroup("whatsnew")}
+                  />
+                ))}
+              </section>
+            ))}
+            {lines.length > count && (
+              <button className="btn small feed-older" onClick={() => setCount((n) => n + FEED_PAGE * 2)}>
+                Show older
+              </button>
+            )}
+          </div>
+        ))}
     </div>
   );
 }
