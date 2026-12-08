@@ -1791,6 +1791,27 @@ async fn streamers_refresh(app: AppHandle, clips: Vec<(i64, i64)>, siege_clips: 
     .await
 }
 
+/// Link a player (their key from the panel) to a Twitch channel; "" removes the link.
+#[tauri::command]
+async fn streamer_link(app: AppHandle, player: String, login: String) -> Result<(), String> {
+    let dir = data_file(&app, "")?;
+    blocking(move || streamers::link(&dir, &player, &login)).await
+}
+
+/// "Not them": a guessed channel isn't shown for that player again.
+#[tauri::command]
+async fn streamer_dismiss(app: AppHandle, player: String, login: String) -> Result<(), String> {
+    let dir = data_file(&app, "")?;
+    blocking(move || streamers::dismiss(&dir, &player, &login)).await
+}
+
+/// The players you linked, for Settings → Streamers.
+#[tauri::command]
+async fn streamer_links(app: AppHandle) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let dir = data_file(&app, "")?;
+    blocking(move || Ok(streamers::load_links(&dir).links)).await
+}
+
 /// Settings → Streamers: where Siege's replays are and how many matches are saved there.
 #[derive(serde::Serialize)]
 struct SiegeReplays {
@@ -3740,6 +3761,9 @@ get_settings,
             streamers_refresh,
             twitch_sign_in,
             siege_replays,
+            streamer_link,
+            streamer_dismiss,
+            streamer_links,
             twitch_sign_in_poll,
             discord_window,
             discord_presence_available,

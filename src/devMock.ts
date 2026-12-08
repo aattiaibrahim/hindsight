@@ -90,6 +90,8 @@ export function installDevMock() {
       }
     })());
   const secrets: Record<string, boolean> = {};
+  const mockLinks: Record<string, string> = {};
+  const mockDismissed = new Set<string>();
   const settings = {
     clipsDir: "C:\\Users\\you\\Videos\\Hindsight", encoder: "auto", quality: 24, fps: 60, bufferSeconds: 120,
     bufferInRam: true, captureEngine: "native", monitorMode: "primary", fixedMonitor: "", fixedMonitorId: "", drawCursor: true, captureArea: new URLSearchParams(location.search).has("area") ? { x: 0, y: 0, w: 1, h: 0.952 } : null, hotkey: "Alt+F10",
@@ -411,25 +413,49 @@ let mockAiEpoch = 0;
     check_sharing: () => [["catbox", [{ host: "catbox.moe", state: "ok" }, { host: "files.catbox.moe", state: "blocked" }]], ["litterbox", [{ host: "litter.catbox.moe", state: "ok" }]], ["discord", [{ host: "discord.com", state: "ok" }]], ["streamable", [{ host: "streamable.com", state: "ok" }]]],
     secrets_set: () => ({ discordWebhook: !!secrets.discord_webhook, streamablePassword: !!secrets.streamable_password, streamKey: !!secrets.stream_key, henrikKey: !!secrets.henrik_key, twitch: !!secrets.twitch_tokens }),
     // Streamers: every Valorant clip's match had tarik (you killed him 14 s in) and kyedae on your team.
+    // Siege: one same-name, one without TTV, one guess (until "not them"), and three you can link.
+    streamer_link: (a) => {
+      if (a.login) mockLinks[a.player as string] = String(a.login).toLowerCase();
+      else delete mockLinks[a.player as string];
+      return null;
+    },
+    streamer_dismiss: (a) => {
+      mockDismissed.add(`${a.player}|${a.login}`);
+      return null;
+    },
+    streamer_links: () => ({ ...mockLinks }),
     streamers_for_clip: async (a) => {
       await new Promise((r) => setTimeout(r, a.network ? 700 : 50));
       if (!secrets.twitch_tokens) return { matchId: "m1", map: "Ascent", streamers: [], others: 9, twitchNeeded: true };
-      if (a.siege)
-        return {
-          matchId: "siege:Match-1",
-          map: "",
-          others: 8,
-          twitchNeeded: false,
-          streamers: [{ name: "SiegeStreamer", agent: "Jäger", ally: false, login: "siegestreamer", display: "SiegeStreamer", vod: "https://www.twitch.tv/videos/3?t=1h42m10s", killAt: null, youKilled: false }],
-        };
+      if (a.siege) {
+        const hit = (name: string, login: string, how: string, ally: boolean, agent: string) => ({ name, agent, ally, login, display: login, vod: "https://www.twitch.tv/videos/3?t=1h42m10s", killAt: null, youKilled: false, how, player: `siege:${name.toLowerCase()}#` });
+        const all = [
+          { name: "KingGeorge", agent: "Thermite", ally: true, login: "kinggeorge", how: "same" },
+          { name: "pixel_ttv", agent: "Ash", ally: false, login: "pixel", how: "stripped" },
+          { name: "snowy.R6", agent: "Jäger", ally: false, login: "snowyr6plays", how: "likely" },
+          { name: "BravoSix", agent: "Sledge", ally: true, login: "", how: "" },
+          { name: "mxlx-12", agent: "Mira", ally: false, login: "", how: "" },
+          { name: "rattt", agent: "Smoke", ally: false, login: "", how: "" },
+        ];
+        const streamers = [];
+        const unfound = [];
+        for (const p of all) {
+          const key = `siege:${p.name.toLowerCase()}#`;
+          if (mockLinks[key]) streamers.push(hit(p.name, mockLinks[key], "linked", p.ally, p.agent));
+          else if (p.login && !mockDismissed.has(`${key}|${p.login}`)) streamers.push(hit(p.name, p.login, p.how, p.ally, p.agent));
+          else unfound.push({ player: key, name: p.name, agent: p.agent, ally: p.ally });
+        }
+        return { matchId: "siege:Match-1", map: "", others: 3 + unfound.length, twitchNeeded: false, streamers, unfound };
+      }
       return {
         matchId: "m1",
         map: "Ascent",
         others: 7,
         twitchNeeded: false,
+        unfound: [],
         streamers: [
-          { name: "tarik", agent: "Jett", ally: false, login: "tarik", display: "tarik", vod: "https://www.twitch.tv/videos/1?t=1h10m14s", killAt: 14, youKilled: true },
-          { name: "kyedae", agent: "Sage", ally: true, login: "kyedae", display: "Kyedae", vod: "https://www.twitch.tv/videos/2?t=0h40m0s", killAt: null, youKilled: false },
+          { name: "tarik", agent: "Jett", ally: false, login: "tarik", display: "tarik", vod: "https://www.twitch.tv/videos/1?t=1h10m14s", killAt: 14, youKilled: true, how: "same", player: "valorant:tarik#na1" },
+          { name: "kyedae", agent: "Sage", ally: true, login: "kyedae", display: "Kyedae", vod: "https://www.twitch.tv/videos/2?t=0h40m0s", killAt: null, youKilled: false, how: "same", player: "valorant:kyedae#na1" },
         ],
       };
     },

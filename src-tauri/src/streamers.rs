@@ -85,6 +85,9 @@ struct Cache {
     /// Twitch user id → (when asked, its saved broadcasts)
     #[serde(default)]
     vods: BTreeMap<String, (i64, Vec<Vod>)>,
+    /// "game:name" → (when searched, channels with a similar name that stream that game)
+    #[serde(default)]
+    searched: BTreeMap<String, (i64, Vec<String>)>,
 }
 
 /// What a clip's match had: the streamers, and how many others there were.
@@ -98,6 +101,82 @@ pub struct Found {
     pub others: usize,
     /// Twitch isn't signed in, so nobody could be checked
     pub twitch_needed: bool,
+    /// The players not found on Twitch (those with a name), to link by hand
+    pub unfound: Vec<Unfound>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Unfound {
+    /// Their key for a link ("siege:name#", "valorant:name#tag")
+    pub player: String,
+    pub name: String,
+    pub agent: String,
+    pub ally: bool,
+}
+
+/// How a player was matched to a channel: linked by you, the same name, the name without
+/// "TTV" and the like, or a channel with a similar name streaming that game then.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "lowercase")]
+pub enum How {
+    Linked,
+    Same,
+    Stripped,
+    Likely,
+}
+
+/// Players you linked to a channel yourself, and guesses you said weren't them.
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
+pub struct Links {
+    /// Player key ("siege:name#") → Twitch login
+    #[serde(default)]
+    pub links: BTreeMap<String, String>,
+    /// "player key|login" pairs that aren't them
+    #[serde(default)]
+    pub dismissed: Vec<String>,
+}
+
+pub fn links_file(dir: &Path) -> PathBuf {
+    dir.join("streamer_links.json")
+}
+
+pub fn load_links(dir: &Path) -> Links {
+    std::fs::read_to_string(links_file(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+pub fn save_links(dir: &Path, l: &Links) -> Result<(), String> {
+    let file = links_file(dir);
+    let tmp = file.with_extension("json.part");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(l).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &file).map_err(|e| e.to_string())
+}
+
+/// Link a player to a channel ("" removes the link). The login may be pasted as a link.
+pub fn link(dir: &Path, player: &str, login: &str) -> Result<(), String> {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut l = load_links(dir);
+    let raw = login.trim().trim_end_matches('/');
+    let raw = raw.rsplit('/').next().unwrap_or(raw).trim_start_matches('@');
+    if raw.is_empty() {
+        l.links.remove(player);
+    } else {
+        let login = twitch_login(raw).ok_or_else(|| format!("\"{raw}\" isn't a Twitch channel name."))?;
+        l.dismissed.retain(|d| d != &format!("{player}|{login}"));
+        l.links.insert(player.to_string(), login);
+    }
+    save_links(dir, &l)
+}
+
+/// "Not them": that guess isn't shown for that player again.
+pub fn dismiss(dir: &Path, player: &str, login: &str) -> Result<(), String> {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut l = load_links(dir);
+    let d = format!("{player}|{}", login.to_lowercase());
+    if !l.dismissed.contains(&d) {
+        l.dismissed.push(d);
+    }
+    save_links(dir, &l)
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -115,6 +194,10 @@ pub struct Streamer {
     pub kill_at: Option<f64>,
     /// You killed them (else they killed you)
     pub you_killed: bool,
+    /// How sure: see How
+    pub how: How,
+    /// Their key, for "not them"
+    pub player: String,
 }
 
 static LOCK: Mutex<()> = Mutex::new(());
@@ -199,6 +282,138 @@ pub fn twitch_login(name: &str) -> Option<String> {
     (l.len() >= 4 && l.len() <= 25 && !l.starts_with('_') && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).then_some(l)
 }
 
+/// The game a match is from, for player keys: Siege's come from its replays.
+pub fn game_of(m: &Match) -> &'static str {
+    if m.id.starts_with("siege:") { "siege" } else { "valorant" }
+}
+
+pub fn player_key(game: &str, p: &Player) -> String {
+    format!("{game}:{}", key_of(&p.name, &p.tag))
+}
+
+/// Letters and digits only, lowercase.
+fn norm(s: &str) -> String {
+    s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase()
+}
+
+/// A name without the "TTV" / "twitch" streamers add to it ("TTV_Name", "name_ttv").
+fn untagged(n: &str) -> String {
+    let mut s = n.to_string();
+    loop {
+        let before = s.clone();
+        for t in ["ttv", "twitch"] {
+            for sep in ["_", ""] {
+                if let Some(r) = s.strip_prefix(&format!("{t}{sep}")).filter(|r| r.len() >= 4) {
+                    s = r.to_string();
+                }
+                if let Some(r) = s.strip_suffix(&format!("{sep}{t}")).filter(|r| r.len() >= 4) {
+                    s = r.to_string();
+                }
+            }
+        }
+        s = s.trim_matches('_').to_string();
+        if s == before {
+            return s;
+        }
+    }
+}
+
+/// Channel names a game name could stand for, beyond the same name: dots, dashes and
+/// spaces (which Twitch doesn't allow) as underscores or left out, and "TTV" removed.
+pub fn variants(name: &str) -> Vec<String> {
+    let l = name.trim().to_lowercase();
+    let mut out: Vec<String> = Vec::new();
+    for base in [l.replace(['.', '-', ' '], "_"), l.replace(['.', '-', ' '], "")] {
+        for v in [base.clone(), untagged(&base)] {
+            if let Some(login) = twitch_login(&v)
+                && Some(&login) != twitch_login(name).as_ref()
+                && !out.contains(&login)
+            {
+                out.push(login);
+            }
+        }
+    }
+    out
+}
+
+/// Edit distance, for "one letter off".
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for j in 0..b.len() {
+            let cur = row[j + 1];
+            row[j + 1] = (prev + usize::from(ca != b[j])).min(row[j] + 1).min(cur + 1);
+            prev = cur;
+        }
+    }
+    row[b.len()]
+}
+
+/// A channel name close enough to a player's to be them: the same letters, one inside the
+/// other with a few more ("snowyr6" / "snowyr6plays"), or one letter off.
+pub fn similar(name: &str, login: &str) -> bool {
+    let (a, b) = (untagged(&norm(name)), untagged(&norm(login)));
+    if a.len() < 4 || b.len() < 4 {
+        return false;
+    }
+    let (short, long) = if a.len() <= b.len() { (&a, &b) } else { (&b, &a) };
+    a == b || ((long.starts_with(short.as_str()) || long.ends_with(short.as_str())) && long.len() - short.len() <= 6) || (short.len() >= 5 && distance(&a, &b) <= 1)
+}
+
+/// Twitch's category is this game.
+fn plays(category: &str, game: &str) -> bool {
+    let c = norm(category);
+    match game {
+        "siege" => c.contains("rainbowsix"),
+        _ => c == "valorant",
+    }
+}
+
+/// A player's channels to check, most sure first: your link (alone: it's them), the same
+/// name, its variants, then similar channels found by search. Minus the ones you said
+/// weren't them.
+fn candidates(game: &str, p: &Player, k: &Known) -> Vec<(String, How)> {
+    let key = player_key(game, p);
+    if let Some(l) = k.links.links.get(&key) {
+        return vec![(l.clone(), How::Linked)];
+    }
+    let mut out: Vec<(String, How)> = Vec::new();
+    let mut add = |l: String, h: How| {
+        if !out.iter().any(|(x, _)| *x == l) && !k.links.dismissed.contains(&format!("{key}|{l}")) {
+            out.push((l, h));
+        }
+    };
+    if let Some(l) = twitch_login(&p.name) {
+        add(l, How::Same);
+    }
+    for v in variants(&p.name) {
+        add(v, How::Stripped);
+    }
+    for l in k.searched.get(&search_key(game, &p.name)).map(|(_, v)| v.clone()).unwrap_or_default() {
+        add(l, How::Likely);
+    }
+    out
+}
+
+fn search_key(game: &str, name: &str) -> String {
+    format!("{game}:{}", norm(name))
+}
+
+/// What's known for matching players to channels.
+pub struct Known<'a> {
+    pub users: &'a BTreeMap<String, (i64, Option<TwitchUser>)>,
+    pub vods: &'a BTreeMap<String, (i64, Vec<Vod>)>,
+    pub searched: &'a BTreeMap<String, (i64, Vec<String>)>,
+    pub links: &'a Links,
+}
+
+fn known<'a>(c: &'a Cache, links: &'a Links) -> Known<'a> {
+    Known { users: &c.users, vods: &c.vods, searched: &c.searched, links }
+}
+
 /// Twitch's "3h2m1s" as seconds.
 pub fn duration_s(t: &str) -> Option<i64> {
     let (mut total, mut n) = (0i64, String::new());
@@ -254,28 +469,35 @@ pub fn match_of(matches: &[Match], start_ms: i64, end_ms: i64) -> Option<&Match>
 }
 
 /// The streamers in a clip's match, from what's already known.
-pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, users: &BTreeMap<String, (i64, Option<TwitchUser>)>, vods: &BTreeMap<String, (i64, Vec<Vod>)>) -> Found {
+pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Found {
     let my_team = m.players.iter().find(|p| key_of(&p.name, &p.tag) == me).map(|p| p.team.clone()).unwrap_or_default();
+    let game = game_of(m);
     let mut out = Found { match_id: m.id.clone(), map: m.map.clone(), ..Default::default() };
     for p in &m.players {
         let k = key_of(&p.name, &p.tag);
         if k == me {
             continue;
         }
-        let user = twitch_login(&p.name).and_then(|l| users.get(&l)).and_then(|(_, u)| u.clone());
-        let Some(user) = user else {
-            out.others += 1;
-            continue;
-        };
         let kill = m.kills.iter().find(|x| x.at_ms >= start_ms && x.at_ms <= end_ms && ((x.killer == me && x.victim == k) || (x.killer == k && x.victim == me)));
         let at = kill.map(|x| x.at_ms).unwrap_or(start_ms);
-        let vod = vods.get(&user.id).and_then(|(_, v)| vod_at(v, at)).map(|(v, o)| vod_link(&v.id, o));
-        // A channel with this name but nothing saved for this match: probably someone else.
-        if vod.is_none() {
+        // The most sure channel that has a broadcast saved for this moment. One with the
+        // name but nothing saved then is probably someone else.
+        let hit = candidates(game, p, kn).into_iter().find_map(|(l, how)| {
+            let user = kn.users.get(&l).and_then(|(_, u)| u.clone())?;
+            let vod = kn.vods.get(&user.id).and_then(|(_, v)| vod_at(v, at)).map(|(v, o)| vod_link(&v.id, o))?;
+            Some((user, vod, how))
+        });
+        let Some((user, vod, how)) = hit else {
             out.others += 1;
+            if !p.name.trim().is_empty() {
+                out.unfound.push(Unfound { player: player_key(game, p), name: p.name.clone(), agent: p.agent.clone(), ally: !my_team.is_empty() && p.team == my_team });
+            }
             continue;
-        }
+        };
+        let vod = Some(vod);
         out.streamers.push(Streamer {
+            how,
+            player: player_key(game, p),
             name: p.name.clone(),
             agent: p.agent.clone(),
             ally: !my_team.is_empty() && p.team == my_team,
@@ -505,7 +727,7 @@ pub fn cache_file(dir: &Path) -> PathBuf {
 
 /// Bring the matches up to date for a clip ending at `end_ms` (one page; older clips
 /// up to three pages back), then check the match's players on Twitch.
-fn fill(c: &mut Cache, who: &Who, secrets: &Path, start_ms: i64, end_ms: i64, henrik: bool) -> Result<(), String> {
+fn fill(c: &mut Cache, who: &Who, secrets: &Path, start_ms: i64, end_ms: i64, henrik: bool, links: &Links) -> Result<(), String> {
     let newest = c.matches.iter().map(|m| m.started_ms + m.length_ms).max().unwrap_or(0);
     if henrik && match_of(&c.matches, start_ms, end_ms).is_none() && (end_ms > newest || c.fetched_ms < now_ms() - 60_000) {
         for page in 0..3 {
@@ -525,29 +747,56 @@ fn fill(c: &mut Cache, who: &Who, secrets: &Path, start_ms: i64, end_ms: i64, he
         c.matches.truncate(300);
     }
     let Some(m) = match_of(&c.matches, start_ms, end_ms).cloned() else { return Ok(()) };
-    check_twitch(c, &m, &who.me(), secrets, start_ms)
+    check_twitch(c, &m, &who.me(), secrets, start_ms, links)
 }
 
 /// Ask Twitch about a match's players: which names are channels, and those channels'
 /// saved broadcasts (kept, so a match asks once).
-fn check_twitch(c: &mut Cache, m: &Match, me: &str, secrets: &Path, start_ms: i64) -> Result<(), String> {
+fn check_twitch(c: &mut Cache, m: &Match, me: &str, secrets: &Path, start_ms: i64, links: &Links) -> Result<(), String> {
     if !signed_in(secrets) || TWITCH_CLIENT_ID.is_empty() {
         return Ok(());
     }
-    let logins: Vec<String> = m.players.iter().filter(|p| key_of(&p.name, &p.tag) != *me).filter_map(|p| twitch_login(&p.name)).collect();
-    let ask: Vec<&String> = logins.iter().filter(|l| c.users.get(*l).is_none_or(|(t, _)| *t < now_ms() - USER_TTL_MS)).collect();
-    if !ask.is_empty() {
-        let q = ask.iter().map(|l| format!("login={l}")).collect::<Vec<_>>().join("&");
+    let game = game_of(m);
+    let others: Vec<&Player> = m.players.iter().filter(|p| key_of(&p.name, &p.tag) != *me).collect();
+    let names = |c: &Cache| -> Vec<String> {
+        let mut v: Vec<String> = others.iter().flat_map(|p| candidates(game, p, &known(c, links))).map(|(l, _)| l).collect();
+        v.sort();
+        v.dedup();
+        v
+    };
+    let ask: Vec<String> = names(c).into_iter().filter(|l| c.users.get(l).is_none_or(|(t, _)| *t < now_ms() - USER_TTL_MS)).collect();
+    for chunk in ask.chunks(100) {
+        let q = chunk.iter().map(|l| format!("login={l}")).collect::<Vec<_>>().join("&");
         let body = helix(secrets, &format!("users?{q}"))?;
         let mut seen: BTreeMap<String, TwitchUser> = BTreeMap::new();
         for u in body["data"].as_array().into_iter().flatten() {
             let user = TwitchUser { id: s(u, &["id"]), login: s(u, &["login"]), display: s(u, &["display_name"]) };
             seen.insert(user.login.clone(), user);
         }
-        for l in ask {
+        for l in chunk {
             c.users.insert(l.clone(), (now_ms(), seen.remove(l)));
         }
     }
+    // Players with no channel under their name (or its variants), and no link: Twitch's
+    // channel search for similar names that stream this game. Once a week per name.
+    for p in &others {
+        let has_channel = candidates(game, p, &known(c, links)).iter().any(|(l, _)| c.users.get(l).is_some_and(|(_, u)| u.is_some()));
+        let key = search_key(game, &p.name);
+        if has_channel || links.links.contains_key(&player_key(game, p)) || norm(&p.name).len() < 4 || c.searched.get(&key).is_some_and(|(t, _)| *t > now_ms() - USER_TTL_MS) {
+            continue;
+        }
+        let body = helix(secrets, &format!("search/channels?{}", form_body(&[("query", p.name.trim()), ("first", "20")])))?;
+        let mut found_logins = Vec::new();
+        for ch in body["data"].as_array().into_iter().flatten() {
+            let login = s(ch, &["broadcaster_login"]);
+            if found_logins.len() < 3 && similar(&p.name, &login) && plays(&s(ch, &["game_name"]), game) {
+                c.users.insert(login.clone(), (now_ms(), Some(TwitchUser { id: s(ch, &["id"]), login: login.clone(), display: s(ch, &["display_name"]) })));
+                found_logins.push(login);
+            }
+        }
+        c.searched.insert(key, (now_ms(), found_logins));
+    }
+    let logins = names(c);
     let recent = m.started_ms > now_ms() - 2 * 24 * 3600 * 1000;
     for l in &logins {
         let Some((_, Some(u))) = c.users.get(l).cloned() else { continue };
@@ -570,9 +819,10 @@ pub fn for_clip(dir: &Path, secrets: &Path, who: &Who, start_ms: i64, end_ms: i6
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let file = cache_file(dir);
     let mut c = load(&file, &who.owner());
+    let links = load_links(dir);
     let mut err = None;
     if network && !crate::games::game_running() {
-        if let Err(e) = fill(&mut c, who, secrets, start_ms, end_ms, true) {
+        if let Err(e) = fill(&mut c, who, secrets, start_ms, end_ms, true, &links) {
             err = Some(e);
         }
         save(&file, &c);
@@ -583,7 +833,7 @@ pub fn for_clip(dir: &Path, secrets: &Path, who: &Who, start_ms: i64, end_ms: i6
             None => Ok(None),
         };
     };
-    let mut f = found(m, &who.me(), start_ms, end_ms, &c.users, &c.vods);
+    let mut f = found(m, &who.me(), start_ms, end_ms, &known(&c, &links));
     f.twitch_needed = !signed_in(secrets) || TWITCH_CLIENT_ID.is_empty();
     if let Some(e) = err
         && f.streamers.is_empty()
@@ -603,9 +853,10 @@ pub fn refresh(dir: &Path, secrets: &Path, who: &Who, clips: &[(i64, i64)]) -> R
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let file = cache_file(dir);
     let mut c = load(&file, &who.owner());
+    let links = load_links(dir);
     // The newest clip asks HenrikDev (one page covers your last 10 matches).
     let newest = clips.iter().max_by_key(|(_, e)| *e).copied().unwrap_or_default();
-    let mut r = fill(&mut c, who, secrets, newest.0, newest.1, true);
+    let mut r = fill(&mut c, who, secrets, newest.0, newest.1, true, &links);
     let mut done: Vec<String> = Vec::new();
     for (a, b) in clips {
         if r.is_err() {
@@ -616,7 +867,7 @@ pub fn refresh(dir: &Path, secrets: &Path, who: &Who, clips: &[(i64, i64)]) -> R
             continue;
         }
         done.push(id);
-        r = fill(&mut c, who, secrets, *a, *b, false);
+        r = fill(&mut c, who, secrets, *a, *b, false, &links);
     }
     save(&file, &c);
     r
@@ -639,12 +890,13 @@ pub fn siege_for_clip(dir: &Path, secrets: &Path, replays: &[crate::siege_replay
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = cache_file(dir);
     let mut c = load_shared(&path);
+    let links = load_links(dir);
     let mut err = None;
     if network && !crate::games::game_running() {
-        err = check_twitch(&mut c, &m, &me, secrets, start_ms).err();
+        err = check_twitch(&mut c, &m, &me, secrets, start_ms, &links).err();
         save(&path, &c);
     }
-    let mut f = found(&m, &me, start_ms, end_ms, &c.users, &c.vods);
+    let mut f = found(&m, &me, start_ms, end_ms, &known(&c, &links));
     f.twitch_needed = !signed_in(secrets) || TWITCH_CLIENT_ID.is_empty();
     if let Some(e) = err
         && f.streamers.is_empty()
@@ -677,9 +929,10 @@ pub fn siege_refresh(dir: &Path, secrets: &Path, replays: &[crate::siege_replay:
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = cache_file(dir);
     let mut c = load_shared(&path);
+    let links = load_links(dir);
     let mut r = Ok(());
     for ((m, me), start) in &todo {
-        r = check_twitch(&mut c, m, me, secrets, *start);
+        r = check_twitch(&mut c, m, me, secrets, *start, &links);
         if r.is_err() {
             break;
         }
@@ -696,11 +949,12 @@ pub fn siege_badges(dir: &Path, replays: &[crate::siege_replay::Saved], clips: &
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         load_shared(&cache_file(dir))
     };
+    let links = load_links(dir);
     for (path, start, end) in clips {
         let Some((saved, file)) = crate::siege_replay::round_for(replays, *start, *end) else { continue };
         let got = rounds.entry(file.to_path_buf()).or_insert_with(|| crate::siege_replay::read_header(file).map(|r| crate::siege_replay::as_match(saved, &r)));
         let Some((m, me)) = got else { continue };
-        let f = found(m, me, *start, *end, &c.users, &c.vods);
+        let f = found(m, me, *start, *end, &known(&c, &links));
         if !f.streamers.is_empty() {
             out.insert(path.clone(), f.streamers.into_iter().map(|s| s.display).collect());
         }
@@ -712,11 +966,12 @@ pub fn siege_badges(dir: &Path, replays: &[crate::siege_replay::Saved], clips: &
 pub fn badges(dir: &Path, who: &Who, clips: &[(String, i64, i64)]) -> BTreeMap<String, Vec<String>> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let c = load(&cache_file(dir), &who.owner());
+    let links = load_links(dir);
     clips
         .iter()
         .filter_map(|(path, start, end)| {
             let m = match_of(&c.matches, *start, *end)?;
-            let f = found(m, &who.me(), *start, *end, &c.users, &c.vods);
+            let f = found(m, &who.me(), *start, *end, &known(&c, &links));
             (!f.streamers.is_empty()).then(|| (path.clone(), f.streamers.into_iter().map(|s| s.display).collect()))
         })
         .collect()
@@ -790,7 +1045,7 @@ mod tests {
         // tarik's broadcast started an hour before the match; kyedae saved nothing that day.
         vods.insert("9".to_string(), (0, vec![Vod { id: "v9".into(), created_ms: start - 3_600_000, duration_s: 4 * 3600 }]));
         vods.insert("8".to_string(), (0, vec![Vod { id: "v8".into(), created_ms: start - 30 * 3_600_000, duration_s: 3600 }]));
-        let f = found(&m[0], "me here#na1", a, b, &users, &vods);
+        let f = found(&m[0], "me here#na1", a, b, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default() });
         assert_eq!(f.streamers.len(), 1, "{f:?}");
         let t = &f.streamers[0];
         assert_eq!((t.display.as_str(), t.agent.as_str(), t.ally, t.you_killed), ("tarik", "Sova", false, true));
@@ -800,8 +1055,77 @@ mod tests {
         // kyedae (no broadcast then) and "Some One" (can't be a channel) are the others.
         assert_eq!(f.others, 2);
         // A clip with no kill between you: their broadcast at the clip's start.
-        let f = found(&m[0], "me here#na1", start + 100_000, start + 130_000, &users, &vods);
+        let f = found(&m[0], "me here#na1", start + 100_000, start + 130_000, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default() });
         assert_eq!((f.streamers[0].kill_at, f.streamers[0].vod.as_deref()), (None, Some("https://www.twitch.tv/videos/v9?t=1h1m40s")));
+    }
+
+    #[test]
+    fn names_streamers_play_under() {
+        assert_eq!(variants("pixel_ttv"), ["pixel"]);
+        assert_eq!(variants("TTV_Snowy"), ["snowy"]);
+        assert_eq!(variants("snowy.R6"), ["snowy_r6", "snowyr6"]);
+        assert_eq!(variants("Name-TTV"), ["name_ttv", "name", "namettv"]);
+        assert!(variants("plainname").is_empty(), "the same name isn't a variant");
+        assert!(variants("ttv").is_empty() && variants("abc.d").iter().all(|v| v.len() >= 4));
+        assert!(similar("snowy.R6", "snowyr6plays"));
+        assert!(similar("Beaulo", "beaulo_ttv"));
+        assert!(similar("KingGeorge", "kinggeorg"));
+        assert!(!similar("Beaulo", "beautiful_streams"));
+        assert!(!similar("abc", "abcd"), "too short to tell");
+        assert!(!similar("Snowy", "snowyandthebigfamilychannel"), "too much more");
+        assert!(plays("Tom Clancy's Rainbow Six Siege", "siege") && plays("Rainbow Six Siege X", "siege") && plays("VALORANT", "valorant"));
+        assert!(!plays("Just Chatting", "siege"));
+    }
+
+    #[test]
+    fn the_surest_channel_with_a_broadcast_then_and_your_links() {
+        let t = 1_800_000_000_000i64;
+        let p = |name: &str, team: &str| Player { name: name.into(), tag: String::new(), team: team.into(), agent: "Ash".into() };
+        let m = Match { id: "siege:M".into(), map: String::new(), started_ms: t, length_ms: 1_800_000, players: vec![p("Me", "1"), p("pixel_ttv", "0"), p("snowy.R6", "0"), p("BravoSix", "1"), p("Hidden.Guy", "0")], kills: vec![] };
+        let user = |id: &str, login: &str| (0i64, Some(TwitchUser { id: id.into(), login: login.into(), display: login.into() }));
+        let mut users = BTreeMap::new();
+        users.insert("pixel".to_string(), user("1", "pixel"));
+        users.insert("pixel_ttv".to_string(), (0, None));
+        users.insert("snowyr6plays".to_string(), user("2", "snowyr6plays"));
+        users.insert("bravo_live".to_string(), user("3", "bravo_live"));
+        users.insert("hiddenguy".to_string(), user("4", "hiddenguy"));
+        let mut vods = BTreeMap::new();
+        for id in ["1", "2", "3"] {
+            vods.insert(id.to_string(), (0, vec![Vod { id: format!("v{id}"), created_ms: t - 600_000, duration_s: 7200 }]));
+        }
+        // hiddenguy's channel exists but saved nothing then: not them.
+        vods.insert("4".to_string(), (0, vec![]));
+        let mut searched = BTreeMap::new();
+        searched.insert(search_key("siege", "snowy.R6"), (0, vec!["snowyr6plays".to_string()]));
+        let mut links = Links::default();
+        links.links.insert("siege:bravosix#".into(), "bravo_live".into());
+        let me = key_of("Me", "");
+        let f = found(&m, &me, t + 60_000, t + 90_000, &Known { users: &users, vods: &vods, searched: &searched, links: &links });
+        let got: Vec<(&str, How, bool)> = f.streamers.iter().map(|s| (s.login.as_str(), s.how, s.ally)).collect();
+        assert_eq!(got, [("pixel", How::Stripped, false), ("snowyr6plays", How::Likely, false), ("bravo_live", How::Linked, true)]);
+        assert_eq!(f.others, 1);
+        assert_eq!(f.unfound.iter().map(|u| u.player.as_str()).collect::<Vec<_>>(), ["siege:hidden.guy#"]);
+        // "Not them" takes the guess away.
+        links.dismissed.push("siege:snowy.r6#|snowyr6plays".into());
+        let f = found(&m, &me, t + 60_000, t + 90_000, &Known { users: &users, vods: &vods, searched: &searched, links: &links });
+        assert!(f.streamers.iter().all(|s| s.login != "snowyr6plays"));
+    }
+
+    #[test]
+    fn links_are_kept_and_checked() {
+        let dir = std::env::temp_dir().join(format!("hindsight-links-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        link(&dir, "siege:bravosix#", "https://www.twitch.tv/Bravo_Live/").unwrap();
+        assert_eq!(load_links(&dir).links.get("siege:bravosix#").map(String::as_str), Some("bravo_live"));
+        assert!(link(&dir, "siege:x#", "not a channel!").is_err());
+        dismiss(&dir, "siege:snowy#", "SnowyPlays").unwrap();
+        assert_eq!(load_links(&dir).dismissed, ["siege:snowy#|snowyplays"]);
+        // Linking a dismissed guess brings it back.
+        link(&dir, "siege:snowy#", "snowyplays").unwrap();
+        assert!(load_links(&dir).dismissed.is_empty());
+        link(&dir, "siege:bravosix#", "").unwrap();
+        assert!(!load_links(&dir).links.contains_key("siege:bravosix#"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

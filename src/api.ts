@@ -450,8 +450,13 @@ export type UploadProgress = {
 };
 export type RiotRegion = "na" | "eu" | "ap" | "kr" | "br" | "latam";
 /** A streamer in a clip's match (streamers.rs). */
-export type StreamerHit = { name: string; agent: string; ally: boolean; login: string; display: string; vod: string | null; killAt: number | null; youKilled: boolean };
-export type StreamersFound = { matchId: string; map: string; streamers: StreamerHit[]; others: number; twitchNeeded: boolean };
+/** How a player was matched to a channel: your link, the same name, the name without "TTV"
+ *  (and Twitch's spelling), or a similar channel streaming that game then. */
+export type StreamerHow = "linked" | "same" | "stripped" | "likely";
+export type StreamerHit = { name: string; agent: string; ally: boolean; login: string; display: string; vod: string | null; killAt: number | null; youKilled: boolean; how: StreamerHow; player: string };
+/** A player not found on Twitch, to link by hand (`player` is their key). */
+export type StreamerUnfound = { player: string; name: string; agent: string; ally: boolean };
+export type StreamersFound = { matchId: string; map: string; streamers: StreamerHit[]; others: number; twitchNeeded: boolean; unfound: StreamerUnfound[] };
 export type ClipSize = "tiny" | "small" | "medium" | "large" | "huge";
 /** Clip sizes, smallest first: the name, and the narrowest a card gets (px) in the clip lists. */
 export const CLIP_SIZES: { id: ClipSize; label: string; min: number }[] = [
@@ -900,6 +905,12 @@ export const api = {
   streamerBadges: (clips: [string, number, number][], siegeClips: [string, number, number][] = []) => invoke<Record<string, string[]>>("streamer_badges", { clips, siegeClips }),
   /** Look up recent clips' matches [start, end] (for the badges). */
   streamersRefresh: (clips: [number, number][], siegeClips: [number, number][] = []) => invoke<void>("streamers_refresh", { clips, siegeClips }),
+  /** Link a player to their Twitch channel ("" removes it); remembered for every clip. */
+  streamerLink: (player: string, login: string) => invoke<void>("streamer_link", { player, login }),
+  /** "Not them": a guessed channel isn't shown for that player again. */
+  streamerDismiss: (player: string, login: string) => invoke<void>("streamer_dismiss", { player, login }),
+  /** The players you linked: player key → Twitch channel. */
+  streamerLinks: () => invoke<Record<string, string>>("streamer_links"),
   /** Where Siege's match replays are, and how many matches are saved there. */
   siegeReplays: () => invoke<{ folder: string | null; matches: number }>("siege_replays"),
   twitchSignIn: () => invoke<{ code: string; url: string; interval: number }>("twitch_sign_in"),

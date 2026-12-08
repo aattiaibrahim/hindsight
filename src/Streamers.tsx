@@ -2,7 +2,7 @@
  *  the "In this match" panel in the editor, and the badge on clip cards. */
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ClipFile, errText, RiotRegion, Settings, StreamersFound } from "./api";
+import { api, ClipFile, errText, RiotRegion, Settings, StreamerHit, StreamersFound } from "./api";
 import { Icon } from "./icons";
 import { Select } from "./Select";
 
@@ -30,6 +30,16 @@ export const isSiege = (c: ClipFile | undefined | null) => {
  *  replay buffer's longest (2 minutes) is near enough to find its match. */
 export const clipSpan = (c: ClipFile, duration?: number): [number, number] => [c.modified - Math.round((duration && duration > 0 ? duration : 120) * 1000), c.modified];
 
+/** How sure a match is, in words. */
+const howLabel = (p: StreamerHit) =>
+  p.how === "linked" ? "Linked by you" : p.how === "same" ? "Same name" : p.how === "stripped" ? (/ttv|twitch/i.test(p.name) ? "Name without TTV" : "Same name, Twitch spelling") : "Likely";
+const howTitle: Record<StreamerHit["how"], string> = {
+  linked: "You linked this player to this channel.",
+  same: "Their game name is this Twitch channel.",
+  stripped: "Their game name is this channel's, once \"TTV\" or characters Twitch doesn't allow are taken out.",
+  likely: "A channel with a similar name that was streaming this game at this moment. A good guess, not certain.",
+};
+
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Settings; set: (p: Partial<Settings>) => void; Toggle: Toggle; hidden?: boolean; onError: (m: string) => void }) {
@@ -50,6 +60,23 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
   useEffect(() => {
     if (!hidden) lookForSiege();
   }, [hidden, lookForSiege]);
+  // Players you linked to a channel from a clip's "In this match".
+  const [links, setLinks] = useState<Record<string, string>>({});
+  const loadLinks = useCallback(() => {
+    api
+      .streamerLinks()
+      .then(setLinks)
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!hidden) loadLinks();
+  }, [hidden, loadLinks]);
+  const unlink = (player: string) => {
+    api
+      .streamerLink(player, "")
+      .then(loadLinks)
+      .catch(() => {});
+  };
   const refresh = useCallback(() => {
     api.secretsSet().then((h) => setHave({ henrikKey: !!h.henrikKey, twitch: !!h.twitch })).catch(() => {});
   }, []);
@@ -236,19 +263,43 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
           </small>
         </span>
         {siege && siege.matches > 0 ? (
-          <span className="src-tag ok with-icon" style={{ flex: "none", whiteSpace: "nowrap" }}>
+          <div className="src-tag ok with-icon" style={{ flex: "none", whiteSpace: "nowrap" }}>
             <Icon name="check" size={12} />
             Ready
-          </span>
+          </div>
         ) : (
           <button className="btn small" disabled={siege === null} onClick={lookForSiege}>
             Check again
           </button>
         )}
       </div>
+      <h3 className="streamer-game">Linked players{Object.keys(links).length ? ` (${Object.keys(links).length})` : ""}</h3>
+      {Object.keys(links).length === 0 ? (
+        <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+          Know who a player streams as? In a clip's "In this match", choose Link a player… and it's remembered for every clip.
+        </p>
+      ) : (
+        <div className="linked-players">
+          {Object.entries(links).map(([player, login]) => {
+            const [game, rest] = [player.slice(0, player.indexOf(":")), player.slice(player.indexOf(":") + 1)];
+            const name = rest.endsWith("#") ? rest.slice(0, -1) : rest;
+            return (
+              <div key={player} className="linked-player">
+                <span>
+                  {name} <span className="muted">· {game === "siege" ? "Siege" : "Valorant"} → twitch.tv/{login}</span>
+                </span>
+                <button className="btn small" onClick={() => unlink(player)}>
+                  Remove
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
       <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-        Finds streamers whose game name is their Twitch name, with the broadcast still saved (Twitch keeps them 7 to 60 days). A streamer
-        who plays under another name isn't found, and names hidden with Valorant's streamer mode stay hidden.
+        Finds streamers whose game name is their Twitch name, or close to it ("TTV" left out, or a similar channel streaming that game at
+        that moment, marked Likely), with the broadcast still saved (Twitch keeps them 7 to 60 days). Anyone else you can link by hand.
+        Names hidden with Valorant's streamer mode stay hidden.
       </p>
     </section>
   );
@@ -259,6 +310,26 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
   const siege = isSiege(clip);
   const on = !!settings?.streamers && (isValorant(clip) || siege) && duration > 0;
   const [state, setState] = useState<{ found?: StreamersFound | null; err?: string; busy?: boolean }>({});
+  const [again, setAgain] = useState(0);
+  const [linking, setLinking] = useState<Record<string, string> | null>(null);
+  const [linkErr, setLinkErr] = useState("");
+  useEffect(() => setLinking(null), [clip?.path]);
+  const notThem = (p: StreamerHit) => {
+    api
+      .streamerDismiss(p.player, p.login)
+      .then(() => setAgain((n) => n + 1))
+      .catch((e) => setState((s) => ({ ...s, err: errText(e) })));
+  };
+  const saveLinks = async () => {
+    setLinkErr("");
+    try {
+      for (const [player, login] of Object.entries(linking ?? {})) if (login.trim()) await api.streamerLink(player, login);
+      setLinking(null);
+      setAgain((n) => n + 1);
+    } catch (e) {
+      setLinkErr(errText(e));
+    }
+  };
   useEffect(() => {
     if (!on || !clip) return;
     let alive = true;
@@ -275,7 +346,7 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
     return () => {
       alive = false;
     };
-  }, [on, clip?.path, clip?.modified, duration]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [on, clip?.path, clip?.modified, duration, again]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!on) return null;
   const f = state.found;
   return (
@@ -298,8 +369,14 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
               </span>
               <span className="streamer-who">
                 <span>
-                  {p.display} <span className="muted">· {p.ally ? "your team" : "enemy"}{p.agent ? ` · ${p.agent}` : ""}</span>
+                  {p.how === "same" ? p.display : p.name} <span className="muted">· {p.ally ? "your team" : "enemy"}{p.agent ? ` · ${p.agent}` : ""}</span>
                 </span>
+                <small className="muted streamer-how">
+                  <span className={`how-tag ${p.how}`} title={howTitle[p.how]}>
+                    {howLabel(p)}
+                  </span>
+                  {p.how !== "same" && <span>twitch.tv/{p.login}</span>}
+                </small>
                 <small className="muted">
                   {p.killAt != null ? (p.youKilled ? `You killed them at ${fmt(p.killAt)} in this clip` : `They killed you at ${fmt(p.killAt)} in this clip`) : "Streaming this match"}
                 </small>
@@ -309,12 +386,56 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
                   <Icon name="live" size={13} /> {p.killAt != null ? `Their view at ${fmt(p.killAt)}` : "Their view"}
                 </button>
               )}
+              {p.how === "likely" && (
+                <button className="notif-x" onClick={() => notThem(p)} title="Not them: don't show this guess again" aria-label={`${p.display} isn't ${p.name}`}>
+                  <Icon name="close" size={14} />
+                </button>
+              )}
             </div>
           ))}
-          <small className="muted">
-            {f.streamers.length ? `${f.others} other${f.others === 1 ? "" : "s"} weren't streaming, or hid their names.` : `No streamers found among the ${f.others} other players.`}
-            {state.busy ? " Checking…" : ""}
-          </small>
+          <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+            <small className="muted" style={{ flex: 1 }}>
+              {f.streamers.length ? `${f.others} other${f.others === 1 ? "" : "s"} weren't found on Twitch.` : `No streamers found among the ${f.others} other players.`}
+              {state.busy ? " Checking…" : ""}
+            </small>
+            {f.unfound.length > 0 && !linking && (
+              <button className="btn small" style={{ flex: "none" }} onClick={() => setLinking({})} title="Know who someone streams as? Link them once, for every clip">
+                Link a player…
+              </button>
+            )}
+          </div>
+          {linking && (
+            <div className="link-players">
+              <strong>Link a player to their Twitch</strong>
+              <small className="muted">Remembered for every clip from now on. Leave the others empty.</small>
+              {f.unfound.map((u) => (
+                <label key={u.player} className="link-player">
+                  <span>
+                    {u.name} <span className="muted">· {u.ally ? "your team" : "enemy"}{u.agent ? ` · ${u.agent}` : ""}</span>
+                  </span>
+                  <span className="link-input">
+                    <span className="muted">twitch.tv/</span>
+                    <input
+                      className="text-input"
+                      placeholder="channel"
+                      value={linking[u.player] ?? ""}
+                      onChange={(e) => setLinking((l) => ({ ...(l ?? {}), [u.player]: e.target.value }))}
+                      aria-label={`${u.name}'s Twitch channel`}
+                    />
+                  </span>
+                </label>
+              ))}
+              {linkErr && <small className="err-text">{linkErr}</small>}
+              <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
+                <button className="btn small" onClick={() => setLinking(null)}>
+                  Cancel
+                </button>
+                <button className="btn small primary" disabled={!Object.values(linking).some((v) => v.trim())} onClick={saveLinks}>
+                  Save links
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -2522,3 +2522,16 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .beat-review-actions { justify-content: flex-end; gap: 8px; margin-top: 4px; }
 /* Settings → Streamers: a heading per game. */
 .streamer-game { margin: 14px 0 0; font-size: 13px; font-weight: 600; color: var(--text-2); }
+/* The editor's "In this match": how sure each streamer is, and linking players by hand. */
+.how-tag { display: inline-block; white-space: nowrap; font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 99px; vertical-align: 1px; }
+.how-tag.same, .how-tag.stripped, .how-tag.linked { color: #5fd69a; background: color-mix(in srgb, #2bd576 15%, transparent); }
+.how-tag.likely { color: #f0a35a; background: color-mix(in srgb, #f0a35a 15%, transparent); }
+.link-players { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); }
+.link-player { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.link-player > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-input { display: flex; align-items: center; gap: 4px; }
+.link-input .text-input { flex: 1; min-width: 0; height: 28px; font-size: 12px; }
+.streamer-how { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 2px 0 1px; }
+.linked-players { display: flex; flex-direction: column; gap: 4px; }
+.linked-player { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+.linked-player > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
