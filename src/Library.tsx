@@ -809,14 +809,28 @@ function LibraryView({
   }, [rangeFor]);
   useLayoutEffect(() => updateRange(), [updateRange]);
   // The grid's width sets how many cards fit in a row.
+  // It runs after every redraw but only starts watching when the grid itself is new (it
+  // comes and goes with the view): setting up and reading it each time, many times a
+  // second while scrolling, measured the whole page each time.
+  const watchedGrid = useRef<{ el: HTMLDivElement; ro: ResizeObserver } | null>(null);
   useEffect(() => {
     const el = daysTop.current;
+    if (watchedGrid.current?.el === el) return;
+    watchedGrid.current?.ro.disconnect();
+    watchedGrid.current = null;
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => setGridWidth((w) => (Math.abs(w - el.clientWidth) > 1 ? el.clientWidth : w)));
     ro.observe(el);
+    watchedGrid.current = { el, ro };
     setGridWidth(el.clientWidth);
-    return () => ro.disconnect();
   });
+  useEffect(
+    () => () => {
+      watchedGrid.current?.ro.disconnect();
+      watchedGrid.current = null;
+    },
+    [],
+  );
 
   /** Folders view: one per game (same game, any spelling), biggest collections first. */
   const gameFolders = useMemo(() => {

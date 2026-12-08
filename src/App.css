@@ -911,16 +911,17 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .clip-size-name { min-width: 54px; text-align: center; font-size: 12px; padding: 0 4px; border-inline: 1px solid var(--line); line-height: 20px; }
 
 /* The clips page's bar stays at the top as you scroll, slimmer once the page moved; the
-   game row (or the selection bar) pins right under it. On this day scrolls away. */
+   game row (or the selection bar) pins right under it. On this day scrolls away.
+   A sticky inset counts from inside the page's 24px padding: -40px puts the bar's top
+   16px above the page's edge (so 8px of its padding shows), with no gap above it. */
 .lib-page > .lib-bar {
-  position: sticky; top: -16px; z-index: 7; background: var(--bg);
+  position: sticky; top: -40px; z-index: 7; background: var(--bg);
   margin: -24px -28px 0; padding: 24px 28px 6px;
 }
-.lib-page > .lib-bar .lib-title { transition: font-size var(--fast) var(--ease); }
 .lib-page.stuck > .lib-bar .lib-title { font-size: 20px; }
-.lib-page > .game-row { position: sticky; top: calc(var(--lib-bar, 60px) - 16px); z-index: 6; background: var(--bg); margin: 0 -28px; padding: 6px 28px 8px; }
+.lib-page > .game-row { position: sticky; top: calc(var(--lib-bar, 60px) - 40px); z-index: 6; background: var(--bg); margin: 0 -28px; padding: 6px 28px 8px; }
 .lib-page.stuck > .game-row { box-shadow: 0 1px 0 var(--line); }
-.lib-page > .select-bar { top: calc(var(--lib-bar, 60px) - 8px); }
+.lib-page > .select-bar { top: calc(var(--lib-bar, 60px) - 32px); }
 /* Too narrow: the bar wraps onto several lines, so it scrolls away as it used to. */
 @media (max-width: 760px) {
   .lib-page > .lib-bar, .lib-page > .game-row { position: static; }

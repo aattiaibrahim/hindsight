@@ -137,6 +137,11 @@ function scroller(el: Element, selector: string) {
   return el.closest(selector) ?? document.querySelector(selector);
 }
 
+/** How long an element stays near the screen before it counts: in a fast scroll, cards
+ *  that only fly past never ask for a thumbnail or details (each ask is a call to the
+ *  app, and hundreds of them at once made fast scrolling stutter). */
+const NEAR_SETTLE_MS = 90;
+
 export function useNearView<T extends Element>(rootSelector = ".lib-page", margin = "900px 0px") {
   const ref = useRef<T>(null);
   const [near, setNear] = useState(false);
@@ -145,17 +150,24 @@ export function useNearView<T extends Element>(rootSelector = ".lib-page", margi
     const el = ref.current;
     if (!el) return;
     if (typeof IntersectionObserver === "undefined") return setNear(true);
+    let settle = 0;
     const io = new IntersectionObserver(
       (es) => {
-        if (es.some((e) => e.isIntersecting)) {
-          setNear(true);
-          io.disconnect();
+        clearTimeout(settle);
+        if (es[es.length - 1].isIntersecting) {
+          settle = window.setTimeout(() => {
+            setNear(true);
+            io.disconnect();
+          }, NEAR_SETTLE_MS);
         }
       },
       { root: scroller(el, rootSelector), rootMargin: margin },
     );
     io.observe(el);
-    return () => io.disconnect();
+    return () => {
+      clearTimeout(settle);
+      io.disconnect();
+    };
   }, [near, rootSelector, margin]);
   return [ref, near] as const;
 }
