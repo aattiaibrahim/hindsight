@@ -85,7 +85,7 @@ pub struct Settings {
     pub riot_id: String,
     /// Your Valorant region for HenrikDev: "na" | "eu" | "ap" | "kr" | "br" | "latam"
     pub riot_region: String,
-    /// Show what you're clipping as your Discord status (Settings → Sharing): off by default
+    /// Show what you're clipping as your Discord status (Settings → Sharing): on unless turned off
     pub discord_presence: bool,
     /// The sidebar's (and Settings') icons, in every theme: "plain" (no colour, like the
     /// text; the default), "color" (each page's colour), "tiles" (on a coloured tile, the
@@ -304,7 +304,7 @@ impl Default for Settings {
             streamers: false,
             riot_id: String::new(),
             riot_region: "na".into(),
-            discord_presence: false,
+            discord_presence: true,
             icon_style: "plain".into(),
             save_sound: true,
             file_name_template: crate::naming::DEFAULT_TEMPLATE.into(),
@@ -565,6 +565,14 @@ mod tests {
         assert_eq!(s.encoder, "auto");
         // A blank hotkey means "no hotkey" now.
         assert_eq!(s.hotkey, "");
+    }
+
+    #[test]
+    fn discord_status_is_on_unless_turned_off() {
+        assert!(Settings::default().discord_presence);
+        // Saved before the setting existed: on. Turned off: stays off.
+        assert!(serde_json::from_str::<Settings>("{}").unwrap().discord_presence);
+        assert!(!serde_json::from_str::<Settings>(r#"{"discordPresence":false}"#).unwrap().discord_presence);
     }
 
     #[test]
