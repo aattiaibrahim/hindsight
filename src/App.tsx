@@ -12,7 +12,7 @@ import { bufferClusters } from "./trimRules";
 import { setTagActions, setTagState, tagKey } from "./tags";
 import { TagMenu } from "./TagMenu";
 import { Intro } from "./Intro";
-import { keptClips, KeptView } from "./Kept";
+import { KeptView } from "./Kept";
 import { StatusBar } from "./StatusBar";
 import { LivePage, StreamSetupDialog, useStreamStatus } from "./Live";
 import { Icon, IconName } from "./icons";
@@ -696,10 +696,6 @@ export default function App() {
       },
     });
   }, [settings, update, toast]);
-  const keptCount = useMemo(() => {
-    const k = keptClips(clips, settings ?? null);
-    return k.whole.length + k.cleanup.length;
-  }, [clips, settings]);
   useEffect(() => {
     if (view !== "studio") hideAll();
   }, [view]);
@@ -920,11 +916,6 @@ export default function App() {
             {id === "notifications" && noticeState.shown.length > 0 && (
               <span className="nav-badge notif-count" title={`${noticeState.shown.length} notification${noticeState.shown.length === 1 ? "" : "s"}`}>
                 {noticeState.shown.length}
-              </span>
-            )}
-            {id === "kept" && keptCount > 0 && (
-              <span className="nav-badge quiet" title={`${keptCount} kept clip${keptCount === 1 ? "" : "s"}`}>
-                {keptCount}
               </span>
             )}
             {id === "montage" && <span className="nav-badge beta-tag" title="Montage is in beta: it doesn't fully work yet">BETA</span>}
