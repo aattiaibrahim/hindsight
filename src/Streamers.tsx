@@ -230,6 +230,8 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
               ? "Looking for them…"
               : siege.matches > 0
                 ? `Found ${siege.matches} saved match${siege.matches === 1 ? "" : "es"} in ${siege.folder}. Only the player list at the start of each replay is read, on this PC: nothing is sent anywhere.`
+                  + " A clip can only be checked while its match's replay is still here (Siege keeps your recent ones), so older clips show no streamers."
+                  + " Kill times (\"you killed them at 0:31\") are Valorant only."
                 : "No replays found. Turn on Match Replay in Siege (Options → Gameplay), play a match, then check again. Only the player list at the start of each replay is read, on this PC."}
           </small>
         </span>
@@ -245,8 +247,8 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
         )}
       </div>
       <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-        Finds streamers whose game name is their Twitch name, with the broadcast still saved (Twitch keeps them 7 to 60 days). Names
-        hidden with Valorant's streamer mode stay hidden.
+        Finds streamers whose game name is their Twitch name, with the broadcast still saved (Twitch keeps them 7 to 60 days). A streamer
+        who plays under another name isn't found, and names hidden with Valorant's streamer mode stay hidden.
       </p>
     </section>
   );
@@ -280,7 +282,11 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
     <div className="streamers-panel">
       <div className="label">In this match{f?.map ? ` · ${f.map}` : ""}</div>
       {state.busy && !f && <small className="muted">Looking up the match…</small>}
-      {!state.busy && f === null && !state.err && <small className="muted">{siege ? "No saved Siege replay covers this clip." : "No match found for this clip."}</small>}
+      {!state.busy && f === null && !state.err && (
+        <small className="muted">
+          {siege ? "No saved Siege replay covers this clip. Siege keeps only your recent matches' replays, so older clips can't be checked." : "No match found for this clip."}
+        </small>
+      )}
       {state.err && !f?.streamers.length && <small className="muted">{state.err}</small>}
       {f && f.twitchNeeded && <small className="muted">Sign in to Twitch in Settings → Streamers to check the players.</small>}
       {f && !f.twitchNeeded && (
