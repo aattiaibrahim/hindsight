@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.189",
+    title: "The clips bar stays as you scroll; What's new timeline",
+    tag: "new",
+    date: "2026-12-08T10:44:23Z",
+    notes: "Clips: the bar at the top (search, view, clip size, filters, sort) now stays as you scroll, slimmer, with the game row under it. Clip size is now a - Medium + control. What's new is a new tab in Notifications: every version on a line with a New, Improved or Fixed tag, unread ones marked, click one for its notes. Smoother scrolling in big libraries. Discord status: clicking its text or logo opens the Hindsight website.",
+  },
+  {
     version: "0.1.188",
     title: "Clip sizes glide into place, and no lag typing in Settings",
     tag: "improved",
