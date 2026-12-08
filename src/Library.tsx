@@ -4,7 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useSpoiler } from "./spoiler";
 import { listen } from "@tauri-apps/api/event";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, ClipFile, CLIP_SIZES, clipSizeOf, codecLabel, errText, fmtDuration, fmtSize, forDesktop, GameSuggestion, Health, Probe, Upload, UploadProgress, NOT_NEEDED, VIDEO_EXTENSIONS, want, logUi } from "./api";
+import { api, ClipFile, ClipSize, CLIP_SIZES, clipSizeOf, codecLabel, errText, fmtDuration, fmtSize, forDesktop, GameSuggestion, Health, Probe, Upload, UploadProgress, NOT_NEEDED, VIDEO_EXTENSIONS, want, logUi } from "./api";
 import { activityOf, ghost, LEAVE_MS, moving, slide, snapshot, useActivity, useJob } from "./activity";
 import { flushSync } from "react-dom";
 import { RETRY_MS, useNearView, useOnScreen, useSettings, useSharpThumb, useThumb, useThumbStatus } from "./hooks";
@@ -954,6 +954,56 @@ function LibraryView({
     return () => window.removeEventListener("keydown", onKey);
   }, [selected, visible, deleteSelected, active, picking]);
 
+  // A new clip size: the cards on screen glide from where they were to their new size and
+  // place, and the clip at the top of the view stays there.
+  const zoomFrom = useRef<{ rects: Map<string, DOMRect>; anchor: { path: string; top: number } | null } | null>(null);
+  const resize = useCallback(
+    (id: ClipSize) => {
+      if (id === size.id) return;
+      if (moving() && scroller.current) {
+        const rects = snapshot();
+        const top = scroller.current.getBoundingClientRect().top;
+        let anchor: { path: string; top: number } | null = null;
+        for (const [path, r] of rects) {
+          if (r.bottom > top + 1 && scroller.current.contains(document.querySelector(`.card[data-path="${CSS.escape(path)}"]`))) {
+            anchor = { path, top: r.top };
+            break;
+          }
+        }
+        zoomFrom.current = { rects, anchor };
+      }
+      updateSettings({ clipSize: id });
+    },
+    [size.id, updateSettings],
+  );
+  useLayoutEffect(() => {
+    const z = zoomFrom.current;
+    const sc = scroller.current;
+    zoomFrom.current = null;
+    if (!z || !sc) return;
+    const find = (p: string) => sc.querySelector<HTMLElement>(`.card[data-path="${CSS.escape(p)}"]`);
+    const a = z.anchor && find(z.anchor.path);
+    if (a && z.anchor) sc.scrollTop += a.getBoundingClientRect().top - z.anchor.top;
+    const h = window.innerHeight;
+    sc.querySelectorAll<HTMLElement>(".card[data-path]").forEach((el) => {
+      const now = el.getBoundingClientRect();
+      if (now.bottom < 0 || now.top > h || now.width === 0) return;
+      const was = z.rects.get(el.dataset.path ?? "");
+      if (was) {
+        const k = was.width / now.width;
+        el.animate(
+          [
+            { transformOrigin: "0 0", transform: `translate(${was.left - now.left}px, ${was.top - now.top}px) scale(${k})` },
+            { transformOrigin: "0 0", transform: "none" },
+          ],
+          { duration: 240, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+        );
+      } else {
+        el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
+      }
+    });
+  }, [size.id]);
+
   // Ctrl + and Ctrl − make clips bigger and smaller, like zooming; Ctrl 0 goes back to Medium.
   const sizeShown = viewMode !== "list" && !atFolderRoot;
   useEffect(() => {
@@ -968,11 +1018,11 @@ function LibraryView({
       e.preventDefault();
       const at = CLIP_SIZES.indexOf(size);
       const next = step === 0 ? clipSizeOf(undefined) : CLIP_SIZES[Math.min(CLIP_SIZES.length - 1, Math.max(0, at + step))];
-      if (next.id !== size.id) updateSettings({ clipSize: next.id });
+      resize(next.id);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, sizeShown, size, updateSettings]);
+  }, [active, sizeShown, size, resize]);
 
   const openAny = async () => {
     const picked = await open({
@@ -1159,7 +1209,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
               max={CLIP_SIZES.length - 1}
               step={1}
               value={CLIP_SIZES.indexOf(size)}
-              onValue={(i) => updateSettings({ clipSize: CLIP_SIZES[i].id })}
+              onValue={(i) => resize(CLIP_SIZES[i].id)}
               aria-label="Clip size"
               aria-valuetext={size.label}
             />

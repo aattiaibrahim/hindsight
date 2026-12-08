@@ -70,7 +70,28 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
       if (run === polling.current) setBusy(false);
     }
   };
-  const riotOk = /^.+#.+$/.test((s.riotId ?? "").trim());
+  // Typed into a draft and saved when you pause (or leave the box), not every key.
+  const [riot, setRiot] = useState(s.riotId ?? "");
+  const riotTimer = useRef(0);
+  const riotNow = useRef(riot);
+  useEffect(() => {
+    if (!riotTimer.current) setRiot((riotNow.current = s.riotId ?? ""));
+  }, [s.riotId]);
+  const saveRiot = () => {
+    if (!riotTimer.current) return;
+    clearTimeout(riotTimer.current);
+    riotTimer.current = 0;
+    set({ riotId: riotNow.current });
+  };
+  const typeRiot = (v: string) => {
+    setRiot((riotNow.current = v));
+    clearTimeout(riotTimer.current);
+    riotTimer.current = window.setTimeout(saveRiot, 400);
+  };
+  const saveRiotRef = useRef(saveRiot);
+  saveRiotRef.current = saveRiot;
+  useEffect(() => () => saveRiotRef.current(), []);
+  const riotOk = /^.+#.+$/.test(riot.trim());
   return (
     <section className="group" hidden={hidden}>
       <h2>Streamers</h2>
@@ -90,7 +111,7 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
           <small>As it shows in Valorant, with the tag: Name#TAG.</small>
         </span>
         <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
-          <input className="text-input" style={{ width: 180 }} placeholder="Name#TAG" value={s.riotId ?? ""} onChange={(e) => set({ riotId: e.target.value })} aria-label="Riot ID" />
+          <input className="text-input" style={{ width: 180 }} placeholder="Name#TAG" value={riot} onChange={(e) => typeRiot(e.target.value)} onBlur={saveRiot} aria-label="Riot ID" />
           <Select className="select" value={s.riotRegion ?? "na"} onChange={(e) => set({ riotRegion: e.target.value as RiotRegion })} aria-label="Region">
             {REGIONS.map(([id, label]) => (
               <option key={id} value={id}>

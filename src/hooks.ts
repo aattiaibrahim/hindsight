@@ -33,21 +33,62 @@ export function useStatus() {
 
 export function useSettings() {
   const [settings, setLocal] = useState<Settings | null>(null);
+  const latest = useRef<Settings | null>(null);
+  // Saves still on their way: until they're done, an older save's "settings-changed"
+  // would put back what was there a keystroke (or a Ctrl +) ago.
+  const saving = useRef(0);
   useEffect(() => {
-    api.getSettings().then(setLocal).catch(() => {});
-    const un = listen<Settings>("settings-changed", (e) => setLocal(e.payload));
+    api
+      .getSettings()
+      .then((s) => {
+        if (!latest.current) setLocal((latest.current = s));
+      })
+      .catch(() => {});
+    const un = listen<Settings>("settings-changed", (e) => {
+      if (saving.current === 0) setLocal((latest.current = e.payload));
+    });
     return () => {
       un.then((f) => f());
     };
   }, []);
   const update = useCallback(async (patch: Partial<Settings>) => {
-    const current = await api.getSettings();
-    const next = { ...current, ...patch };
-    setLocal(next);
-    await api.setSettings(next);
+    // Shown at once, then saved.
+    if (latest.current) setLocal((latest.current = { ...latest.current, ...patch }));
+    saving.current++;
+    try {
+      const current = await api.getSettings();
+      const next = { ...current, ...patch };
+      if (!latest.current) setLocal((latest.current = next));
+      await api.setSettings(next);
+    } catch (e) {
+      // Not saved (a clash of hotkeys, say): show what is.
+      api.getSettings().then((s) => setLocal((latest.current = s))).catch(() => {});
+      throw e;
+    } finally {
+      saving.current--;
+    }
   }, []);
   return [settings, update] as const;
 }
+
+/** Calls `fn` when a setting `pick` reads changes (not for every setting saved). */
+export function onSettingsChange(pick: (s: Settings) => unknown, fn: () => void) {
+  let seen: string | null = null;
+  api
+    .getSettings()
+    .then((s) => (seen ??= JSON.stringify(pick(s))))
+    .catch(() => {});
+  return listen<Settings>("settings-changed", (e) => {
+    const now = JSON.stringify(pick(e.payload));
+    if (now !== seen) {
+      seen = now;
+      fn();
+    }
+  });
+}
+
+/** The settings the clip list is made from. */
+export const clipListSettings = (s: Settings) => [s.clipsDir, s.nasDir, s.linkedFolders, s.externalFiles];
 
 /** The clip list, refreshed when a clip is saved or the clips folder changes. */
 export function useClips() {
@@ -69,7 +110,7 @@ export function useClips() {
   useEffect(() => {
     refresh();
     const a = listen("clip-saved", refresh);
-    const b = listen("settings-changed", refresh);
+    const b = onSettingsChange(clipListSettings, refresh);
     const c = listen("clips-changed", refresh);
     window.addEventListener("focus", refresh);
     return () => {

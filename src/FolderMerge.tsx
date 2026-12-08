@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, errText, MoveOutcome, SimilarFolders } from "./api";
+import { clipListSettings, onSettingsChange } from "./hooks";
 
 /**
  * Games saved under more than one folder spelling ("VALORANT" here, "Valorant" on
@@ -16,7 +17,7 @@ export function useSimilarFolders() {
   useEffect(() => {
     refresh();
     const a = listen("clips-changed", refresh);
-    const b = listen("settings-changed", refresh);
+    const b = onSettingsChange((s) => [...clipListSettings(s), s.similarDismissed], refresh);
     return () => {
       a.then((f) => f());
       b.then((f) => f());
