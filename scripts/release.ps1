@@ -41,8 +41,14 @@ function Close-Hindsight {
         $captureJson = & curl.exe --silent --max-time 4 -H 'X-Rewind: 1' http://127.0.0.1:52371/status
         if ($LASTEXITCODE -eq 0 -and $captureJson) {
             $capture = $captureJson | ConvertFrom-Json
-            if ($capture.recording -or $capture.game) {
-                throw "Stop recording or close the active game before the startup check."
+            # A recording is never cut short. A game is, only when asked for this once
+            # (HINDSIGHT_RELEASE_DURING_GAME=1): Hindsight closes for the check mid-game,
+            # and its replay buffer starts over.
+            if ($capture.recording) {
+                throw "Stop recording before the startup check."
+            }
+            if ($capture.game -and $env:HINDSIGHT_RELEASE_DURING_GAME -ne "1") {
+                throw "Close the active game before the startup check (or set HINDSIGHT_RELEASE_DURING_GAME=1 to close Hindsight mid-game for it)."
             }
         }
     }
