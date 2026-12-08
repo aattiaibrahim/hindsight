@@ -16,6 +16,11 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.185",
+    date: "2026-12-08T09:46:08Z",
+    notes: "Discord status (new, Settings → Sharing, off by default): your Discord profile shows what you are clipping. While you play it says Clipping (your game) with the clips you saved this session and a timer, in the Studio it says Editing clips, and friends get a Get Hindsight button. It goes through the Discord app on this PC; nothing is uploaded.",
+  },
+  {
     version: "0.1.184",
     date: "2026-12-08T08:51:22Z",
     notes: "Streamers (new, Settings → Streamers, off by default): see which Twitch streamers were in your Valorant matches. Valorant clips get a purple badge with their name, and the editor's Details show In this match, with a button that opens their broadcast at that moment (at the kill, if you killed them or they killed you). Needs your Riot ID, a free HenrikDev API key and a Twitch sign-in; it looks things up after you close the game, never while you play. Also: no count next to Kept in the sidebar, and thanks to Wavvy and JERSON on the About page.",
