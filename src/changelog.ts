@@ -16,6 +16,11 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.186",
+    date: "2026-12-08T09:59:10Z",
+    notes: "Discord status: it now also shows Browsing clips while Hindsight is open (before, it only showed in a game or the Studio). Settings: the Mark a moment hotkey is gone from General (it stays only if you already set one, so you can clear it).",
+  },
+  {
     version: "0.1.185",
     date: "2026-12-08T09:46:08Z",
     notes: "Discord status (new, Settings → Sharing, off by default): your Discord profile shows what you are clipping. While you play it says Clipping (your game) with the clips you saved this session and a timer, in the Studio it says Editing clips, and friends get a Get Hindsight button. It goes through the Discord app on this PC; nothing is uploaded.",
