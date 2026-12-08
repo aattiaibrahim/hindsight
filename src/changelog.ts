@@ -16,6 +16,11 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.188",
+    date: "2026-12-08T10:15:22Z",
+    notes: "No more lag typing in Settings (like your Riot ID) or changing the clip size: a setting change no longer reloads your whole clip library. Changing the clip size (Ctrl + and Ctrl -, or the slider) now glides the clips to their new size, and the clip at the top of the view stays put.",
+  },
+  {
     version: "0.1.187",
     date: "2026-12-08T10:07:43Z",
     notes: "Discord status is now on unless you turn it off (Settings → Sharing → Discord status). It needs the Discord app open on this PC.",
