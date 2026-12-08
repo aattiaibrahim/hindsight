@@ -18,7 +18,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 /// Hindsight's Twitch application (a public client: there is no secret to keep).
-pub const TWITCH_CLIENT_ID: &str = "";
+pub const TWITCH_CLIENT_ID: &str = "4qou362aan7i3e6rl7s35s8shnd6ub";
 
 const HENRIK: &str = "https://api.henrikdev.xyz";
 /// A match's own clock against the clips': how far either side a clip may fall.
