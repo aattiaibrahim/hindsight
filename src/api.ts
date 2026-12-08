@@ -894,11 +894,14 @@ export const api = {
   discordWindow: (studio: boolean | null) => invoke<void>("discord_window", { studio }),
   /** This build can show a Discord status. */
   discordPresenceAvailable: () => invoke<boolean>("discord_presence_available"),
-  streamersForClip: (startMs: number, endMs: number, network: boolean) => invoke<StreamersFound | null>("streamers_for_clip", { startMs, endMs, network }),
-  /** Streamers already known per clip [path, start, end]: no network. */
-  streamerBadges: (clips: [string, number, number][]) => invoke<Record<string, string[]>>("streamer_badges", { clips }),
+  /** `siege`: a Rainbow Six Siege clip, its match from Siege's replays on this PC. */
+  streamersForClip: (startMs: number, endMs: number, network: boolean, siege = false) => invoke<StreamersFound | null>("streamers_for_clip", { startMs, endMs, network, siege }),
+  /** Streamers already known per clip [path, start, end] (Valorant, then Siege): no network. */
+  streamerBadges: (clips: [string, number, number][], siegeClips: [string, number, number][] = []) => invoke<Record<string, string[]>>("streamer_badges", { clips, siegeClips }),
   /** Look up recent clips' matches [start, end] (for the badges). */
-  streamersRefresh: (clips: [number, number][]) => invoke<void>("streamers_refresh", { clips }),
+  streamersRefresh: (clips: [number, number][], siegeClips: [number, number][] = []) => invoke<void>("streamers_refresh", { clips, siegeClips }),
+  /** Where Siege's match replays are, and how many matches are saved there. */
+  siegeReplays: () => invoke<{ folder: string | null; matches: number }>("siege_replays"),
   twitchSignIn: () => invoke<{ code: string; url: string; interval: number }>("twitch_sign_in"),
   twitchSignInPoll: () => invoke<"pending" | "done">("twitch_sign_in_poll"),
   syncNasNow: () => invoke<void>("sync_nas_now"),

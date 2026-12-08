@@ -2520,3 +2520,5 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .beat-review-stats > div { flex: 1; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--raised); }
 .beat-review-stats strong { font-size: 18px; }
 .beat-review-actions { justify-content: flex-end; gap: 8px; margin-top: 4px; }
+/* Settings → Streamers: a heading per game. */
+.streamer-game { margin: 14px 0 0; font-size: 13px; font-weight: 600; color: var(--text-2); }

@@ -525,11 +525,16 @@ fn fill(c: &mut Cache, who: &Who, secrets: &Path, start_ms: i64, end_ms: i64, he
         c.matches.truncate(300);
     }
     let Some(m) = match_of(&c.matches, start_ms, end_ms).cloned() else { return Ok(()) };
+    check_twitch(c, &m, &who.me(), secrets, start_ms)
+}
+
+/// Ask Twitch about a match's players: which names are channels, and those channels'
+/// saved broadcasts (kept, so a match asks once).
+fn check_twitch(c: &mut Cache, m: &Match, me: &str, secrets: &Path, start_ms: i64) -> Result<(), String> {
     if !signed_in(secrets) || TWITCH_CLIENT_ID.is_empty() {
         return Ok(());
     }
-    let me = who.me();
-    let logins: Vec<String> = m.players.iter().filter(|p| key_of(&p.name, &p.tag) != me).filter_map(|p| twitch_login(&p.name)).collect();
+    let logins: Vec<String> = m.players.iter().filter(|p| key_of(&p.name, &p.tag) != *me).filter_map(|p| twitch_login(&p.name)).collect();
     let ask: Vec<&String> = logins.iter().filter(|l| c.users.get(*l).is_none_or(|(t, _)| *t < now_ms() - USER_TTL_MS)).collect();
     if !ask.is_empty() {
         let q = ask.iter().map(|l| format!("login={l}")).collect::<Vec<_>>().join("&");
@@ -615,6 +620,92 @@ pub fn refresh(dir: &Path, secrets: &Path, who: &Who, clips: &[(i64, i64)]) -> R
     }
     save(&file, &c);
     r
+}
+
+// ---------- Rainbow Six Siege: the match from its replays on this PC ----------
+
+/// The streamer finder's file as it is (Siege uses its Twitch answers, not its Valorant matches).
+fn load_shared(file: &Path) -> Cache {
+    std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// The streamers in a Siege clip's match, from Siege's replays (see siege_replay). With
+/// `network` (and no game running) it asks Twitch about players not checked yet.
+/// None: no saved replay covers the clip.
+pub fn siege_for_clip(dir: &Path, secrets: &Path, replays: &[crate::siege_replay::Saved], start_ms: i64, end_ms: i64, network: bool) -> Result<Option<Found>, String> {
+    let Some((saved, file)) = crate::siege_replay::round_for(replays, start_ms, end_ms) else { return Ok(None) };
+    let Some(round) = crate::siege_replay::read_header(file) else { return Ok(None) };
+    let (m, me) = crate::siege_replay::as_match(saved, &round);
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let path = cache_file(dir);
+    let mut c = load_shared(&path);
+    let mut err = None;
+    if network && !crate::games::game_running() {
+        err = check_twitch(&mut c, &m, &me, secrets, start_ms).err();
+        save(&path, &c);
+    }
+    let mut f = found(&m, &me, start_ms, end_ms, &c.users, &c.vods);
+    f.twitch_needed = !signed_in(secrets) || TWITCH_CLIENT_ID.is_empty();
+    if let Some(e) = err
+        && f.streamers.is_empty()
+    {
+        return Err(e);
+    }
+    Ok(Some(f))
+}
+
+/// Siege clips (start, end) checked on Twitch, a match once, for the clip lists' badges.
+pub fn siege_refresh(dir: &Path, secrets: &Path, replays: &[crate::siege_replay::Saved], clips: &[(i64, i64)]) -> Result<(), String> {
+    if crate::games::game_running() || clips.is_empty() {
+        return Ok(());
+    }
+    let mut done: Vec<String> = Vec::new();
+    let mut todo = Vec::new();
+    for (a, b) in clips {
+        let Some((saved, file)) = crate::siege_replay::round_for(replays, *a, *b) else { continue };
+        if done.contains(&saved.name) {
+            continue;
+        }
+        done.push(saved.name.clone());
+        if let Some(round) = crate::siege_replay::read_header(file) {
+            todo.push((crate::siege_replay::as_match(saved, &round), *a));
+        }
+    }
+    if todo.is_empty() {
+        return Ok(());
+    }
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let path = cache_file(dir);
+    let mut c = load_shared(&path);
+    let mut r = Ok(());
+    for ((m, me), start) in &todo {
+        r = check_twitch(&mut c, m, me, secrets, *start);
+        if r.is_err() {
+            break;
+        }
+    }
+    save(&path, &c);
+    r
+}
+
+/// For clip cards: the streamers' names per Siege clip, from what's already known (no network).
+pub fn siege_badges(dir: &Path, replays: &[crate::siege_replay::Saved], clips: &[(String, i64, i64)]) -> BTreeMap<String, Vec<String>> {
+    let mut rounds: BTreeMap<PathBuf, Option<(Match, String)>> = BTreeMap::new();
+    let mut out = BTreeMap::new();
+    let c = {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        load_shared(&cache_file(dir))
+    };
+    for (path, start, end) in clips {
+        let Some((saved, file)) = crate::siege_replay::round_for(replays, *start, *end) else { continue };
+        let got = rounds.entry(file.to_path_buf()).or_insert_with(|| crate::siege_replay::read_header(file).map(|r| crate::siege_replay::as_match(saved, &r)));
+        let Some((m, me)) = got else { continue };
+        let f = found(m, me, *start, *end, &c.users, &c.vods);
+        if !f.streamers.is_empty() {
+            out.insert(path.clone(), f.streamers.into_iter().map(|s| s.display).collect());
+        }
+    }
+    out
 }
 
 /// For clip cards: the streamers' names per clip, from what's already known (no network).

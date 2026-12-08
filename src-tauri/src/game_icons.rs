@@ -79,7 +79,7 @@ fn program_in(dir: &Path, game: &str) -> Option<PathBuf> {
     found.into_iter().next().map(|f| f.0)
 }
 
-fn steam_libraries() -> Vec<PathBuf> {
+pub(crate) fn steam_libraries() -> Vec<PathBuf> {
     let mut libs = Vec::new();
     for root in [r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"] {
         let vdf = Path::new(root).join(r"steamapps\libraryfolders.vdf");
@@ -95,6 +95,12 @@ fn steam_libraries() -> Vec<PathBuf> {
     libs.sort();
     libs.dedup();
     libs
+}
+
+/// The program Hindsight saw running for this game, if it's still there (no searching).
+pub(crate) fn known_program(game: &str) -> Option<PathBuf> {
+    let key = game_key(game);
+    EXES.lock().unwrap().as_ref().and_then(|m| m.get(&key).cloned()).map(PathBuf::from).filter(|p| p.exists())
 }
 
 fn find_program(game: &str) -> Option<PathBuf> {

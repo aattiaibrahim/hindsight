@@ -17,8 +17,14 @@ const REGIONS: [RiotRegion, string][] = [
   ["latam", "Latin America"],
 ];
 
-/** A Valorant clip (its game folder), the only kind with matches to look up. */
+/** A Valorant clip (its game folder): its match comes from HenrikDev. */
 export const isValorant = (c: ClipFile | undefined | null) => !!c && c.folder.toLowerCase().replace(/[^a-z]/g, "") === "valorant";
+/** A Rainbow Six Siege clip ("Tom Clancy's Rainbow Six Siege", "Rainbow Six Siege", "R6"…):
+ *  its match comes from Siege's replays on this PC. */
+export const isSiege = (c: ClipFile | undefined | null) => {
+  const k = c ? c.folder.toLowerCase().replace(/[^a-z0-9]/g, "") : "";
+  return k.includes("rainbowsix") || k === "r6" || k === "r6s" || k === "r6siege";
+};
 
 /** A clip's time on the wall clock: it ends when it was saved. Without its length, the
  *  replay buffer's longest (2 minutes) is near enough to find its match. */
@@ -32,6 +38,18 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
   const [code, setCode] = useState<{ code: string; url: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const polling = useRef(0);
+  // Siege needs no ID or key: just its replays on this PC.
+  const [siege, setSiege] = useState<{ folder: string | null; matches: number } | null>(null);
+  const lookForSiege = useCallback(() => {
+    setSiege(null);
+    api
+      .siegeReplays()
+      .then(setSiege)
+      .catch(() => setSiege({ folder: null, matches: 0 }));
+  }, []);
+  useEffect(() => {
+    if (!hidden) lookForSiege();
+  }, [hidden, lookForSiege]);
   const refresh = useCallback(() => {
     api.secretsSet().then((h) => setHave({ henrikKey: !!h.henrikKey, twitch: !!h.twitch })).catch(() => {});
   }, []);
@@ -97,14 +115,60 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
       <h2>Streamers</h2>
       <label className="setting">
         <span>
-          Find streamers in your Valorant matches
+          Find streamers in your matches
           <small>
+            Valorant and Rainbow Six Siege.
             When a Twitch streamer was in the match, your clip shows it, with a link to their broadcast at that moment. It looks after
             you close the game, never while you play.
           </small>
         </span>
-        <Toggle label="Find streamers in your Valorant matches" checked={!!s.streamers} onChange={(v) => set({ streamers: v })} />
+        <Toggle label="Find streamers in your matches" checked={!!s.streamers} onChange={(v) => set({ streamers: v })} />
       </label>
+      <div className="setting">
+        <span>
+          Twitch
+          <small>
+            {have.twitch
+              ? "Signed in. Hindsight only looks up channels and their past broadcasts."
+              : code
+                ? `Enter ${code.code} on the Twitch page that just opened (or go to ${code.url}).`
+                : "Sign in once so Hindsight can look up channels and their past broadcasts. You enter a code on twitch.tv; no password goes through Hindsight."}
+          </small>
+        </span>
+        {have.twitch ? (
+          <button
+            className="btn small"
+            onClick={async () => {
+              await api.setSecret("twitch_tokens", "").catch(() => {});
+              refresh();
+            }}
+          >
+            Sign out
+          </button>
+        ) : code ? (
+          <span className="row" style={{ gap: 8, flexWrap: "nowrap", flex: "none" }}>
+            <span className="mono" style={{ fontSize: 15, whiteSpace: "nowrap" }}>{code.code}</span>
+            <button className="btn small" onClick={() => api.copyText(code.code).catch(() => {})}>
+              Copy
+            </button>
+            <button
+              className="btn small"
+              onClick={() => {
+                polling.current++;
+                setCode(null);
+                setBusy(false);
+              }}
+            >
+              Cancel
+            </button>
+          </span>
+        ) : (
+          <button className="btn small" disabled={busy} onClick={signIn}>
+            Sign in with Twitch
+          </button>
+        )}
+      </div>
+      <h3 className="streamer-game">Valorant</h3>
       <div className="setting" data-off={!s.streamers || undefined}>
         <span>
           Your Riot ID
@@ -152,66 +216,46 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
           </div>
         )}
       </div>
-      <div className="setting">
+      {s.streamers && (!riotOk || !have.henrikKey || !have.twitch) && (
+        <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+          For Valorant, still needed: {[!riotOk && "your Riot ID", !have.henrikKey && "a HenrikDev key", !have.twitch && "Twitch sign-in"].filter(Boolean).join(", ")}.
+        </p>
+      )}
+      <h3 className="streamer-game">Rainbow Six Siege</h3>
+      <div className="setting" data-off={!s.streamers || undefined}>
         <span>
-          Twitch
+          Siege's match replays
           <small>
-            {have.twitch
-              ? "Signed in. Hindsight only looks up channels and their past broadcasts."
-              : code
-                ? `Enter ${code.code} on the Twitch page that just opened (or go to ${code.url}).`
-                : "Sign in once so Hindsight can look up channels and their past broadcasts. You enter a code on twitch.tv; no password goes through Hindsight."}
+            {siege === null
+              ? "Looking for them…"
+              : siege.matches > 0
+                ? `Found ${siege.matches} saved match${siege.matches === 1 ? "" : "es"} in ${siege.folder}. Only the player list at the start of each replay is read, on this PC: nothing is sent anywhere.`
+                : "No replays found. Turn on Match Replay in Siege (Options → Gameplay), play a match, then check again. Only the player list at the start of each replay is read, on this PC."}
           </small>
         </span>
-        {have.twitch ? (
-          <button
-            className="btn small"
-            onClick={async () => {
-              await api.setSecret("twitch_tokens", "").catch(() => {});
-              refresh();
-            }}
-          >
-            Sign out
-          </button>
-        ) : code ? (
-          <span className="row" style={{ gap: 8, flexWrap: "nowrap", flex: "none" }}>
-            <span className="mono" style={{ fontSize: 15, whiteSpace: "nowrap" }}>{code.code}</span>
-            <button className="btn small" onClick={() => api.copyText(code.code).catch(() => {})}>
-              Copy
-            </button>
-            <button
-              className="btn small"
-              onClick={() => {
-                polling.current++;
-                setCode(null);
-                setBusy(false);
-              }}
-            >
-              Cancel
-            </button>
+        {siege && siege.matches > 0 ? (
+          <span className="src-tag ok with-icon" style={{ flex: "none", whiteSpace: "nowrap" }}>
+            <Icon name="check" size={12} />
+            Ready
           </span>
         ) : (
-          <button className="btn small" disabled={busy} onClick={signIn}>
-            Sign in with Twitch
+          <button className="btn small" disabled={siege === null} onClick={lookForSiege}>
+            Check again
           </button>
         )}
       </div>
-      {s.streamers && (!riotOk || !have.henrikKey || !have.twitch) && (
-        <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-          Still needed: {[!riotOk && "your Riot ID", !have.henrikKey && "a HenrikDev key", !have.twitch && "Twitch sign-in"].filter(Boolean).join(", ")}.
-        </p>
-      )}
       <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-        Finds streamers whose Valorant name is their Twitch name, with the broadcast still saved (Twitch keeps them 7 to 60 days). Names
+        Finds streamers whose game name is their Twitch name, with the broadcast still saved (Twitch keeps them 7 to 60 days). Names
         hidden with Valorant's streamer mode stay hidden.
       </p>
     </section>
   );
 }
 
-/** The editor's "In this match" panel for a Valorant clip. */
+/** The editor's "In this match" panel for a Valorant or Siege clip. */
 export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | undefined; duration: number; settings: Settings | null }) {
-  const on = !!settings?.streamers && isValorant(clip) && duration > 0;
+  const siege = isSiege(clip);
+  const on = !!settings?.streamers && (isValorant(clip) || siege) && duration > 0;
   const [state, setState] = useState<{ found?: StreamersFound | null; err?: string; busy?: boolean }>({});
   useEffect(() => {
     if (!on || !clip) return;
@@ -220,10 +264,10 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
     // What's known first (no waiting), then a look-up for what isn't.
     setState({ busy: true });
     api
-      .streamersForClip(a, b, false)
+      .streamersForClip(a, b, false, siege)
       .then((f) => alive && f && setState({ found: f, busy: true }))
       .catch(() => {})
-      .then(() => api.streamersForClip(a, b, true))
+      .then(() => api.streamersForClip(a, b, true, siege))
       .then((f) => alive && setState({ found: f }))
       .catch((e) => alive && setState((s) => ({ found: s.found, err: errText(e) })));
     return () => {
@@ -236,7 +280,7 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
     <div className="streamers-panel">
       <div className="label">In this match{f?.map ? ` · ${f.map}` : ""}</div>
       {state.busy && !f && <small className="muted">Looking up the match…</small>}
-      {!state.busy && f === null && !state.err && <small className="muted">No match found for this clip.</small>}
+      {!state.busy && f === null && !state.err && <small className="muted">{siege ? "No saved Siege replay covers this clip." : "No match found for this clip."}</small>}
       {state.err && !f?.streamers.length && <small className="muted">{state.err}</small>}
       {f && f.twitchNeeded && <small className="muted">Sign in to Twitch in Settings → Streamers to check the players.</small>}
       {f && !f.twitchNeeded && (
@@ -271,7 +315,7 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
   );
 }
 
-/** For the clip lists: streamer names per Valorant clip, from what's already known, after
+/** For the clip lists: streamer names per Valorant and Siege clip, from what's already known, after
  *  looking up the last three days' clips (once per list, never while a game is running). */
 export function useStreamerBadges(clips: ClipFile[] | null, on: boolean) {
   const [badges, setBadges] = useState<Record<string, string[]>>({});
@@ -280,9 +324,13 @@ export function useStreamerBadges(clips: ClipFile[] | null, on: boolean) {
     if (!on || !clips) return;
     let alive = true;
     const vals = clips.filter(isValorant).slice(0, 3000);
+    const sieges = clips.filter(isSiege).slice(0, 3000);
     const load = () =>
       api
-        .streamerBadges(vals.map((c) => [c.path, ...clipSpan(c)] as [string, number, number]))
+        .streamerBadges(
+          vals.map((c) => [c.path, ...clipSpan(c)] as [string, number, number]),
+          sieges.map((c) => [c.path, ...clipSpan(c)] as [string, number, number]),
+        )
         .then((b) => alive && setBadges(b))
         .catch(() => {});
     load();
@@ -290,7 +338,15 @@ export function useStreamerBadges(clips: ClipFile[] | null, on: boolean) {
       looked.current = true;
       const since = Date.now() - 3 * 86_400_000;
       const recent = vals.filter((c) => c.modified >= since).slice(0, 60);
-      if (recent.length) api.streamersRefresh(recent.map((c) => clipSpan(c))).catch(() => {}).then(load);
+      const recentSiege = sieges.filter((c) => c.modified >= since).slice(0, 60);
+      if (recent.length || recentSiege.length)
+        api
+          .streamersRefresh(
+            recent.map((c) => clipSpan(c)),
+            recentSiege.map((c) => clipSpan(c)),
+          )
+          .catch(() => {})
+          .then(load);
     }
     return () => {
       alive = false;

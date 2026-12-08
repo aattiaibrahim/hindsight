@@ -414,6 +414,14 @@ let mockAiEpoch = 0;
     streamers_for_clip: async (a) => {
       await new Promise((r) => setTimeout(r, a.network ? 700 : 50));
       if (!secrets.twitch_tokens) return { matchId: "m1", map: "Ascent", streamers: [], others: 9, twitchNeeded: true };
+      if (a.siege)
+        return {
+          matchId: "siege:Match-1",
+          map: "",
+          others: 8,
+          twitchNeeded: false,
+          streamers: [{ name: "SiegeStreamer", agent: "Jäger", ally: false, login: "siegestreamer", display: "SiegeStreamer", vod: "https://www.twitch.tv/videos/3?t=1h42m10s", killAt: null, youKilled: false }],
+        };
       return {
         matchId: "m1",
         map: "Ascent",
@@ -432,6 +440,10 @@ let mockAiEpoch = 0;
         else if (i % 3 === 1) out[p] = ["tarik", "Kyedae"];
       });
       return out;
+    },
+    siege_replays: async () => {
+      await new Promise((r) => setTimeout(r, 300));
+      return { folder: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Tom Clancy's Rainbow Six Siege\\MatchReplay", matches: 2 };
     },
     streamers_refresh: async () => {
       await new Promise((r) => setTimeout(r, 300));

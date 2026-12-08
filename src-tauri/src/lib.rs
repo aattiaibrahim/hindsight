@@ -82,6 +82,7 @@ mod secrets;
 mod naming;
 mod settings;
 mod streamers;
+mod siege_replay;
 mod startup;
 mod stream;
 #[cfg(windows)]
@@ -1732,8 +1733,24 @@ fn streamer_who(app: &AppHandle) -> Result<streamers::Who, String> {
 
 /// The streamers in a clip's match (the clip ran from `start_ms` to `end_ms`). With
 /// `network`, what isn't known yet is looked up, unless a game is running.
+/// A Siege clip (`siege`) finds its match in Siege's replays on this PC instead.
 #[tauri::command]
-async fn streamers_for_clip(app: AppHandle, start_ms: i64, end_ms: i64, network: bool) -> Result<Option<streamers::Found>, String> {
+async fn streamers_for_clip(app: AppHandle, start_ms: i64, end_ms: i64, network: bool, siege: Option<bool>) -> Result<Option<streamers::Found>, String> {
+    if siege == Some(true) {
+        if !settings_of(&app).streamers {
+            return Err("Streamers is off (Settings → Streamers).".into());
+        }
+        let dir = data_file(&app, "")?;
+        let secrets_file = data_file(&app, "secrets.json")?;
+        return blocking(move || {
+            let replays = siege_replay::saved(&siege_replay::replay_dirs());
+            if replays.is_empty() {
+                return Err("No Siege replays on this PC: turn on Match Replay in Siege (Options → Gameplay).".into());
+            }
+            streamers::siege_for_clip(&dir, &secrets_file, &replays, start_ms, end_ms, network)
+        })
+        .await;
+    }
     let who = streamer_who(&app)?;
     let dir = data_file(&app, "")?;
     let secrets_file = data_file(&app, "secrets.json")?;
@@ -1742,19 +1759,52 @@ async fn streamers_for_clip(app: AppHandle, start_ms: i64, end_ms: i64, network:
 
 /// For clip cards: the streamers known per clip (path, start, end). No network.
 #[tauri::command]
-async fn streamer_badges(app: AppHandle, clips: Vec<(String, i64, i64)>) -> Result<std::collections::BTreeMap<String, Vec<String>>, String> {
-    let Ok(who) = streamer_who(&app) else { return Ok(Default::default()) };
+async fn streamer_badges(app: AppHandle, clips: Vec<(String, i64, i64)>, siege_clips: Option<Vec<(String, i64, i64)>>) -> Result<std::collections::BTreeMap<String, Vec<String>>, String> {
+    let who = streamer_who(&app).ok();
+    let siege_clips = siege_clips.filter(|c| !c.is_empty() && settings_of(&app).streamers).unwrap_or_default();
     let dir = data_file(&app, "")?;
-    blocking(move || Ok(streamers::badges(&dir, &who, &clips))).await
+    blocking(move || {
+        let mut out = who.map(|w| streamers::badges(&dir, &w, &clips)).unwrap_or_default();
+        if !siege_clips.is_empty() {
+            out.extend(streamers::siege_badges(&dir, &siege_replay::saved(&siege_replay::replay_dirs()), &siege_clips));
+        }
+        Ok(out)
+    })
+    .await
 }
 
 /// Check recent clips (start, end) for streamers, for the clip lists' badges.
 #[tauri::command]
-async fn streamers_refresh(app: AppHandle, clips: Vec<(i64, i64)>) -> Result<(), String> {
-    let Ok(who) = streamer_who(&app) else { return Ok(()) };
+async fn streamers_refresh(app: AppHandle, clips: Vec<(i64, i64)>, siege_clips: Option<Vec<(i64, i64)>>) -> Result<(), String> {
+    let who = streamer_who(&app).ok();
+    let siege_clips = siege_clips.filter(|c| !c.is_empty() && settings_of(&app).streamers).unwrap_or_default();
     let dir = data_file(&app, "")?;
     let secrets_file = data_file(&app, "secrets.json")?;
-    blocking(move || streamers::refresh(&dir, &secrets_file, &who, &clips)).await
+    blocking(move || {
+        let valorant = match who {
+            Some(w) => streamers::refresh(&dir, &secrets_file, &w, &clips),
+            None => Ok(()),
+        };
+        let siege = if siege_clips.is_empty() { Ok(()) } else { streamers::siege_refresh(&dir, &secrets_file, &siege_replay::saved(&siege_replay::replay_dirs()), &siege_clips) };
+        valorant.and(siege)
+    })
+    .await
+}
+
+/// Settings → Streamers: where Siege's replays are and how many matches are saved there.
+#[derive(serde::Serialize)]
+struct SiegeReplays {
+    folder: Option<String>,
+    matches: usize,
+}
+
+#[tauri::command]
+async fn siege_replays() -> Result<SiegeReplays, String> {
+    blocking(|| {
+        let dirs = siege_replay::replay_dirs();
+        Ok(SiegeReplays { folder: dirs.first().map(|d| d.to_string_lossy().into_owned()), matches: siege_replay::saved(&dirs).len() })
+    })
+    .await
 }
 
 /// What the window shows, for your Discord status: the Studio (true), another page
@@ -3689,6 +3739,7 @@ get_settings,
             streamer_badges,
             streamers_refresh,
             twitch_sign_in,
+            siege_replays,
             twitch_sign_in_poll,
             discord_window,
             discord_presence_available,
