@@ -38,6 +38,7 @@ mod montage_highlights;
 mod game_detect;
 #[macro_use]
 mod diag;
+mod discord_rpc;
 mod audio;
 mod audio_edit;
 mod tempo;
@@ -1756,6 +1757,18 @@ async fn streamers_refresh(app: AppHandle, clips: Vec<(i64, i64)>) -> Result<(),
     blocking(move || streamers::refresh(&dir, &secrets_file, &who, &clips)).await
 }
 
+/// The Studio opened or closed, for your Discord status ("Editing clips").
+#[tauri::command]
+fn discord_studio(open: bool) {
+    discord_rpc::studio(open);
+}
+
+/// Whether this build can show a Discord status (it has Hindsight's Discord app).
+#[tauri::command]
+fn discord_presence_available() -> bool {
+    !discord_rpc::DISCORD_APP_ID.is_empty()
+}
+
 #[tauri::command]
 async fn twitch_sign_in() -> Result<streamers::SignIn, String> {
     blocking(streamers::sign_in_start).await
@@ -3320,6 +3333,13 @@ pub fn run() {
             app.manage(updater::Updates::default());
             updater::start(handle.clone());
             nas::start(handle.clone());
+            // Your Discord status (Settings → Sharing), counting the clips saved.
+            {
+                use tauri::Listener;
+                handle.listen_any("clip-saved", |_| discord_rpc::clip_saved());
+                let h = handle.clone();
+                discord_rpc::start(move || settings_of(&h).discord_presence);
+            }
             // Remember the game you're playing, so a clip saved while tabbed out still goes to it.
             thread::spawn(|| loop {
                 games::observe();
@@ -3669,6 +3689,8 @@ get_settings,
             streamers_refresh,
             twitch_sign_in,
             twitch_sign_in_poll,
+            discord_studio,
+            discord_presence_available,
             stream_status,
             stream_start,
             stream_stop,

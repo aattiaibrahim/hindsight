@@ -1,0 +1,349 @@
+//! Your Discord status (Settings → Sharing): "Clipping Valorant · 3 clips saved this
+//! session" while you play, "Editing clips" in the Studio, with a "Get Hindsight" button.
+//!
+//! It talks to the Discord app on this PC over its local pipe (\\.\pipe\discord-ipc-N),
+//! no network and no sign-in. Every few seconds it works out what to show and writes only
+//! when that changed; with Discord closed it tries again now and then. Off, it holds no
+//! connection, and Discord clears the status when the connection closes.
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// Hindsight's application in the Discord Developer Portal: its name is what Discord shows
+/// ("Playing Hindsight"), and its Rich Presence art holds the "logo" image.
+pub const DISCORD_APP_ID: &str = "1579794674435227811";
+
+const SITE: &str = "https://aattiaibrahim.github.io/hindsight/";
+
+/// Clips saved since Hindsight started (each "clip-saved").
+static CLIPS: AtomicU32 = AtomicU32::new(0);
+/// When the Studio was opened, while it's open and the window is showing.
+static STUDIO: Mutex<Option<i64>> = Mutex::new(None);
+
+pub fn clip_saved() {
+    CLIPS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// The Studio opened (true) or closed / the window hid (false).
+pub fn studio(open: bool) {
+    let mut s = STUDIO.lock().unwrap();
+    match (open, s.is_some()) {
+        (true, false) => *s = Some(now_ms()),
+        (false, _) => *s = None,
+        _ => {}
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// What the status says.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Shown {
+    /// Playing `game` since `since` (ms), with `clips` saved since then.
+    Game { game: String, since: i64, clips: u32 },
+    /// In the Studio since `since` (ms).
+    Studio { since: i64 },
+    /// No status.
+    Nothing,
+}
+
+/// Discord's limit for details and state is 128 characters (and at least 2).
+fn fit(s: &str) -> String {
+    let mut s: String = s.chars().take(128).collect();
+    while s.chars().count() < 2 {
+        s.push(' ');
+    }
+    s
+}
+
+/// The activity for SET_ACTIVITY (None clears it).
+pub fn activity(shown: &Shown) -> Option<Value> {
+    let (details, state, since) = match shown {
+        Shown::Game { game, since, clips } => (
+            format!("Clipping {game}"),
+            match clips {
+                0 => "Replay buffer on".to_string(),
+                1 => "1 clip saved this session".to_string(),
+                n => format!("{n} clips saved this session"),
+            },
+            *since,
+        ),
+        Shown::Studio { since } => ("Editing clips".to_string(), "In the Studio".to_string(), *since),
+        Shown::Nothing => return None,
+    };
+    Some(json!({
+        "details": fit(&details),
+        "state": fit(&state),
+        "timestamps": { "start": since },
+        "assets": { "large_image": "logo", "large_text": "Hindsight" },
+        "buttons": [{ "label": "Get Hindsight", "url": SITE }],
+    }))
+}
+
+/// One message on the pipe: opcode and length (little-endian u32s), then the JSON.
+pub fn frame(op: u32, body: &Value) -> Vec<u8> {
+    let data = body.to_string().into_bytes();
+    let mut out = Vec::with_capacity(8 + data.len());
+    out.extend_from_slice(&op.to_le_bytes());
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(&data);
+    out
+}
+
+/// Reads one message: (opcode, JSON).
+pub fn read_frame(r: &mut impl Read) -> Result<(u32, Value), String> {
+    let mut head = [0u8; 8];
+    r.read_exact(&mut head).map_err(|e| e.to_string())?;
+    let op = u32::from_le_bytes(head[..4].try_into().unwrap());
+    let len = u32::from_le_bytes(head[4..].try_into().unwrap()) as usize;
+    if len > 1 << 20 {
+        return Err("Discord sent too much".into());
+    }
+    let mut data = vec![0u8; len];
+    r.read_exact(&mut data).map_err(|e| e.to_string())?;
+    Ok((op, serde_json::from_slice(&data).unwrap_or(Value::Null)))
+}
+
+const OP_HANDSHAKE: u32 = 0;
+const OP_FRAME: u32 = 1;
+const OP_CLOSE: u32 = 2;
+const OP_PING: u32 = 3;
+const OP_PONG: u32 = 4;
+
+/// Waits for Discord's answer to what was just sent, answering pings on the way.
+fn answer<P: Read + Write>(p: &mut P) -> Result<Value, String> {
+    for _ in 0..8 {
+        let (op, v) = read_frame(p)?;
+        match op {
+            OP_FRAME => return Ok(v),
+            OP_PING => p.write_all(&frame(OP_PONG, &v)).map_err(|e| e.to_string())?,
+            OP_CLOSE => return Err(format!("Discord closed the connection: {}", v.get("message").and_then(Value::as_str).unwrap_or("no reason given"))),
+            _ => {}
+        }
+    }
+    Err("Discord didn't answer".into())
+}
+
+/// Connects and says hello: Discord answers READY, or closes (an unknown app ID).
+fn handshake<P: Read + Write>(p: &mut P, app_id: &str) -> Result<(), String> {
+    p.write_all(&frame(OP_HANDSHAKE, &json!({ "v": 1, "client_id": app_id }))).map_err(|e| e.to_string())?;
+    let v = answer(p)?;
+    if v.get("evt").and_then(Value::as_str) == Some("READY") {
+        Ok(())
+    } else {
+        Err(format!("Discord didn't accept Hindsight: {v}"))
+    }
+}
+
+fn set_activity<P: Read + Write>(p: &mut P, shown: &Shown, nonce: u64) -> Result<(), String> {
+    let mut args = json!({ "pid": std::process::id() });
+    if let Some(a) = activity(shown) {
+        args["activity"] = a;
+    }
+    p.write_all(&frame(OP_FRAME, &json!({ "cmd": "SET_ACTIVITY", "args": args, "nonce": nonce.to_string() }))).map_err(|e| e.to_string())?;
+    let v = answer(p)?;
+    if v.get("evt").and_then(Value::as_str) == Some("ERROR") {
+        return Err(format!("Discord turned the status down: {}", v.get("data").map(|d| d.to_string()).unwrap_or_default()));
+    }
+    Ok(())
+}
+
+/// The Discord app's pipe (it takes the first free one of ten).
+#[cfg(windows)]
+fn connect() -> Option<std::fs::File> {
+    (0..10).find_map(|i| std::fs::OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\discord-ipc-{i}")).ok())
+}
+#[cfg(not(windows))]
+fn connect() -> Option<std::fs::File> {
+    None
+}
+
+/// Runs for as long as Hindsight does; `enabled` reads the setting.
+pub fn start(enabled: impl Fn() -> bool + Send + 'static) {
+    if DISCORD_APP_ID.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        let mut pipe: Option<std::fs::File> = None;
+        let mut sent: Option<Shown> = None;
+        // The game being played: its name, when it started, and the clip count then.
+        let mut session: Option<(String, i64, u32)> = None;
+        let mut tried: Option<Instant> = None;
+        let mut nonce = 0u64;
+        let mut said: Option<String> = None;
+        loop {
+            std::thread::sleep(Duration::from_secs(4));
+            if !enabled() {
+                // Closing the connection clears the status.
+                pipe = None;
+                sent = None;
+                continue;
+            }
+            let clips = CLIPS.load(Ordering::Relaxed);
+            let want = match crate::games::running_game() {
+                Some(g) => {
+                    if session.as_ref().map(|s| &s.0) != Some(&g) {
+                        session = Some((g.clone(), now_ms(), clips));
+                    }
+                    let (_, since, base) = session.as_ref().unwrap();
+                    Shown::Game { game: g, since: *since, clips: clips.saturating_sub(*base) }
+                }
+                None => {
+                    session = None;
+                    match *STUDIO.lock().unwrap() {
+                        Some(since) => Shown::Studio { since },
+                        None => Shown::Nothing,
+                    }
+                }
+            };
+            if sent.as_ref() == Some(&want) {
+                continue;
+            }
+            if pipe.is_none() {
+                // Nothing to show and nothing shown: no need for Discord.
+                if want == Shown::Nothing {
+                    continue;
+                }
+                // Discord closed: look for it again every 20 seconds.
+                if tried.is_some_and(|t| t.elapsed() < Duration::from_secs(20)) {
+                    continue;
+                }
+                tried = Some(Instant::now());
+                let Some(mut p) = connect() else { continue };
+                if let Err(e) = handshake(&mut p, DISCORD_APP_ID) {
+                    if said.as_ref() != Some(&e) {
+                        crate::log!("[discord] {e}");
+                        said = Some(e);
+                    }
+                    continue;
+                }
+                pipe = Some(p);
+            }
+            nonce += 1;
+            match set_activity(pipe.as_mut().unwrap(), &want, nonce) {
+                Ok(()) => sent = Some(want),
+                Err(e) => {
+                    if said.as_ref() != Some(&e) {
+                        crate::log!("[discord] {e}");
+                        said = Some(e);
+                    }
+                    // Discord quit (or restarted): connect again next time.
+                    pipe = None;
+                    sent = None;
+                }
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::VecDeque;
+
+    /// A pretend Discord: what it will say, and what it was sent.
+    struct Fake {
+        replies: VecDeque<u8>,
+        sent: Vec<u8>,
+    }
+    impl Fake {
+        fn new(frames: &[(u32, Value)]) -> Self {
+            Fake { replies: frames.iter().flat_map(|(op, v)| frame(*op, v)).collect(), sent: Vec::new() }
+        }
+        fn sent_frames(&self) -> Vec<(u32, Value)> {
+            let mut r = &self.sent[..];
+            let mut out = Vec::new();
+            while !r.is_empty() {
+                out.push(read_frame(&mut r).unwrap());
+            }
+            out
+        }
+    }
+    impl Read for Fake {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = buf.len().min(self.replies.len());
+            for b in buf.iter_mut().take(n) {
+                *b = self.replies.pop_front().unwrap();
+            }
+            Ok(n)
+        }
+    }
+    impl Write for Fake {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.sent.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Shows the status on this PC's Discord for 20 seconds, then clears it.
+    /// cargo test --lib discord_rpc::tests::live -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn live() {
+        let mut p = connect().expect("Discord isn't running");
+        handshake(&mut p, DISCORD_APP_ID).unwrap();
+        set_activity(&mut p, &Shown::Game { game: "Valorant".into(), since: now_ms(), clips: 3 }, 1).unwrap();
+        std::thread::sleep(Duration::from_secs(20));
+        set_activity(&mut p, &Shown::Nothing, 2).unwrap();
+    }
+
+    #[test]
+    fn frames_are_opcode_length_then_json() {
+        let f = frame(1, &json!({ "a": 1 }));
+        assert_eq!(&f[..4], &1u32.to_le_bytes());
+        assert_eq!(&f[4..8], &7u32.to_le_bytes());
+        assert_eq!(&f[8..], br#"{"a":1}"#);
+        assert_eq!(read_frame(&mut &f[..]).unwrap(), (1, json!({ "a": 1 })));
+    }
+
+    #[test]
+    fn the_status_says_the_game_and_the_clips_this_session() {
+        let a = activity(&Shown::Game { game: "Valorant".into(), since: 1000, clips: 3 }).unwrap();
+        assert_eq!(a["details"], "Clipping Valorant");
+        assert_eq!(a["state"], "3 clips saved this session");
+        assert_eq!(a["timestamps"]["start"], 1000);
+        assert_eq!(a["assets"]["large_image"], "logo");
+        assert_eq!(a["buttons"][0]["label"], "Get Hindsight");
+        assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 1 }).unwrap()["state"], "1 clip saved this session");
+        assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 0 }).unwrap()["state"], "Replay buffer on");
+        assert_eq!(activity(&Shown::Studio { since: 5 }).unwrap()["details"], "Editing clips");
+        assert!(activity(&Shown::Nothing).is_none());
+        // Discord turns down text over 128 characters or under 2.
+        let long = activity(&Shown::Game { game: "x".repeat(300), since: 0, clips: 0 }).unwrap();
+        assert_eq!(long["details"].as_str().unwrap().chars().count(), 128);
+    }
+
+    #[test]
+    fn handshake_waits_for_ready_and_answers_pings() {
+        let mut d = Fake::new(&[(OP_PING, json!({ "x": 1 })), (OP_FRAME, json!({ "cmd": "DISPATCH", "evt": "READY" }))]);
+        handshake(&mut d, "123").unwrap();
+        let sent = d.sent_frames();
+        assert_eq!(sent[0], (OP_HANDSHAKE, json!({ "v": 1, "client_id": "123" })));
+        assert_eq!(sent[1], (OP_PONG, json!({ "x": 1 })));
+        // An unknown app ID: Discord closes.
+        let mut d = Fake::new(&[(OP_CLOSE, json!({ "code": 4000, "message": "Invalid Client ID" }))]);
+        assert!(handshake(&mut d, "0").unwrap_err().contains("Invalid Client ID"));
+    }
+
+    #[test]
+    fn set_activity_sends_the_status_or_clears_it() {
+        let mut d = Fake::new(&[(OP_FRAME, json!({ "cmd": "SET_ACTIVITY", "evt": null })), (OP_FRAME, json!({ "cmd": "SET_ACTIVITY", "evt": null }))]);
+        set_activity(&mut d, &Shown::Studio { since: 7 }, 1).unwrap();
+        set_activity(&mut d, &Shown::Nothing, 2).unwrap();
+        let sent = d.sent_frames();
+        assert_eq!(sent[0].1["cmd"], "SET_ACTIVITY");
+        assert_eq!(sent[0].1["args"]["activity"]["state"], "In the Studio");
+        assert_eq!(sent[0].1["args"]["pid"], std::process::id());
+        assert!(sent[1].1["args"].get("activity").is_none());
+        // Turned down (e.g. a bad button): an error, so it's logged.
+        let mut d = Fake::new(&[(OP_FRAME, json!({ "evt": "ERROR", "data": { "message": "bad" } }))]);
+        assert!(set_activity(&mut d, &Shown::Studio { since: 7 }, 3).is_err());
+    }
+}

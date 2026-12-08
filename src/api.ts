@@ -195,6 +195,8 @@ export type Settings = {
   clipSize?: ClipSize;
   /** Streamers in your Valorant matches (Settings → Streamers) */
   streamers?: boolean;
+  /** Show what you're clipping as your Discord status */
+  discordPresence?: boolean;
   /** Your Riot ID, "Name#TAG" */
   riotId?: string;
   riotRegion?: RiotRegion;
@@ -888,6 +890,10 @@ export const api = {
   secretsSet: () => invoke<{ discordWebhook: boolean; streamablePassword: boolean; streamKey?: boolean; henrikKey?: boolean; twitch?: boolean }>("secrets_set"),
   /** The streamers in the match of a clip that ran from startMs to endMs (null: no match found).
    *  With network, what isn't known yet is looked up (never while a game is running). */
+  /** The Studio opened or closed (for the Discord status). */
+  discordStudio: (open: boolean) => invoke<void>("discord_studio", { open }),
+  /** This build can show a Discord status. */
+  discordPresenceAvailable: () => invoke<boolean>("discord_presence_available"),
   streamersForClip: (startMs: number, endMs: number, network: boolean) => invoke<StreamersFound | null>("streamers_for_clip", { startMs, endMs, network }),
   /** Streamers already known per clip [path, start, end]: no network. */
   streamerBadges: (clips: [string, number, number][]) => invoke<Record<string, string[]>>("streamer_badges", { clips }),

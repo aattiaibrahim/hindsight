@@ -85,6 +85,8 @@ pub struct Settings {
     pub riot_id: String,
     /// Your Valorant region for HenrikDev: "na" | "eu" | "ap" | "kr" | "br" | "latam"
     pub riot_region: String,
+    /// Show what you're clipping as your Discord status (Settings → Sharing): off by default
+    pub discord_presence: bool,
     /// The sidebar's (and Settings') icons, in every theme: "plain" (no colour, like the
     /// text; the default), "color" (each page's colour), "tiles" (on a coloured tile, the
     /// old look) or "accent" (all in the accent colour).
@@ -302,6 +304,7 @@ impl Default for Settings {
             streamers: false,
             riot_id: String::new(),
             riot_region: "na".into(),
+            discord_presence: false,
             icon_style: "plain".into(),
             save_sound: true,
             file_name_template: crate::naming::DEFAULT_TEMPLATE.into(),

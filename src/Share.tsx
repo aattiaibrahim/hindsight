@@ -271,6 +271,10 @@ export function SharingSettings({
   const [busy, setBusy] = useState<string | null>(null);
   const [hookErr, setHookErr] = useState<string | null>(null);
   const [reach, setReach] = useState<[UploadHost, Reach[]][] | null>(null);
+  const [presence, setPresence] = useState(false);
+  useEffect(() => {
+    api.discordPresenceAvailable().then(setPresence).catch(() => {});
+  }, []);
   const refresh = useCallback(() => {
     api.secretsSet().then(setHave).catch(() => {});
   }, []);
@@ -492,7 +496,21 @@ export function SharingSettings({
           <Toggle label="Post links to Discord" checked={s.postLinkToDiscord && have.discordWebhook} onChange={(v) => set({ postLinkToDiscord: v })} />
         </label>
       )}
-
+      {presence && (
+        <>
+          <h3 className="group-sub">Discord status</h3>
+          <label className="setting">
+            <span>
+              Show what you're clipping on Discord
+              <small>
+                Your Discord profile shows "Clipping Valorant · 3 clips saved this session" while you play, and "Editing clips" in the
+                Studio, with a Get Hindsight button. It goes through the Discord app on this PC; nothing is uploaded.
+              </small>
+            </span>
+            <Toggle label="Show what you're clipping on Discord" checked={!!s.discordPresence} onChange={(v) => set({ discordPresence: v })} />
+          </label>
+        </>
+      )}
     </section>
   );
 }

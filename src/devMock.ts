@@ -438,6 +438,8 @@ let mockAiEpoch = 0;
       return null;
     },
     twitch_sign_in: () => ({ code: "ABCD-1234", url: "https://www.twitch.tv/activate", interval: 2 }),
+    discord_studio: () => null,
+    discord_presence_available: () => true,
     twitch_sign_in_poll: () => {
       secrets.twitch_tokens = true;
       return "done";

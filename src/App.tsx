@@ -228,6 +228,13 @@ export default function App() {
     setStudioPath(path);
     setView("studio");
   }, []);
+  // The Discord status says "Editing clips" while the Studio is open and showing.
+  useEffect(() => {
+    const tell = () => api.discordStudio(view === "studio" && !document.hidden).catch(() => {});
+    tell();
+    document.addEventListener("visibilitychange", tell);
+    return () => document.removeEventListener("visibilitychange", tell);
+  }, [view]);
   const cameFromStudio = useRef(false);
   useEffect(() => {
     const was = cameFromStudio.current;
