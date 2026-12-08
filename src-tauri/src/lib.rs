@@ -1757,10 +1757,11 @@ async fn streamers_refresh(app: AppHandle, clips: Vec<(i64, i64)>) -> Result<(),
     blocking(move || streamers::refresh(&dir, &secrets_file, &who, &clips)).await
 }
 
-/// The Studio opened or closed, for your Discord status ("Editing clips").
+/// What the window shows, for your Discord status: the Studio (true), another page
+/// (false), or nothing (None: hidden or minimized).
 #[tauri::command]
-fn discord_studio(open: bool) {
-    discord_rpc::studio(open);
+fn discord_window(studio: Option<bool>) {
+    discord_rpc::window(studio);
 }
 
 /// Whether this build can show a Discord status (it has Hindsight's Discord app).
@@ -3689,7 +3690,7 @@ get_settings,
             streamers_refresh,
             twitch_sign_in,
             twitch_sign_in_poll,
-            discord_studio,
+            discord_window,
             discord_presence_available,
             stream_status,
             stream_start,

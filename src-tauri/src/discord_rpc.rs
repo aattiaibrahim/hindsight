@@ -1,5 +1,6 @@
 //! Your Discord status (Settings → Sharing): "Clipping Valorant · 3 clips saved this
-//! session" while you play, "Editing clips" in the Studio, with a "Get Hindsight" button.
+//! session" while you play, "Editing clips" in the Studio, "Browsing clips" with Hindsight
+//! open, and a "Get Hindsight" button.
 //!
 //! It talks to the Discord app on this PC over its local pipe (\\.\pipe\discord-ipc-N),
 //! no network and no sign-in. Every few seconds it works out what to show and writes only
@@ -19,21 +20,22 @@ const SITE: &str = "https://aattiaibrahim.github.io/hindsight/";
 
 /// Clips saved since Hindsight started (each "clip-saved").
 static CLIPS: AtomicU32 = AtomicU32::new(0);
-/// When the Studio was opened, while it's open and the window is showing.
-static STUDIO: Mutex<Option<i64>> = Mutex::new(None);
+/// Hindsight's window while it's showing: in the Studio or not, and since when.
+static WINDOW: Mutex<Option<(bool, i64)>> = Mutex::new(None);
 
 pub fn clip_saved() {
     CLIPS.fetch_add(1, Ordering::Relaxed);
 }
 
-/// The Studio opened (true) or closed / the window hid (false).
-pub fn studio(open: bool) {
-    let mut s = STUDIO.lock().unwrap();
-    match (open, s.is_some()) {
-        (true, false) => *s = Some(now_ms()),
-        (false, _) => *s = None,
-        _ => {}
-    }
+/// The window showed a page (`studio`: the Studio or another), or hid (None).
+pub fn window(studio: Option<bool>) {
+    let mut w = WINDOW.lock().unwrap();
+    *w = match (studio, *w) {
+        (None, _) => None,
+        // Same place: the timer keeps going.
+        (Some(s), Some((was, since))) if s == was => Some((s, since)),
+        (Some(s), _) => Some((s, now_ms())),
+    };
 }
 
 fn now_ms() -> i64 {
@@ -47,6 +49,8 @@ pub enum Shown {
     Game { game: String, since: i64, clips: u32 },
     /// In the Studio since `since` (ms).
     Studio { since: i64 },
+    /// Hindsight open on another page since `since` (ms).
+    Browsing { since: i64 },
     /// No status.
     Nothing,
 }
@@ -73,6 +77,7 @@ pub fn activity(shown: &Shown) -> Option<Value> {
             *since,
         ),
         Shown::Studio { since } => ("Editing clips".to_string(), "In the Studio".to_string(), *since),
+        Shown::Browsing { since } => ("Browsing clips".to_string(), "In the library".to_string(), *since),
         Shown::Nothing => return None,
     };
     Some(json!({
@@ -194,8 +199,9 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static) {
                 }
                 None => {
                     session = None;
-                    match *STUDIO.lock().unwrap() {
-                        Some(since) => Shown::Studio { since },
+                    match *WINDOW.lock().unwrap() {
+                        Some((true, since)) => Shown::Studio { since },
+                        Some((false, since)) => Shown::Browsing { since },
                         None => Shown::Nothing,
                     }
                 }
@@ -295,6 +301,18 @@ mod tests {
     }
 
     #[test]
+    fn the_timer_keeps_going_on_the_same_page() {
+        window(Some(false));
+        let (_, a) = WINDOW.lock().unwrap().unwrap();
+        window(Some(false));
+        assert_eq!(*WINDOW.lock().unwrap(), Some((false, a)));
+        window(Some(true));
+        assert_eq!(WINDOW.lock().unwrap().map(|w| w.0), Some(true));
+        window(None);
+        assert_eq!(*WINDOW.lock().unwrap(), None);
+    }
+
+    #[test]
     fn frames_are_opcode_length_then_json() {
         let f = frame(1, &json!({ "a": 1 }));
         assert_eq!(&f[..4], &1u32.to_le_bytes());
@@ -314,6 +332,7 @@ mod tests {
         assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 1 }).unwrap()["state"], "1 clip saved this session");
         assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 0 }).unwrap()["state"], "Replay buffer on");
         assert_eq!(activity(&Shown::Studio { since: 5 }).unwrap()["details"], "Editing clips");
+        assert_eq!(activity(&Shown::Browsing { since: 5 }).unwrap()["details"], "Browsing clips");
         assert!(activity(&Shown::Nothing).is_none());
         // Discord turns down text over 128 characters or under 2.
         let long = activity(&Shown::Game { game: "x".repeat(300), since: 0, clips: 0 }).unwrap();

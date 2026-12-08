@@ -646,13 +646,15 @@ export function SettingsView({
           </label>
           <FileNameSetting s={s} set={set} />
           <HotkeyInput label="Save clip hotkey" value={s.hotkey} onPick={(hk) => set({ hotkey: hk })} problem={hotkeyProblems.save} />
-          <HotkeyInput
-            label="Mark a moment hotkey"
-            hint="Press it mid-game when something good happens. The next clip you save remembers the spot, and Montage's Find highlights picks it first."
-            value={s.markHotkey ?? ""}
-            onPick={(hk) => set({ markHotkey: hk })}
-            problem={hotkeyProblems.mark}
-          />
+          {!!s.markHotkey && (
+            <HotkeyInput
+              label="Mark a moment hotkey"
+              hint="Press it mid-game when something good happens. The next clip you save remembers the spot, and Montage's Find highlights picks it first."
+              value={s.markHotkey}
+              onPick={(hk) => set({ markHotkey: hk })}
+              problem={hotkeyProblems.mark}
+            />
+          )}
           <label className="setting">
             <span>
               Full recordings

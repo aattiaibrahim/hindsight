@@ -503,8 +503,9 @@ export function SharingSettings({
             <span>
               Show what you're clipping on Discord
               <small>
-                Your Discord profile shows "Clipping Valorant · 3 clips saved this session" while you play, and "Editing clips" in the
-                Studio, with a Get Hindsight button. It goes through the Discord app on this PC; nothing is uploaded.
+                Your Discord profile shows "Clipping Valorant · 3 clips saved this session" while you play, and "Browsing clips" or
+                "Editing clips" while Hindsight is open, with a Get Hindsight button. It goes through the Discord app on this PC;
+                nothing is uploaded.
               </small>
             </span>
             <Toggle label="Show what you're clipping on Discord" checked={!!s.discordPresence} onChange={(v) => set({ discordPresence: v })} />

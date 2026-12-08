@@ -1074,7 +1074,7 @@ function Editor({
           <small className="muted">Look through the clips in this montage for the big moments. Runs on your PC.</small>
           <div className="look-opts">
             <LookOpt icon={<Volume2 size={17} />} title="Sound" sub="Gunfire bursts, explosions, you or your friends getting loud" on={look.sound} set={(v) => setLook((l) => ({ ...l, sound: v }))} />
-            <LookOpt icon={<Bookmark size={17} />} title="Your saves" sub={markKey ? `The moment you pressed the save key, or ${markKey} to mark one mid-game` : "The moment you pressed the save key. Set a mark key in Settings to mark moments mid-game"} on={look.saves} set={(v) => setLook((l) => ({ ...l, saves: v }))} />
+            <LookOpt icon={<Bookmark size={17} />} title="Your saves" sub={markKey ? `The moment you pressed the save key, or ${markKey} to mark one mid-game` : "The moment you pressed the save key"} on={look.saves} set={(v) => setLook((l) => ({ ...l, saves: v }))} />
             <LookOpt icon={<Eye size={17} />} title="Read the screen" sub={visionReady ? "Kill banners like ELIMINATED or ACE. Slower, and never while you play" : "Kill banners like ELIMINATED or ACE. Slower, needs a 3.3 GB download"} on={look.screen} set={(v) => setLook((l) => ({ ...l, screen: v }))} />
           </div>
           <div className="row"><button className="btn small primary" disabled={momentBusy !== null || highlightBusy || promptBusy || !pieces.length || !(look.sound || look.saves || look.screen)} onClick={findAll}>{look.screen && !visionReady ? "Set up screen reading" : "Find highlights"}</button>

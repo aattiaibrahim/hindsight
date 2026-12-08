@@ -890,8 +890,8 @@ export const api = {
   secretsSet: () => invoke<{ discordWebhook: boolean; streamablePassword: boolean; streamKey?: boolean; henrikKey?: boolean; twitch?: boolean }>("secrets_set"),
   /** The streamers in the match of a clip that ran from startMs to endMs (null: no match found).
    *  With network, what isn't known yet is looked up (never while a game is running). */
-  /** The Studio opened or closed (for the Discord status). */
-  discordStudio: (open: boolean) => invoke<void>("discord_studio", { open }),
+  /** What the window shows, for the Discord status: the Studio (true), another page (false), or nothing (null). */
+  discordWindow: (studio: boolean | null) => invoke<void>("discord_window", { studio }),
   /** This build can show a Discord status. */
   discordPresenceAvailable: () => invoke<boolean>("discord_presence_available"),
   streamersForClip: (startMs: number, endMs: number, network: boolean) => invoke<StreamersFound | null>("streamers_for_clip", { startMs, endMs, network }),
