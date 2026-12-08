@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.190",
+    title: "Notifications is an activity feed; smoother fast scrolling",
+    tag: "new",
+    date: "2026-12-08T11:11:07Z",
+    notes: "Notifications is now an activity feed: clips you saved (with their picture, click to open), what the NAS did and app updates, a heading per day, with anything that needs you pinned on top. Filters for Clips, NAS, App and What's new. Clips: no gap above the pinned bar, and fast scrolling through a big library stutters less (cards flying past no longer ask for their thumbnails).",
+  },
+  {
     version: "0.1.189",
     title: "The clips bar stays as you scroll; What's new timeline",
     tag: "new",
