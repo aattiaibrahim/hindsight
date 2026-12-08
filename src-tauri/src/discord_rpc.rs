@@ -82,9 +82,11 @@ pub fn activity(shown: &Shown) -> Option<Value> {
     };
     Some(json!({
         "details": fit(&details),
+        // Clicking the text or the logo opens the website too.
+        "details_url": SITE,
         "state": fit(&state),
         "timestamps": { "start": since },
-        "assets": { "large_image": "logo", "large_text": "Hindsight" },
+        "assets": { "large_image": "logo", "large_text": "Hindsight", "large_url": SITE },
         "buttons": [{ "label": "Get Hindsight", "url": SITE }],
     }))
 }
@@ -329,6 +331,8 @@ mod tests {
         assert_eq!(a["timestamps"]["start"], 1000);
         assert_eq!(a["assets"]["large_image"], "logo");
         assert_eq!(a["buttons"][0]["label"], "Get Hindsight");
+        assert_eq!(a["details_url"], SITE);
+        assert_eq!(a["assets"]["large_url"], SITE);
         assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 1 }).unwrap()["state"], "1 clip saved this session");
         assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 0 }).unwrap()["state"], "Replay buffer on");
         assert_eq!(activity(&Shown::Studio { since: 5 }).unwrap()["details"], "Editing clips");
