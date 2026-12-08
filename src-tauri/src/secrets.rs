@@ -10,7 +10,7 @@ use windows::Win32::Foundation::{HLOCAL, LocalFree};
 use windows::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData};
 
 /// Names the app is allowed to store.
-pub const NAMES: &[&str] = &["discord_webhook", "streamable_password", "stream_key"];
+pub const NAMES: &[&str] = &["discord_webhook", "streamable_password", "stream_key", "henrik_key", "twitch_tokens"];
 
 fn protect(plain: &[u8]) -> Result<Vec<u8>, String> {
     unsafe {

@@ -193,6 +193,11 @@ export type Settings = {
   sidebar?: "icons" | "names";
   /** How big clips are in the clip lists (Settings → Look, or the slider by the clips) */
   clipSize?: ClipSize;
+  /** Streamers in your Valorant matches (Settings → Streamers) */
+  streamers?: boolean;
+  /** Your Riot ID, "Name#TAG" */
+  riotId?: string;
+  riotRegion?: RiotRegion;
   /** Sidebar icons: no colour (default), each page's colour, on coloured tiles, or the accent */
   iconStyle?: "plain" | "color" | "tiles" | "accent";
 };
@@ -441,6 +446,10 @@ export type UploadProgress = {
   /** Sent to Litterbox because Catbox failed: why, e.g. "Catbox came back empty" */
   fellBack?: string | null;
 };
+export type RiotRegion = "na" | "eu" | "ap" | "kr" | "br" | "latam";
+/** A streamer in a clip's match (streamers.rs). */
+export type StreamerHit = { name: string; agent: string; ally: boolean; login: string; display: string; vod: string | null; killAt: number | null; youKilled: boolean };
+export type StreamersFound = { matchId: string; map: string; streamers: StreamerHit[]; others: number; twitchNeeded: boolean };
 export type ClipSize = "tiny" | "small" | "medium" | "large" | "huge";
 /** Clip sizes, smallest first: the name, and the narrowest a card gets (px) in the clip lists. */
 export const CLIP_SIZES: { id: ClipSize; label: string; min: number }[] = [
@@ -866,7 +875,7 @@ export const api = {
   uploadClip: (path: string, host?: UploadHost) => invoke<Upload>("upload_clip", { path, host: host ?? null }),
   uploadHistory: () => invoke<Record<string, Upload[]>>("upload_history"),
   copyText: (text: string) => invoke<void>("copy_text", { text }),
-  setSecret: (name: "discord_webhook" | "streamable_password" | "stream_key", value: string) =>
+  setSecret: (name: "discord_webhook" | "streamable_password" | "stream_key" | "henrik_key" | "twitch_tokens", value: string) =>
     invoke<{ name: string; channelId: string } | null>("set_secret", { name, value }),
   checkSharing: () => invoke<[UploadHost, Reach[]][]>("check_sharing"),
   clipHealth: (paths: string[]) => invoke<Record<string, Health>>("clip_health", { paths }),
@@ -876,7 +885,16 @@ export const api = {
   healClip: (path: string) => invoke<string>("heal_clip", { path }),
   /** A full-length repaired copy, "<name> (repaired)"; the original stays. */
   repairClip: (path: string) => invoke<string>("repair_clip", { path }),
-  secretsSet: () => invoke<{ discordWebhook: boolean; streamablePassword: boolean; streamKey?: boolean }>("secrets_set"),
+  secretsSet: () => invoke<{ discordWebhook: boolean; streamablePassword: boolean; streamKey?: boolean; henrikKey?: boolean; twitch?: boolean }>("secrets_set"),
+  /** The streamers in the match of a clip that ran from startMs to endMs (null: no match found).
+   *  With network, what isn't known yet is looked up (never while a game is running). */
+  streamersForClip: (startMs: number, endMs: number, network: boolean) => invoke<StreamersFound | null>("streamers_for_clip", { startMs, endMs, network }),
+  /** Streamers already known per clip [path, start, end]: no network. */
+  streamerBadges: (clips: [string, number, number][]) => invoke<Record<string, string[]>>("streamer_badges", { clips }),
+  /** Look up recent clips' matches [start, end] (for the badges). */
+  streamersRefresh: (clips: [number, number][]) => invoke<void>("streamers_refresh", { clips }),
+  twitchSignIn: () => invoke<{ code: string; url: string; interval: number }>("twitch_sign_in"),
+  twitchSignInPoll: () => invoke<"pending" | "done">("twitch_sign_in_poll"),
   syncNasNow: () => invoke<void>("sync_nas_now"),
   /** Let the game finder look through one of your own folders */
   findGameInFolder: (folder: string) => invoke<void>("find_game_in_folder", { folder }),

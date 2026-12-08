@@ -251,6 +251,16 @@ h1 { margin: 0; font-family: var(--display); font-size: 28px; font-weight: 600; 
   background: rgba(14, 16, 20, 0.88); color: #c4cad4; /* always on top of video, whatever the theme */
 }
 .badge.tl { left: 8px; top: 8px; }
+/* A streamer was in this clip's match (Settings → Streamers). */
+.badge.streamer-at { left: 38px; top: 9px; }
+.streamer-badge { display: inline-flex; align-items: center; gap: 4px; background: #9146ff; color: #fff; font-size: 11px; max-width: calc(100% - 70px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity var(--fast); }
+.lib .card:hover .streamer-badge { opacity: 0; }
+.lib .grid.size-tiny .streamer-badge { left: 4px; top: 4px; font-size: 10px; padding: 2px 4px; }
+.streamers-panel { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.streamer-row { display: flex; align-items: center; gap: 8px; }
+.streamer-av { width: 26px; height: 26px; flex: none; border-radius: 50%; background: #9146ff; color: #fff; display: grid; place-items: center; font-size: 10px; font-weight: 600; }
+.streamer-who { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12px; }
+.streamer-who > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge.br { right: 8px; bottom: 8px; color: #e8ebf0; font-size: 11px; }
 .card-actions {
   /* Right of the select box (8 + 24 + 10 px), never over it: on a narrow card they wrap to a second row. */

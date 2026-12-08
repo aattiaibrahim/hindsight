@@ -404,7 +404,7 @@ pub fn report(version: &str, extra: &[(&str, String)], clip: Option<&str>) -> St
 pub fn settings_json(s: &crate::settings::Settings) -> String {
     let mut v = serde_json::to_value(s).unwrap_or_default();
     if let Some(o) = v.as_object_mut() {
-        for k in ["streamableEmail", "discordWebhookName"] {
+        for k in ["streamableEmail", "discordWebhookName", "riotId"] {
             if o.contains_key(k) {
                 o.insert(k.into(), serde_json::Value::String("(left out)".into()));
             }

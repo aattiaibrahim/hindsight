@@ -295,6 +295,8 @@ function PickerCard({ clip, onOpen }: { clip: ClipFile; onOpen: (p: string) => v
   );
 }
 
+import { StreamersPanel } from "./Streamers";
+
 export function Studio({
   path,
   clips,
@@ -2040,6 +2042,7 @@ export function Studio({
             <span>Size</span>
             <span>{fmtSize(clips?.find((c) => c.path === path)?.size ?? 0)}</span>
           </div>
+          <StreamersPanel clip={clips?.find((c) => c.path === path)} duration={duration} settings={settings} />
           </div>
 
           {/* The extra tracks' players stay in the page whether or not the audio tracks are

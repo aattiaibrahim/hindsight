@@ -22,12 +22,13 @@ import { HealReview } from "./HealReview";
 import { NasBadge, nasStatus, useNasState } from "./NasProgress";
 import { SlidingPill } from "./SlidingPill";
 import { Slider } from "./Slider";
+import { useStreamerBadges } from "./Streamers";
 import { Icon } from "./icons";
 import { useSmoothPct } from "./smoothPct";
 
 /** A thumbnail fades in once its picture has loaded (not before, which looked like a pop). */
 const fadeIn = (e: React.SyntheticEvent<HTMLImageElement>) => e.currentTarget.classList.add("in");
-import { AudioLines, Check, LayoutGrid, Square, Eye, EyeOff, FolderOpen, Share2, Tag as TagIcon, Trash2 } from "lucide-react";
+import { AudioLines, Check, LayoutGrid, Square, Twitch, Eye, EyeOff, FolderOpen, Share2, Tag as TagIcon, Trash2 } from "lucide-react";
 import { menuPoint, openTagMenu, tagIdsOf, useTags } from "./tags";
 
 /** Where each list (all clips, damaged clips) was scrolled to, kept while you're in Studio (the page itself unmounts). */
@@ -185,7 +186,10 @@ function ClipCard({
   copying,
   view,
   sharp = false,
+  streamers,
 }: {
+  /** Streamers found in its match (Settings → Streamers) */
+  streamers?: string[];
   /** Big enough on screen to want the sharper thumbnail */
   sharp?: boolean;
   /** Mark or unmark it (and the rest of the selection) as a spoiler */
@@ -295,6 +299,12 @@ function ClipCard({
           {selected && <Icon name="check" size={15} strokeWidth={2.5} />}
         </span>
         {info && <span className="badge br">{fmtDuration(info.duration)}</span>}
+        {!!streamers?.length && !spoiler.hidden && !spoiler.marked && (
+          <span className="badge streamer-at streamer-badge" title={`Streamer${streamers.length === 1 ? "" : "s"} in this match: ${streamers.join(", ")}. Open the clip to see their view.`}>
+            <Twitch size={11} aria-hidden="true" />
+            {streamers.length === 1 ? streamers[0] : `${streamers.length} streamers`}
+          </span>
+        )}
         {spoiler.hidden ? (
           <span className="spoiler-cover" aria-label="Spoiler: click to show it">
             <EyeOff size={20} strokeWidth={2} aria-hidden="true" />
@@ -530,6 +540,8 @@ function LibraryView({
   const [settings, updateSettings] = useSettings();
   const size = clipSizeOf(settings?.clipSize);
   const CARD_MIN = size.min;
+  // Streamers found in each Valorant clip's match (Settings → Streamers).
+  const streamerBadges = useStreamerBadges(clips, !!settings?.streamers);
   const damagedMode = mode === "damaged";
   const trimMode = mode === "totrim";
   const nas = useNasState();
@@ -1062,6 +1074,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
                 <div className={`grid size-${size.id}`} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${CARD_MIN}px, 100%), 1fr))` }}>
                   {built.map((c) => (
                     <ClipCard
+                      streamers={streamerBadges[c.path]}
                       sharp={sharp}
                       view={mode}
                       nasOn={nasOn}
@@ -1091,7 +1104,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
       )
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [clips, trimMode, damagedMode, hotkey, atFolderRoot, gameFolders, groups.length, activeFilters, viewMode, shownGroups, blocks, layout, range, selected, selecting, health, nasOn, nas?.copying, uploads, links, onKeepWhole, onSpoiler, onDelete, onToast, onShare, onOpen, selectRange, toggle, sharp],
+    [clips, trimMode, damagedMode, hotkey, atFolderRoot, gameFolders, groups.length, activeFilters, viewMode, shownGroups, blocks, layout, range, selected, selecting, health, nasOn, nas?.copying, uploads, links, onKeepWhole, onSpoiler, onDelete, onToast, onShare, onOpen, selectRange, toggle, sharp, streamerBadges],
   );
 
   return (

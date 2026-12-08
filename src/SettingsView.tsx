@@ -7,6 +7,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon, IconName } from "./icons";
 import { moving } from "./activity";
+import { StreamerSettings } from "./Streamers";
 import { Accent, api, bufferEstimateMb, CLIP_SIZES, clipSizeOf, errText, fmtDb, GpuEncoders, Monitor, monitorLabel, Settings, Theme } from "./api";
 import { ConfirmDialog } from "./ConfirmUpdate";
 import { LibrarySettings } from "./LibrarySettings";
@@ -164,6 +165,7 @@ const TABS = [
   ["library", "Where clips go", "folder", "#2f86e6"],
   ["sharing", "Sharing", "share", "#2fa77d"],
   ["stream", "Stream", "live", "#f2542d"],
+  ["streamers", "Streamers", "streamers", "#9146ff"],
   ["appearance", "Look", "look", "#a356cc"],
   ["integrations", "Stream Deck", "deck", "#d9568f"],
   ["advanced", "Advanced", "advanced", "#6b7a90"],
@@ -1195,6 +1197,7 @@ export function SettingsView({
 
         <LibrarySettings s={s} set={set} Toggle={Toggle} hidden={!shown("library")} />
         <SharingSettings s={s} set={set} Toggle={Toggle} hidden={!shown("sharing")} onError={onError} />
+        <StreamerSettings s={s} set={set} Toggle={Toggle} hidden={!shown("streamers")} onError={onError} />
       </div>
       </div>
       </div>

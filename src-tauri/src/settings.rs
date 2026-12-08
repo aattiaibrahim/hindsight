@@ -79,6 +79,12 @@ pub struct Settings {
     pub sidebar: String,
     /// How big clips are in the clip lists: "tiny" | "small" | "medium" (the default) | "large" | "huge"
     pub clip_size: String,
+    /// Streamers in your Valorant matches (Settings → Streamers): off until set up
+    pub streamers: bool,
+    /// Your Riot ID, "Name#TAG", for looking up your matches
+    pub riot_id: String,
+    /// Your Valorant region for HenrikDev: "na" | "eu" | "ap" | "kr" | "br" | "latam"
+    pub riot_region: String,
     /// The sidebar's (and Settings') icons, in every theme: "plain" (no colour, like the
     /// text; the default), "color" (each page's colour), "tiles" (on a coloured tile, the
     /// old look) or "accent" (all in the accent colour).
@@ -293,6 +299,9 @@ impl Default for Settings {
             animations: String::new(),
             sidebar: "names".into(),
             clip_size: "medium".into(),
+            streamers: false,
+            riot_id: String::new(),
+            riot_region: "na".into(),
             icon_style: "plain".into(),
             save_sound: true,
             file_name_template: crate::naming::DEFAULT_TEMPLATE.into(),
@@ -458,6 +467,9 @@ impl Settings {
         .contains(&self.theme.as_str())
         {
             self.theme = d.theme.clone();
+        }
+        if !["na", "eu", "ap", "kr", "br", "latam"].contains(&self.riot_region.as_str()) {
+            self.riot_region = d.riot_region.clone();
         }
         if !["tiny", "small", "medium", "large", "huge"].contains(&self.clip_size.as_str()) {
             self.clip_size = d.clip_size.clone();

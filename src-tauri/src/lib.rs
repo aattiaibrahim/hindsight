@@ -80,6 +80,7 @@ mod secrets;
 mod secrets;
 mod naming;
 mod settings;
+mod streamers;
 mod startup;
 mod stream;
 #[cfg(windows)]
@@ -1699,6 +1700,8 @@ struct SecretsSet {
     discord_webhook: bool,
     streamable_password: bool,
     stream_key: bool,
+    henrik_key: bool,
+    twitch: bool,
 }
 
 #[tauri::command]
@@ -1708,7 +1711,61 @@ fn secrets_set(app: AppHandle) -> Result<SecretsSet, String> {
         discord_webhook: secrets::is_set(&f, "discord_webhook"),
         streamable_password: secrets::is_set(&f, "streamable_password"),
         stream_key: secrets::is_set(&f, "stream_key"),
+        henrik_key: secrets::is_set(&f, "henrik_key"),
+        twitch: secrets::is_set(&f, "twitch_tokens"),
     })
+}
+
+// ---------- Streamers in your matches ----------
+
+/// The Riot ID, region and HenrikDev key, if Streamers is on and set up.
+fn streamer_who(app: &AppHandle) -> Result<streamers::Who, String> {
+    let s = settings_of(app);
+    if !s.streamers {
+        return Err("Streamers is off (Settings → Streamers).".into());
+    }
+    let (name, tag) = streamers::split_riot_id(&s.riot_id).ok_or("Add your Riot ID (Name#TAG) in Settings → Streamers.")?;
+    let key = secrets::get(&data_file(app, "secrets.json")?, "henrik_key").ok_or("Add your HenrikDev API key in Settings → Streamers.")?;
+    Ok(streamers::Who { name, tag, region: s.riot_region, key })
+}
+
+/// The streamers in a clip's match (the clip ran from `start_ms` to `end_ms`). With
+/// `network`, what isn't known yet is looked up, unless a game is running.
+#[tauri::command]
+async fn streamers_for_clip(app: AppHandle, start_ms: i64, end_ms: i64, network: bool) -> Result<Option<streamers::Found>, String> {
+    let who = streamer_who(&app)?;
+    let dir = data_file(&app, "")?;
+    let secrets_file = data_file(&app, "secrets.json")?;
+    blocking(move || streamers::for_clip(&dir, &secrets_file, &who, start_ms, end_ms, network)).await
+}
+
+/// For clip cards: the streamers known per clip (path, start, end). No network.
+#[tauri::command]
+async fn streamer_badges(app: AppHandle, clips: Vec<(String, i64, i64)>) -> Result<std::collections::BTreeMap<String, Vec<String>>, String> {
+    let Ok(who) = streamer_who(&app) else { return Ok(Default::default()) };
+    let dir = data_file(&app, "")?;
+    blocking(move || Ok(streamers::badges(&dir, &who, &clips))).await
+}
+
+/// Check recent clips (start, end) for streamers, for the clip lists' badges.
+#[tauri::command]
+async fn streamers_refresh(app: AppHandle, clips: Vec<(i64, i64)>) -> Result<(), String> {
+    let Ok(who) = streamer_who(&app) else { return Ok(()) };
+    let dir = data_file(&app, "")?;
+    let secrets_file = data_file(&app, "secrets.json")?;
+    blocking(move || streamers::refresh(&dir, &secrets_file, &who, &clips)).await
+}
+
+#[tauri::command]
+async fn twitch_sign_in() -> Result<streamers::SignIn, String> {
+    blocking(streamers::sign_in_start).await
+}
+
+/// "pending" until the code is entered on twitch.tv, then "done".
+#[tauri::command]
+async fn twitch_sign_in_poll(app: AppHandle) -> Result<String, String> {
+    let f = data_file(&app, "secrets.json")?;
+    blocking(move || streamers::sign_in_poll(&f).map(String::from)).await
 }
 
 // ---------- Clip health ----------
@@ -3607,6 +3664,11 @@ get_settings,
             copy_text,
             set_secret,
             secrets_set,
+            streamers_for_clip,
+            streamer_badges,
+            streamers_refresh,
+            twitch_sign_in,
+            twitch_sign_in_poll,
             stream_status,
             stream_start,
             stream_stop,

@@ -409,7 +409,39 @@ let mockAiEpoch = 0;
     copy_text: () => null,
     set_secret: (a) => { secrets[a.name as string] = !!a.value; return null; },
     check_sharing: () => [["catbox", [{ host: "catbox.moe", state: "ok" }, { host: "files.catbox.moe", state: "blocked" }]], ["litterbox", [{ host: "litter.catbox.moe", state: "ok" }]], ["discord", [{ host: "discord.com", state: "ok" }]], ["streamable", [{ host: "streamable.com", state: "ok" }]]],
-    secrets_set: () => ({ discordWebhook: !!secrets.discord_webhook, streamablePassword: !!secrets.streamable_password, streamKey: !!secrets.stream_key }),
+    secrets_set: () => ({ discordWebhook: !!secrets.discord_webhook, streamablePassword: !!secrets.streamable_password, streamKey: !!secrets.stream_key, henrikKey: !!secrets.henrik_key, twitch: !!secrets.twitch_tokens }),
+    // Streamers: every Valorant clip's match had tarik (you killed him 14 s in) and kyedae on your team.
+    streamers_for_clip: async (a) => {
+      await new Promise((r) => setTimeout(r, a.network ? 700 : 50));
+      if (!secrets.twitch_tokens) return { matchId: "m1", map: "Ascent", streamers: [], others: 9, twitchNeeded: true };
+      return {
+        matchId: "m1",
+        map: "Ascent",
+        others: 7,
+        twitchNeeded: false,
+        streamers: [
+          { name: "tarik", agent: "Jett", ally: false, login: "tarik", display: "tarik", vod: "https://www.twitch.tv/videos/1?t=1h10m14s", killAt: 14, youKilled: true },
+          { name: "kyedae", agent: "Sage", ally: true, login: "kyedae", display: "Kyedae", vod: "https://www.twitch.tv/videos/2?t=0h40m0s", killAt: null, youKilled: false },
+        ],
+      };
+    },
+    streamer_badges: (a) => {
+      const out: Record<string, string[]> = {};
+      (a.clips as [string, number, number][]).forEach(([p], i) => {
+        if (i % 3 === 0) out[p] = ["tarik"];
+        else if (i % 3 === 1) out[p] = ["tarik", "Kyedae"];
+      });
+      return out;
+    },
+    streamers_refresh: async () => {
+      await new Promise((r) => setTimeout(r, 300));
+      return null;
+    },
+    twitch_sign_in: () => ({ code: "ABCD-1234", url: "https://www.twitch.tv/activate", interval: 2 }),
+    twitch_sign_in_poll: () => {
+      secrets.twitch_tokens = true;
+      return "done";
+    },
     stream_status: () => streamPayload(),
     stream_start: () => {
       if (!settings.streamReady) throw "Set up streaming first: pick where to stream and paste your stream key.";
