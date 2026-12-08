@@ -16,6 +16,11 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.184",
+    date: "2026-12-08T08:51:22Z",
+    notes: "Streamers (new, Settings → Streamers, off by default): see which Twitch streamers were in your Valorant matches. Valorant clips get a purple badge with their name, and the editor’s Details show In this match, with a button that opens their broadcast at that moment (at the kill, if you killed them or they killed you). Needs your Riot ID, a free HenrikDev API key and a Twitch sign-in; it looks things up after you close the game, never while you play. Also: no count next to Kept in the sidebar, and thanks to Wavvy and JERSON on the About page.",
+  },
+  {
     version: "0.1.183",
     date: "2026-12-07T04:10:54Z",
     notes: "Montage: FLAC, OGG and Opus songs now play in the preview (they were silent there, though the exported montage had them).",
