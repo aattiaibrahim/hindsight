@@ -484,6 +484,35 @@ function gameKey(folder: string) {
  * gets a status update every second, and redrawing 500+ cards on each one kept
  * the window busy.
  */
+type CardProps = Parameters<typeof ClipCard>[0];
+const CARD_FNS = ["onClick", "onToggle", "onDelete", "onToast", "onShare", "onKeepWhole", "onSpoiler", "onTags"] as const;
+/** Redraws only when something it shows changed. Its handlers are compared by being there
+ *  or not: StableCard hands it ones that never change and call the newest. */
+const MemoCard = memo(ClipCard, (a, b) => {
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof CardProps>) {
+    if (typeof a[k] === "function" || typeof b[k] === "function") {
+      if (typeof a[k] !== typeof b[k]) return false;
+    } else if (a[k] !== b[k]) return false;
+  }
+  return true;
+});
+/** A clip card that isn't redrawn each time the list is (as you scroll, a big library
+ *  redraws the list many times a second, and every card on screen with it). */
+function StableCard(p: CardProps) {
+  const latest = useRef(p);
+  latest.current = p;
+  const fns = useMemo(
+    () =>
+      Object.fromEntries(
+        CARD_FNS.map((k) => [k, (...args: unknown[]) => (latest.current[k] as ((...a: unknown[]) => unknown) | undefined)?.(...args)]),
+      ) as Pick<CardProps, (typeof CARD_FNS)[number]>,
+    [],
+  );
+  const props = { ...p } as CardProps;
+  for (const k of CARD_FNS) if (p[k]) (props as Record<string, unknown>)[k] = fns[k];
+  return <MemoCard {...props} />;
+}
+
 export const Library = memo(LibraryView);
 
 function LibraryView({
@@ -1123,7 +1152,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
                 )}
                 <div className={`grid size-${size.id}`} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${CARD_MIN}px, 100%), 1fr))` }}>
                   {built.map((c) => (
-                    <ClipCard
+                    <StableCard
                       streamers={streamerBadges[c.path]}
                       sharp={sharp}
                       view={mode}

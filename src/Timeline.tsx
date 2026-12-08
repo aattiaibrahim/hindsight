@@ -1,4 +1,4 @@
-import { RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 /** One day section in the library: its date, and how many clips. */
 export type TimelineDay = { key: string; ts: number; count: number };
@@ -12,7 +12,19 @@ type Mark = { key: string; ts: number; y: number; month?: string; year?: string;
  * and click or drag to jump. Positions follow the real layout of the day
  * sections, so a day with many clips takes up more of the rail.
  */
-export function Timeline({ scroller, days }: { scroller: RefObject<HTMLDivElement | null>; days: TimelineDay[] }) {
+/** Nothing to redraw: the same days and labels, each within half a pixel. */
+function sameMarks(a: Mark[], b: Mark[]) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i], y = b[i];
+    if (x.key !== y.key || Math.abs(x.y - y.y) > 0.5 || x.month !== y.month || x.year !== y.year || x.monthAt !== y.monthAt) return false;
+  }
+  return true;
+}
+
+// Memo: the library redraws as you scroll, and the rail (a mark per day, thousands in
+// a big library) only needs to when its days change.
+export const Timeline = memo(function Timeline({ scroller, days }: { scroller: RefObject<HTMLDivElement | null>; days: TimelineDay[] }) {
   const rail = useRef<HTMLDivElement>(null);
   const viewBox = useRef<HTMLDivElement>(null);
   const [marks, setMarks] = useState<Mark[]>([]);
@@ -30,7 +42,18 @@ export function Timeline({ scroller, days }: { scroller: RefObject<HTMLDivElemen
   const [hover, setHover] = useState<{ y: number; label: string; count: number } | null>(null);
   const dragging = useRef(false);
 
-  // Where each day section sits, as a share of the whole scroll height.
+  // Each day's month and year, worked out once per list (formatting a date is slow, and
+  // a big library has thousands of days).
+  const named = useMemo(() => {
+    const fmt = new Intl.DateTimeFormat(undefined, { month: "short" });
+    return days.map((d) => {
+      const date = new Date(d.ts);
+      return { d, month: fmt.format(date), year: String(date.getFullYear()) };
+    });
+  }, [days]);
+  // Where each day section sits, as a share of the whole scroll height. It runs as the
+  // page's height changes while you scroll, so it finds the days in one pass and
+  // redraws only when a mark moved.
   const measure = useCallback(() => {
     const sc = scroller.current;
     const r = rail.current;
@@ -38,17 +61,18 @@ export function Timeline({ scroller, days }: { scroller: RefObject<HTMLDivElemen
     const total = Math.max(1, sc.scrollHeight);
     const h = r.clientHeight;
     const now = new Date();
+    const at = new Map<string, HTMLElement>();
+    sc.querySelectorAll<HTMLElement>("[data-day]").forEach((el) => {
+      if (!at.has(el.dataset.day ?? "")) at.set(el.dataset.day ?? "", el);
+    });
     let lastMonth = "";
     let lastYear = "";
     let lastLabelY = -99;
     const out: Mark[] = [];
-    for (const d of days) {
-      const el = sc.querySelector<HTMLElement>(`[data-day="${CSS.escape(d.key)}"]`);
+    for (const { d, month, year } of named) {
+      const el = at.get(d.key);
       if (!el) continue;
       const y = (el.offsetTop / total) * h;
-      const date = new Date(d.ts);
-      const month = date.toLocaleDateString(undefined, { month: "short" });
-      const year = String(date.getFullYear());
       const m: Mark = { key: d.key, ts: d.ts, y };
       if (month !== lastMonth || year !== lastYear) m.monthAt = month;
       // Like Immich: every year gets a label where it starts (the top too);
@@ -66,9 +90,9 @@ export function Timeline({ scroller, days }: { scroller: RefObject<HTMLDivElemen
       lastYear = year;
       out.push(m);
     }
-    setMarks(out);
+    setMarks((was) => (sameMarks(was, out) ? was : out));
     placeView();
-  }, [scroller, days, placeView]);
+  }, [scroller, named, placeView]);
 
   useLayoutEffect(measure, [measure]);
   useEffect(() => {
@@ -186,4 +210,4 @@ export function Timeline({ scroller, days }: { scroller: RefObject<HTMLDivElemen
       )}
     </div>
   );
-}
+});
