@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.196",
+    title: "MP3s you save show in Clips",
+    tag: "improved",
+    date: "2026-12-09T06:37:02Z",
+    notes: "Clips: MP3s you save with Studio's Audio only (MP3) now show on the Clips page, right after the clip they came from. Click one to play it right on the card; Show in Explorer and Delete are on it too. They stay out of To trim, Cleanup and selections.",
+  },
+  {
     version: "0.1.195",
     title: "Tags in Filters; a calmer Notifications",
     tag: "improved",
