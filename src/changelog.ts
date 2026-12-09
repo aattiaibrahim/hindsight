@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.193",
+    title: "Agent icons in the lobby, and your game on Discord",
+    tag: "new",
+    date: "2026-12-09T01:19:55Z",
+    notes: "Streamers: the lobby shows each player's agent (Valorant) or operator (Siege) icon, downloaded once and kept on your PC. Discord status: while you clip a game, its logo sits in the corner of Hindsight's, for games whose logo came from Steam or the game's website.",
+  },
+  {
     version: "0.1.192",
     title: "See the whole lobby in a clip",
     tag: "new",
