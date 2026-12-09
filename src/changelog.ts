@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.198",
+    title: "Filters opens where you are",
+    tag: "fixed",
+    date: "2026-12-09T09:40:46Z",
+    notes: "Clips: Filters opens right under the bar wherever you are in the library, instead of only at the top of the page.",
+  },
+  {
     version: "0.1.197",
     title: "Smooth scrolling and a faster start",
     tag: "improved",
