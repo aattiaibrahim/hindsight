@@ -360,7 +360,18 @@ let mockAiEpoch = 0;
       const epoch=++mockAiEpoch;await new Promise(r=>setTimeout(r,1200));if(epoch!==mockAiEpoch)throw new Error("Analysis stopped");
       return (a.pieces as {start:number;end:number}[]).map((p,index)=>({index,moment:p.start+(p.end-p.start)*.6,kind:"elimination",evidence:"Demo: center kill indicator"}));
     },
-    game_icon: () => null,
+    // A game's logo from public/icon-<key>.jpg or .png (local only, copied from the real
+    // app's icon cache) when there is one. Vite answers a missing file with the page, so
+    // only an image counts.
+    game_icon: async (a) => {
+      const key = String(a.name ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      for (const ext of ["jpg", "png"]) {
+        const url = `/icon-${key}.${ext}`;
+        const r = await fetch(url, { method: "HEAD" }).catch(() => null);
+        if (r?.ok && r.headers.get("content-type")?.startsWith("image/")) return url;
+      }
+      return null;
+    },
     gpu_encoders: () => ({ gpu: "NVIDIA GeForce RTX 3070", encoder: "NVIDIA NVENC", native: true, supported: ["hevc", "h264"], auto: "hevc" }),
     // Uploads (preview only): pretend to prepare and upload, with progress events, then give a fake link.
     upload_clip: async (a) => {

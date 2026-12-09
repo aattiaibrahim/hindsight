@@ -41,6 +41,9 @@ Fix Rewind install.cmd
 install-log.txt
 # Preview-only thumbnails (frames from real clips; only the final README screenshots are published)
 public/thumb-*.jpg
+# Preview-only game logos (copied from the app's icon cache, %LOCALAPPDATA%\com.rewind.app\icons)
+public/icon-*.jpg
+public/icon-*.png
 readme-thumbnail-picks.jpg
 
 # Notes for Claude sessions: kept on this PC only, never pushed

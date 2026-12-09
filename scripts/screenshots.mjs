@@ -21,6 +21,15 @@ function findBrowser() {
   throw new Error("No Chrome: install it, or run npx playwright install chromium-headless-shell");
 }
 
+// The sample clips are dated from now, so the time of day decides how many fall on
+// "Today": the page runs in a time zone where it's about 9 pm, so the shots look the
+// same whenever they're taken. (Etc/GMT signs are reversed: Etc/GMT-5 is UTC+5.)
+const evening = (() => {
+  let off = 21 - new Date().getUTCHours();
+  if (off > 14) off -= 24;
+  if (off < -12) off += 24;
+  return off === 0 ? "Etc/GMT" : `Etc/GMT${off > 0 ? "-" : "+"}${Math.abs(off)}`;
+})();
 let chrome;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const launch = async () => {
@@ -86,6 +95,7 @@ const newTab = async () => {
   await send("Page.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 1400, height: 822, deviceScaleFactor: 1.4286, mobile: false });
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await send("Emulation.setTimezoneOverride", { timezoneId: evening });
 };
 const js = async (expr) => (await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true })).result?.result?.value;
 const open = async (query) => {
@@ -95,6 +105,7 @@ const open = async (query) => {
 await send("Page.enable");
 await send("Emulation.setDeviceMetricsOverride", { width: 1400, height: 822, deviceScaleFactor: 1.4286, mobile: false });
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+await send("Emulation.setTimezoneOverride", { timezoneId: evening });
 await open("?mp4&tags");
 // Only the newest version unread, so Notifications shows one short update card.
 await js(`(async () => { const v = (await (await fetch("/package.json")).json()).version; localStorage.setItem("rewind.whatsNewHidden", JSON.stringify(v.replace(/[0-9]+$/, (n) => n - 1))); return v })()`);
