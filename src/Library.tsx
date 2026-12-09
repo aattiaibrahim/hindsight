@@ -262,10 +262,17 @@ function ClipCard({
   const sharpThumb = useSharpThumb(clip.path, clip.modified, sharp && near && !!thumb && !spoiler.hidden);
   // Its tags, as coloured dots on the picture (names on hover).
   const tags = useTags().of(clip.path);
+  // The hover buttons and the name over the picture are only built once the card is
+  // pointed at or focused: a fast scroll builds dozens of cards a second, and these parts
+  // (hidden until hover) were a third of the work of drawing each one.
+  const [live, setLive] = useState(false);
+  const wake = live ? undefined : () => setLive(true);
 
   return (
     <button
       ref={cardRef}
+      onPointerEnter={wake}
+      onFocus={wake}
       className={`card ${selected ? "selected" : ""} ${act ? `act-${act}` : ""} ${spoiler.hidden ? "spoiler-hidden" : ""}`}
       aria-busy={act === "busy" || undefined}
       onClick={(e) => {
@@ -324,6 +331,7 @@ function ClipCard({
             ))}
           </span>
         )}
+        {live && (
         <div className="card-actions">
           {/* No one-click MP4 here: it sat next to the checkbox and was easy to hit by mistake. It's in Studio. */}
           <span
@@ -410,6 +418,7 @@ function ClipCard({
             </span>
           )}
         </div>
+        )}
         {/* Being trimmed (or compressed…) in Studio: what, and how far, over the picture. */}
         {job && (
           <>
@@ -461,13 +470,15 @@ function ClipCard({
             <NasBadge status={nasState} />
           </span>
         )}
-        <div className="card-over">
-          <div className="card-title">{clip.name}</div>
-          <div className="card-meta">
-            {clip.folder} · {time} · {fmtSize(clip.size)}
-            {info && ` · ${codecLabel(info.codec)} ${containerLabel(clip.path)}`}
+        {live && (
+          <div className="card-over">
+            <div className="card-title">{clip.name}</div>
+            <div className="card-meta">
+              {clip.folder} · {time} · {fmtSize(clip.size)}
+              {info && ` · ${codecLabel(info.codec)} ${containerLabel(clip.path)}`}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </button>
   );
@@ -795,11 +806,15 @@ function LibraryView({
   const tagState = useTags();
   // How many clips have each tag: counted when the clips or tags change (it walks the
   // whole library, so not on every redraw while you scroll).
+  // (useTags() hands back a new object each redraw, so this goes by its version.)
+  const hasTags = tagState.defs.length > 0;
+  const tagVersion = tagState.version;
   const tagCounts = useMemo(() => {
     const n = new Map<string, number>();
-    if (tagState.defs.length) for (const c of clips ?? []) for (const id of tagIdsOf(c.path)) n.set(id, (n.get(id) ?? 0) + 1);
+    if (hasTags) for (const c of clips ?? []) for (const id of tagIdsOf(c.path)) n.set(id, (n.get(id) ?? 0) + 1);
+    void tagVersion;
     return n;
-  }, [clips, tagState]);
+  }, [clips, hasTags, tagVersion]);
   const pickedTags = (filters.tags ?? []).filter((id) => tagState.defs.some((t) => t.id === id));
   const sources = useMemo(() => {
     const m = new Map<string, number>();
@@ -1105,28 +1120,74 @@ function LibraryView({
     sc.classList.toggle("stuck", sc.scrollTop > 24);
     return () => ro.disconnect();
   }, []);
+  // Scrolling does its work once a frame, not once per scroll event (a fast wheel or a
+  // dragged scrollbar sends several a frame, and each one read the page's position).
   const scrollFrame = useRef(0);
+  const stuck = useRef<boolean | null>(null);
+  const activeRef = useRef(active);
+  const updateRangeRef = useRef(updateRange);
+  useLayoutEffect(() => {
+    activeRef.current = active;
+    updateRangeRef.current = updateRange;
+  });
+  useEffect(() => () => cancelAnimationFrame(scrollFrame.current), []);
   const onScroll = () => {
-    if (scroller.current) scroller.current.classList.toggle("stuck", scroller.current.scrollTop > 24);
-    if (scroller.current && active) memory.scroll = scroller.current.scrollTop;
-    cancelAnimationFrame(scrollFrame.current);
-    scrollFrame.current = requestAnimationFrame(updateRange);
+    if (scrollFrame.current) return;
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = 0;
+      const sc = scroller.current;
+      if (!sc) return;
+      const top = sc.scrollTop;
+      if (stuck.current !== top > 24) {
+        stuck.current = top > 24;
+        sc.classList.toggle("stuck", stuck.current);
+      }
+      if (activeRef.current) memory.scroll = top;
+      updateRangeRef.current();
+    });
   };
   // Built blocks remember their real height, so placeholders match them next time.
-  useLayoutEffect(() => {
-    const page = scroller.current;
-    if (!page || !gridWidth) return;
+  // A ResizeObserver reports each block when it's built and whenever it changes size
+  // (thumbnails, tags), without making the browser lay the page out again after every
+  // redraw. When the grid's width changes, the blocks on screen are read once for it.
+  const widthNow = useRef(gridWidth);
+  const rememberHeights = useCallback((els: Iterable<{ el: HTMLElement; h: number }>) => {
+    const w = Math.round(widthNow.current);
+    if (!w) return;
     let changed = false;
-    page.querySelectorAll<HTMLElement>("[data-block]").forEach((el) => {
-      const k = `${el.dataset.block}|${Math.round(gridWidth)}`;
-      const h = el.offsetHeight;
+    for (const { el, h } of els) {
+      const k = `${el.dataset.block}|${w}`;
       if (h && Math.abs((measured.current.get(k) ?? 0) - h) > 1) {
         measured.current.set(k, h);
         changed = true;
       }
-    });
+    }
     if (changed) setMeasureTick((t) => t + 1);
-  });
+  }, []);
+  const blockSizes = useMemo(
+    () =>
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver((entries) =>
+            rememberHeights(entries.map((e) => ({ el: e.target as HTMLElement, h: e.borderBoxSize?.[0]?.blockSize ?? (e.target as HTMLElement).offsetHeight }))),
+          ),
+    [rememberHeights],
+  );
+  useEffect(() => () => blockSizes?.disconnect(), [blockSizes]);
+  const watchBlock = useCallback(
+    (el: HTMLElement | null) => {
+      if (!el || !blockSizes) return;
+      blockSizes.observe(el);
+      return () => blockSizes.unobserve(el);
+    },
+    [blockSizes],
+  );
+  useLayoutEffect(() => {
+    widthNow.current = gridWidth;
+    const page = scroller.current;
+    if (!page || !gridWidth) return;
+    rememberHeights([...page.querySelectorAll<HTMLElement>("[data-block]")].map((el) => ({ el, h: el.offsetHeight })));
+  }, [gridWidth, rememberHeights]);
   // The date timeline only makes sense for the gallery in date order.
   const days = useMemo(
     () => (viewMode === "list" || atFolderRoot || sort === "big" ? [] : groups.map((g) => ({ key: g.day, ts: g.ts, count: g.items.length }))),
@@ -1374,7 +1435,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
             const dayAudio = g.items.length - dayClips.length;
             const allInDay = dayClips.length > 0 && dayClips.every((c) => selected.has(c.path));
             return (
-              <section key={blk.key} data-day={first ? g.day : undefined} data-block={`${blk.key}|${built.length}`} className={`day ${first ? "" : "day-more"}`}>
+              <section key={blk.key} ref={watchBlock} data-day={first ? g.day : undefined} data-block={`${blk.key}|${built.length}`} className={`day ${first ? "" : "day-more"}`}>
                 {first && (
                   <div className="day-head">
                     <h3>{g.day}</h3>

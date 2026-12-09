@@ -976,6 +976,12 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 }
 .card-over .card-title, .card-over .card-meta { padding-right: 30px; }
 .lib .card:hover .card-over, .lib .card:focus-visible .card-over { opacity: 1; }
+/* Cards build these the moment they're first pointed at, already hovered: start them
+   hidden so they still fade in. */
+@starting-style {
+  .card:hover .card-actions, .card:focus-within .card-actions { opacity: 0; transform: translateY(-3px); }
+  .lib .card:hover .card-over, .lib .card:focus-visible .card-over { opacity: 0; }
+}
 .card-over .card-title { color: #fff !important; font-size: 12.5px; }
 .card-over .card-meta { color: rgba(255, 255, 255, 0.75); font-size: 11px; }
 .card-tags { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 4px; flex-wrap: wrap; max-width: 70%; transition: opacity var(--fast); }
