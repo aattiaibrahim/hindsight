@@ -3424,7 +3424,8 @@ pub fn run() {
                 use tauri::Listener;
                 handle.listen_any("clip-saved", |_| discord_rpc::clip_saved());
                 let h = handle.clone();
-                discord_rpc::start(move || settings_of(&h).discord_presence);
+                let h2 = h.clone();
+                discord_rpc::start(move || settings_of(&h).discord_presence, move || settings_of(&h2).online_game_logos);
             }
             // Remember the game you're playing, so a clip saved while tabbed out still goes to it.
             thread::spawn(|| loop {

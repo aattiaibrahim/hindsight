@@ -180,7 +180,8 @@ fn connect() -> Option<std::fs::File> {
 }
 
 /// Runs for as long as Hindsight does; `enabled` reads the setting.
-pub fn start(enabled: impl Fn() -> bool + Send + 'static) {
+/// `online_logos`: Settings' Online game logos, which lets a game's logo be looked up for the badge.
+pub fn start(enabled: impl Fn() -> bool + Send + 'static, online_logos: impl Fn() -> bool + Send + 'static) {
     if DISCORD_APP_ID.is_empty() {
         return;
     }
@@ -190,6 +191,10 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static) {
         // The game being played: its name, when it started, the clip count then, its logo's address.
         let mut session: Option<(String, i64, u32, Option<String>)> = None;
         let mut tried: Option<Instant> = None;
+        // A game with no logo yet (never clipped, so never shown in the library): its logo
+        // is looked up, at most once a minute. game_icons::icon never goes online while the
+        // game is in front, so that happens when you switch away from it.
+        let mut logo_tried: Option<Instant> = None;
         let mut nonce = 0u64;
         let mut said: Option<String> = None;
         loop {
@@ -205,6 +210,16 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static) {
                 Some(g) => {
                     if session.as_ref().map(|s| &s.0) != Some(&g) {
                         session = Some((g.clone(), now_ms(), clips, crate::game_icons::icon_url(&g)));
+                        logo_tried = None;
+                    }
+                    if let Some(s) = session.as_mut()
+                        && s.3.is_none()
+                        && logo_tried.is_none_or(|t| t.elapsed() >= Duration::from_secs(60))
+                        && online_logos()
+                    {
+                        logo_tried = Some(Instant::now());
+                        let _ = crate::game_icons::icon(&g, true);
+                        s.3 = crate::game_icons::icon_url(&g);
                     }
                     let (_, since, base, icon) = session.as_ref().unwrap();
                     Shown::Game { game: g, since: *since, clips: clips.saturating_sub(*base), icon: icon.clone() }
