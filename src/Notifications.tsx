@@ -128,16 +128,8 @@ export function useNoticeState(notices: Notice[]) {
   };
 }
 
-type Group = "all" | "clips" | "nas" | "app" | "whatsnew";
-const GROUP_OF: Record<NoticeKind, Group> = { update: "app", folders: "clips", damaged: "clips", dupes: "clips", sort: "clips", nas: "nas", blocked: "app" };
-const FEED_GROUP: Record<ActivityKind, Group> = { clips: "clips", "nas-ok": "nas", "nas-info": "nas", "nas-bad": "nas", update: "app" };
-const GROUPS: [Group, string][] = [
-  ["all", "All"],
-  ["clips", "Clips"],
-  ["nas", "NAS"],
-  ["app", "App"],
-  ["whatsnew", "What's new"],
-];
+/** The page shows the feed, or What's new (from the update card or an update's line). */
+type Group = "all" | "whatsnew";
 
 /** A version's notes, a line per sentence. */
 const noteLines = (notes: string) =>
@@ -364,8 +356,11 @@ export function NotificationsPage({
   }, []);
   // What's new since the version whose notes you last read.
   const [newsHidden, setNewsHidden] = useState<string>(() => loadJson(NEWS_KEY, ""));
-  const needsYou = group === "whatsnew" ? [] : byTime.filter((n) => group === "all" || GROUP_OF[n.kind] === group);
-  const unreadCount = CHANGELOG.filter((e) => compareVersions(e.version, whatsNew.version) <= 0 && unreadVersion(e.version, newsHidden, whatsNew.version)).length;
+  const needsYou = group === "whatsnew" ? [] : byTime;
+  const unread = CHANGELOG.filter((e) => compareVersions(e.version, whatsNew.version) <= 0 && unreadVersion(e.version, newsHidden, whatsNew.version));
+  const unreadCount = unread.length;
+  // The newest unread update, for the card on top.
+  const latestNews = unread.reduce<(typeof unread)[number] | undefined>((a, e) => (!a || compareVersions(e.version, a.version) > 0 ? e : a), undefined);
   const readNews = () => {
     setNewsHidden(whatsNew.version);
     saveJson(NEWS_KEY, whatsNew.version);
@@ -385,7 +380,7 @@ export function NotificationsPage({
     };
     return feed(clipActivity(clips ?? [], now), nasActivity(log.nasLog), updateActivity(log.versions, titleOf));
   }, [clips, log, now]);
-  const lines = group === "whatsnew" ? [] : all.filter((a) => group === "all" || FEED_GROUP[a.kind] === group);
+  const lines = group === "whatsnew" ? [] : all;
   const [count, setCount] = useState(FEED_PAGE);
   useEffect(() => setCount(FEED_PAGE), [group]);
   // A day heading over each day's lines.
@@ -398,15 +393,16 @@ export function NotificationsPage({
   return (
     <div className="page notif-page">
       <div className="notif-top">
-        <h1>Notifications</h1>
-        <div className="notif-filters" role="tablist" aria-label="Show">
-          {GROUPS.map(([g, label]) => (
-            <button key={g} role="tab" aria-selected={group === g} className={`chip ${group === g ? "on" : ""}`} onClick={() => setGroup(g)}>
-              {label}
-              {g === "whatsnew" && unreadCount > 0 && <span className="chip-n">{unreadCount}</span>}
+        {group === "whatsnew" ? (
+          <>
+            <button className="notif-back" onClick={() => setGroup("all")} aria-label="Back to Notifications" title="Back to Notifications">
+              <Icon name="chevron" size={18} className="notif-back-chev" />
             </button>
-          ))}
-        </div>
+            <h1>What's new</h1>
+          </>
+        ) : (
+          <h1>Notifications</h1>
+        )}
         <span style={{ flex: 1 }} />
         {group !== "whatsnew" && hiddenCount > 0 && (
           <button className="btn small" onClick={showHidden} title="Show hidden notices again">
@@ -415,6 +411,21 @@ export function NotificationsPage({
         )}
       </div>
       {group === "whatsnew" && <WhatsNewList version={whatsNew.version} readUpTo={readUpTo ?? newsHidden} />}
+      {group !== "whatsnew" && unreadCount > 0 && latestNews && (
+        <button className="news-card" onClick={() => setGroup("whatsnew")}>
+          <span className="news-card-icon" aria-hidden="true">
+            <Icon name="download" size={16} />
+          </span>
+          <span className="news-card-text">
+            <strong>
+              Hindsight {latestNews.version} · {entryTitle(latestNews)}
+            </strong>
+            <small>
+              See what's new{unreadCount > 1 ? `, with ${unreadCount - 1} more update${unreadCount > 2 ? "s" : ""} since you last looked` : ""} →
+            </small>
+          </span>
+        </button>
+      )}
       {needsYou.length > 0 && (
         <section className="needs-you" aria-label="Needs you">
           <div className="feed-day">
@@ -477,6 +488,11 @@ export function NotificationsPage({
             )}
           </div>
         ))}
+      {group !== "whatsnew" && (
+        <button className="feed-notes" onClick={() => setGroup("whatsnew")}>
+          All release notes
+        </button>
+      )}
     </div>
   );
 }

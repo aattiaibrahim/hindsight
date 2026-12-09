@@ -1366,6 +1366,29 @@ clips === null ? null : clips.length === 0 && trimMode ? (
               ))}
             </div>
           )}
+          {tagState.defs.length > 0 && (
+            <div className="fgroup" role="group" aria-label="Show clips with these tags">
+              <span className="label">Tags</span>
+              {tagState.defs.map((t) => {
+                const on = pickedTags.includes(t.id);
+                const n = tagCounts.get(t.id) ?? 0;
+                return (
+                  <button
+                    key={t.id}
+                    className={`tag-chip ${on ? "on" : ""}`}
+                    style={{ "--tag": t.color } as React.CSSProperties}
+                    aria-pressed={on}
+                    onClick={() => setFilters({ tags: on ? pickedTags.filter((x) => x !== t.id) : [...pickedTags, t.id] })}
+                    title={on ? `Showing clips tagged ${t.name}: click to stop` : `Show only clips tagged ${t.name}`}
+                  >
+                    <span className="tag-dot" aria-hidden="true" />
+                    {t.name}
+                    <small>{n}</small>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="fgroup">
             <span className="label">Date</span>
             <input type="date" className="text-input date" value={filters.from} onChange={(e) => setFilters({ from: e.target.value })} aria-label="From" />
@@ -1388,32 +1411,24 @@ clips === null ? null : clips.length === 0 && trimMode ? (
           </div>
         </div>
       )}
-      {tagState.defs.length > 0 && (
-        <div className="tag-filter" role="group" aria-label="Show clips with these tags">
-          <span className="label">Tags</span>
-          {tagState.defs.map((t) => {
-            const on = pickedTags.includes(t.id);
-            const n = tagCounts.get(t.id) ?? 0;
-            return (
+      {!showFilters && pickedTags.length > 0 && (
+        <div className="tag-filter" role="group" aria-label="Tags you're filtering by">
+          {tagState.defs
+            .filter((t) => pickedTags.includes(t.id))
+            .map((t) => (
               <button
                 key={t.id}
-                className={`tag-chip ${on ? "on" : ""}`}
+                className="tag-chip on"
                 style={{ "--tag": t.color } as React.CSSProperties}
-                aria-pressed={on}
-                onClick={() => setFilters({ tags: on ? pickedTags.filter((x) => x !== t.id) : [...pickedTags, t.id] })}
-                title={on ? `Showing clips tagged ${t.name}: click to stop` : `Show only clips tagged ${t.name}`}
+                onClick={() => setFilters({ tags: pickedTags.filter((x) => x !== t.id) })}
+                title={`Showing clips tagged ${t.name}: click to stop`}
+                aria-label={`Stop showing only clips tagged ${t.name}`}
               >
                 <span className="tag-dot" aria-hidden="true" />
                 {t.name}
-                <small>{n}</small>
+                <Icon name="close" size={11} />
               </button>
-            );
-          })}
-          {pickedTags.length > 0 && (
-            <button className="btn small" onClick={() => setFilters({ tags: [] })}>
-              Show all
-            </button>
-          )}
+            ))}
         </div>
       )}
       {damagedMode && <DamagedStatus count={clips?.length ?? 0} />}
