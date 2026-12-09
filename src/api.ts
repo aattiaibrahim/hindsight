@@ -497,6 +497,10 @@ export type MoveOutcome = { moved: number; failed: [string, string][] };
 export type LastMove = { label: string; count: number; when: number };
 
 /** Part of the picture to keep, as fractions of the frame. */
+/** A Short's picture: "crop" (a 9:16 window, `x` its centre across, 0-1), "fit" (the
+ * whole picture over a blurred fill) or "cam" (the camera's box `cam` on top, the game under it). */
+export type ShortOpts = { layout: "crop" | "fit" | "cam"; x: number; cam?: CropRect | null };
+
 export type CropRect = { x: number; y: number; w: number; h: number };
 
 /** What's in a folder picked as the NAS folder (before anything syncs). */
@@ -814,6 +818,19 @@ export const api = {
   /** `quiet`: which pieces are sped through without their sound. */
   cutClip: (path: string, pieces: [number, number][], join: boolean, replace = false, audio?: TrackEdit[], crop?: CropRect, ramp?: string | null, fast?: number[], quiet?: boolean[]) =>
     invoke<string[]>("cut_clip", { path, pieces, join, replace, audio: audio ?? null, crop: crop ?? null, ramp: ramp ?? null, fast: fast ?? null, quiet: quiet ?? null }),
+  /** Make a Short: a 9:16 copy next to the clip ("… (Short).mp4"), of all of it or of a trim
+   * (`pieces` with `fast` / `quiet` / `ramp` as in cutClip). `title`: a PNG laid at the top. */
+  makeShort: (path: string, short: ShortOpts, trim?: { pieces: [number, number][]; ramp?: string | null; fast?: number[]; quiet?: boolean[] }, audio?: TrackEdit[], title?: Uint8Array) =>
+    invoke<string>("make_short", {
+      path,
+      short,
+      pieces: trim?.pieces ?? null,
+      ramp: trim?.ramp ?? null,
+      fast: trim?.fast ?? null,
+      quiet: trim?.quiet ?? null,
+      audio: audio ?? null,
+      title: title ? Array.from(title) : null,
+    }),
   /** The big moments in a clip by sound, its save and marks (Montage). */
   clipMoments: (path: string) => invoke<import("./montageMoments").Moment[]>("clip_moments", { path }),
   clipWaveforms: (path: string) => invoke<Waveform[]>("clip_waveforms", { path }),

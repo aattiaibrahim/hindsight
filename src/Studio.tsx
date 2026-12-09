@@ -28,6 +28,7 @@ import {
   Eraser,
   EyeOff,
   Tag as TagIcon,
+  Smartphone,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc } from "./api";
@@ -38,6 +39,7 @@ import { useThumb } from "./hooks";
 import { SharePanel, ShareRequest } from "./Share";
 import { DiagnosticsButton } from "./About";
 import { ClipTitle } from "./ClipTitle";
+import { defaultCam, ShortSheet, ShortTrim } from "./ShortSheet";
 import { HealReview } from "./HealReview";
 import { HealthNotice } from "./Health";
 import { StudioNas } from "./NasProgress";
@@ -608,6 +610,7 @@ export function Studio({
   const [saveApart, setSaveApart] = useState(false);
   // The kept parts joined with hard cuts, or with speed ramps (ramp.ts).
   const [joinStyle, setJoinStyleState] = useState<JoinStyle>(() => lastJoin);
+  const [shortOpen, setShortOpen] = useState(false);
   const setJoinStyle = (j: JoinStyle) => {
     lastJoin = j;
     setJoinStyleState(j);
@@ -1304,6 +1307,18 @@ export function Studio({
   const ramping = !(cutting && saveApart) && joinStyle !== "cut" && keptPieces.length > 1;
   const joining = !(cutting && saveApart) && (ramping || speeding);
   const keptLength = joining ? segmentsLen(keptParts, ramping ? joinStyle : "cut") : keptPieces.reduce((n, [x, y]) => n + (y - x), 0);
+  // Make a Short of the trim: the kept parts joined (never saved apart), as Save would join them.
+  const shortRamp = keptPieces.length > 1 && joinStyle !== "cut" ? joinStyle : null;
+  const shortTrim: ShortTrim | null =
+    (!wholeFile || cutting || speeding) && keptPieces.length
+      ? {
+          len: shortRamp || speeding ? segmentsLen(keptParts, shortRamp ?? "cut") : keptPieces.reduce((n, [x, y]) => n + (y - x), 0),
+          pieces: keptPieces,
+          ramp: shortRamp,
+          fast: speeding ? keptFast : undefined,
+          quiet: speeding && keptQuiet.some(Boolean) ? keptQuiet : undefined,
+        }
+      : null;
   rampPlay.current = { on: joining, pieces: keptPieces, fast: keptFast, style: ramping ? joinStyle : "cut" };
   quietAt.current = joining ? keptPieces.filter((_, k) => keptQuiet[k]) : [];
   const currentPart = parts[partIndexAt(time)];
@@ -1474,6 +1489,12 @@ export function Studio({
             <kbd className="key-hint">G</kbd>
           </button>
         )}
+        {path && (
+          <button className="btn" onClick={() => setShortOpen(true)} disabled={busy} title="A vertical 9:16 copy for YouTube Shorts, TikTok and Reels">
+            <Smartphone size={15} strokeWidth={2} aria-hidden="true" />
+            Make a Short
+          </button>
+        )}
         {/* One button both ways, with its key, so nobody has to know about T. */}
         <span className="tip-anchor">
         {tip === "tools" && (
@@ -1520,6 +1541,25 @@ export function Studio({
           {!job && <kbd className="key-hint">Ctrl+S</kbd>}
         </button>
       </div>
+      {shortOpen && path && (
+        <ShortSheet
+          name={(path.split("\\").pop() ?? path).replace(/\.[^.]+$/, "")}
+          video={video.current}
+          wholeLen={duration}
+          trim={shortTrim}
+          camDefault={(vw, vh) => defaultCam(settings, vw, vh)}
+          onClose={() => setShortOpen(false)}
+          onSave={(opts, trim, titlePic) => {
+            setShortOpen(false);
+            const from = path;
+            run("Making the Short…", async () => {
+              const png = titlePic ? await new Promise<Blob | null>((r) => titlePic.toBlob(r, "image/png")) : null;
+              const title = png ? new Uint8Array(await png.arrayBuffer()) : undefined;
+              return api.makeShort(from, opts, trim ?? undefined, editsForSave, title);
+            });
+          }}
+        />
+      )}
       <div className={`studio-body ${theater ? "theater" : ""} ${narrow ? "narrow" : ""}`}>
         <div className="stage">
           {/* The box takes the video's own shape, so its rounded corners are the picture's corners. */}

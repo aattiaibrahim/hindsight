@@ -2057,6 +2057,33 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .new-game-chip { border-style: dashed; color: var(--text-2); }
 .new-game-chip:hover { color: var(--text); border-color: var(--accent); }
 .modal.new-game { width: min(460px, 92vw); }
+/* Make a Short: the 9:16 preview on the left, the choices on the right. */
+.modal.short-sheet {
+  width: min(720px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 32px); overflow: auto;
+  flex-direction: row; align-items: flex-start; gap: 20px;
+}
+.short-preview { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; }
+.short-preview canvas { border-radius: 12px; background: #000; box-shadow: 0 0 0 1px var(--line); display: block; }
+.short-preview canvas.movable { cursor: ew-resize; touch-action: none; }
+.short-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; align-self: stretch; }
+.short-side h2 { margin-bottom: 2px; }
+.short-group { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.short-label { font-size: 12px; font-weight: 600; color: var(--muted); }
+.short-layouts { display: flex; flex-direction: column; gap: 6px; align-self: stretch; }
+.short-layout {
+  display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; text-align: left;
+  border: 1px solid var(--line-2); border-radius: 9px; background: none; color: var(--text); font-size: 13px;
+}
+.short-layout span { color: var(--muted); font-size: 12px; }
+.short-layout:hover:not(.on) { background: var(--hover, rgba(255, 255, 255, 0.04)); }
+.short-layout.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.short-source { border-radius: 6px; cursor: move; touch-action: none; display: block; }
+.short-size { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.short-group .check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.short-group .text-input { width: 100%; max-width: none; }
+.short-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+.short-out { align-self: flex-start; }
+@media (max-width: 620px) { .modal.short-sheet { flex-direction: column; align-items: center; } }
 .new-game-name { gap: 8px; }
 .new-game-name .text-input { flex: 1; min-width: 0; }
 /* Picking the clips for a new game. */

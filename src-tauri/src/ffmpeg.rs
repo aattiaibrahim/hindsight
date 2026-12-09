@@ -158,20 +158,29 @@ thread_local! {
 /// The ffmpeg runs from here on fill only part of the progress bar: `from` seconds
 /// plus `share` of each second they write. For a job that may need two goes (a quick
 /// trim, then a full re-encode if that doesn't check out), so the second go still
-/// moves the bar instead of it sitting near the end. Back to the whole bar when dropped.
+/// moves the bar instead of it sitting near the end. Stages nest: inside another
+/// stage, `from` and `share` are of that stage's part (a Short's trim, made in its first
+/// part of the bar, may itself be a quick trim and then a re-encode). Back to the stage
+/// around it (or the whole bar) when dropped.
 pub fn stage(from: f64, share: f64) -> Stage {
-    STAGE.with(|s| s.set((from, share)));
-    Stage
+    let outer = STAGE.with(|s| s.get());
+    STAGE.with(|s| s.set((outer.0 + from * outer.1, share * outer.1)));
+    Stage(outer)
 }
-pub struct Stage;
+pub struct Stage((f64, f64));
 impl Drop for Stage {
     fn drop(&mut self) {
-        STAGE.with(|s| s.set((0.0, 1.0)));
+        STAGE.with(|s| s.set(self.0));
     }
 }
 
-/// Tell the progress bar this many seconds are done (within the current stage's rules: raw).
+/// Tell the progress bar this many seconds are done, in the current stage's part of it.
 pub fn report_secs(secs: f64) {
+    let (from, share) = STAGE.with(|s| s.get());
+    report_raw(from + secs * share);
+}
+
+fn report_raw(secs: f64) {
     PROGRESS.with(|p| {
         if let Some(report) = p.borrow().as_ref() {
             report(secs);
@@ -249,8 +258,7 @@ pub fn run_limited<S: AsRef<std::ffi::OsStr>>(name: &str, args: &[S], limit: Opt
         {
             last_report = Instant::now();
             if let Some(secs) = progress_secs(f) {
-                let (from, share) = STAGE.with(|s| s.get());
-                report_secs(from + secs * share);
+                report_secs(secs);
             }
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -552,6 +560,28 @@ mod stage_tests {
         assert!(!seen.is_empty(), "it reported");
         assert!(seen.iter().all(|s| (10.0..=12.1).contains(s)), "{seen:?}");
         // And back to the whole bar afterwards.
+        assert_eq!(STAGE.with(|s| s.get()), (0.0, 1.0));
+    }
+
+    #[test]
+    fn stages_nest_inside_each_other() {
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let s2 = seen.clone();
+        with_progress(
+            move |x| s2.borrow_mut().push(x),
+            || {
+                let outer = stage(0.0, 0.3);
+                {
+                    let _inner = stage(0.0, 0.5);
+                    report_secs(10.0); // half of the first 30%: 1.5
+                }
+                report_secs(10.0); // the outer stage again: 3
+                drop(outer);
+                let _second = stage(3.0, 0.7);
+                report_secs(10.0); // 3 + 7 = 10
+            },
+        );
+        assert_eq!(*seen.borrow(), vec![1.5, 3.0, 10.0]);
         assert_eq!(STAGE.with(|s| s.get()), (0.0, 1.0));
     }
 }

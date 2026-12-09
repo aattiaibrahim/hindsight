@@ -413,6 +413,13 @@ let mockAiEpoch = 0;
       const pieces = a.pieces as [number, number][];
       return a.join ? [a.replace ? p : p.replace(/\.(\w+)$/, " (cut).$1")] : pieces.map((_, i) => p.replace(/\.(\w+)$/, ` (part ${i + 1}).$1`));
     },
+    make_short: async (a) => {
+      for (let pct = 0; pct <= 90; pct += 15) {
+        (listeners.get("edit-progress") ?? []).forEach((id) => callbacks.get(id)?.({ event: "edit-progress", id: 0, payload: { path: a.path, pct } }));
+        await new Promise((r) => setTimeout(r, 350));
+      }
+      return (a.path as string).replace(/\.(\w+)$/, " (Short).mp4");
+    },
     trim_clip: async (a) => {
       let pct = 0;
       while (pct < 90) {

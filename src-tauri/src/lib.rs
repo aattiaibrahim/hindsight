@@ -27,6 +27,7 @@ mod camera;
 mod cfa;
 mod segment;
 mod ramp;
+mod short;
 mod montage;
 mod montage_moments;
 #[cfg(windows)]
@@ -2191,6 +2192,44 @@ async fn cut_clip(
     Ok(made)
 }
 
+/// Make a Short (short.rs): a 9:16 copy next to the clip, of all of it or of Studio's
+/// trim (`pieces`, with `fast` / `quiet` / `ramp` as in cut_clip). `title`: a PNG for
+/// the top. Returns the Short.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn make_short(
+    app: AppHandle,
+    path: String,
+    short: short::Opts,
+    pieces: Option<Vec<(f64, f64)>>,
+    audio: Option<audio_edit::AudioEdit>,
+    ramp: Option<String>,
+    fast: Option<Vec<f64>>,
+    quiet: Option<Vec<bool>>,
+    title: Option<Vec<u8>>,
+) -> Result<String, String> {
+    let audio = audio.unwrap_or_default();
+    let fast = fast.unwrap_or_default();
+    let quiet = quiet.unwrap_or_default();
+    let shape = ramp.as_deref().and_then(ramp::shape);
+    let pieces = pieces.filter(|p| !p.is_empty());
+    // How long it comes out, for the progress bar.
+    let len = match &pieces {
+        Some(p) if fast.len() == p.len() && fast.iter().any(|f| *f > 1.0) => {
+            let segs: Vec<(f64, f64, f64)> = p.iter().zip(&fast).map(|(&(a, b), &f)| (a, b, f)).collect();
+            Some(library::segments_len(&segs, shape))
+        }
+        Some(p) if shape.is_some() && p.len() > 1 => Some(ramp::joined_len(&p.iter().map(|(a, b)| (b - a).max(0.0)).collect::<Vec<_>>(), shape.unwrap())),
+        Some(p) => Some(p.iter().map(|(a, b)| (b - a).max(0.0)).sum()),
+        None => None,
+    };
+    edit(app, path, false, len, move |p| {
+        let from = library::ShortFrom { pieces: pieces.as_deref(), fast: &fast, quiet: &quiet, shape };
+        library::make_short(p, &from, &audio, &short, title.as_deref())
+    })
+    .await
+}
+
 /// The big moments in a clip by sound, where it was saved and where you marked it
 /// (Montage: Find highlights, Make one for me). Uses the waveforms Studio caches.
 #[tauri::command]
@@ -3754,6 +3793,7 @@ get_settings,
             remux_mp4,
             trim_clip,
             cut_clip,
+            make_short,
             clip_waveforms,
             song_tempo,
             export_h264,

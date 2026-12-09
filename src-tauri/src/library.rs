@@ -2064,6 +2064,97 @@ pub fn shareable_mp4(path: &str, out: PathBuf) -> Result<String, String> {
     finish(args, out)
 }
 
+/// What a Short is made from: the whole clip, or Studio's trim (its kept pieces, with
+/// the parts sped through and the join style, as Save makes them).
+pub struct ShortFrom<'a> {
+    pub pieces: Option<&'a [(f64, f64)]>,
+    pub fast: &'a [f64],
+    pub quiet: &'a [bool],
+    pub shape: Option<crate::ramp::Shape>,
+}
+
+/// A vertical 9:16 copy for Shorts, TikTok and Reels (short.rs): "… (Short).mp4" next to
+/// the clip, H.264 with the sound mixed into one track. With a trim, the trim is made
+/// first, exactly as Save makes it (under a hidden name, in the first 30% of the
+/// progress bar), and the Short is made from that. `title` is a PNG laid at the top.
+pub fn make_short(path: &str, from: &ShortFrom, audio: &AudioEdit, opts: &crate::short::Opts, title: Option<&[u8]>) -> Result<String, String> {
+    let src = Path::new(path);
+    let out = unique(src, " (Short)", "mp4");
+    let Some(pieces) = from.pieces else {
+        return short_pass(path, out, opts, audio, title);
+    };
+    let trimmed = {
+        let _first = ffmpeg::stage(0.0, 0.3);
+        if from.fast.len() == pieces.len() && from.fast.iter().any(|f| *f > 1.0) {
+            let segs: Vec<(f64, f64, f64)> = pieces.iter().zip(from.fast).map(|(&(a, b), &f)| (a, b, f)).collect();
+            cut_segments(path, &segs, from.quiet, audio, None, from.shape)?
+        } else if let Some(shape) = from.shape.filter(|_| pieces.len() > 1) {
+            cut_ramped(path, pieces, audio, None, shape)?
+        } else {
+            cut_joined(path, pieces, audio, None)?
+        }
+    };
+    // Out of sight straight away: the library skips names starting with a dot.
+    let hidden = out.with_file_name(format!(".{} source.{}", out.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), ext_of(Path::new(&trimmed))));
+    let _ = fs::remove_file(&hidden);
+    let src_now = match fs::rename(&trimmed, &hidden) {
+        Ok(()) => hidden.to_string_lossy().into_owned(),
+        Err(_) => trimmed.clone(),
+    };
+    let len = probe(&src_now).map(|p| p.duration).unwrap_or(0.0);
+    let made = {
+        let _second = ffmpeg::stage(len * 0.3, 0.7);
+        // The trim already has the sound changes in it.
+        short_pass(&src_now, out, opts, &AudioEdit::default(), title)
+    };
+    let _ = fs::remove_file(&src_now);
+    made
+}
+
+/// The Short itself, from `path` (all of it) into `out`.
+fn short_pass(path: &str, out: PathBuf, opts: &crate::short::Opts, audio: &AudioEdit, title: Option<&[u8]>) -> Result<String, String> {
+    let info = probe(path)?;
+    if info.width < 16 || info.height < 16 {
+        return Err("This clip has no picture to make a Short from.".into());
+    }
+    // The title, as a picture for ffmpeg to lay on top (it draws no text itself here).
+    let title_file = match title.filter(|t| !t.is_empty()) {
+        Some(png) => {
+            let f = out.with_file_name(format!(".{} title.png", out.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()));
+            fs::write(&f, png).map_err(|e| format!("Couldn't make the title: {e}"))?;
+            Some(f)
+        }
+        None => None,
+    };
+    let mut args = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-i"]);
+    args.push(path.into());
+    if let Some(t) = &title_file {
+        args.push("-i".into());
+        args.push(t.into());
+    }
+    let mut graph = crate::short::graph(info.width as u32, info.height as u32, info.fps, opts, title_file.is_some());
+    let tracks = tracks_to_mix(path, info.audio_tracks as usize);
+    if !tracks.is_empty() {
+        graph.push(';');
+        graph.push_str(&mix_graph(&tracks, |i| audio.chain(i, 0.0), "a"));
+    }
+    args.extend(ffmpeg::args(&["-filter_complex", &graph, "-map", "[v]"]));
+    if !tracks.is_empty() {
+        args.extend(ffmpeg::args(&["-map", "[a]"]));
+    }
+    args.extend(venc("h264", crate::encoders::Rate::Quality(21), &["-preset", "p5", "-cq", "21", "-b:v", "0", "-pix_fmt", "yuv420p"]));
+    if !tracks.is_empty() {
+        args.extend(ffmpeg::args(&["-c:a", "aac", "-b:a", "192k"]));
+    }
+    args.extend(ffmpeg::args(&["-movflags", "+faststart"]));
+    args.push(out.clone().into());
+    let made = finish(args, out);
+    if let Some(t) = title_file {
+        let _ = fs::remove_file(t);
+    }
+    made
+}
+
 fn export_h264_vf(path: &str, out: PathBuf, audio: &AudioEdit, crop: Option<Crop>) -> Result<String, String> {
     let info = probe(path)?;
     let mut args = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-i"]);
