@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.192",
+    title: "See the whole lobby in a clip",
+    tag: "new",
+    date: "2026-12-09T00:51:24Z",
+    notes: "Streamers: a clip now shows its whole lobby, by team: everyone's name and agent (or Siege operator), with Valorant's tags, kills/deaths/assists and the score, and the streamers marked with a link to their view. Click a name to copy it. It works without Twitch too. Clips: the date bubble on the scroll bar is no longer hidden under the Ctrl+click tip.",
+  },
+  {
     version: "0.1.191",
     title: "Streamers in Rainbow Six Siege, and under other names",
     tag: "new",
