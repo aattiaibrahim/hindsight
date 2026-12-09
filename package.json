@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "test": "node --experimental-strip-types --test \"tests/*.test.mjs\"",
     "test:beat": "node --experimental-strip-types --test tests/beatCandidates.test.mjs tests/montagePromptPlan.test.mjs tests/montageMoments.test.mjs",
     "preview": "vite preview",
     "tauri": "tauri"
