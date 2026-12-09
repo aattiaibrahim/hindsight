@@ -21,47 +21,72 @@ function findBrowser() {
   throw new Error("No Chrome: install it, or run npx playwright install chromium-headless-shell");
 }
 
-const chrome = spawn(findBrowser(), [
-  "--headless=new",
-  "--remote-debugging-port=9339",
-  "--window-size=1400,822",
-  "--force-device-scale-factor=1.4286",
-  "--hide-scrollbars",
-  "--mute-audio",
-  `--user-data-dir=${out}/../snap-profile`,
-  "about:blank",
-]);
-// Never hang: give up after three minutes.
-setTimeout(() => { console.error("timed out"); chrome.kill(); process.exit(1); }, 180000).unref();
+let chrome;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let ver;
-for (let i = 0; i < 50; i++) {
-  try {
-    ver = await (await fetch("http://127.0.0.1:9339/json/list")).json();
-    if (ver.length) break;
-  } catch {}
-  await sleep(200);
-}
-const page = ver.find((t) => t.type === "page");
-const ws = new WebSocket(page.webSocketDebuggerUrl);
-await new Promise((r) => ws.addEventListener("open", r));
+const launch = async () => {
+  chrome = spawn(findBrowser(), [
+    "--headless=new",
+    "--remote-debugging-port=9339",
+    "--window-size=1400,822",
+    "--force-device-scale-factor=1.4286",
+    "--hide-scrollbars",
+    "--mute-audio",
+    `--user-data-dir=${out}/../snap-profile`,
+    "about:blank",
+  ]);
+  for (let i = 0; i < 50; i++) {
+    try {
+      const list = await (await fetch("http://127.0.0.1:9339/json/list")).json();
+      if (list.length) return list;
+    } catch {}
+    await sleep(200);
+  }
+  throw new Error("The browser didn't start");
+};
+// Never hang: give up after five minutes.
+setTimeout(() => { console.error("timed out"); chrome?.kill(); process.exit(1); }, 300000).unref();
+const ver = await launch();
 let id = 0;
 const waiting = new Map();
-ws.addEventListener("message", (e) => {
-  const m = JSON.parse(e.data);
-  // Accept any dialog (e.g. leaving Studio), or the page stops answering.
-  if (m.method === "Page.javascriptDialogOpening") ws.send(JSON.stringify({ id: ++id, method: "Page.handleJavaScriptDialog", params: { accept: true } }));
-  if (m.id && waiting.has(m.id)) {
-    waiting.get(m.id)(m);
-    waiting.delete(m.id);
-  }
-});
+let ws;
+// Drives one tab. Headless Chromium takes only one capture of Studio per page, so each
+// Studio shot gets a fresh tab (newTab, below).
+const connect = async (url) => {
+  ws?.close();
+  ws = new WebSocket(url);
+  await new Promise((r) => ws.addEventListener("open", r));
+  ws.addEventListener("message", (e) => {
+    const m = JSON.parse(e.data);
+    // Accept any dialog (e.g. leaving Studio), or the page stops answering.
+    if (m.method === "Page.javascriptDialogOpening") ws.send(JSON.stringify({ id: ++id, method: "Page.handleJavaScriptDialog", params: { accept: true } }));
+    if (m.id && waiting.has(m.id)) {
+      waiting.get(m.id)(m);
+      waiting.delete(m.id);
+    }
+  });
+};
+await connect(ver.find((t) => t.type === "page").webSocketDebuggerUrl);
+// A command the browser doesn't answer in 20 s is given up (and named), so one stuck step
+// doesn't stop the rest.
 const send = (method, params = {}) =>
   new Promise((r) => {
     const n = ++id;
-    waiting.set(n, r);
+    const t = setTimeout(() => { waiting.delete(n); console.error("no answer:", method, String(params.expression ?? "").slice(0, 80)); r({}); }, 20000);
+    waiting.set(n, (m) => (clearTimeout(t), r(m)));
     ws.send(JSON.stringify({ id: n, method, params }));
   });
+// A fresh browser (see launch).
+const newTab = async () => {
+  ws?.close();
+  chrome.kill();
+  await new Promise((r) => chrome.once("exit", r));
+  await sleep(500);
+  const list = await launch();
+  await connect(list.find((t) => t.type === "page").webSocketDebuggerUrl);
+  await send("Page.enable");
+  await send("Emulation.setDeviceMetricsOverride", { width: 1400, height: 822, deviceScaleFactor: 1.4286, mobile: false });
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+};
 const js = async (expr) => (await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true })).result?.result?.value;
 const open = async (query) => {
   await send("Page.navigate", { url: base + query });
@@ -108,10 +133,51 @@ await shot("appearance");
 await open("?mp4&tags&live");
 await nav("Live");
 await shot("live");
-// Studio: open the first clip (last: the headless browser can stop answering after it)
+await newTab();
+// Streamers: a Valorant clip's lobby in Studio's side panel. The test app's players get
+// made-up names (no real streamers on the website), and agents show as initials.
 await open("?mp4&tags");
-await js(`document.querySelector('.lib .card')?.click()`);
-// Dismiss the first-run tips (they come one after another).
+await js(`(() => {
+  const t = window.__TAURI_INTERNALS__, real = t.invoke.bind(t);
+  const names = ["Me", "mosswick", "Ferro", "lumen", "quietfox", "vyrel", "Halcyon", "drift", "okto", "sable"];
+  t.invoke = async (cmd, args, opts) => {
+    if (cmd === "agent_icons") return {};
+    const r = await real(cmd, args, opts);
+    if (cmd !== "streamers_for_clip" || !r || !r.lobby) return r;
+    const rename = new Map(r.lobby.map((l, i) => [l.player, names[i] ?? l.name]));
+    r.lobby = r.lobby.map((l) => ({ ...l, name: rename.get(l.player) }));
+    r.streamers = r.streamers.map((s) => { const n = rename.get(s.player) ?? s.name; return { ...s, name: n, login: n.toLowerCase(), display: n }; });
+    return r;
+  };
+  return true;
+})()`);
+await js(`window.__TAURI_INTERNALS__.invoke("set_secret", { name: "twitch_tokens", value: "x" })`);
+await nav("Settings");
+await sleep(600);
+await js(`(() => { const b=[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Streamers"); b && b.click(); })()`);
+await sleep(600);
+await js(`(() => { const s=document.querySelector('input.switch[aria-label="Find streamers in your matches"]'); if (s && !s.checked) s.click(); })()`);
+await sleep(500);
+await nav("Clips");
+await sleep(1200);
+await js(`(() => { const c=[...document.querySelectorAll(".lib .card")].find(c=>/1v3 clutch/i.test(c.textContent + (c.getAttribute("title") ?? "") + (c.getAttribute("aria-label") ?? ""))) ?? document.querySelectorAll(".lib .card")[1]; c && c.click(); })()`);
+for (let i = 0; i < 5; i++) {
+  await sleep(900);
+  await js(`(() => { const b=[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Got it"); b && b.click(); })()`);
+}
+await js(`(() => { const b=[...document.querySelectorAll("button")].find(b=>b.textContent.trim().startsWith("More tools")); b && b.click(); })()`);
+await sleep(2500);
+{
+  // The right half: some of the video, and the whole lobby.
+  await sleep(800);
+  const r = await send("Page.captureScreenshot", { format: "jpeg", quality: 90, clip: { x: 560, y: 0, width: 840, height: 640, scale: 1.4286 } });
+  writeFileSync(`${out}/lobby.jpg`, Buffer.from(r.result.data, "base64"));
+  console.log("saved lobby");
+}
+// Studio itself, in a tab of its own: the first clip, with its first-run tips dismissed.
+await newTab();
+await open("?mp4&tags");
+await js(`document.querySelector(".lib .card")?.click()`);
 for (let i = 0; i < 6; i++) {
   await sleep(1200);
   await js(`(() => { const b=[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Got it"); b && b.click(); })()`);
