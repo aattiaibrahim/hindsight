@@ -57,10 +57,15 @@
   --stage: #181818; --card: #272727; --border: #343434; --border-soft: #2c2c2c; --track: #424242;
   --float: #2a2a2a; --float-line: #3c3c3c; --stripe-a: #282828; --stripe-b: #242424;
 }
+/* True black: every surface is #000 (OLED pixels off); thin lines, not shades, mark
+   where panels end. Hover and the selected pill are the only greys. */
 :root[data-theme="oled"] {
-  --frame: #000; --bg: #0a0a0a; --panel: #121212; --raised: #1c1c1c; --line: #181818; --line-2: #262626;
-  --stage: #000; --card: #111; --border: #1f1f1f; --border-soft: #171717; --track: #2a2a2a;
-  --float: #141414; --float-line: #262626; --stripe-a: #111; --stripe-b: #0d0d0d;
+  --frame: #000; --bg: #000; --panel: #000; --raised: #161616; --line: #1c1c1c; --line-2: #2c2c2c;
+  --stage: #000; --card: #000; --border: #242424; --border-soft: #1c1c1c; --track: #2a2a2a; --scroll: #2a2a2a;
+  --float: #000; --float-line: #2c2c2c; --stripe-a: #0a0a0a; --stripe-b: #000;
+}
+:root[data-theme="oled"] :is(.nav, .main, .group, .buffer-card, .transport-pill, .timeline, .cut-bar, .lib-filters, .clip-size, .dupe-thumb, .fc-thumb, .moment-thumb, .look-icon) {
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 :root[data-accent="winblue"] { --accent: #4cc2ff; --on-accent: #001a2b; }

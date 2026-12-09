@@ -42,7 +42,7 @@ const THEMES: { id: Theme; label: string; c: [string, string, string]; accent?: 
   { id: "tinted", label: "Tinted", c: ["#000000", "#1a1d21", "#2a2e33"] },
   { id: "midnight", label: "Midnight", c: ["#000000", "#181818", "#2a2a2a"] },
   { id: "graphite", label: "Graphite", c: ["#0e0e0e", "#1f1f1f", "#313131"] },
-  { id: "oled", label: "OLED black", c: ["#000000", "#0a0a0a", "#1c1c1c"] },
+  { id: "oled", label: "True black", c: ["#000000", "#000000", "#2c2c2c"] },
   { id: "darkmodern", label: "Dark Modern", c: ["#181818", "#262626", "#3c3c3c"], accent: "#0078d4" },
   { id: "dracula", label: "Dracula", c: ["#191a21", "#2f3241", "#44475a"], accent: "#bd93f9" },
   { id: "onedark", label: "One Dark Pro", c: ["#21252b", "#2e333c", "#3e4451"], accent: "#61afef" },
