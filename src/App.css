@@ -922,9 +922,16 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .lib-page > .game-row { position: sticky; top: calc(var(--lib-bar, 60px) - 40px); z-index: 6; background: var(--bg); margin: 0 -28px; padding: 6px 28px 8px; }
 .lib-page.stuck > .game-row { box-shadow: 0 1px 0 var(--line); }
 .lib-page > .select-bar { top: calc(var(--lib-bar, 60px) - 32px); }
+/* Filters pins under the bar too (over the game row), so opening it halfway down the
+   library shows it there instead of at the top of the page. */
+.lib-page > .lib-filters {
+  position: sticky; top: calc(var(--lib-bar, 60px) - 36px); z-index: 7;
+  max-height: calc(100vh - var(--lib-bar, 60px) - 80px); overflow-y: auto; flex-shrink: 0;
+}
+.lib-page.stuck > .lib-filters { box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); }
 /* Too narrow: the bar wraps onto several lines, so it scrolls away as it used to. */
 @media (max-width: 760px) {
-  .lib-page > .lib-bar, .lib-page > .game-row { position: static; }
+  .lib-page > .lib-bar, .lib-page > .game-row, .lib-page > .lib-filters { position: static; }
   .lib-page > .select-bar { top: 8px; }
 }
 .lib .grid.size-small .card-tags { display: none; }
