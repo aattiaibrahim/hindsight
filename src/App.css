@@ -1025,6 +1025,9 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 }
 .tl-bubble::after { content: ""; position: absolute; right: -14px; top: 50%; width: 14px; height: 1px; background: var(--accent); }
 .timeline-rail:not(.active) .tl-bubble { display: none; }
+/* While its bubble shows, the rail is above the clip list's pinned bars (the game row, the tip),
+   which otherwise cover the bubble's left part. */
+.timeline-rail.active { z-index: 20; }
 /* ---- v0.1.18 polish ---- */
 /* Player: the box takes the video's shape (container units), so its corners are rounded. */
 .video-box { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; container-type: size; }
