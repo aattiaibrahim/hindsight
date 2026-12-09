@@ -2179,24 +2179,18 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 /* Cutting parts out of a clip: split marks, cut-out parts struck through, the part the
    playhead is in outlined, and a bar under the timeline with what's kept. */
 .tl-split { position: absolute; top: -1px; bottom: -1px; width: 4px; margin-left: -2px; background: var(--bg); pointer-events: none; z-index: 2; }
-/* A split's blade slice: a line drops through the clip, the halves spring a few pixels apart and settle. */
-.tl-slice { position: absolute; top: 0; bottom: 0; width: 0; pointer-events: none; z-index: 4; }
-.tl-slice-gap { position: absolute; top: 0; bottom: 0; left: 0; width: 0; transform: translateX(-50%); background: var(--bg); animation: tl-slice-gap 520ms cubic-bezier(.2, 1.6, .4, 1) 110ms both; }
-@keyframes tl-slice-gap { 0% { width: 0; } 45% { width: 10px; } 100% { width: 4px; } }
-/* With Windows animations off: no movement, the cut line just fades. */
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="on"]) .tl-slice-gap { display: none; } }
-/* Just split: the two new pieces light up and fade, and the gap opens between them. With
-   animations off (reduced motion) they light up for a moment, without moving. Cut out or sped-up parts fade in. */
-.tl-flash { position: absolute; top: 0; bottom: 0; z-index: 3; pointer-events: none; opacity: 0.7; background: color-mix(in srgb, var(--text) 30%, transparent); animation: tl-flash 750ms ease-out both; }
-.tl-flash.l { border-radius: 6px 0 0 6px; }
-.tl-flash.r { border-radius: 0 6px 6px 0; animation-delay: 60ms; }
-@keyframes tl-flash { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }
-.tl-cut, .tl-fast { animation: tl-part-in 320ms ease-out both; }
-@keyframes tl-part-in { from { opacity: 0; transform: scaleY(0.7); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="on"]) :is(.tl-cut, .tl-fast) { animation-name: tl-part-fade; }
-}
-@keyframes tl-part-fade { from { opacity: 0; } to { opacity: 1; } }
+/* A split (SliceFx in Studio.tsx, moved by script): scissors drop through the bar along a
+   line, then the gap opens. */
+.fx-slice { position: absolute; top: 0; bottom: 0; width: 0; pointer-events: none; z-index: 6; }
+.fx-slice-gap { position: absolute; top: -1px; bottom: -1px; left: 0; width: 0; transform: translateX(-50%); background: var(--bg); }
+.fx-slice-line { position: absolute; top: -8px; bottom: -8px; left: -1px; width: 2px; background: var(--text); transform-origin: top; transform: scaleY(0); }
+.fx-slice-icon { position: absolute; top: 0; left: 0; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--text); color: var(--bg); opacity: 0; }
+.fx-slice-icon svg { transform: rotate(90deg); }
+/* A part just cut out or sped up (PartFx): a solid copy of it squeezes over its new mark. */
+.fx-part { position: absolute; top: 0; bottom: 0; pointer-events: none; z-index: 3; }
+.fx-part-block { position: absolute; inset: 0; border-radius: 6px; opacity: 0; transform-origin: center; background: color-mix(in srgb, var(--accent) 30%, var(--panel)); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.fx-part.fast .fx-part-block { transform-origin: left; background: color-mix(in srgb, #e0784a 35%, var(--panel)); box-shadow: inset 0 0 0 1.5px #e0784a; }
+.fx-part-chip { position: absolute; top: 6px; left: 50%; padding: 1px 8px; border-radius: 999px; background: var(--float); border: 1px solid var(--float-line); color: var(--text); font-size: 11px; white-space: nowrap; opacity: 0; }
 .tl-cut {
   position: absolute; top: 0; bottom: 0; pointer-events: none; z-index: 1;
   background: repeating-linear-gradient(135deg, color-mix(in srgb, #ff6b5e 38%, transparent) 0 6px, color-mix(in srgb, #ff6b5e 12%, transparent) 6px 12px);

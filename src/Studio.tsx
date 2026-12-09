@@ -986,13 +986,20 @@ export function Studio({
   const razorRef = useRef(false);
   razorRef.current = razor;
   const [razorAt, setRazorAt] = useState<number | null>(null);
-  // The blade slice drawn where a split just happened (gone once it has played).
+  // The scissors drawn where a split just happened (gone once they've played).
   const [slice, setSlice] = useState<{ t: number; n: number } | null>(null);
   useEffect(() => {
     if (!slice) return;
-    const id = window.setTimeout(() => setSlice(null), 900);
+    const id = window.setTimeout(() => setSlice(null), 1500);
     return () => clearTimeout(id);
   }, [slice]);
+  // A part just cut out or sped up: it squeezes on the timeline (see PartFx).
+  const [partFx, setPartFx] = useState<PartFxInfo | null>(null);
+  useEffect(() => {
+    if (!partFx) return;
+    const id = window.setTimeout(() => setPartFx(null), 2400);
+    return () => clearTimeout(id);
+  }, [partFx]);
   // The split tool turns the mouse into scissors across the app (and back when it's off or Studio closes).
   useEffect(() => {
     document.body.classList.toggle("razor-on", razor);
@@ -1328,6 +1335,15 @@ export function Studio({
     if (!fastOut.includes(i)) setFastOut([...fastOut, i]);
     setCutOut(cutOut.filter((c) => c !== i));
     setSpeedPick({ ...speedPick, [i]: x });
+    showFast(parts[i], x);
+  };
+  // The squeeze for a part sped up at `speed`: down to its new length and back.
+  const showFast = (p: (typeof parts)[number] | undefined, speed: number) => {
+    const th = p ? through(p.e - p.s, speed) : null;
+    if (!p || !th) return;
+    const len = p.e - p.s;
+    // No tag: the part's own label already says "8× · 0:20 → 3.0 s".
+    setPartFx({ kind: "fast", s: p.s, e: p.e, n: Date.now(), ratio: throughLen(th) / len, label: "" });
   };
   // A sped-through part with or without its sound.
   const toggleQuiet = () => {
@@ -1343,6 +1359,8 @@ export function Studio({
     const i = partIndexAt(time);
     setFastOut(fastOut.includes(i) ? fastOut.filter((x) => x !== i) : [...fastOut, i]);
     setCutOut(cutOut.filter((x) => x !== i));
+    if (!fastOut.includes(i) && parts[i]) showFast(parts[i], autoSpeed(parts[i].e - parts[i].s));
+    else setPartFx(null);
     // Back to normal forgets a picked speed and the mute: speeding it up again starts fresh.
     if (i in speedPick) setSpeedPick(Object.fromEntries(Object.entries(speedPick).filter(([k]) => Number(k) !== i)));
     if (quietOut.includes(i)) setQuietOut(quietOut.filter((x) => x !== i));
@@ -1353,12 +1371,16 @@ export function Studio({
     const i = partIndexAt(time);
     setCutOut(cutOut.includes(i) ? cutOut.filter((x) => x !== i) : [...cutOut, i]);
     setFastOut(fastOut.filter((x) => x !== i));
+    const p = parts[i];
+    setPartFx(cutOut.includes(i) || !p ? null : { kind: "cut", s: p.s, e: p.e, n: Date.now(), ratio: 0, label: `−${fmtTime(p.e - p.s)}` });
     if (quietOut.includes(i)) setQuietOut(quietOut.filter((x) => x !== i));
     if (i in speedPick) setSpeedPick(Object.fromEntries(Object.entries(speedPick).filter(([k]) => Number(k) !== i)));
   };
   const undoCut = () => {
     const last = cutHistory.current.pop();
     if (!last) return;
+    setSlice(null);
+    setPartFx(null);
     setSplits(last[0]);
     setCutOut(last[1]);
     setFastOut(last[2] ?? []);
@@ -1939,25 +1961,17 @@ export function Studio({
               <div className="tl-part-on" style={{ left: pct(currentPart.s), width: `calc(${pct(currentPart.e)} - ${pct(currentPart.s)})` }} />
             )}
             {splits.map((s) => (
-              <div key={s} className="tl-split" style={{ left: pct(s) }} />
+              // The newest split's gap opens once the scissors are through (SliceFx).
+              <div key={s} className="tl-split" style={{ left: pct(s), opacity: slice?.t === s ? 0 : undefined }} />
             ))}
-            {slice && (
-              <div key={slice.n} aria-hidden="true">
-                {parts
-                  .filter((p) => Math.abs(p.e - slice.t) < 0.001 || Math.abs(p.s - slice.t) < 0.001)
-                  .map((p) => (
-                    <i key={p.i} className={`tl-flash ${p.e <= slice.t + 0.001 ? "l" : "r"}`} style={{ left: pct(p.s), width: `calc(${pct(p.e)} - ${pct(p.s)})` }} />
-                  ))}
-                <div className="tl-slice" style={{ left: pct(slice.t) }}>
-                  <i className="tl-slice-gap" />
-                </div>
-              </div>
-            )}
+            {slice && <SliceFx key={slice.n} left={pct(slice.t)} />}
+            {partFx && <PartFx key={partFx.n} fx={partFx} left={pct(partFx.s)} width={`calc(${pct(partFx.e)} - ${pct(partFx.s)})`} />}
             <div className="tl-head" style={{ left: pct(time) }} />
             {!razor && duration > 0 && (
               <button
                 className="tl-snip"
-                style={{ left: pct(time) }}
+                // Out of the way while the split's own scissors fly through.
+                style={{ left: pct(time), opacity: slice ? 0 : undefined }}
                 aria-label="Split here"
                 title="Split the clip here (S)"
                 onPointerDown={(e) => e.stopPropagation()}
@@ -2380,6 +2394,94 @@ function PartMenu({ part, left, onCut, onFast, onSpeed, onQuiet }: {
             Speed up · {autoSpeed(len)}×
           </button>
         </>
+      )}
+    </div>
+  );
+}
+
+/* The timeline's split / cut / speed-up animations run as Web Animations, not CSS ones:
+   they play even with Windows animations off (reduced motion switches off every CSS
+   animation in the app), because they're how you see what the click did. */
+
+/** A split: scissors slice down through the bar, then the gap opens. */
+function SliceFx({ left }: { left: string }) {
+  const icon = useRef<HTMLSpanElement>(null);
+  const line = useRef<HTMLElement>(null);
+  const gap = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const all = [
+      icon.current?.animate(
+        [
+          { transform: "translate(-50%, -34px)", opacity: 0 },
+          { transform: "translate(-50%, -24px)", opacity: 1, offset: 0.15 },
+          { transform: "translate(-50%, 44px)", opacity: 1, offset: 0.8 },
+          { transform: "translate(-50%, 52px)", opacity: 0 },
+        ],
+        { duration: 900, easing: "ease-in-out", fill: "both" },
+      ),
+      line.current?.animate(
+        [{ transform: "scaleY(0)", opacity: 1 }, { transform: "scaleY(1)", opacity: 1, offset: 0.8 }, { transform: "scaleY(1)", opacity: 0 }],
+        { duration: 950, delay: 100, easing: "ease-in-out", fill: "both" },
+      ),
+      gap.current?.animate([{ width: "0px" }, { width: "10px", offset: 0.4 }, { width: "4px" }], { duration: 600, delay: 800, easing: "cubic-bezier(.2, 1.5, .4, 1)", fill: "both" }),
+    ];
+    return () => all.forEach((a) => a?.cancel());
+  }, []);
+  return (
+    <div className="fx-slice" style={{ left }} aria-hidden="true">
+      <i ref={gap} className="fx-slice-gap" />
+      <i ref={line} className="fx-slice-line" />
+      <span ref={icon} className="fx-slice-icon">
+        <Scissors size={16} strokeWidth={2.2} />
+      </span>
+    </div>
+  );
+}
+
+type PartFxInfo = { kind: "cut" | "fast"; s: number; e: number; n: number; ratio: number; label: string };
+
+/** A part just cut out (it pinches shut, then says how much time came off) or sped up (it
+ *  shrinks to its new length for a beat, then springs back), over its mark on the timeline. */
+function PartFx({ fx, left, width }: { fx: PartFxInfo; left: string; width: string }) {
+  const block = useRef<HTMLDivElement>(null);
+  const chip = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const r = Math.max(0.04, Math.min(1, fx.ratio));
+    const all = [
+      fx.kind === "cut"
+        ? block.current?.animate(
+            [{ transform: "scaleX(1)", opacity: 1 }, { transform: "scaleX(0.04)", opacity: 1, offset: 0.85 }, { transform: "scaleX(0.04)", opacity: 0 }],
+            { duration: 560, delay: 120, easing: "cubic-bezier(.6, 0, .4, 1)", fill: "both" },
+          )
+        : block.current?.animate(
+            [
+              { transform: "scaleX(1)", opacity: 1 },
+              { transform: `scaleX(${r})`, opacity: 1, offset: 0.4 },
+              { transform: `scaleX(${r})`, opacity: 1, offset: 0.58 },
+              { transform: "scaleX(1)", opacity: 0.6, offset: 0.92 },
+              { transform: "scaleX(1)", opacity: 0 },
+            ],
+            { duration: 1350, delay: 150, easing: "cubic-bezier(.5, 0, .3, 1)", fill: "both" },
+          ),
+      chip.current?.animate(
+        [
+          { opacity: 0, transform: "translate(-50%, 4px)" },
+          { opacity: 1, transform: "translate(-50%, 0)", offset: 0.12 },
+          { opacity: 1, transform: "translate(-50%, 0)", offset: 0.8 },
+          { opacity: 0, transform: "translate(-50%, 0)" },
+        ],
+        { duration: 1700, delay: fx.kind === "cut" ? 600 : 350, fill: "both" },
+      ),
+    ];
+    return () => all.forEach((a) => a?.cancel());
+  }, [fx]);
+  return (
+    <div className={`fx-part ${fx.kind}`} style={{ left, width }} aria-hidden="true">
+      <div ref={block} className="fx-part-block" />
+      {fx.label && (
+        <span ref={chip} className="fx-part-chip mono">
+          {fx.label}
+        </span>
       )}
     </div>
   );
