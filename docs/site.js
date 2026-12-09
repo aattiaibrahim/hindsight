@@ -20,6 +20,29 @@
       set("fact-date", "Released " + day(latest.published_at));
       if (total) set("fact-downloads", total.toLocaleString() + " downloads");
       document.querySelectorAll("[data-download-label]").forEach(function (a) { a.textContent = "Download " + latest.tag_name.replace(/^v/, ""); });
+      set("nav-version", latest.tag_name);
+
+      // The home page's latest versions: the first sentence of each one's notes.
+      var latestList = document.getElementById("latest");
+      if (latestList) {
+        latestList.innerHTML = "";
+        apps.slice(0, 4).forEach(function (r) {
+          var a = document.createElement("a");
+          a.href = "changelog.html";
+          var v = document.createElement("span");
+          v.className = "mono";
+          v.textContent = r.tag_name.replace(/^v/, "");
+          var d = document.createElement("span");
+          d.className = "d mono";
+          d.textContent = new Date(r.published_at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+          var t = document.createElement("span");
+          t.className = "t";
+          var notes = (r.body || "").split(/\n#+\s*Install/i)[0].replace(/\*\*|__|`/g, "").trim();
+          t.textContent = notes.split(/(?<=[.!?])\s/)[0] || "Bug fixes and improvements.";
+          a.append(v, d, t);
+          latestList.append(a);
+        });
+      }
 
       var log = document.getElementById("changelog");
       if (log) {
