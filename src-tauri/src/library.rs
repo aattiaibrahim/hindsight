@@ -1843,9 +1843,12 @@ pub fn cut_ramped(path: &str, pieces: &[(f64, f64)], audio: &AudioEdit, crop: Op
 /// The kept parts joined, some of them sped through (`fast`, ramp.rs Through) instead of
 /// played normally, and, with `shape`, speed ramps at the joins between two normal parts.
 /// Every sound track kept (with its name). Re-encoded in the clip's codec.
-pub fn cut_segments(path: &str, segs: &[(f64, f64, f64)], audio: &AudioEdit, crop: Option<Crop>, shape: Option<crate::ramp::Shape>) -> Result<String, String> {
-    let mut segs: Vec<(f64, f64, f64)> = segs.to_vec();
-    segs.sort_by(|x, y| x.0.total_cmp(&y.0));
+/// `quiet`: which parts (in the order given) are silent; only a sped-through part can be.
+pub fn cut_segments(path: &str, segs: &[(f64, f64, f64)], quiet: &[bool], audio: &AudioEdit, crop: Option<Crop>, shape: Option<crate::ramp::Shape>) -> Result<String, String> {
+    let mut order: Vec<((f64, f64, f64), bool)> = segs.iter().enumerate().map(|(i, s)| (*s, quiet.get(i).copied().unwrap_or(false))).collect();
+    order.sort_by(|x, y| x.0.0.total_cmp(&y.0.0));
+    let segs: Vec<(f64, f64, f64)> = order.iter().map(|x| x.0).collect();
+    let quiet: Vec<bool> = order.iter().map(|x| x.1).collect();
     let pieces = check_pieces(path, &segs.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>())?;
     if pieces.len() != segs.len() {
         return Err("A part is too short to keep.".into());
@@ -1878,7 +1881,13 @@ pub fn cut_segments(path: &str, segs: &[(f64, f64, f64)], audio: &AudioEdit, cro
                     g.push(t.video(&format!("pv{i}"), &format!("v{i}"), fps));
                     for k in 0..tracks {
                         g.push(format!("[{i}:a:{k}]asetpts=PTS-STARTPTS[pa{i}x{k}]"));
-                        g.extend(t.audio(&format!("pa{i}x{k}"), &format!("a{i}x{k}"), &format!("p{i}t{k}")));
+                        if quiet[i] {
+                            // Silent: the same length, no sound.
+                            g.extend(t.audio(&format!("pa{i}x{k}"), &format!("q{i}x{k}"), &format!("p{i}t{k}")));
+                            g.push(format!("[q{i}x{k}]volume=0[a{i}x{k}]"));
+                        } else {
+                            g.extend(t.audio(&format!("pa{i}x{k}"), &format!("a{i}x{k}"), &format!("p{i}t{k}")));
+                        }
                     }
                 }
                 None => {

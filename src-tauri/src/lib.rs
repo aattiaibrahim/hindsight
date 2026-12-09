@@ -2150,6 +2150,7 @@ async fn cut_clip(
     crop: Option<library::Crop>,
     ramp: Option<String>,
     fast: Option<Vec<f64>>,
+    quiet: Option<Vec<bool>>,
 ) -> Result<Vec<String>, String> {
     let audio = audio.unwrap_or_default();
     let total: f64 = pieces.iter().map(|(a, b)| (b - a).max(0.0)).sum();
@@ -2159,7 +2160,9 @@ async fn cut_clip(
     if join && fast.iter().any(|f| *f > 1.0) && fast.len() == pieces.len() {
         let segs: Vec<(f64, f64, f64)> = pieces.iter().zip(&fast).map(|(&(a, b), &f)| (a, b, f)).collect();
         let shape = ramp.as_deref().and_then(ramp::shape);
-        let out = edit(app, path, replace, Some(library::segments_len(&segs, shape)), move |p| library::cut_segments(p, &segs, &audio, crop, shape)).await?;
+        // Sped-through parts played without their sound.
+        let quiet = quiet.unwrap_or_default();
+        let out = edit(app, path, replace, Some(library::segments_len(&segs, shape)), move |p| library::cut_segments(p, &segs, &quiet, &audio, crop, shape)).await?;
         return Ok(vec![out]);
     }
     if join {

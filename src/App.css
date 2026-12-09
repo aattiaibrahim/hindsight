@@ -2178,17 +2178,25 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 
 /* Cutting parts out of a clip: split marks, cut-out parts struck through, the part the
    playhead is in outlined, and a bar under the timeline with what's kept. */
-.tl-split { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text); opacity: 0.8; pointer-events: none; z-index: 2; }
+.tl-split { position: absolute; top: -1px; bottom: -1px; width: 4px; margin-left: -2px; background: var(--bg); pointer-events: none; z-index: 2; }
 /* A split's blade slice: a line drops through the clip, the halves spring a few pixels apart and settle. */
 .tl-slice { position: absolute; top: 0; bottom: 0; width: 0; pointer-events: none; z-index: 4; }
 .tl-slice-gap { position: absolute; top: 0; bottom: 0; left: 0; width: 0; transform: translateX(-50%); background: var(--bg); animation: tl-slice-gap 520ms cubic-bezier(.2, 1.6, .4, 1) 110ms both; }
-.tl-slice-blade { position: absolute; top: -10px; bottom: -10px; left: -1px; width: 2px; background: var(--text); transform-origin: top; animation: tl-slice-blade 420ms ease-out both; }
-@keyframes tl-slice-blade { 0% { transform: scaleY(0); opacity: 1; } 35% { transform: scaleY(1); opacity: 1; } 100% { transform: scaleY(1); opacity: 0; } }
-@keyframes tl-slice-gap { 0% { width: 0; } 45% { width: 6px; } 100% { width: 0; } }
+@keyframes tl-slice-gap { 0% { width: 0; } 45% { width: 10px; } 100% { width: 4px; } }
 /* With Windows animations off: no movement, the cut line just fades. */
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="on"]) .tl-slice-gap { display: none; } :root:not([data-motion="on"]) .tl-slice-blade { animation: tl-slice-fade 450ms ease-out both; } }
-@keyframes tl-slice-fade { 0%, 40% { opacity: 1; } 100% { opacity: 0; } }
-.tl-split::after { content: ""; position: absolute; top: -5px; left: 50%; width: 8px; height: 8px; transform: translateX(-50%) rotate(45deg); background: var(--text); border-radius: 1px; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="on"]) .tl-slice-gap { display: none; } }
+/* Just split: the two new pieces light up and fade, and the gap opens between them. With
+   animations off (reduced motion) they light up for a moment, without moving. Cut out or sped-up parts fade in. */
+.tl-flash { position: absolute; top: 0; bottom: 0; z-index: 3; pointer-events: none; opacity: 0.7; background: color-mix(in srgb, var(--text) 30%, transparent); animation: tl-flash 750ms ease-out both; }
+.tl-flash.l { border-radius: 6px 0 0 6px; }
+.tl-flash.r { border-radius: 0 6px 6px 0; animation-delay: 60ms; }
+@keyframes tl-flash { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }
+.tl-cut, .tl-fast { animation: tl-part-in 320ms ease-out both; }
+@keyframes tl-part-in { from { opacity: 0; transform: scaleY(0.7); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="on"]) :is(.tl-cut, .tl-fast) { animation-name: tl-part-fade; }
+}
+@keyframes tl-part-fade { from { opacity: 0; } to { opacity: 1; } }
 .tl-cut {
   position: absolute; top: 0; bottom: 0; pointer-events: none; z-index: 1;
   background: repeating-linear-gradient(135deg, color-mix(in srgb, #ff6b5e 38%, transparent) 0 6px, color-mix(in srgb, #ff6b5e 12%, transparent) 6px 12px);
@@ -2588,8 +2596,10 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
   display: grid; place-items: center; background: var(--playhead); color: #000; cursor: pointer; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55);
 }
 .tl-snip:hover { transform: scale(1.12); }
-/* With splits, the timeline leaves a lane above it for the part menu. */
+/* With splits, the timeline leaves a lane above it for the part menu, and the frame
+   preview goes above that so it never covers the menu. */
 .timeline.has-parts { margin-top: 44px; }
+.timeline.has-parts .tl-preview { bottom: calc(100% + 52px); }
 /* The part the playhead is in: what to do with it, right above it. */
 .part-menu {
   position: absolute; bottom: calc(100% + 8px); z-index: 7; transform: translateX(-50%); display: flex; align-items: center; gap: 4px;

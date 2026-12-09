@@ -449,7 +449,7 @@ mod real {
         // Speed through: the middle 6 s at 4x (about 1.95 s with its ramps), with normal parts either side.
         let segs = [(0.0, 3.0, 0.0), (3.0, 9.0, 4.0), (9.0, 12.0, 0.0)];
         let fast_out = Through::new(6.0, 4.0).unwrap().out_len();
-        let out = crate::library::cut_segments(&src.to_string_lossy(), &segs, &Default::default(), None, None).unwrap();
+        let out = crate::library::cut_segments(&src.to_string_lossy(), &segs, &[], &Default::default(), None, None).unwrap();
         let p = crate::library::probe(&out).unwrap();
         let want = crate::library::segments_len(&segs, None);
         eprintln!("speed through: {:.3}s (expected {want:.3}), {} tracks", p.duration, p.audio_tracks);
@@ -470,6 +470,28 @@ mod real {
         eprintln!("speed through: frame at 3.0 s {}, at {after:.2} s {}", frame_at(3.0), frame_at(after));
         assert!((frame_at(3.0) - 180).abs() <= 3);
         assert!((frame_at(after) - (543 % 200)).abs() <= 4);
+        let _ = std::fs::remove_file(&out);
+        // The same with the fast part muted: same length, silent while it flies by (on every
+        // track), sound either side.
+        let out = crate::library::cut_segments(&src.to_string_lossy(), &segs, &[false, true, false], &Default::default(), None, None).unwrap();
+        let p = crate::library::probe(&out).unwrap();
+        assert!((p.duration - want).abs() < 0.12, "{}", p.duration);
+        for k in 0..2 {
+            let pcm = crate::ffmpeg::cmd("ffmpeg")
+                .args(["-hide_banner", "-loglevel", "error", "-i", &out, "-map", &format!("0:a:{k}"), "-f", "s16le", "-ac", "1", "-ar", "8000", "-"])
+                .output()
+                .unwrap()
+                .stdout;
+            let samples: Vec<f64> = pcm.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f64).collect();
+            let loud = |sec: f64| {
+                let i = (sec * 8000.0) as usize;
+                let w = &samples[i..(i + 800).min(samples.len())];
+                (w.iter().map(|x| x * x).sum::<f64>() / w.len() as f64).sqrt()
+            };
+            eprintln!("muted speed through, track {k}: {:.0} before, {:.0} in it, {:.0} after", loud(1.0), loud(3.0 + fast_out / 2.0), loud(3.0 + fast_out + 1.0));
+            assert!(loud(1.0) > 1000.0 && loud(3.0 + fast_out + 1.0) > 1000.0, "sound either side");
+            assert!(loud(3.0 + 0.2) < 50.0 && loud(3.0 + fast_out / 2.0) < 50.0, "silent while sped through");
+        }
         let _ = std::fs::remove_file(&out);
                 // Strong: with motion blur where it's fast. Same length; the frames right at the
         // join are a blend (in between two brightness levels), the ones far from it aren't.

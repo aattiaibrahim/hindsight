@@ -448,9 +448,9 @@ export function Studio({
   // Keep every element's volume in step (also after it remounts for a new clip).
   const applyVolumes = useRef(() => {});
   applyVolumes.current = () => {
-    const allMuted = muted || volume === 0;
     const v = video.current;
     const now = v?.currentTime ?? 0;
+    const allMuted = muted || volume === 0 || quietAt.current.some(([x, y]) => now >= x && now < y);
     const gain = (i: number) => Math.pow(10, (audioEdits[i]?.gainDb ?? 0) / 20);
     // A + dB edit plays louder than 100% right away (boost.ts), not only once saved.
     if (v) {
@@ -596,11 +596,15 @@ export function Studio({
   // (by index, 0 = before the first split), and the steps back for Undo.
   const [splits, setSplits] = useState<number[]>([]);
   const [cutOut, setCutOut] = useState<number[]>([]);
-  const cutHistory = useRef<[number[], number[], number[], Record<number, number>][]>([]);
+  const cutHistory = useRef<[number[], number[], number[], Record<number, number>, number[]][]>([]);
   // Parts sped through (played fast, about 1.5 s) instead of cut out.
   const [fastOut, setFastOut] = useState<number[]>([]);
   // The speed picked for a sped-through part (by part); without one it's autoSpeed's.
   const [speedPick, setSpeedPick] = useState<Record<number, number>>({});
+  // Sped-through parts played without their sound (by part).
+  const [quietOut, setQuietOut] = useState<number[]>([]);
+  // Where those are in the clip while previewing, so they're heard silent too.
+  const quietAt = useRef<[number, number][]>([]);
   const [saveApart, setSaveApart] = useState(false);
   // The kept parts joined with hard cuts, or with speed ramps (ramp.ts).
   const [joinStyle, setJoinStyleState] = useState<JoinStyle>(() => lastJoin);
@@ -712,6 +716,7 @@ export function Studio({
     setCutOut([]);
     setFastOut([]);
     setSpeedPick({});
+    setQuietOut([]);
     cutHistory.current = [];
     setDuration(0);
     setTracks(null);
@@ -985,7 +990,7 @@ export function Studio({
   const [slice, setSlice] = useState<{ t: number; n: number } | null>(null);
   useEffect(() => {
     if (!slice) return;
-    const id = window.setTimeout(() => setSlice(null), 600);
+    const id = window.setTimeout(() => setSlice(null), 900);
     return () => clearTimeout(id);
   }, [slice]);
   // The split tool turns the mouse into scissors across the app (and back when it's off or Studio closes).
@@ -1179,7 +1184,14 @@ export function Studio({
     // In a sped-through part: when it got there and how far in, so where it should be is
     // worked out from the clock (smooth even if frames come late).
     let entry: { k: number; wall: number; out0: number } | null = null;
+    let wasQuiet = false;
     const tick = () => {
+      const qv = video.current;
+      const quiet = !!qv && quietAt.current.some(([x, y]) => qv.currentTime >= x && qv.currentTime < y);
+      if (quiet !== wasQuiet) {
+        wasQuiet = quiet;
+        applyVolumes.current();
+      }
       const v = video.current;
       const { on, pieces, fast, style } = rampPlay.current;
       const now = performance.now();
@@ -1267,15 +1279,16 @@ export function Studio({
   const parts = bounds.slice(0, -1).map((s, i) => {
     const e = bounds[i + 1];
     const fast = fastOut.includes(i) && !cutOut.includes(i);
-    return { i, s, e, cut: cutOut.includes(i), fast, speed: fast ? speedPick[i] ?? autoSpeed(e - s) : 0 };
+    return { i, s, e, cut: cutOut.includes(i), fast, speed: fast ? speedPick[i] ?? autoSpeed(e - s) : 0, quiet: fast && quietOut.includes(i) };
   });
   const partIndexAt = (t: number) => Math.max(0, parts.findIndex((p) => t >= p.s && t < p.e) === -1 ? parts.length - 1 : parts.findIndex((p) => t >= p.s && t < p.e));
   const keptParts = parts
     .filter((p) => !p.cut)
-    .map((p) => ({ s: Math.max(p.s, a), e: Math.min(p.e, b), fast: p.speed }))
+    .map((p) => ({ s: Math.max(p.s, a), e: Math.min(p.e, b), fast: p.speed, quiet: p.quiet }))
     .filter((p) => p.e - p.s >= 0.1);
   const keptPieces: [number, number][] = keptParts.map((p): [number, number] => [p.s, p.e]);
   const keptFast = keptParts.map((p) => p.fast);
+  const keptQuiet = keptParts.map((p) => p.quiet && !!through(p.e - p.s, p.fast));
   // Any part sped through (and long enough to be: a second or more)?
   const speeding = keptParts.some((p) => through(p.e - p.s, p.fast));
   const cutting = parts.some((p) => p.cut && p.e > a + 0.01 && p.s < b - 0.01);
@@ -1285,10 +1298,11 @@ export function Studio({
   const joining = !(cutting && saveApart) && (ramping || speeding);
   const keptLength = joining ? segmentsLen(keptParts, ramping ? joinStyle : "cut") : keptPieces.reduce((n, [x, y]) => n + (y - x), 0);
   rampPlay.current = { on: joining, pieces: keptPieces, fast: keptFast, style: ramping ? joinStyle : "cut" };
+  quietAt.current = joining ? keptPieces.filter((_, k) => keptQuiet[k]) : [];
   const currentPart = parts[partIndexAt(time)];
   cutRef.current = parts.filter((p) => p.cut);
   const remember = () => {
-    cutHistory.current.push([splits, cutOut, fastOut, speedPick]);
+    cutHistory.current.push([splits, cutOut, fastOut, speedPick, quietOut]);
     if (cutHistory.current.length > 50) cutHistory.current.shift();
   };
   const splitAt = (t: number) => {
@@ -1300,6 +1314,7 @@ export function Studio({
     // The part split in two: both halves keep whether it was cut out; later parts move up one.
     setCutOut(cutOut.flatMap((i) => (i < at ? [i] : i === at ? [i, i + 1] : [i + 1])));
     setFastOut(fastOut.flatMap((i) => (i < at ? [i] : i === at ? [i, i + 1] : [i + 1])));
+    setQuietOut(quietOut.flatMap((i) => (i < at ? [i] : i === at ? [i, i + 1] : [i + 1])));
     setSpeedPick(Object.fromEntries(Object.entries(speedPick).flatMap(([k, x]) => {
       const i = Number(k);
       return i < at ? [[i, x]] : i === at ? [[i, x], [i + 1, x]] : [[i + 1, x]];
@@ -1314,6 +1329,13 @@ export function Studio({
     setCutOut(cutOut.filter((c) => c !== i));
     setSpeedPick({ ...speedPick, [i]: x });
   };
+  // A sped-through part with or without its sound.
+  const toggleQuiet = () => {
+    if (!splits.length) return;
+    remember();
+    const i = partIndexAt(time);
+    setQuietOut(quietOut.includes(i) ? quietOut.filter((x) => x !== i) : [...quietOut, i]);
+  };
   // Speed through the part the playhead is in (or back to normal); it can't be cut out too.
   const toggleFast = () => {
     if (!splits.length) return;
@@ -1321,8 +1343,9 @@ export function Studio({
     const i = partIndexAt(time);
     setFastOut(fastOut.includes(i) ? fastOut.filter((x) => x !== i) : [...fastOut, i]);
     setCutOut(cutOut.filter((x) => x !== i));
-    // Back to normal forgets a picked speed: speeding it up again starts from the automatic one.
+    // Back to normal forgets a picked speed and the mute: speeding it up again starts fresh.
     if (i in speedPick) setSpeedPick(Object.fromEntries(Object.entries(speedPick).filter(([k]) => Number(k) !== i)));
+    if (quietOut.includes(i)) setQuietOut(quietOut.filter((x) => x !== i));
   };
   const toggleCut = () => {
     if (!splits.length) return;
@@ -1330,6 +1353,7 @@ export function Studio({
     const i = partIndexAt(time);
     setCutOut(cutOut.includes(i) ? cutOut.filter((x) => x !== i) : [...cutOut, i]);
     setFastOut(fastOut.filter((x) => x !== i));
+    if (quietOut.includes(i)) setQuietOut(quietOut.filter((x) => x !== i));
     if (i in speedPick) setSpeedPick(Object.fromEntries(Object.entries(speedPick).filter(([k]) => Number(k) !== i)));
   };
   const undoCut = () => {
@@ -1339,6 +1363,7 @@ export function Studio({
     setCutOut(last[1]);
     setFastOut(last[2] ?? []);
     setSpeedPick(last[3] ?? {});
+    setQuietOut(last[4] ?? []);
   };
   const clearCuts = () => {
     if (!splits.length) return;
@@ -1347,6 +1372,7 @@ export function Studio({
     setCutOut([]);
     setFastOut([]);
     setSpeedPick({});
+    setQuietOut([]);
   };
   cutKeys.current = { split: splitAt, toggle: toggleCut, undo: undoCut };
   const cropped = !isWhole(crop);
@@ -1451,7 +1477,7 @@ export function Studio({
                 ? run("Saving parts…", () => api.cutClip(path, keptPieces, false, false, editsForSave, cropForSave).then((made) => made[0]))
                 : run(
                     speeding ? "Speeding up parts…" : ramping ? "Making the speed ramps…" : "Cutting…",
-                    () => api.cutClip(path, keptPieces, true, replace, editsForSave, cropForSave, ramping ? joinStyle : null, speeding ? keptFast : undefined).then((made) => made[0]),
+                    () => api.cutClip(path, keptPieces, true, replace, editsForSave, cropForSave, ramping ? joinStyle : null, speeding ? keptFast : undefined, speeding && keptQuiet.some(Boolean) ? keptQuiet : undefined).then((made) => made[0]),
                     replace,
                     cutTime(keptPieces, ramping ? joinStyle : "cut", keptFast),
                   )
@@ -1857,6 +1883,11 @@ export function Studio({
             onPointerDown={drag("seek")}
             onPointerMove={(e) => {
               if (!duration) return;
+              if ((e.target as Element).closest(".part-menu, .tl-snip")) {
+                setTlHover(null);
+                setRazorAt(null);
+                return;
+              }
               const r = e.currentTarget.getBoundingClientRect();
               const at = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * duration;
               setTlHover(at);
@@ -1897,10 +1928,10 @@ export function Studio({
             {parts.length > 1 &&
               parts.map((p) =>
                 p.cut ? (
-                  <div key={`c${p.i}`} className="tl-cut" style={{ left: pct(p.s), width: `calc(${pct(p.e)} - ${pct(p.s)})` }} title="Cut out" />
+                  <div key={`c${p.s}`} className="tl-cut" style={{ left: pct(p.s), width: `calc(${pct(p.e)} - ${pct(p.s)})` }} title="Cut out" />
                 ) : p.fast ? (
-                  <div key={`f${p.i}`} className="tl-fast" style={{ left: pct(p.s), width: `calc(${pct(p.e)} - ${pct(p.s)})` }} title="Sped through">
-                    <span className="mono">{through(p.e - p.s, p.speed) ? `${p.speed}× · ${fmtTime(p.e - p.s)} → ${throughLen(through(p.e - p.s, p.speed)!).toFixed(1)} s` : "too short to speed up"}</span>
+                  <div key={`f${p.s}`} className="tl-fast" style={{ left: pct(p.s), width: `calc(${pct(p.e)} - ${pct(p.s)})` }} title="Sped through">
+                    <span className="mono">{through(p.e - p.s, p.speed) ? `${p.speed}×${p.quiet ? " · muted" : ""} · ${fmtTime(p.e - p.s)} → ${throughLen(through(p.e - p.s, p.speed)!).toFixed(1)} s` : "too short to speed up"}</span>
                   </div>
                 ) : null,
               )}
@@ -1911,9 +1942,15 @@ export function Studio({
               <div key={s} className="tl-split" style={{ left: pct(s) }} />
             ))}
             {slice && (
-              <div key={slice.n} className="tl-slice" style={{ left: pct(slice.t) }} aria-hidden="true">
-                <i className="tl-slice-gap" />
-                <i className="tl-slice-blade" />
+              <div key={slice.n} aria-hidden="true">
+                {parts
+                  .filter((p) => Math.abs(p.e - slice.t) < 0.001 || Math.abs(p.s - slice.t) < 0.001)
+                  .map((p) => (
+                    <i key={p.i} className={`tl-flash ${p.e <= slice.t + 0.001 ? "l" : "r"}`} style={{ left: pct(p.s), width: `calc(${pct(p.e)} - ${pct(p.s)})` }} />
+                  ))}
+                <div className="tl-slice" style={{ left: pct(slice.t) }}>
+                  <i className="tl-slice-gap" />
+                </div>
               </div>
             )}
             <div className="tl-head" style={{ left: pct(time) }} />
@@ -1939,6 +1976,7 @@ export function Studio({
                 onCut={toggleCut}
                 onFast={toggleFast}
                 onSpeed={pickSpeed}
+                onQuiet={toggleQuiet}
               />
             )}
           </div>
@@ -2289,12 +2327,13 @@ export function Studio({
 /** What to do with the part of the clip the playhead is in, just above it on the
  *  timeline: cut it out, speed through it (at a speed picked from its length, or
  *  yours), or keep it as it is. */
-function PartMenu({ part, left, onCut, onFast, onSpeed }: {
-  part: { s: number; e: number; cut: boolean; fast: boolean; speed: number };
+function PartMenu({ part, left, onCut, onFast, onSpeed, onQuiet }: {
+  part: { s: number; e: number; cut: boolean; fast: boolean; speed: number; quiet: boolean };
   left: string;
   onCut: () => void;
   onFast: () => void;
   onSpeed: (x: number) => void;
+  onQuiet: () => void;
 }) {
   const len = part.e - part.s;
   const th = through(len, part.speed);
@@ -2317,6 +2356,15 @@ function PartMenu({ part, left, onCut, onFast, onSpeed }: {
             </button>
           ))}
           <span className="muted mono part-menu-len">{th ? `${fmtTime(len)} → ${throughLen(th).toFixed(1)} s` : "too short"}</span>
+          <button
+            className={`btn pill ${part.quiet ? "on" : ""}`}
+            aria-pressed={part.quiet}
+            onClick={onQuiet}
+            title={part.quiet ? "Play this part's sound again" : "Mute this part while it speeds up, flies by and slows down"}
+          >
+            {part.quiet ? <VolumeX size={14} strokeWidth={2} aria-hidden="true" /> : <Volume2 size={14} strokeWidth={2} aria-hidden="true" />}
+            {part.quiet ? "Muted" : "Sound"}
+          </button>
           <button className="btn pill" onClick={onFast} title="Play this part at normal speed again">
             Normal
           </button>
