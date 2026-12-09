@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.194",
+    title: "Tracker links in the lobby; Discord logos for new games",
+    tag: "improved",
+    date: "2026-12-09T01:59:51Z",
+    notes: "Streamers: click a name in a clip's lobby to open that player's stats, on tracker.gg for Valorant and R6 Tracker for Siege. Discord status: a game you haven't clipped yet (like Marathon) gets its logo badge too, looked up when you switch away from the game.",
+  },
+  {
     version: "0.1.193",
     title: "Agent icons in the lobby, and your game on Discord",
     tag: "new",
