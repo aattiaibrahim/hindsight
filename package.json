@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "test": "node --experimental-strip-types --test \"tests/*.test.mjs\"",
+    "lint": "eslint .",
     "test:beat": "node --experimental-strip-types --test tests/beatCandidates.test.mjs tests/montagePromptPlan.test.mjs tests/montageMoments.test.mjs",
     "preview": "vite preview",
     "tauri": "tauri"
@@ -26,11 +27,16 @@
     "remotion": "4.0.491"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@tauri-apps/cli": "^2",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^6.0.2",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
     "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0",
     "vite": "^8.0.16"
   }
 }

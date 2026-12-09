@@ -634,8 +634,8 @@ let mockAiEpoch = 0;
     list_clips: () => clips.map((c) => ({ ...c })), // fresh objects, like the real app
     // Two screens like a common setup: the main one, and a bigger one to its right.
     list_monitors: () => [
-      { index: 0, name: "\\.\DISPLAY1", id: "mock-1", friendly: "ROG PG248QP", x: 0, y: 0, width: 1920, height: 1080, primary: true },
-      { index: 1, name: "\\.\DISPLAY2", id: "mock-2", x: 1920, y: 0, width: 2560, height: 1440, primary: false },
+      { index: 0, name: "\\\\.\\DISPLAY1", id: "mock-1", friendly: "ROG PG248QP", x: 0, y: 0, width: 1920, height: 1080, primary: true },
+      { index: 1, name: "\\\\.\\DISPLAY2", id: "mock-2", x: 1920, y: 0, width: 2560, height: 1440, primary: false },
     ],
     screen_preview: () => fetch("/thumb-cs2a.jpg").then((r) => r.arrayBuffer()),
     // A made-up screen: a colour that drifts, so the preview can be seen updating (and which screen it is).

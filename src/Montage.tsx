@@ -902,7 +902,6 @@ function Editor({
   const songTaken = useRef(false);
   useEffect(() => {
     if (initialSong && !songTaken.current) { songTaken.current = true; void loadSong(initialSong); }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialSong]);
   const loadSong = async (f: string) => {
     const request = ++songRequest.current;

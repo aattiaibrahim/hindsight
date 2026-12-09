@@ -44,7 +44,10 @@ ws.addEventListener("message", (e) => {
   const m = JSON.parse(e.data);
   // Accept any dialog, or the page stops answering.
   if (m.method === "Page.javascriptDialogOpening") ws.send(JSON.stringify({ id: ++id, method: "Page.handleJavaScriptDialog", params: { accept: true } }));
-  if (m.id && waiting.has(m.id)) (waiting.get(m.id)(m), waiting.delete(m.id));
+  if (m.id && waiting.has(m.id)) {
+    waiting.get(m.id)(m);
+    waiting.delete(m.id);
+  }
 });
 const send = (method, params = {}) => new Promise((r) => { const n = ++id; waiting.set(n, r); ws.send(JSON.stringify({ id: n, method, params })); });
 const js = async (e) => (await send("Runtime.evaluate", { expression: e, awaitPromise: true, returnByValue: true })).result?.result?.value;
@@ -58,9 +61,15 @@ await sleep(3500);
 // keeps "seen" only until the page reloads, so it goes back to Clips without reloading.
 const gotIt = `(() => { const b=[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Got it"); b && b.click(); return !!b })()`;
 await js(`document.querySelector(".lib .card")?.click()`);
-for (let i = 0; i < 4; i++) (await sleep(1000), await js(gotIt));
+for (let i = 0; i < 4; i++) {
+  await sleep(1000);
+  await js(gotIt);
+}
 await js(`document.querySelectorAll(".trim-points .btn.pill")[0]?.click()`);
-for (let i = 0; i < 6; i++) (await sleep(1000), await js(gotIt));
+for (let i = 0; i < 6; i++) {
+  await sleep(1000);
+  await js(gotIt);
+}
 await js(`document.querySelector('.trim-points [aria-label="Reset trim"]')?.click()`);
 await sleep(300);
 await js(`[...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Clips" && !b.closest("nav, .nav"))?.click()`);

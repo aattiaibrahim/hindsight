@@ -49,6 +49,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
           pnpm test
+          pnpm lint
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
