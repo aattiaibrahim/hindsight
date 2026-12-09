@@ -238,6 +238,49 @@ pub fn scan_all(clips_dir: &Path, external: &[String], nas: &[crate::nas::NasFil
     out
 }
 
+/// An MP3 made with Studio's "Audio only", saved next to its clip (not a hidden
+/// ".name.part.mp3" still being written).
+pub(crate) fn is_saved_audio(p: &Path) -> bool {
+    !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) && ext_of(p) == "mp3"
+}
+
+/// The MP3s in the clips folder, found the way `scan` finds clips (game folders up to
+/// three deep). Kept apart from the clip list: only the Clips page shows them, so
+/// To trim, Cleanup, the NAS copying and the health check never see them.
+pub fn scan_audio(clips_dir: &Path) -> Vec<ClipFile> {
+    fn walk(dir: &Path, folder: &str, depth: u32, out: &mut Vec<ClipFile>) {
+        let Ok(inner) = fs::read_dir(dir) else { return };
+        for f in inner.flatten() {
+            let fp = f.path();
+            if f.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            if fp.is_dir() {
+                if depth < 3 {
+                    walk(&fp, folder, depth + 1, out);
+                }
+            } else if is_saved_audio(&fp) {
+                out.extend(clip_file(&fp, folder.to_string(), false));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let Ok(entries) = fs::read_dir(clips_dir) else { return out };
+    for e in entries.flatten() {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().into_owned();
+        if p.is_dir() {
+            if !name.starts_with('.') {
+                walk(&p, &name, 1, &mut out);
+            }
+        } else if is_saved_audio(&p) {
+            out.extend(clip_file(&p, "Other".into(), false));
+        }
+    }
+    out.sort_by(|a, b| b.modified.cmp(&a.modified));
+    out
+}
+
 /// Clips folder (and one level of game subfolders) plus files opened from elsewhere.
 pub fn scan(clips_dir: &Path, external: &[String]) -> Vec<ClipFile> {
     let mut out = Vec::new();
@@ -1420,7 +1463,9 @@ pub struct DeleteResult {
 /// Only videos that are actually in the library can be deleted: inside the
 /// clips folder, or a file the user opened from elsewhere.
 fn deletable(path: &Path, clips_dir: &Path, external: &[String], linked: &[String], nas_dir: &str) -> Result<(), String> {
-    if !is_video(path) {
+    // An MP3 saved from Studio counts too, but only in the clips folder (where the Clips page shows it).
+    let audio = is_saved_audio(path);
+    if !is_video(path) && !audio {
         return Err("Not a video file".into());
     }
     let within = |root: &Path| match (path.canonicalize(), root.canonicalize()) {
@@ -1432,8 +1477,8 @@ fn deletable(path: &Path, clips_dir: &Path, external: &[String], linked: &[Strin
     if on_network {
         return Err("It's on the NAS. Network folders have no Recycle Bin, so delete it on the NAS itself.".into());
     }
-    let inside = within(clips_dir) || linked.iter().any(|l| within(Path::new(l)));
-    let listed = external.iter().any(|e| Path::new(e) == path);
+    let inside = within(clips_dir) || (!audio && linked.iter().any(|l| within(Path::new(l))));
+    let listed = !audio && external.iter().any(|e| Path::new(e) == path);
     if inside || listed { Ok(()) } else { Err("Not part of your Hindsight library".into()) }
 }
 
@@ -3111,6 +3156,41 @@ mod tests {
         // Already-deleted paths count as done, not as errors.
         let again = delete_clips(&[s(&a)], &clips, &ext, &[], "");
         assert_eq!((again.deleted.len(), again.failed.len()), (1, 0));
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn saved_mp3s_are_listed_apart_and_deletable_only_in_the_clips_folder() {
+        let d = tmp("audio");
+        let clips = d.join("clips");
+        fs::create_dir_all(clips.join("VALORANT").join("Edits")).unwrap();
+        fs::create_dir_all(clips.join(".recording")).unwrap();
+        let clip = clips.join("VALORANT").join("Ace.mkv");
+        let mp3 = clips.join("VALORANT").join("Ace (Microphone).mp3");
+        let deep = clips.join("VALORANT").join("Edits").join("Ace (audio).MP3");
+        let top = clips.join("Loose (audio).mp3");
+        let writing = clips.join("VALORANT").join(".Ace (audio).part.mp3");
+        let hidden = clips.join(".recording").join("x.mp3");
+        let song = clips.join("VALORANT").join("song.wav");
+        let outside = d.join("elsewhere.mp3");
+        for f in [&clip, &mp3, &deep, &top, &writing, &hidden, &song, &outside] {
+            fs::write(f, b"x").unwrap();
+        }
+        let s = |p: &PathBuf| p.to_string_lossy().into_owned();
+        let found = scan_audio(&clips);
+        let mut names: Vec<(String, String)> = found.iter().map(|c| (c.folder.clone(), c.name.clone())).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec![("Other".into(), "Loose (audio)".into()), ("VALORANT".into(), "Ace (Microphone)".into()), ("VALORANT".into(), "Ace (audio)".into())]
+        );
+        assert!(found.iter().all(|c| c.location == "local" && !c.external));
+        // The clip list itself is unchanged: no MP3s in it.
+        assert!(scan(&clips, &[]).iter().all(|c| !c.path.to_lowercase().ends_with(".mp3")));
+        // An MP3 outside the clips folder isn't deleted, even if it was "opened" or in a linked folder.
+        let r = delete_clips(&[s(&mp3), s(&outside)], &clips, &[s(&outside)], &[s(&d)], "");
+        assert_eq!(r.deleted, vec![s(&mp3)], "{:?}", r.failed);
+        assert!(!mp3.exists() && outside.exists() && clip.exists());
         let _ = fs::remove_dir_all(d);
     }
 

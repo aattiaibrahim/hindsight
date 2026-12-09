@@ -123,6 +123,42 @@ export function useClips() {
   return [clips, refresh] as const;
 }
 
+/** The MP3s saved from Studio, refreshed like the clip list. Empty while `on` is false. */
+export function useAudioSaves(on: boolean) {
+  const [list, setList] = useState<ClipFile[]>([]);
+  useEffect(() => {
+    if (!on) return;
+    let alive = true;
+    let seen = "";
+    const refresh = () =>
+      api
+        .listAudio()
+        .then((l) => {
+          // Only a real change redraws the list (it's asked again on every window focus).
+          const now = JSON.stringify(l);
+          if (alive && now !== seen) {
+            seen = now;
+            setList(l);
+          }
+        })
+        .catch(() => {});
+    refresh();
+    const a = listen("clip-saved", refresh);
+    const b = onSettingsChange(clipListSettings, refresh);
+    const c = listen("clips-changed", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      alive = false;
+      a.then((f) => f());
+      b.then((f) => f());
+      c.then((f) => f());
+      window.removeEventListener("focus", refresh);
+    };
+  }, [on]);
+  return on ? list : NO_AUDIO;
+}
+const NO_AUDIO: ClipFile[] = [];
+
 /**
  * Has this element come near the screen yet? Stays true once it has, so a
  * card loads its thumbnail once and keeps it. `root` is the scrolling box

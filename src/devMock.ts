@@ -40,6 +40,11 @@ export function installDevMock() {
     { path: "C:\\Users\\you\\Videos\\Hindsight\\Desktop\\Desktop 2026-11-02 18-30-00.mkv", name: "Desktop 2026-11-02 18-30-00", folder: "Desktop", size: 40 << 20, modified: now - 0.8 * day, external: false, location: "local", onNas: false, source: "" },
     { path: "C:\\Users\\you\\Medal\\Clips\\Valorant\\Medal clip.mp4", name: "Medal clip", folder: "Valorant", size: 30 << 20, modified: now - 0.6 * day, external: true, location: "linked", onNas: false, source: "Medal" },
   );
+  // MP3s saved from Studio (Audio only): one next to its clip, one whose clip is gone.
+  let audios: Clip[] = [
+    { path: "C:\\Users\\you\\Videos\\Hindsight\\VALORANT\\1v3 clutch (Microphone).mp3", name: "1v3 clutch (Microphone)", folder: "VALORANT", size: 1.1 * 1048576, modified: now - 0.05 * day, external: false, location: "local", onNas: false, source: "" },
+    { path: "C:\\Users\\you\\Videos\\Hindsight\\Overwatch 2\\Old match (audio).mp3", name: "Old match (audio)", folder: "Overwatch 2", size: 0.6 * 1048576, modified: now - 0.35 * day, external: false, location: "local", onNas: false, source: "" },
+  ];
   // Clips from this date one and two years back, for "On this day".
   for (const [years, g, name] of [[1, "VALORANT", "Ace on Ascent"], [1, "VALORANT", "Operator flick"], [2, "Counter-Strike 2", "1v3 clutch"]] as const) {
     const d = new Date(now);
@@ -407,7 +412,14 @@ let mockAiEpoch = 0;
       await new Promise((r) => setTimeout(r, 2000));
       return a.replace ? (a.path as string) : (a.path as string).replace(/\.(\w+)$/, " (edit).$1");
     },
-    export_audio: (a) => (a.path as string).replace(/\.(\w+)$/, " (audio).mp3"),
+    export_audio: (a) => {
+      const path = (a.path as string).replace(/\.(\w+)$/, " (audio).mp3");
+      const folder = path.split("\\").slice(-2)[0];
+      audios = [{ path, name: path.split("\\").pop()!.replace(/\.mp3$/, ""), folder, size: 1.4 * 1048576, modified: Date.now(), external: false, location: "local", onNas: false, source: "" }, ...audios.filter((x) => x.path !== path)];
+      setTimeout(() => emit("clips-changed"));
+      return path;
+    },
+    list_audio: () => audios.map((x) => ({ ...x })),
     copy_text: () => null,
     set_secret: (a) => { secrets[a.name as string] = !!a.value; return null; },
     check_sharing: () => [["catbox", [{ host: "catbox.moe", state: "ok" }, { host: "files.catbox.moe", state: "blocked" }]], ["litterbox", [{ host: "litter.catbox.moe", state: "ok" }]], ["discord", [{ host: "discord.com", state: "ok" }]], ["streamable", [{ host: "streamable.com", state: "ok" }]]],
@@ -734,6 +746,7 @@ let mockAiEpoch = 0;
           },
     delete_clips: (a) => {
       const paths = a.paths as string[];
+      audios = audios.filter((x) => !paths.includes(x.path));
       bin.push(...clips.filter((c) => paths.includes(c.path)));
       clips = clips.filter((c) => !paths.includes(c.path));
       setTimeout(() => emit("clips-changed"));

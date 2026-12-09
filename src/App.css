@@ -2136,6 +2136,15 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 /* A clip with sound but no picture: a sound wave where its picture would be. */
 .thumb.sound-only { background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, var(--raised)), var(--raised)); }
 .sound-only-art { position: absolute; inset: 0; display: grid; place-items: center; color: color-mix(in srgb, var(--accent) 70%, var(--text)); opacity: 0.85; pointer-events: none; }
+/* An MP3 saved from Studio, in the Clips grid: plays on the card. */
+.audio-card .audio-tag { background: var(--accent); color: #061a24; font-weight: 700; letter-spacing: 0.04em; }
+.audio-card .audio-play { position: absolute; left: 50%; top: 50%; width: 42px; height: 42px; margin: -21px 0 0 -21px; display: grid; place-items: center; border-radius: 50%; background: #fff; color: #111; opacity: 0; transform: scale(0.9); transition: opacity 0.15s, transform 0.15s; pointer-events: none; }
+.audio-card .audio-play svg { margin-left: 2px; }
+.audio-card.playing .audio-play svg { margin-left: 0; }
+.audio-card:hover .audio-play, .audio-card:focus-visible .audio-play, .audio-card.playing .audio-play, .audio-card.paused .audio-play { opacity: 1; transform: none; }
+.audio-card:hover .sound-only-art, .audio-card.playing .sound-only-art, .audio-card.paused .sound-only-art { opacity: 0.25; }
+.audio-card .audio-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, 0.12); pointer-events: none; }
+.audio-card .audio-progress span { display: block; height: 100%; background: var(--accent); }
 
 /* "Desktop": a screen on an accent tint, so it reads as its own place, not a missing logo. */
 .game-icon.none.desktop { background: color-mix(in srgb, var(--accent) 22%, var(--raised)); color: color-mix(in srgb, var(--accent) 60%, var(--text)); }

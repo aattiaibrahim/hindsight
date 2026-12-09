@@ -757,6 +757,8 @@ export const api = {
     invoke<StreamTest>("stream_test", { platform, server, key, kbps }),
   clipboardText: () => invoke<string>("clipboard_text"),
   listClips: () => invoke<ClipFile[]>("list_clips"),
+  /** MP3s saved from Studio ("Audio only") in the clips folder: shown on the Clips page only. */
+  listAudio: () => invoke<ClipFile[]>("list_audio"),
   /** `tracked`: the caller registers with `want` (cards); anyone else always gets an answer. */
   /** Lengths already known for these clips (0 = not yet), in one call that reads no files. */
   /** Steam games named like what you typed (empty when Online game logos is off). */

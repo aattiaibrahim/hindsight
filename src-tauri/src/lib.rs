@@ -845,6 +845,13 @@ async fn list_clips(app: AppHandle) -> Result<Vec<library::ClipFile>, String> {
     .await
 }
 
+/// MP3s saved from Studio ("Audio only") in the clips folder, for the Clips page.
+#[tauri::command]
+async fn list_audio(app: AppHandle) -> Result<Vec<library::ClipFile>, String> {
+    let s = settings_of(&app);
+    blocking(move || Ok(library::scan_audio(PathBuf::from(&s.clips_dir).as_path()))).await
+}
+
 /// Linked folders with a label: the recorder's name if it's that recorder's folder.
 fn linked_roots(s: &Settings) -> Vec<library::LinkedRoot> {
     if s.linked_folders.is_empty() {
@@ -3017,6 +3024,7 @@ async fn gpu_encoders() -> Result<GpuEncoders, String> {
 
 #[tauri::command]
 async fn export_audio(
+    app: AppHandle,
     path: String,
     start: f64,
     end: f64,
@@ -3026,7 +3034,10 @@ async fn export_audio(
 ) -> Result<String, String> {
     let _editing = Editing::start()?;
     let audio = audio.unwrap_or_default();
-    blocking(move || library::export_audio(&path, start, end, track, &label, &audio)).await
+    let out = blocking(move || library::export_audio(&path, start, end, track, &label, &audio)).await?;
+    // The Clips page lists MP3s too: it looks again.
+    let _ = app.emit("clips-changed", ());
+    Ok(out)
 }
 
 #[tauri::command]
@@ -3717,6 +3728,7 @@ get_settings,
             song_tempo,
             export_h264,
             export_audio,
+            list_audio,
             gpu_encoders,
             game_icon,
             set_game_logo,

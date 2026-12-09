@@ -4,10 +4,10 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useSpoiler } from "./spoiler";
 import { listen } from "@tauri-apps/api/event";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, ClipFile, ClipSize, CLIP_SIZES, clipSizeOf, codecLabel, errText, fmtDuration, fmtSize, forDesktop, GameSuggestion, Health, Probe, Upload, UploadProgress, NOT_NEEDED, VIDEO_EXTENSIONS, want, logUi } from "./api";
+import { api, ClipFile, ClipSize, CLIP_SIZES, clipSizeOf, codecLabel, errText, fmtDuration, fmtSize, forDesktop, GameSuggestion, Health, mediaSrc, Probe, Upload, UploadProgress, NOT_NEEDED, VIDEO_EXTENSIONS, want, logUi } from "./api";
 import { activityOf, ghost, LEAVE_MS, moving, slide, snapshot, useActivity, useJob } from "./activity";
 import { flushSync } from "react-dom";
-import { RETRY_MS, useNearView, useOnScreen, useSettings, useSharpThumb, useThumb, useThumbStatus } from "./hooks";
+import { RETRY_MS, useAudioSaves, useNearView, useOnScreen, useSettings, useSharpThumb, useThumb, useThumbStatus } from "./hooks";
 import { MoveToDialog } from "./MoveTo";
 import { NewGameDialog } from "./NewGame";
 import { FolderCheckDialog } from "./FolderCheck";
@@ -27,7 +27,7 @@ import { useSmoothPct } from "./smoothPct";
 
 /** A thumbnail fades in once its picture has loaded (not before, which looked like a pop). */
 const fadeIn = (e: React.SyntheticEvent<HTMLImageElement>) => e.currentTarget.classList.add("in");
-import { AudioLines, Check, Minus, Plus, Twitch, Eye, EyeOff, FolderOpen, Share2, Tag as TagIcon, Trash2 } from "lucide-react";
+import { AudioLines, Check, Minus, Pause, Play, Plus, Twitch, Eye, EyeOff, FolderOpen, Share2, Tag as TagIcon, Trash2 } from "lucide-react";
 import { menuPoint, openTagMenu, tagIdsOf, useTags } from "./tags";
 
 /** Where each list (all clips, damaged clips) was scrolled to, kept while you're in Studio (the page itself unmounts). */
@@ -473,6 +473,177 @@ function ClipCard({
   );
 }
 
+/** The MP3 card playing now: starting another, or leaving the page, stops it. */
+let playingCard: { audio: HTMLAudioElement; stop: () => void } | null = null;
+function stopAudioCards() {
+  playingCard?.stop();
+  playingCard = null;
+}
+
+/** The clip an MP3 was saved from: same folder, and its name is the clip's plus " (…)". */
+function parentsOf(audio: ClipFile[], clips: ClipFile[] | null) {
+  const out = new Map<string, ClipFile>();
+  if (!audio.length || !clips) return out;
+  const dir = (p: string) => p.slice(0, p.lastIndexOf("\\")).toLowerCase();
+  const byDir = new Map<string, ClipFile[]>();
+  for (const c of clips) {
+    const d = dir(c.path);
+    if (!byDir.has(d)) byDir.set(d, []);
+    byDir.get(d)!.push(c);
+  }
+  for (const a of audio) {
+    const name = a.name.toLowerCase();
+    let best: ClipFile | null = null;
+    for (const c of byDir.get(dir(a.path)) ?? []) {
+      if (name.startsWith(c.name.toLowerCase() + " (") && (!best || c.name.length > best.name.length)) best = c;
+    }
+    if (best) out.set(a.path, best);
+  }
+  return out;
+}
+
+/** An MP3 saved from Studio: plays right on the card (click again to pause). */
+function AudioCard({ clip, from, onDelete, onToast }: { clip: ClipFile; from?: string; onDelete: () => void; onToast: (t: string, err?: boolean) => void }) {
+  const [cardRef, near] = useNearView<HTMLButtonElement>();
+  const act = useActivity(clip.path);
+  const [length, setLength] = useState<number | null>(null);
+  const [state, setState] = useState<"idle" | "playing" | "paused">("idle");
+  const [pct, setPct] = useState(0);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => {
+    if (!near) return;
+    let alive = true;
+    api
+      .probe(clip.path, String(clip.modified))
+      .then((p) => alive && p.duration > 0 && setLength(p.duration))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [near, clip.path, clip.modified]);
+  // Gone from the page (deleted, filtered out): stop playing.
+  useEffect(
+    () => () => {
+      const a = audio.current;
+      if (!a) return;
+      a.pause();
+      if (playingCard?.audio === a) playingCard = null;
+    },
+    [],
+  );
+  const toggle = () => {
+    let a = audio.current;
+    if (!a) {
+      const src = mediaSrc(clip.path, clip.modified);
+      if (!src) return onToast("The player is still starting. Try again in a moment.", true);
+      a = new Audio(src);
+      const el = a;
+      el.ontimeupdate = () => el.duration && setPct((el.currentTime / el.duration) * 100);
+      el.onended = () => {
+        setState("idle");
+        setPct(0);
+        if (playingCard?.audio === el) playingCard = null;
+      };
+      el.onerror = () => {
+        setState("idle");
+        setPct(0);
+        if (playingCard?.audio === el) playingCard = null;
+        audio.current = null;
+        onToast(`Couldn't play ${clip.name}.mp3`, true);
+      };
+      audio.current = el;
+    }
+    const el = a;
+    if (el.paused) {
+      if (playingCard && playingCard.audio !== el) playingCard.stop();
+      playingCard = {
+        audio: el,
+        stop: () => {
+          el.pause();
+          setState("paused");
+        },
+      };
+      setState("playing");
+      el.play().catch(() => {
+        // The error handler says why; a play() cut short by a pause says nothing.
+        if (el.paused) setState(el.currentTime > 0 ? "paused" : "idle");
+      });
+    } else {
+      el.pause();
+      setState("paused");
+      if (playingCard?.audio === el) playingCard = null;
+    }
+  };
+  const time = new Date(clip.modified).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return (
+    <button
+      ref={cardRef}
+      className={`card audio-card ${state} ${act ? `act-${act}` : ""}`}
+      aria-busy={act === "busy" || undefined}
+      onClick={toggle}
+      aria-label={`${state === "playing" ? "Pause" : "Play"} ${clip.name} (MP3)`}
+      title={clip.path}
+      data-path={clip.path}
+    >
+      <div className={`thumb sound-only ${clip.folder ? "has-game" : ""}`}>
+        <span className="sound-only-art" aria-hidden="true">
+          <AudioLines size={34} strokeWidth={1.5} />
+        </span>
+        <span className="badge tl audio-tag">MP3</span>
+        <span className="audio-play" aria-hidden="true">
+          {state === "playing" ? <Pause size={18} fill="currentColor" strokeWidth={0} /> : <Play size={18} fill="currentColor" strokeWidth={0} />}
+        </span>
+        {length != null && <span className="badge br">{fmtDuration(length)}</span>}
+        <div className="card-actions">
+          <span
+            role="button"
+            tabIndex={0}
+            onClick={(e) => {
+              e.stopPropagation();
+              api.reveal(clip.path).catch((err) => onToast(errText(err), true));
+            }}
+            aria-label="Show in Explorer"
+            data-tip="Show in Explorer"
+          >
+            <FolderOpen size={15} strokeWidth={2} aria-hidden="true" />
+          </span>
+          <span
+            role="button"
+            tabIndex={0}
+            onClick={(e) => {
+              e.stopPropagation();
+              audio.current?.pause();
+              onDelete();
+            }}
+            className="danger"
+            aria-label="Delete: move to the Recycle Bin"
+            data-tip="Delete"
+          >
+            <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+          </span>
+        </div>
+        {clip.folder && (
+          <span className="card-game" title={clip.folder}>
+            <GameIcon name={clip.folder} size={18} />
+          </span>
+        )}
+        {state !== "idle" && (
+          <span className="audio-progress" aria-hidden="true">
+            <span style={{ width: `${pct}%` }} />
+          </span>
+        )}
+        <div className="card-over">
+          <div className="card-title">{clip.name}</div>
+          <div className="card-meta">
+            {from ? `From ${from} · ` : "Audio · "}
+            {time} · {fmtSize(clip.size)}
+          </div>
+        </div>
+      </div>
+    </button>
+  );
+}
+
 /** "Counter-Strike 2" and "counter strike 2" are the same game. */
 function gameKey(folder: string) {
   return folder.toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -570,6 +741,14 @@ function LibraryView({
   const CARD_MIN = size.min;
   // Streamers found in each Valorant clip's match (Settings → Streamers).
   const streamerBadges = useStreamerBadges(clips, !!settings?.streamers);
+  // MP3s saved from Studio: cards in the Clips page's grid, next to the clip they came from.
+  const audioSaves = useAudioSaves(mode === "clips");
+  const audioPaths = useMemo(() => new Set(audioSaves.map((a) => a.path)), [audioSaves]);
+  const parentOf = useMemo(() => parentsOf(audioSaves, clips), [audioSaves, clips]);
+  // Leaving the page for Studio or another list stops an MP3 that's playing.
+  useEffect(() => {
+    if (!active) stopAudioCards();
+  }, [active]);
   const damagedMode = mode === "damaged";
   const trimMode = mode === "totrim";
   const nas = useNasState();
@@ -678,9 +857,9 @@ function LibraryView({
     return out;
   }, [clips, ghosts]);
 
-  const matching = useMemo(() => {
+  const merged = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = (shownClips ?? []).filter((c) => {
+    const keep = (c: ClipFile) => {
       if (q && !`${c.name} ${c.folder} ${c.source}`.toLowerCase().includes(q)) return false;
       if (filters.where === "pc" && c.location === "nas") return false;
       if (filters.where === "nas" && !(c.onNas || c.location === "nas")) return false;
@@ -691,12 +870,42 @@ function LibraryView({
       if (filters.minMb && c.size < filters.minMb * 1_048_576) return false;
       if (pickedTags.length && !tagIdsOf(c.path).some((id) => pickedTags.includes(id))) return false;
       return true;
-    });
+    };
+    const list = (shownClips ?? []).filter(keep);
     if (sort === "old") list.reverse();
     if (sort === "big") list.sort((a, b) => b.size - a.size);
-    return list;
+    /** The day an MP3 is shown under: its clip's, when it sits next to it. */
+    const dayOf = new Map<string, number>();
+    const audio = audioSaves.filter(keep);
+    if (!audio.length) return { list, dayOf };
+    if (sort === "big") return { list: [...list, ...audio].sort((a, b) => b.size - a.size), dayOf };
+    // Each MP3 right after the clip it came from; the rest by their own date.
+    const shown = new Set(list.map((c) => c.path));
+    const after = new Map<string, ClipFile[]>();
+    const loose: ClipFile[] = [];
+    for (const a of audio) {
+      const p = parentOf.get(a.path);
+      if (p && shown.has(p.path)) {
+        if (!after.has(p.path)) after.set(p.path, []);
+        after.get(p.path)!.push(a);
+        dayOf.set(a.path, p.modified);
+      } else loose.push(a);
+    }
+    const first = sort === "old" ? (a: ClipFile, b: ClipFile) => a.modified - b.modified : (a: ClipFile, b: ClipFile) => b.modified - a.modified;
+    loose.sort(first);
+    const out: ClipFile[] = [];
+    let i = 0;
+    for (const c of list) {
+      while (i < loose.length && first(loose[i], c) < 0) out.push(loose[i++]);
+      out.push(c);
+      const mine = after.get(c.path);
+      if (mine) out.push(...mine.sort((a, b) => a.name.localeCompare(b.name)));
+    }
+    out.push(...loose.slice(i));
+    return { list: out, dayOf };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownClips, query, filters, sort, tagState.version]);
+  }, [shownClips, query, filters, sort, tagState.version, audioSaves, parentOf]);
+  const matching = merged.list;
 
   const groups = useMemo(() => {
     const want = gameKey(folder);
@@ -704,12 +913,13 @@ function LibraryView({
     if (sort === "big") return list.length ? [{ day: "Biggest first", ts: 0, items: list }] : [];
     const out: { day: string; ts: number; items: ClipFile[] }[] = [];
     for (const c of list) {
-      const day = dayLabel(c.modified);
-      if (out[out.length - 1]?.day !== day) out.push({ day, ts: c.modified, items: [] });
+      const at = merged.dayOf.get(c.path) ?? c.modified;
+      const day = dayLabel(at);
+      if (out[out.length - 1]?.day !== day) out.push({ day, ts: at, items: [] });
       out[out.length - 1].items.push(c);
     }
     return out;
-  }, [matching, folder, sort]);
+  }, [matching, folder, sort, merged.dayOf]);
 
   // List view: build the first rows straight away and the rest in small
   // batches, so it shows at once even with hundreds of clips. (The gallery is
@@ -836,6 +1046,7 @@ function LibraryView({
   const gameFolders = useMemo(() => {
     const by = new Map<string, { name: string; items: ClipFile[] }>();
     for (const c of matching) {
+      if (audioPaths.has(c.path)) continue; // MP3s show inside a game, not as one
       const k = gameKey(c.folder);
       if (!by.has(k)) by.set(k, { name: c.folder, items: [] });
       const f = by.get(k)!;
@@ -843,10 +1054,11 @@ function LibraryView({
       f.items.push(c);
     }
     return [...by.values()].sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name));
-  }, [matching]);
+  }, [matching, audioPaths]);
   const atFolderRoot = viewMode === "folders" && folder === "All";
 
-  const visible = useMemo(() => groups.flatMap((g) => g.items.map((c) => c.path)), [groups]);
+  // What can be selected (Ctrl+A, Shift+click, Select day): the clips, not the MP3s.
+  const visible = useMemo(() => groups.flatMap((g) => g.items.filter((c) => !audioPaths.has(c.path)).map((c) => c.path)), [groups, audioPaths]);
 
   // Coming back from Studio: same scroll position, and the clip you opened flickers
   // for a moment (scrolled into view if the list moved, e.g. a new clip arrived).
@@ -1146,7 +1358,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
         </div>
       ) : viewMode === "list" ? (
         <div className="clip-rows">
-          {shownGroups.flatMap((s) => s.items).map((c) => (
+          {shownGroups.flatMap((s) => s.items).filter((c) => !audioPaths.has(c.path)).map((c) => (
             <ClipRow key={c.path} clip={c} selected={selected.has(c.path)} onClick={clickCard(c.path)} damage={health?.[c.path]} nasOn={nasOn} copying={nas?.copying} view={mode} />
           ))}
         </div>
@@ -1158,22 +1370,26 @@ clips === null ? null : clips.length === 0 && trimMode ? (
             if (i < range[0] || i > range[1]) {
               return <section key={blk.key} data-day={first ? g.day : undefined} className={`day day-ph ${first ? "" : "day-more"}`} style={{ height: layout[i]?.h }} aria-hidden="true" />;
             }
-            const allInDay = g.items.every((c) => selected.has(c.path));
+            const dayClips = g.items.filter((c) => !audioPaths.has(c.path));
+            const dayAudio = g.items.length - dayClips.length;
+            const allInDay = dayClips.length > 0 && dayClips.every((c) => selected.has(c.path));
             return (
               <section key={blk.key} data-day={first ? g.day : undefined} data-block={`${blk.key}|${built.length}`} className={`day ${first ? "" : "day-more"}`}>
                 {first && (
                   <div className="day-head">
                     <h3>{g.day}</h3>
                     <span className="muted">
-                      {g.items.length} clip{g.items.length === 1 ? "" : "s"}
+                      {dayClips.length > 0 && `${dayClips.length} clip${dayClips.length === 1 ? "" : "s"}`}
+                      {dayClips.length > 0 && dayAudio > 0 && " · "}
+                      {dayAudio > 0 && `${dayAudio} audio`}
                     </span>
-                    {selecting && (
+                    {selecting && dayClips.length > 0 && (
                       <button
                         className="btn small"
                         onClick={() =>
                           setSelected((s) => {
                             const n = new Set(s);
-                            g.items.forEach((c) => (allInDay ? n.delete(c.path) : n.add(c.path)));
+                            dayClips.forEach((c) => (allInDay ? n.delete(c.path) : n.add(c.path)));
                             return n;
                           })
                         }
@@ -1184,7 +1400,10 @@ clips === null ? null : clips.length === 0 && trimMode ? (
                   </div>
                 )}
                 <div className={`grid size-${size.id}`} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${CARD_MIN}px, 100%), 1fr))` }}>
-                  {built.map((c) => (
+                  {built.map((c) =>
+                    audioPaths.has(c.path) ? (
+                      <AudioCard key={c.path} clip={c} from={parentOf.get(c.path)?.name} onDelete={() => onDelete([c.path])} onToast={onToast} />
+                    ) : (
                     <StableCard
                       streamers={streamerBadges[c.path]}
                       sharp={sharp}
@@ -1207,7 +1426,8 @@ clips === null ? null : clips.length === 0 && trimMode ? (
                       onSpoiler={onSpoiler ? (on) => onSpoiler(selected.has(c.path) ? [...selected] : [c.path], on) : undefined}
                       onTags={(at) => openTagMenu(selected.has(c.path) ? [...selected] : [c.path], at)}
                     />
-                  ))}
+                    ),
+                  )}
                 </div>
               </section>
             );
@@ -1216,7 +1436,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
       )
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [clips, trimMode, damagedMode, hotkey, atFolderRoot, gameFolders, groups.length, activeFilters, viewMode, shownGroups, blocks, layout, range, selected, selecting, health, nasOn, nas?.copying, uploads, links, onKeepWhole, onSpoiler, onDelete, onToast, onShare, onOpen, selectRange, toggle, sharp, streamerBadges],
+    [clips, trimMode, damagedMode, hotkey, atFolderRoot, gameFolders, groups.length, activeFilters, viewMode, shownGroups, blocks, layout, range, selected, selecting, health, nasOn, nas?.copying, uploads, links, onKeepWhole, onSpoiler, onDelete, onToast, onShare, onOpen, selectRange, toggle, sharp, streamerBadges, audioPaths, parentOf],
   );
 
   return (
