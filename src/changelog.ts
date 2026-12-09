@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.195",
+    title: "Tags in Filters; a calmer Notifications",
+    tag: "improved",
+    date: "2026-12-09T02:10:42Z",
+    notes: "Clips: tags are now in Filters, next to Where, Date and Size; a tag you picked shows as a small pill to clear it. Notifications: no more filter buttons, just the feed, with an update you haven't read as one card on top that opens What's new.",
+  },
+  {
     version: "0.1.194",
     title: "Tracker links in the lobby; Discord logos for new games",
     tag: "improved",
