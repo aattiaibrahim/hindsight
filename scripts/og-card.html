@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- The website's link preview (docs/img/og.png), 1200x630. Rendered by scripts/og-image.mjs. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: "Geist"; src: url("../docs/fonts/geist-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Archivo"; src: url("../docs/fonts/archivo-latin-wght.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Geist Mono"; src: url("../docs/fonts/geist-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }
+html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; background: #0c0c0c; color: #ededed; font-family: "Geist", sans-serif; -webkit-font-smoothing: antialiased; }
+.card { position: relative; width: 1200px; height: 630px; display: grid; grid-template-columns: 500px 1fr; }
+.text { padding: 56px 0 52px 64px; display: flex; flex-direction: column; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: 12px; font-family: "Archivo", sans-serif; font-weight: 700; font-size: 26px; }
+.brand img { width: 34px; height: 34px; }
+h1 { font-family: "Archivo", sans-serif; font-weight: 760; font-size: 58px; line-height: 1; letter-spacing: -0.035em; margin: 0; }
+h1 span { color: #737373; }
+.facts { font-family: "Geist Mono", monospace; font-size: 18px; color: #a3a3a3; display: flex; gap: 18px; }
+.facts b { color: #4fd18b; font-weight: 500; }
+/* The app, bleeding off the right edge. */
+.app { position: absolute; left: 540px; top: 70px; width: 860px; border: 1px solid #2e2e2e; border-radius: 12px; overflow: hidden; background: #000; box-shadow: 0 40px 90px -20px rgba(0, 0, 0, 1); }
+.bar { height: 34px; display: flex; align-items: center; gap: 10px; padding-left: 14px; background: #151515; border-bottom: 1px solid #222; font-size: 14px; color: #a3a3a3; }
+.bar img { width: 16px; height: 16px; }
+.app > img { display: block; width: 100%; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="text">
+    <div class="brand"><img src="../docs/logo.svg" alt="">Hindsight</div>
+    <h1>The last<br>two minutes,<br><span>saved when<br>you say.</span></h1>
+    <div class="facts"><b>Free</b><span>Windows</span><span>NVIDIA · AMD · Intel</span></div>
+  </div>
+  <div class="app">
+    <div class="bar"><img src="../docs/logo.svg" alt="">Hindsight</div>
+    <img src="../docs/screenshots/library.jpg" alt="">
+  </div>
+</div>
+</body>
+</html>

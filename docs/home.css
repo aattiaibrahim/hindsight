@@ -49,7 +49,15 @@ h1 span { color: var(--muted); }
 .facts { margin-top: 14px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .facts span:empty { display: none; }
 .facts a { color: var(--text-2); }
-.shot { position: relative; margin-top: 32px; border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; background: #000; }
+/* Screenshots sit in a thin Hindsight window. */
+.shot { position: relative; margin-top: 32px; border: 1px solid #2e2e2e; border-radius: 10px; overflow: hidden; background: #000; box-shadow: 0 40px 80px -30px rgba(0, 0, 0, 0.95), inset 0 0 0 1px rgba(255, 255, 255, 0.03); }
+.shot::before { content: "Hindsight"; display: flex; align-items: center; height: 30px; padding-left: 34px; border-bottom: 1px solid #222; font-size: 12px; color: var(--text-2); background: #151515 url("logo.svg") 12px center / 14px no-repeat; }
+.shot::after { content: ""; position: absolute; top: 0; right: 12px; width: 70px; height: 30px; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 70 30'%3E%3Cg fill='none' stroke='%23777' stroke-width='1.2'%3E%3Cpath d='M6 15h10'/%3E%3Crect x='30' y='10' width='10' height='10'/%3E%3Cpath d='M55 10l10 10M65 10l-10 10'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; }
+.js .shot img { cursor: zoom-in; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .shot { transition: transform 0.3s var(--ease, ease), box-shadow 0.3s; }
+  .shot:hover { transform: translateY(-3px); box-shadow: 0 50px 90px -30px rgba(0, 0, 0, 1), inset 0 0 0 1px rgba(255, 255, 255, 0.05); }
+}
 .hero .shot { margin-top: 56px; }
 .toast { position: absolute; right: 18px; bottom: 9%; width: min(300px, calc(100% - 36px)); background: #161616; border: 1px solid #2e2e2e; border-radius: 8px; padding: 12px 14px; display: flex; gap: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6); opacity: 0; transform: translateY(8px); transition: opacity 0.18s, transform 0.18s; pointer-events: none; }
 .toast.on { opacity: 1; transform: none; }
@@ -190,3 +198,33 @@ header nav a[aria-current="page"] { color: var(--text); }
   .release h3 { flex-direction: row; align-items: baseline; gap: 12px; }
 }
 main:has(#changelog) + footer { margin-top: 96px; border-top: 1px solid var(--rule); }
+
+/* Live numbers from GitHub, under the hero's facts. */
+.live { margin-top: 6px; color: var(--text-2); display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.live span:empty { display: none; }
+.live #fact-updated::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--good); vertical-align: 1px; }
+@media (prefers-reduced-motion: no-preference) { .live #fact-updated::before { animation: pulse 2.4s ease-in-out infinite; } }
+@keyframes pulse { 50% { opacity: 0.35; } }
+
+/* Dialogs: the install steps and the full-size screenshot. */
+dialog { color: var(--text); }
+dialog::backdrop { background: rgba(0, 0, 0, 0.78); }
+dialog .x { all: unset; cursor: pointer; position: absolute; top: 12px; right: 14px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; color: var(--text-2); }
+dialog .x:hover { background: #222; color: var(--text); }
+dialog .x:focus-visible { outline: 2px solid var(--accent); }
+.sheet { width: min(480px, calc(100% - 32px)); background: #121212; border: 1px solid #2e2e2e; border-radius: 12px; padding: 24px 26px 20px; box-shadow: 0 40px 100px rgba(0, 0, 0, 0.8); }
+.sheet h2 { font-size: 22px; padding-right: 30px; }
+.sheet ol { margin: 16px 0 14px; padding-left: 20px; color: var(--text-2); }
+.sheet li { margin: 8px 0; padding-left: 4px; }
+.sheet li b { color: var(--text); }
+.sheet p { color: var(--muted); margin: 0; }
+.viewer { max-width: min(1600px, calc(100vw - 48px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid #333; border-radius: 10px; background: #000; overflow: hidden; }
+.viewer img { display: block; max-width: 100%; max-height: calc(100vh - 50px); width: auto; height: auto; }
+.viewer .x { background: rgba(0, 0, 0, 0.6); }
+
+/* Quiet motion: things fade up once as they scroll in. Only with scripts, and not with reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .js .rv { opacity: 0; transform: translateY(18px); transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .js .rv.in { opacity: 1; transform: none; }
+}
+@media print { .js .rv { opacity: 1; transform: none; } dialog { display: none; } }

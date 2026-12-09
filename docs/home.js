@@ -60,3 +60,57 @@
   addEventListener("hashchange", open);
   open();
 })();
+
+// Download: the installer starts, and three steps say what to do with it.
+(function () {
+  var sheet = document.getElementById("dl-steps");
+  if (!sheet || !sheet.showModal) return;
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("[data-download]");
+    // Only once site.js has pointed the button at the installer (else it opens the release page).
+    if (!a || !/\.exe$/i.test(a.href)) return;
+    var file = document.getElementById("dl-file");
+    if (file && a.dataset.file) file.textContent = a.dataset.file;
+    sheet.showModal();
+  });
+  // A link inside the steps closes them on the way.
+  sheet.addEventListener("click", function (e) {
+    if (e.target === sheet || (e.target.closest && e.target.closest('a[href^="#"]'))) sheet.close();
+  });
+})();
+
+// Screenshots open full size.
+(function () {
+  var viewer = document.getElementById("viewer");
+  if (!viewer || !viewer.showModal) return;
+  var img = viewer.querySelector("img");
+  document.addEventListener("click", function (e) {
+    var shot = e.target.closest && e.target.closest(".shot img");
+    if (!shot) return;
+    img.src = shot.currentSrc || shot.src;
+    img.alt = shot.alt;
+    viewer.showModal();
+  });
+  // A click outside the picture closes it.
+  viewer.addEventListener("click", function (e) {
+    if (e.target === viewer || e.target === img) viewer.close();
+  });
+})();
+
+// Quiet motion: sections fade up once as they scroll in (the CSS skips it with reduced motion).
+(function () {
+  if (!("IntersectionObserver" in window)) return;
+  var items = document.querySelectorAll("main section .head, main section .shot, main section .points, main section .list, main section .flow, main section .table-wrap, main section .log, main section .sends, main section .faq, .specs, .last");
+  var seen = new IntersectionObserver(function (entries) {
+    entries.forEach(function (en) {
+      if (en.isIntersecting) {
+        en.target.classList.add("in");
+        seen.unobserve(en.target);
+      }
+    });
+  }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
+  items.forEach(function (el) {
+    el.classList.add("rv");
+    seen.observe(el);
+  });
+})();

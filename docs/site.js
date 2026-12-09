@@ -17,6 +17,18 @@
       var total = apps.reduce(function (n, r) { var a = installer(r); return n + (a ? a.download_count : 0); }, 0);
       set("fact-version", "Version " + latest.tag_name.replace(/^v/, ""));
       if (exe) set("fact-size", mb(exe.size));
+      // Download buttons fetch the installer itself (home.js then shows how to install it).
+      if (exe) {
+        document.querySelectorAll("[data-download]").forEach(function (a) { a.href = exe.browser_download_url; a.dataset.file = exe.name; });
+        var again = document.getElementById("dl-again");
+        if (again) again.href = exe.browser_download_url;
+      }
+      set("fact-releases", apps.length + " releases");
+      var ago = function (iso) {
+        var days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+        return days <= 0 ? "today" : days === 1 ? "yesterday" : days < 30 ? days + " days ago" : day(iso);
+      };
+      set("fact-updated", "Updated " + ago(latest.published_at));
       set("fact-date", "Released " + day(latest.published_at));
       if (total) set("fact-downloads", total.toLocaleString() + " downloads");
       document.querySelectorAll("[data-download-label]").forEach(function (a) { a.textContent = "Download " + latest.tag_name.replace(/^v/, ""); });

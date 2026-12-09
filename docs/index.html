@@ -11,10 +11,10 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Hindsight">
   <meta property="og:url" content="https://aattiaibrahim.github.io/hindsight/">
-  <meta property="og:image" content="https://aattiaibrahim.github.io/hindsight/img/studio.jpg">
-  <meta property="og:image:width" content="2000">
-  <meta property="og:image:height" content="1175">
-  <meta property="og:image:alt" content="Hindsight's Studio: a clip with its trim timeline and audio tracks">
+  <meta property="og:image" content="https://aattiaibrahim.github.io/hindsight/img/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Hindsight: the last two minutes, saved when you say. A free replay buffer for Windows, beside its clip library">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -22,6 +22,7 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="preload" href="fonts/archivo-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="home.css">
+  <script>document.documentElement.classList.add("js");</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to the content</a>
@@ -37,7 +38,7 @@
       </nav>
       <span class="sp"></span>
       <span class="ver mono" id="nav-version">v0.1.195</span>
-      <a class="btn solid sm" href="https://github.com/aattiaibrahim/hindsight/releases/latest">Download</a>
+      <a class="btn solid sm" href="https://github.com/aattiaibrahim/hindsight/releases/latest" data-download>Download</a>
     </div>
   </header>
 
@@ -48,15 +49,19 @@
         <div>
           <p class="lead">A replay buffer, clip editor and stream tool for Windows. Free, open source, no account, and nothing injected into your games.</p>
           <div class="actions">
-            <a class="btn solid" href="https://github.com/aattiaibrahim/hindsight/releases/latest" data-download-label>Download 0.1.195</a>
+            <a class="btn solid" href="https://github.com/aattiaibrahim/hindsight/releases/latest" data-download data-download-label>Download 0.1.195</a>
             <a class="btn" href="https://github.com/aattiaibrahim/hindsight">Source on GitHub</a>
           </div>
           <div class="facts mono">
             <span id="fact-version">Version 0.1.195</span>
             <span id="fact-size">52 MB</span>
-            <span id="fact-downloads"></span>
             <span>Windows 10 and 11</span>
             <a href="#install-help">Windows blocked it?</a>
+          </div>
+          <div class="live mono" aria-label="From GitHub">
+            <span id="fact-downloads"></span>
+            <span id="fact-releases"></span>
+            <span id="fact-updated"></span>
           </div>
         </div>
       </div>
@@ -278,7 +283,7 @@
         <h2>Free, for Windows 10 and 11.</h2>
         <p>NVIDIA, AMD or Intel graphics. <a href="#install-help">Windows blocked it?</a></p>
       </div>
-      <a class="btn solid" href="https://github.com/aattiaibrahim/hindsight/releases/latest" data-download-label>Download 0.1.195</a>
+      <a class="btn solid" href="https://github.com/aattiaibrahim/hindsight/releases/latest" data-download data-download-label>Download 0.1.195</a>
     </div>
   </main>
 
@@ -293,6 +298,20 @@
       <a href="https://github.com/aattiaibrahim/hindsight/blob/main/THIRD_PARTY_NOTICES.md">Licences</a>
     </div>
   </footer>
+  <dialog id="dl-steps" class="sheet" aria-labelledby="dl-title">
+    <form method="dialog"><button class="x" aria-label="Close">✕</button></form>
+    <h2 id="dl-title">Your download has started</h2>
+    <ol>
+      <li>Open <b id="dl-file">the installer</b> when it's done.</li>
+      <li>If Windows says it protected your PC, click <b>More info</b>, then <b>Run anyway</b>. The installer isn't code-signed yet; <a href="#install-help">more on that</a>.</li>
+      <li>In a game, press <kbd>Alt</kbd> + <kbd>F10</kbd> to save your first clip.</li>
+    </ol>
+    <p class="mono">Didn't start? <a id="dl-again" href="https://github.com/aattiaibrahim/hindsight/releases/latest">Download it here</a>.</p>
+  </dialog>
+  <dialog id="viewer" class="viewer" aria-label="Screenshot">
+    <form method="dialog"><button class="x" aria-label="Close">✕</button></form>
+    <img alt="">
+  </dialog>
   <script src="site.js"></script>
   <script src="home.js"></script>
 </body>
