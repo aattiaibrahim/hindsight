@@ -53,15 +53,28 @@
           var h = document.createElement("h3");
           var a = document.createElement("a");
           a.href = r.html_url;
-          a.textContent = r.name || r.tag_name;
+          a.textContent = r.tag_name.replace(/^v/, "");
           var t = document.createElement("time");
           t.dateTime = r.published_at;
           t.textContent = day(r.published_at);
           h.append(a, t);
-          var p = document.createElement("p");
+          // Release notes end with install instructions; only the changes are shown here, a line per sentence.
+          var text = (r.body || "").split(/\n#+\s*Install/i)[0].replace(/\*\*|__|`/g, "").trim() || "Bug fixes and improvements.";
+          var p = document.createElement("ul");
           p.className = "notes";
-          // Release notes end with install instructions; only the changes are shown here.
-          p.textContent = (r.body || "").split(/\n#+\s*Install/i)[0].replace(/\*\*|__|`/g, "").trim() || "Bug fixes and improvements.";
+          // Some older notes lost their arrows on GitHub ("Settings ? Look"): put them back.
+          text.replace(/ \? /g, " → ").split(/(?<=[.!])\s+(?=[A-Z"“])|\r?\n+/).forEach(function (s) {
+            s = s.trim();
+            if (!s) return;
+            var li = document.createElement("li");
+            var m = s.match(/^([A-Z][\w ,&'/+-]{1,40}):\s+(.*)$/);
+            if (m) {
+              var b = document.createElement("b");
+              b.textContent = m[1] + ":";
+              li.append(b, " " + m[2]);
+            } else li.textContent = s;
+            p.append(li);
+          });
           el.append(h, p);
           log.append(el);
         });

@@ -11,27 +11,45 @@
   <link rel="alternate icon" href="favicon.ico">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="preload" href="fonts/archivo-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="site.css">
+  <link rel="stylesheet" href="home.css">
 </head>
 <body>
-  <div class="frame">
-    <header class="panel top">
-      <a class="brand" href="./"><img src="logo.svg" width="26" height="26" alt="">Hindsight</a>
+  <a class="skip" href="#main">Skip to the content</a>
+  <header>
+    <div class="wrap">
+      <a class="brand" href="./"><img src="logo.svg" width="22" height="22" alt="">Hindsight</a>
       <nav aria-label="Site">
         <a href="./#features">Features</a>
-        <a href="./#nas">NAS</a>
         <a href="./#compare">Compare</a>
         <a href="changelog.html" aria-current="page">Changelog</a>
+        <a href="./#faq">FAQ</a>
         <a href="https://github.com/aattiaibrahim/hindsight">GitHub</a>
       </nav>
-      <a class="btn primary small" href="https://github.com/aattiaibrahim/hindsight/releases/latest">Download</a>
-    </header>
-    <main class="panel">
+      <span class="sp"></span>
+      <span class="ver mono" id="nav-version"></span>
+      <a class="btn solid sm" href="https://github.com/aattiaibrahim/hindsight/releases/latest">Download</a>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <div class="page-head">
       <h1>Changelog</h1>
-      <p style="margin:10px 0 8px">Every release, newest first. Hindsight updates itself, so you don't need to download these by hand.</p>
-      <div id="changelog"><p class="muted">Loading releases from GitHub…</p></div>
-    </main>
-  </div>
+      <p>Every release, newest first. Hindsight updates itself, so you don't need to download these by hand.</p>
+    </div>
+    <div id="changelog"><p>Loading releases from GitHub…</p></div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Hindsight · free and open source, in beta</span>
+      <span class="sp"></span>
+      <a href="https://github.com/aattiaibrahim/hindsight">GitHub</a>
+      <a href="https://github.com/aattiaibrahim/hindsight/releases">All releases on GitHub</a>
+      <a href="https://github.com/aattiaibrahim/hindsight/issues/new?template=bug_report.yml">Report a bug</a>
+      <a href="./#privacy">What it sends online</a>
+      <a href="https://github.com/aattiaibrahim/hindsight/blob/main/THIRD_PARTY_NOTICES.md">Licences</a>
+    </div>
+  </footer>
   <script src="site.js"></script>
 </body>
 </html>

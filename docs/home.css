@@ -1,4 +1,4 @@
-/* The home page. (changelog.html still uses site.css.) */
+/* The website: the home page and the changelog. */
 @font-face { font-family: "Geist"; src: url("fonts/geist-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "Archivo"; src: url("fonts/archivo-latin-wght.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "Geist Mono"; src: url("fonts/geist-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
@@ -159,3 +159,25 @@ footer .sp { flex: 1; }
   section { padding-top: 72px; }
 }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+
+/* Changelog page */
+header nav a[aria-current="page"] { color: var(--text); }
+.page-head { padding: 72px 0 0; display: grid; grid-template-columns: 1.55fr 1fr; gap: 48px; align-items: end; }
+.page-head p { color: var(--text-2); margin: 0; max-width: 440px; }
+#changelog { margin-top: 56px; }
+#changelog > p { color: var(--muted); border-top: 1px solid var(--rule); padding-top: 18px; }
+.release { display: grid; grid-template-columns: 140px 1fr; gap: 32px; border-top: 1px solid var(--rule); padding: 20px 0 24px; }
+.release h3 { margin: 0; display: flex; flex-direction: column; gap: 2px; font-family: var(--mono); font-weight: 500; font-size: 14px; }
+.release h3 a { text-decoration: none; }
+.release h3 a:hover { text-decoration: underline; text-decoration-color: #555; text-underline-offset: 3px; }
+.release time { font-family: var(--mono); font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.release:first-child h3 a::after { content: "latest"; margin-left: 8px; font-size: 11px; color: var(--good); border: 1px solid #245c3e; border-radius: 3px; padding: 0 5px; vertical-align: 1px; }
+.notes { margin: 0; padding: 0; list-style: none; color: var(--text-2); max-width: 780px; }
+.notes li + li { margin-top: 6px; }
+.notes b { color: var(--text); font-weight: 600; }
+@media (max-width: 900px) {
+  .page-head { grid-template-columns: 1fr; gap: 14px; padding-top: 48px; }
+  .release { grid-template-columns: 1fr; gap: 10px; }
+  .release h3 { flex-direction: row; align-items: baseline; gap: 12px; }
+}
+main:has(#changelog) + footer { margin-top: 96px; border-top: 1px solid var(--rule); }
