@@ -3338,12 +3338,38 @@ mod tests {
 // ---------- app ----------
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// The mouse wheel glides, as in Chrome, even when Windows has its animations off:
+/// WebView2 follows that switch and otherwise jumps a whole notch in one frame. Not
+/// when Animations is Off in Settings. Read at start, so a change there takes a
+/// restart. Both windows share one WebView2, so they get the same flags.
+fn smooth_scrolling(context: &mut tauri::Context<tauri::Wry>) {
+    let file = std::env::var_os("APPDATA").map(|d| Path::new(&d).join(&context.config().identifier).join("settings.json"));
+    // Read loosely (not settings::load, which backs up a file it can't parse).
+    let saved = file
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    let off = saved.is_some_and(|v| match v.get("animations").and_then(|a| a.as_str()).unwrap_or("") {
+        "" => v.get("reduceMotion").and_then(|r| r.as_bool()).unwrap_or(false),
+        a => a == "off",
+    });
+    if off {
+        return;
+    }
+    // Giving any flags drops Tauri's own (wry's defaults), so they come along.
+    let args = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --enable-smooth-scrolling";
+    for w in &mut context.config_mut().app.windows {
+        w.additional_browser_args = Some(args.to_string());
+    }
+}
+
 pub fn run() {
     // Logged before anything else, so a start that fails (at sign-in especially) leaves a trace.
     startup::begin();
     // Release notes and other network requests can start as soon as the UI loads.
     // Install the TLS provider before any of them creates an HTTP client.
     let _ = rustls::crypto::ring::default_provider().install_default();
+    let mut context = tauri::generate_context!();
+    smooth_scrolling(&mut context);
     let built = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // A retry of a start at sign-in that found Hindsight running after all: nothing to do.
@@ -3822,7 +3848,7 @@ get_settings,
             cancel_bench,
             bench_state,
         ])
-        .build(tauri::generate_context!());
+        .build(context);
     let app = match built {
         Ok(app) => app,
         Err(e) => {
