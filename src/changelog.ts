@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.199",
+    title: "Split from the playhead, and a menu for each part",
+    tag: "improved",
+    date: "2026-12-09T21:18:54Z",
+    notes: "Studio: splitting is easier to find. A scissors button rides on the playhead: click it to split there. Click a part and a small menu right above it lets you cut it out or speed it up. Speeding up now goes 2x to 16x depending on how long the part is (you can pick another), instead of squeezing every part into about 1.5 s, and a sped-up part can be muted. Splitting, cutting out and speeding up each have their own animation, which plays even with Windows animations off. Crop, Split, Start and End keep their labels at any window size, and the frame preview no longer covers the part menu. OLED black is now True black: every surface is pure black.",
+  },
+  {
     version: "0.1.198",
     title: "Filters opens where you are",
     tag: "fixed",
