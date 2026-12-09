@@ -2579,3 +2579,26 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .lobby-ag.icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
 /* Siege's operator icons are a colored tile with a frame: shown whole. */
 .lobby-ag.icon.siege img { object-fit: contain; }
+
+/* Studio's edit bar keeps its words on Crop, Split, Start and End at any width. */
+.transport.edit-bar .btn.pill .pill-label.always { display: inline; }
+/* Scissors riding on the playhead, at the foot of the timeline: click to split there. */
+.tl-snip {
+  position: absolute; bottom: 4px; z-index: 6; width: 22px; height: 22px; margin-left: -11px; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; background: var(--playhead); color: #000; cursor: pointer; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55);
+}
+.tl-snip:hover { transform: scale(1.12); }
+/* With splits, the timeline leaves a lane above it for the part menu. */
+.timeline.has-parts { margin-top: 44px; }
+/* The part the playhead is in: what to do with it, right above it. */
+.part-menu {
+  position: absolute; bottom: calc(100% + 8px); z-index: 7; transform: translateX(-50%); display: flex; align-items: center; gap: 4px;
+  padding: 4px; border-radius: 999px; background: var(--float); border: 1px solid var(--float-line); box-shadow: 0 6px 20px var(--shadow);
+  white-space: nowrap; cursor: default;
+}
+.part-menu .btn.pill { height: 28px; padding: 0 10px; border: 0; background: transparent; font-size: 12.5px; gap: 6px; }
+.part-menu .btn.pill:hover:not(:disabled) { background: var(--raised); }
+.part-menu .btn.pill.on { background: color-mix(in srgb, #e0784a 26%, transparent); color: var(--text); }
+.part-menu .btn.pill:disabled { opacity: 0.4; }
+.part-menu-label { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px 0 8px; font-size: 12.5px; color: var(--muted); }
+.part-menu-len { font-size: 11.5px; padding: 0 6px; }

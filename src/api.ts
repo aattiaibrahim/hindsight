@@ -810,8 +810,8 @@ export const api = {
     invoke<string>("trim_clip", { path, start, end, exact, replace, audio: audio ?? null, crop: crop ?? null }),
   /** Cut parts out: `pieces` are the parts kept. `join`: one clip; else each piece on its own. */
   /** `ramp`: join the pieces with speed ramps ("subtle" / "medium" / "strong") instead of hard cuts. */
-  /** `fast`: which pieces are sped through (played fast, about 1.5 s) instead of normally. */
-  cutClip: (path: string, pieces: [number, number][], join: boolean, replace = false, audio?: TrackEdit[], crop?: CropRect, ramp?: string | null, fast?: boolean[]) =>
+  /** `fast`: each piece's top speed when it's sped through instead of played normally (0: normal). */
+  cutClip: (path: string, pieces: [number, number][], join: boolean, replace = false, audio?: TrackEdit[], crop?: CropRect, ramp?: string | null, fast?: number[]) =>
     invoke<string[]>("cut_clip", { path, pieces, join, replace, audio: audio ?? null, crop: crop ?? null, ramp: ramp ?? null, fast: fast ?? null }),
   /** The big moments in a clip by sound, its save and marks (Montage). */
   clipMoments: (path: string) => invoke<import("./montageMoments").Moment[]>("clip_moments", { path }),

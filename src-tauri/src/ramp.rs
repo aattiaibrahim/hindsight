@@ -187,9 +187,8 @@ pub fn joined_len(lens: &[f64], s: Shape) -> f64 {
 }
 
 /// A part played fast instead of cut out ("speed through"): it speeds up smoothly,
-/// runs at its top speed, and slows back down, lasting about 1.5 s whatever its length.
-/// The top speed is worked out to fit. Its sound follows the speed, dipping down while
-/// it flies through.
+/// runs at its top speed (the one picked for it, 2x to 16x), and slows back down.
+/// Its sound follows the speed, dipping down while it flies through.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Through {
     pub len: f64,
@@ -198,25 +197,17 @@ pub struct Through {
     pub peak: f64,
 }
 
-/// How long a sped-through part lasts (shorter parts: half their length).
-pub const THROUGH_SECS: f64 = 1.5;
+/// The fastest a part can be sped through.
+pub const MAX_SPEED: f64 = 16.0;
 
 impl Through {
-    /// None when the part is too short to be worth it (it plays normally).
-    pub fn new(len: f64) -> Option<Through> {
-        if len < 1.0 {
+    /// A part of `len` seconds at a top speed of `speed`. None when it's too short to
+    /// be worth it, or the speed isn't faster than normal (it plays normally).
+    pub fn new(len: f64, speed: f64) -> Option<Through> {
+        if len < 1.0 || !(speed > 1.0) {
             return None;
         }
-        let want = THROUGH_SECS.min(len / 2.0);
-        let s = 0.6_f64.min(len * 0.2);
-        let out = |p: f64| Through { len, s, peak: p }.out_len();
-        // Faster means shorter: find the top speed that makes it `want` long.
-        let (mut lo, mut hi) = (1.0_f64, 400.0_f64);
-        for _ in 0..60 {
-            let mid = (lo + hi) / 2.0;
-            if out(mid) > want { lo = mid } else { hi = mid }
-        }
-        Some(Through { len, s, peak: hi })
+        Some(Through { len, s: 0.6_f64.min(len * 0.2), peak: speed.min(MAX_SPEED) })
     }
 
     fn k(&self) -> f64 {
@@ -303,11 +294,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn speed_through_lasts_about_a_second_and_a_half() {
-        for len in [2.0, 5.0, 12.0, 40.0] {
-            let t = Through::new(len).unwrap();
-            let want = THROUGH_SECS.min(len / 2.0);
-            assert!((t.out_len() - want).abs() < 0.01, "{len}: {}", t.out_len());
+    fn speed_through_runs_at_the_speed_picked() {
+        for (len, speed) in [(2.0, 2.0), (5.0, 4.0), (12.0, 8.0), (40.0, 16.0)] {
+            let t = Through::new(len, speed).unwrap();
+            assert_eq!(t.peak, speed);
+            // Ramping up and down takes a little longer than the top speed alone would.
+            assert!(t.out_len() > len / speed && t.out_len() < len / speed + 1.2, "{len} at {speed}: {}", t.out_len());
             // Normal speed at both ends, its top speed in the middle, never backwards.
             let speed = |x: f64| 0.0002 / (t.out_time(x + 0.0001) - t.out_time(x - 0.0001));
             assert!((speed(0.0001) - 1.0).abs() < 0.05);
@@ -320,8 +312,9 @@ mod tests {
                 last = o;
             }
         }
-        assert!(Through::new(0.6).is_none(), "too short to bother");
-        assert!(Through::new(40.0).unwrap().peak > 20.0);
+        assert!(Through::new(0.6, 4.0).is_none(), "too short to bother");
+        assert!(Through::new(10.0, 1.0).is_none(), "not faster than normal");
+        assert_eq!(Through::new(40.0, 50.0).unwrap().peak, MAX_SPEED);
     }
 
     fn medium() -> Shape {
@@ -453,13 +446,14 @@ mod real {
         assert!(after >= 3.5, "fast out of the join");
         assert!((at(join + 3.0) - 1.0).abs() < 0.3, "back to normal after");
         let _ = std::fs::remove_file(&out);
-        // Speed through: the middle 6 s flies by in 1.5 s, with normal parts either side.
-        let segs = [(0.0, 3.0, false), (3.0, 9.0, true), (9.0, 12.0, false)];
+        // Speed through: the middle 6 s at 4x (about 1.95 s with its ramps), with normal parts either side.
+        let segs = [(0.0, 3.0, 0.0), (3.0, 9.0, 4.0), (9.0, 12.0, 0.0)];
+        let fast_out = Through::new(6.0, 4.0).unwrap().out_len();
         let out = crate::library::cut_segments(&src.to_string_lossy(), &segs, &Default::default(), None, None).unwrap();
         let p = crate::library::probe(&out).unwrap();
         let want = crate::library::segments_len(&segs, None);
         eprintln!("speed through: {:.3}s (expected {want:.3}), {} tracks", p.duration, p.audio_tracks);
-        assert!((want - 7.5).abs() < 0.05, "{want}");
+        assert!((want - (6.0 + fast_out)).abs() < 0.05, "{want}");
         assert!((p.duration - want).abs() < 0.12, "{}", p.duration);
         assert_eq!(p.audio_tracks, 2);
         let raw = crate::ffmpeg::cmd("ffmpeg")
@@ -469,12 +463,13 @@ mod real {
             .stdout;
         let ys: Vec<f64> = raw.chunks_exact(fsz).map(|f| f[..320 * 180].iter().map(|v| *v as f64).sum::<f64>() / (320.0 * 180.0)).collect();
         // Where the fast part starts (3 s out) it shows source frame 180, and right after it
-        // (4.5 s out) frame 540: the 6 s really went by in 1.5 s. Brightness = 20 + frame mod 200,
+        // frame 540: the 6 s really went by that fast. Brightness = 20 + frame mod 200,
         // read where the motion trail is off (its ends).
         let frame_at = |sec: f64| ((ys[(sec * 60.0).round() as usize] - 20.0).round() as i64).rem_euclid(200);
-        eprintln!("speed through: frame at 3.0 s {}, at 4.55 s {}", frame_at(3.0), frame_at(4.55));
+        let after = 3.0 + fast_out + 0.05;
+        eprintln!("speed through: frame at 3.0 s {}, at {after:.2} s {}", frame_at(3.0), frame_at(after));
         assert!((frame_at(3.0) - 180).abs() <= 3);
-        assert!((frame_at(4.55) - (543 % 200)).abs() <= 4);
+        assert!((frame_at(after) - (543 % 200)).abs() <= 4);
         let _ = std::fs::remove_file(&out);
                 // Strong: with motion blur where it's fast. Same length; the frames right at the
         // join are a blend (in between two brightness levels), the ones far from it aren't.

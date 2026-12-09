@@ -46,11 +46,16 @@ export function speedAt(t: number, { len, a, b, peak }: Sides) {
 
 /**
  * A part sped through instead of cut out (src-tauri/src/ramp.rs Through): speeds up
- * smoothly, runs at its top speed, slows back down, lasting about 1.5 s whatever its
- * length. Null when it's too short to bother (it plays normally).
+ * smoothly, runs at its top speed, slows back down. Null when it's too short to bother
+ * or not faster than normal (it plays normally).
  */
 export type Through = { len: number; s: number; peak: number };
-export const THROUGH_SECS = 1.5;
+/** The speeds a part can be sped through at. */
+export const SPEEDS = [2, 4, 8, 16];
+/** The speed a part gets until you pick one: longer parts go faster. */
+export function autoSpeed(len: number) {
+  return len < 8 ? 2 : len < 20 ? 4 : len < 60 ? 8 : 16;
+}
 
 function throughOut(len: number, s: number, peak: number, t: number) {
   const k = 1 - 1 / peak;
@@ -64,18 +69,9 @@ function throughOut(len: number, s: number, peak: number, t: number) {
   return up + (len - 2 * s) / peak + s * (w - k * (w / 2 + Math.sin(Math.PI * w) / (2 * Math.PI)));
 }
 
-export function through(len: number): Through | null {
-  if (len < 1) return null;
-  const want = Math.min(THROUGH_SECS, len / 2);
-  const s = Math.min(0.6, len * 0.2);
-  let lo = 1;
-  let hi = 400;
-  for (let i = 0; i < 60; i++) {
-    const mid = (lo + hi) / 2;
-    if (throughOut(len, s, mid, len) > want) lo = mid;
-    else hi = mid;
-  }
-  return { len, s, peak: hi };
+export function through(len: number, speed: number): Through | null {
+  if (len < 1 || !(speed > 1)) return null;
+  return { len, s: Math.min(0.6, len * 0.2), peak: Math.min(speed, 16) };
 }
 
 export function throughLen(t: Through) {
@@ -91,11 +87,12 @@ export function throughSpeedAt(t: number, { len, s, peak }: Through) {
   return 1 / Math.max(slow, 1 / peak);
 }
 
-/** Kept parts (some sped through) joined, with ramps at the joins between two normal parts. */
-export function segmentsLen(segs: { s: number; e: number; fast: boolean }[], style: JoinStyle) {
+/** Kept parts (some sped through) joined, with ramps at the joins between two normal parts.
+ *  `fast`: a sped-through part's top speed, 0 for a normal one. */
+export function segmentsLen(segs: { s: number; e: number; fast: number }[], style: JoinStyle) {
   return segs.reduce((n, g, i) => {
     const len = g.e - g.s;
-    const t = g.fast ? through(len) : null;
+    const t = through(len, g.fast);
     if (t) return n + throughLen(t);
     if (style === "cut") return n + len;
     const rin = i > 0 && !segs[i - 1].fast;

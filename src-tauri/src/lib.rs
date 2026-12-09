@@ -2149,14 +2149,15 @@ async fn cut_clip(
     audio: Option<audio_edit::AudioEdit>,
     crop: Option<library::Crop>,
     ramp: Option<String>,
-    fast: Option<Vec<bool>>,
+    fast: Option<Vec<f64>>,
 ) -> Result<Vec<String>, String> {
     let audio = audio.unwrap_or_default();
     let total: f64 = pieces.iter().map(|(a, b)| (b - a).max(0.0)).sum();
-    // Some parts sped through instead of played normally (with or without ramps at the cuts).
+    // Some parts sped through instead of played normally (with or without ramps at the
+    // cuts): each piece's top speed, 0 for normal.
     let fast = fast.unwrap_or_default();
-    if join && fast.iter().any(|f| *f) && fast.len() == pieces.len() {
-        let segs: Vec<(f64, f64, bool)> = pieces.iter().zip(&fast).map(|(&(a, b), &f)| (a, b, f)).collect();
+    if join && fast.iter().any(|f| *f > 1.0) && fast.len() == pieces.len() {
+        let segs: Vec<(f64, f64, f64)> = pieces.iter().zip(&fast).map(|(&(a, b), &f)| (a, b, f)).collect();
         let shape = ramp.as_deref().and_then(ramp::shape);
         let out = edit(app, path, replace, Some(library::segments_len(&segs, shape)), move |p| library::cut_segments(p, &segs, &audio, crop, shape)).await?;
         return Ok(vec![out]);

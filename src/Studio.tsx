@@ -1,6 +1,6 @@
 import { Select } from "./Select";
 import { useFlowPct, useSmoothPct } from "./smoothPct";
-import { JoinStyle, RAMPS, outLen, segmentsLen, sides, speedAt, through, throughLen, throughOutAt, throughSourceAt, throughSpeedAt } from "./ramp";
+import { JoinStyle, RAMPS, SPEEDS as PART_SPEEDS, autoSpeed, outLen, segmentsLen, sides, speedAt, through, throughLen, throughOutAt, throughSourceAt, throughSpeedAt } from "./ramp";
 import { useSpoiler } from "./spoiler";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -134,12 +134,12 @@ function rulerLabel(t: number) {
 
 /** Where a moment of the clip lands once the kept parts are joined (in a part left out:
  *  the start of the next kept one). Inside a ramped part, spread evenly: close enough. */
-function cutTime(pieces: [number, number][], style: JoinStyle, fast: boolean[] = []) {
+function cutTime(pieces: [number, number][], style: JoinStyle, fast: number[] = []) {
   return (t: number) => {
     let at = 0;
     for (let i = 0; i < pieces.length; i++) {
       const [x, y] = pieces[i];
-      const th = fast[i] ? through(y - x) : null;
+      const th = through(y - x, fast[i] ?? 0);
       const len = th
         ? throughLen(th)
         : style === "cut"
@@ -596,9 +596,11 @@ export function Studio({
   // (by index, 0 = before the first split), and the steps back for Undo.
   const [splits, setSplits] = useState<number[]>([]);
   const [cutOut, setCutOut] = useState<number[]>([]);
-  const cutHistory = useRef<[number[], number[], number[]][]>([]);
+  const cutHistory = useRef<[number[], number[], number[], Record<number, number>][]>([]);
   // Parts sped through (played fast, about 1.5 s) instead of cut out.
   const [fastOut, setFastOut] = useState<number[]>([]);
+  // The speed picked for a sped-through part (by part); without one it's autoSpeed's.
+  const [speedPick, setSpeedPick] = useState<Record<number, number>>({});
   const [saveApart, setSaveApart] = useState(false);
   // The kept parts joined with hard cuts, or with speed ramps (ramp.ts).
   const [joinStyle, setJoinStyleState] = useState<JoinStyle>(() => lastJoin);
@@ -709,6 +711,7 @@ export function Studio({
     setSplits([]);
     setCutOut([]);
     setFastOut([]);
+    setSpeedPick({});
     cutHistory.current = [];
     setDuration(0);
     setTracks(null);
@@ -1168,7 +1171,7 @@ export function Studio({
 
   // While playing, the ramps play as they'll be saved: the speed follows the curve next to
   // each join, and the jump over a cut part happens on the frame (not at the next time update).
-  const rampPlay = useRef({ on: false, pieces: [] as [number, number][], fast: [] as boolean[], style: "cut" as JoinStyle });
+  const rampPlay = useRef({ on: false, pieces: [] as [number, number][], fast: [] as number[], style: "cut" as JoinStyle });
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
@@ -1192,7 +1195,7 @@ export function Studio({
         if (k >= 0) {
           const [x, y] = pieces[k];
           const n = pieces.length;
-          const th = fast[k] ? through(y - x) : null;
+          const th = through(y - x, fast[k] ?? 0);
           if (!th) entry = null;
           if (k < n - 1 && t >= y - 0.004 && pieces[k + 1][0] - y > 0.01) v.currentTime = pieces[k + 1][0];
           else if (th) {
@@ -1261,16 +1264,20 @@ export function Studio({
   const wholeFile = a <= 0.01 && duration - b <= 0.05;
   // The parts the splits make, which are cut out, and what's kept inside Start..End.
   const bounds = [0, ...splits, duration || 0];
-  const parts = bounds.slice(0, -1).map((s, i) => ({ i, s, e: bounds[i + 1], cut: cutOut.includes(i), fast: fastOut.includes(i) && !cutOut.includes(i) }));
+  const parts = bounds.slice(0, -1).map((s, i) => {
+    const e = bounds[i + 1];
+    const fast = fastOut.includes(i) && !cutOut.includes(i);
+    return { i, s, e, cut: cutOut.includes(i), fast, speed: fast ? speedPick[i] ?? autoSpeed(e - s) : 0 };
+  });
   const partIndexAt = (t: number) => Math.max(0, parts.findIndex((p) => t >= p.s && t < p.e) === -1 ? parts.length - 1 : parts.findIndex((p) => t >= p.s && t < p.e));
   const keptParts = parts
     .filter((p) => !p.cut)
-    .map((p) => ({ s: Math.max(p.s, a), e: Math.min(p.e, b), fast: p.fast }))
+    .map((p) => ({ s: Math.max(p.s, a), e: Math.min(p.e, b), fast: p.speed }))
     .filter((p) => p.e - p.s >= 0.1);
   const keptPieces: [number, number][] = keptParts.map((p): [number, number] => [p.s, p.e]);
   const keptFast = keptParts.map((p) => p.fast);
   // Any part sped through (and long enough to be: a second or more)?
-  const speeding = keptParts.some((p) => p.fast && through(p.e - p.s));
+  const speeding = keptParts.some((p) => through(p.e - p.s, p.fast));
   const cutting = parts.some((p) => p.cut && p.e > a + 0.01 && p.s < b - 0.01);
   // Joined with speed ramps: the parts next to each join play faster, so it's a little shorter.
   // Ramps at every join: where a part was cut out, or at a plain split (nothing removed).
@@ -1281,7 +1288,7 @@ export function Studio({
   const currentPart = parts[partIndexAt(time)];
   cutRef.current = parts.filter((p) => p.cut);
   const remember = () => {
-    cutHistory.current.push([splits, cutOut, fastOut]);
+    cutHistory.current.push([splits, cutOut, fastOut, speedPick]);
     if (cutHistory.current.length > 50) cutHistory.current.shift();
   };
   const splitAt = (t: number) => {
@@ -1293,6 +1300,19 @@ export function Studio({
     // The part split in two: both halves keep whether it was cut out; later parts move up one.
     setCutOut(cutOut.flatMap((i) => (i < at ? [i] : i === at ? [i, i + 1] : [i + 1])));
     setFastOut(fastOut.flatMap((i) => (i < at ? [i] : i === at ? [i, i + 1] : [i + 1])));
+    setSpeedPick(Object.fromEntries(Object.entries(speedPick).flatMap(([k, x]) => {
+      const i = Number(k);
+      return i < at ? [[i, x]] : i === at ? [[i, x], [i + 1, x]] : [[i + 1, x]];
+    })));
+  };
+  // A speed picked for the part the playhead is in (sped through from then on).
+  const pickSpeed = (x: number) => {
+    if (!splits.length) return;
+    remember();
+    const i = partIndexAt(time);
+    if (!fastOut.includes(i)) setFastOut([...fastOut, i]);
+    setCutOut(cutOut.filter((c) => c !== i));
+    setSpeedPick({ ...speedPick, [i]: x });
   };
   // Speed through the part the playhead is in (or back to normal); it can't be cut out too.
   const toggleFast = () => {
@@ -1301,6 +1321,8 @@ export function Studio({
     const i = partIndexAt(time);
     setFastOut(fastOut.includes(i) ? fastOut.filter((x) => x !== i) : [...fastOut, i]);
     setCutOut(cutOut.filter((x) => x !== i));
+    // Back to normal forgets a picked speed: speeding it up again starts from the automatic one.
+    if (i in speedPick) setSpeedPick(Object.fromEntries(Object.entries(speedPick).filter(([k]) => Number(k) !== i)));
   };
   const toggleCut = () => {
     if (!splits.length) return;
@@ -1308,6 +1330,7 @@ export function Studio({
     const i = partIndexAt(time);
     setCutOut(cutOut.includes(i) ? cutOut.filter((x) => x !== i) : [...cutOut, i]);
     setFastOut(fastOut.filter((x) => x !== i));
+    if (i in speedPick) setSpeedPick(Object.fromEntries(Object.entries(speedPick).filter(([k]) => Number(k) !== i)));
   };
   const undoCut = () => {
     const last = cutHistory.current.pop();
@@ -1315,6 +1338,7 @@ export function Studio({
     setSplits(last[0]);
     setCutOut(last[1]);
     setFastOut(last[2] ?? []);
+    setSpeedPick(last[3] ?? {});
   };
   const clearCuts = () => {
     if (!splits.length) return;
@@ -1322,6 +1346,7 @@ export function Studio({
     setSplits([]);
     setCutOut([]);
     setFastOut([]);
+    setSpeedPick({});
   };
   cutKeys.current = { split: splitAt, toggle: toggleCut, undo: undoCut };
   const cropped = !isWhole(crop);
@@ -1787,7 +1812,7 @@ export function Studio({
                 }}
               >
                 <CropIcon size={15} strokeWidth={2} aria-hidden="true" />
-                <span className="pill-label">{cropped ? "Cropped" : "Crop"} <kbd className="key-hint">C</kbd></span>
+                <span className="pill-label always">{cropped ? "Cropped" : "Crop"} <kbd className="key-hint">C</kbd></span>
               </button>
               <span className="pill-divider" aria-hidden="true" />
               <button
@@ -1799,35 +1824,7 @@ export function Studio({
                 disabled={!duration}
               >
                 <Scissors size={15} strokeWidth={2} aria-hidden="true" />
-                <span className="pill-label">Split <kbd className="key-hint">S</kbd></span>
-              </button>
-              {/* Always here (dimmed until there's a split), so nothing moves when you split. */}
-              <button
-                className={`btn pill cut-part ${currentPart?.cut ? "on" : ""}`}
-                aria-label={currentPart?.cut ? "Keep part" : "Cut out part"}
-                title={!splits.length ? "Split the clip first, then cut out a part (Delete)" : currentPart?.cut ? "Keep this part after all (Delete)" : "Cut out the part the playhead is in (Delete)"}
-                disabled={!splits.length}
-                onClick={toggleCut}
-              >
-                <Eraser size={15} strokeWidth={2} aria-hidden="true" />
-                <span className="pill-label">{currentPart?.cut ? "Keep part" : "Cut out part"} <kbd className="key-hint">Del</kbd></span>
-              </button>
-              <button
-                className={`btn pill fast-part ${currentPart?.fast ? "on" : ""}`}
-                aria-label={currentPart?.fast ? "Normal speed" : "Speed through part"}
-                aria-pressed={!!currentPart?.fast}
-                title={
-                  !splits.length
-                    ? "Split the clip first, then speed through a part instead of cutting it out"
-                    : currentPart?.fast
-                      ? "Play this part at normal speed again"
-                      : "Speed through the part the playhead is in: it speeds up smoothly and flies by in about 1.5 s, instead of being cut out"
-                }
-                disabled={!splits.length}
-                onClick={toggleFast}
-              >
-                <FastForward size={15} strokeWidth={2} aria-hidden="true" />
-                <span className="pill-label">{currentPart?.fast ? "Normal speed" : "Speed through"}</span>
+                <span className="pill-label always">Split <kbd className="key-hint">S</kbd></span>
               </button>
               <button className="round icon" aria-label="Undo cut" title="Undo the last split or cut (Ctrl+Z)" disabled={!cutHistory.current.length} onClick={undoCut}>
                 <Undo2 size={15} strokeWidth={2} aria-hidden="true" />
@@ -1839,14 +1836,14 @@ export function Studio({
             <span className="transport-pill trim-points">
               <button className="btn pill" aria-label="Start" title="Start the trim here (I)" onClick={() => setRange(([, y]) => [Math.min(time, y - 0.1), y])}>
                 {Icon.markIn}
-                <span className="pill-label">Start <kbd className="key-hint">I</kbd></span>
+                <span className="pill-label always">Start <kbd className="key-hint">I</kbd></span>
               </button>
               <span className="mono tl-times" title="Start, end and length of the trim">
                 {fmtTime(a)} – {fmtTime(b)} <span className="muted">· {fmtTime(Math.max(0, b - a))}</span>
               </span>
               <button className="btn pill" aria-label="End" title="End the trim here (O)" onClick={() => setRange(([x]) => [x, Math.max(time, x + 0.1)])}>
                 {Icon.markOut}
-                <span className="pill-label">End <kbd className="key-hint">O</kbd></span>
+                <span className="pill-label always">End <kbd className="key-hint">O</kbd></span>
               </button>
               <button className="round icon" aria-label="Reset trim" title="Use the whole clip" onClick={() => setRange([0, duration])}>
                 {Icon.reset}
@@ -1855,7 +1852,7 @@ export function Studio({
             )}
           </div>
           <div
-            className={`timeline ${razor ? "razor" : ""}`}
+            className={`timeline ${razor ? "razor" : ""} ${parts.length > 1 ? "has-parts" : ""}`}
             ref={bar}
             onPointerDown={drag("seek")}
             onPointerMove={(e) => {
@@ -1903,7 +1900,7 @@ export function Studio({
                   <div key={`c${p.i}`} className="tl-cut" style={{ left: pct(p.s), width: `calc(${pct(p.e)} - ${pct(p.s)})` }} title="Cut out" />
                 ) : p.fast ? (
                   <div key={`f${p.i}`} className="tl-fast" style={{ left: pct(p.s), width: `calc(${pct(p.e)} - ${pct(p.s)})` }} title="Sped through">
-                    <span className="mono">{through(p.e - p.s) ? `⏩ ${fmtTime(p.e - p.s)} → ${throughLen(through(p.e - p.s)!).toFixed(1)} s` : "too short to speed up"}</span>
+                    <span className="mono">{through(p.e - p.s, p.speed) ? `${p.speed}× · ${fmtTime(p.e - p.s)} → ${throughLen(through(p.e - p.s, p.speed)!).toFixed(1)} s` : "too short to speed up"}</span>
                   </div>
                 ) : null,
               )}
@@ -1920,6 +1917,30 @@ export function Studio({
               </div>
             )}
             <div className="tl-head" style={{ left: pct(time) }} />
+            {!razor && duration > 0 && (
+              <button
+                className="tl-snip"
+                style={{ left: pct(time) }}
+                aria-label="Split here"
+                title="Split the clip here (S)"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  splitAt(time);
+                }}
+              >
+                <Scissors size={12} strokeWidth={2.4} aria-hidden="true" />
+              </button>
+            )}
+            {parts.length > 1 && currentPart && !playing && !razor && (
+              <PartMenu
+                part={currentPart}
+                left={`clamp(150px, calc((${pct(currentPart.s)} + ${pct(currentPart.e)}) / 2), calc(100% - 150px))`}
+                onCut={toggleCut}
+                onFast={toggleFast}
+                onSpeed={pickSpeed}
+              />
+            )}
           </div>
           {splits.length > 0 && (
             <div className="cut-bar">
@@ -2261,6 +2282,57 @@ export function Studio({
           )}
         </aside>
       </div>
+    </div>
+  );
+}
+
+/** What to do with the part of the clip the playhead is in, just above it on the
+ *  timeline: cut it out, speed through it (at a speed picked from its length, or
+ *  yours), or keep it as it is. */
+function PartMenu({ part, left, onCut, onFast, onSpeed }: {
+  part: { s: number; e: number; cut: boolean; fast: boolean; speed: number };
+  left: string;
+  onCut: () => void;
+  onFast: () => void;
+  onSpeed: (x: number) => void;
+}) {
+  const len = part.e - part.s;
+  const th = through(len, part.speed);
+  return (
+    <div className="part-menu" style={{ left }} role="group" aria-label="This part" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+      {part.cut ? (
+        <button className="btn pill" onClick={onCut} title="Keep this part after all (Delete)">
+          <Undo2 size={14} strokeWidth={2} aria-hidden="true" />
+          Keep this part
+        </button>
+      ) : part.fast ? (
+        <>
+          <span className="part-menu-label">
+            <FastForward size={14} strokeWidth={2} aria-hidden="true" />
+            Speed
+          </span>
+          {PART_SPEEDS.map((x) => (
+            <button key={x} className={`btn pill ${part.speed === x ? "on" : ""}`} aria-pressed={part.speed === x} onClick={() => onSpeed(x)} title={x === autoSpeed(len) ? "The speed picked for a part this long" : undefined}>
+              {x}×
+            </button>
+          ))}
+          <span className="muted mono part-menu-len">{th ? `${fmtTime(len)} → ${throughLen(th).toFixed(1)} s` : "too short"}</span>
+          <button className="btn pill" onClick={onFast} title="Play this part at normal speed again">
+            Normal
+          </button>
+        </>
+      ) : (
+        <>
+          <button className="btn pill" onClick={onCut} title="Cut this part out (Delete)">
+            <Eraser size={14} strokeWidth={2} aria-hidden="true" />
+            Cut out <kbd className="key-hint">Del</kbd>
+          </button>
+          <button className="btn pill" onClick={onFast} disabled={len < 1} title={len < 1 ? "Too short to speed up" : "Speed through this part instead of cutting it out: it speeds up smoothly, then slows back down"}>
+            <FastForward size={14} strokeWidth={2} aria-hidden="true" />
+            Speed up · {autoSpeed(len)}×
+          </button>
+        </>
+      )}
     </div>
   );
 }

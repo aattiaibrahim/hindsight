@@ -1843,8 +1843,8 @@ pub fn cut_ramped(path: &str, pieces: &[(f64, f64)], audio: &AudioEdit, crop: Op
 /// The kept parts joined, some of them sped through (`fast`, ramp.rs Through) instead of
 /// played normally, and, with `shape`, speed ramps at the joins between two normal parts.
 /// Every sound track kept (with its name). Re-encoded in the clip's codec.
-pub fn cut_segments(path: &str, segs: &[(f64, f64, bool)], audio: &AudioEdit, crop: Option<Crop>, shape: Option<crate::ramp::Shape>) -> Result<String, String> {
-    let mut segs: Vec<(f64, f64, bool)> = segs.to_vec();
+pub fn cut_segments(path: &str, segs: &[(f64, f64, f64)], audio: &AudioEdit, crop: Option<Crop>, shape: Option<crate::ramp::Shape>) -> Result<String, String> {
+    let mut segs: Vec<(f64, f64, f64)> = segs.to_vec();
     segs.sort_by(|x, y| x.0.total_cmp(&y.0));
     let pieces = check_pieces(path, &segs.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>())?;
     if pieces.len() != segs.len() {
@@ -1871,7 +1871,7 @@ pub fn cut_segments(path: &str, segs: &[(f64, f64, bool)], audio: &AudioEdit, cr
         for (i, p) in parts.iter().enumerate() {
             let len = probe(p).map(|x| x.duration).unwrap_or(pieces[i].1 - pieces[i].0);
             g.push(format!("[{i}:v:0]setpts=PTS-STARTPTS[pv{i}]"));
-            let through = if segs[i].2 { crate::ramp::Through::new(len) } else { None };
+            let through = crate::ramp::Through::new(len, segs[i].2);
             match through {
                 Some(t) => {
                     total += t.out_len();
@@ -1884,8 +1884,8 @@ pub fn cut_segments(path: &str, segs: &[(f64, f64, bool)], audio: &AudioEdit, cr
                 None => {
                     // Ramps at the joins between two normal parts (as without sped-through parts),
                     // not into or out of a sped-through one.
-                    let ramp_in = i > 0 && !segs[i - 1].2;
-                    let ramp_out = i + 1 < n && !segs[i + 1].2;
+                    let ramp_in = i > 0 && !is_fast(&segs[i - 1]);
+                    let ramp_out = i + 1 < n && !is_fast(&segs[i + 1]);
                     let s = match shape {
                         Some(sh) => crate::ramp::Sides::new(len, ramp_in, ramp_out, sh),
                         None => crate::ramp::Sides { len, a: 0.0, b: 0.0, peak: 1.0, blur: false },
@@ -1938,17 +1938,22 @@ pub fn cut_segments(path: &str, segs: &[(f64, f64, bool)], audio: &AudioEdit, cr
     made
 }
 
+/// A part to speed through (its top speed is faster than normal).
+fn is_fast(seg: &(f64, f64, f64)) -> bool {
+    seg.2 > 1.0
+}
+
 /// How long `cut_segments` makes it: parts, sped-through parts and ramps counted.
-pub fn segments_len(segs: &[(f64, f64, bool)], shape: Option<crate::ramp::Shape>) -> f64 {
+pub fn segments_len(segs: &[(f64, f64, f64)], shape: Option<crate::ramp::Shape>) -> f64 {
     let n = segs.len();
     (0..n)
         .map(|i| {
             let len = (segs[i].1 - segs[i].0).max(0.0);
-            if segs[i].2 && let Some(t) = crate::ramp::Through::new(len) {
+            if let Some(t) = crate::ramp::Through::new(len, segs[i].2) {
                 return t.out_len();
             }
             match shape {
-                Some(sh) => crate::ramp::Sides::new(len, i > 0 && !segs[i - 1].2, i + 1 < n && !segs[i + 1].2, sh).out_len(),
+                Some(sh) => crate::ramp::Sides::new(len, i > 0 && !is_fast(&segs[i - 1]), i + 1 < n && !is_fast(&segs[i + 1]), sh).out_len(),
                 None => len,
             }
         })
