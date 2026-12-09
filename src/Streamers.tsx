@@ -44,6 +44,15 @@ function lobbyGroups(f: StreamersFound): [string, LobbyPlayer[], "ally" | "enemy
   ).filter(([, xs]) => xs.length);
 }
 
+/** A player's page on Tracker Network: Valorant's by Riot ID (Name#TAG), Siege's by
+ *  Ubisoft name. */
+export function trackerUrl(l: { name: string; tag: string }, siege: boolean) {
+  const name = encodeURIComponent(l.name.trim());
+  return siege
+    ? `https://r6.tracker.network/r6siege/profile/ubi/${name}/overview`
+    : `https://tracker.gg/valorant/profile/riot/${name}%23${encodeURIComponent(l.tag.trim())}/overview`;
+}
+
 /** How sure a match is, in words. */
 const howLabel = (p: StreamerHit) =>
   p.how === "linked" ? "Linked by you" : p.how === "same" ? "Same name" : p.how === "stripped" ? (/ttv|twitch/i.test(p.name) ? "Name without TTV" : "Same name, Twitch spelling") : "Likely";
@@ -325,7 +334,6 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
   const on = !!settings?.streamers && (isValorant(clip) || siege) && duration > 0;
   const [state, setState] = useState<{ found?: StreamersFound | null; err?: string; busy?: boolean }>({});
   const [again, setAgain] = useState(0);
-  const [copied, setCopied] = useState("");
   // The lobby's agent / operator icons (letters until they're here, or if they can't be had).
   const [icons, setIcons] = useState<Record<string, string>>({});
   const agents = (state.found?.lobby ?? []).map((l) => l.agent).filter(Boolean);
@@ -341,14 +349,10 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
       alive = false;
     };
   }, [agentsKey, siege]);
-  const copyName = (l: LobbyPlayer) => {
-    api
-      .copyText(l.tag ? `${l.name}#${l.tag}` : l.name)
-      .then(() => {
-        setCopied(l.player);
-        setTimeout(() => setCopied((c) => (c === l.player ? "" : c)), 1500);
-      })
-      .catch(() => {});
+  // A name opens the player's tracker page (Valorant needs the tag to find them).
+  const canTrack = (l: LobbyPlayer) => !!l.name.trim() && (siege || !!l.tag.trim());
+  const openTracker = (l: LobbyPlayer) => {
+    if (canTrack(l)) openUrl(trackerUrl(l, siege)).catch(() => {});
   };
   const [linking, setLinking] = useState<Record<string, string> | null>(null);
   const [linkErr, setLinkErr] = useState("");
@@ -416,12 +420,19 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
                     </span>
                     <span className="lobby-who">
                       <span>
-                        <button className="lobby-name" title={copied === l.player ? "Copied" : "Copy their name"} onClick={() => copyName(l)}>
-                          {l.me ? "You" : l.name}
-                          {l.tag && !l.me && <span className="muted">#{l.tag}</span>}
-                        </button>
+                        {canTrack(l) ? (
+                          <button
+                            className="lobby-name"
+                            title={`${l.me ? "Your" : `${l.name}'s`} stats on ${siege ? "R6 Tracker" : "tracker.gg"}`}
+                            onClick={() => openTracker(l)}
+                          >
+                            {l.me ? "You" : l.name}
+                            {l.tag && !l.me && <span className="muted">#{l.tag}</span>}
+                          </button>
+                        ) : (
+                          <span>{l.me ? "You" : l.name}</span>
+                        )}
                         {l.agent && <span className="muted"> · {l.agent}</span>}
-                        {copied === l.player && <span className="muted"> · copied</span>}
                       </span>
                       {p && (
                         <small className="muted streamer-how">
@@ -455,7 +466,8 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
           ) : (
             <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
               <small className="muted" style={{ flex: 1 }}>
-                {f.streamers.length ? `${f.streamers.length} streaming. Click a name to copy it.` : "Nobody was found streaming. Click a name to copy it."}
+                {f.streamers.length ? `${f.streamers.length} streaming.` : "Nobody was found streaming."} Click a name for their stats on{" "}
+                {siege ? "R6 Tracker" : "tracker.gg"}.
                 {state.busy ? " Checking…" : ""}
               </small>
               {f.unfound.length > 0 && !linking && (
