@@ -71,8 +71,8 @@ await send("Page.enable");
 await send("Emulation.setDeviceMetricsOverride", { width: 1400, height: 822, deviceScaleFactor: 1.4286, mobile: false });
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
 await open("?mp4&tags");
-// What's new from 0.1.165 on, so the feature cards show.
-await js(`localStorage.setItem("rewind.whatsNewHidden", JSON.stringify("0.1.165"))`);
+// Only the newest version unread, so Notifications shows one short update card.
+await js(`(async () => { const v = (await (await fetch("/package.json")).json()).version; localStorage.setItem("rewind.whatsNewHidden", JSON.stringify(v.replace(/[0-9]+$/, (n) => n - 1))); return v })()`);
 await open("?mp4&tags");
 const nav = (label) => js(`(() => { const b=[...document.querySelectorAll('.nav-item')].find(b=>b.textContent.trim().startsWith(${JSON.stringify(label)})); b && b.click(); return !!b })()`);
 const shot = async (name) => {
@@ -83,7 +83,7 @@ const shot = async (name) => {
 };
 
 // Library (tags on a few clips)
-await nav("Clips"); await sleep(800); await js(`document.querySelector(".lib-page") && (document.querySelector(".lib-page").scrollTop = 250)`);
+await nav("Clips"); await sleep(800); await js(`document.querySelector(".lib-page") && (document.querySelector(".lib-page").scrollTop = 0)`);
 await shot("library");
 // Tags: the tag menu on a clip
 await js(`(() => { const b=[...document.querySelectorAll('.card [aria-label^="Tags"]')][1]; b && b.click(); return !!b })()`);
