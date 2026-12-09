@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.191",
+    title: "Streamers in Rainbow Six Siege, and under other names",
+    tag: "new",
+    date: "2026-12-09T00:26:25Z",
+    notes: "Streamers: Rainbow Six Siege works too, from the match replays Siege saves on your PC (turn on Match Replay in Siege). Streamers whose game name isn't their Twitch name are found more often: TTV and spelling taken out, or a similar channel streaming that game at that moment (marked Likely, with a button to say it's not them). Anyone it misses you can link to their channel once, for every clip, and see or remove those links in Settings, Streamers. Older Siege clips can only be checked while Siege still has their replay, and kill times are Valorant only.",
+  },
+  {
     version: "0.1.190",
     title: "Notifications is an activity feed; smoother fast scrolling",
     tag: "new",
