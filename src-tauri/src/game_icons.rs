@@ -486,12 +486,15 @@ fn steam_icon(game: &str, out: &Path) -> Result<(), String> {
     // Newer icons are only at the first address, older ones at either.
     let mut bytes = None;
     for host in ["https://shared.akamai.steamstatic.com/community_assets/images/apps", "https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps"] {
-        if let Ok(b) = client.get(format!("{host}/{id}/{hash}.jpg")).send().and_then(|r| r.error_for_status()).and_then(|r| r.bytes()) {
-            bytes = Some(b);
+        let url = format!("{host}/{id}/{hash}.jpg");
+        if let Ok(b) = client.get(&url).send().and_then(|r| r.error_for_status()).and_then(|r| r.bytes()) {
+            bytes = Some((b, url));
             break;
         }
     }
-    let bytes = bytes.ok_or("the icon wouldn't download")?;
+    let (bytes, url) = bytes.ok_or("the icon wouldn't download")?;
+    // Its address too, for your Discord status (Discord shows images by address).
+    let _ = fs::write(out.with_extension("url"), &url);
     // A real JPEG, not an error page.
     if bytes.len() < 200 || bytes[..2] != [0xff, 0xd8] {
         return Err("not an image".into());
@@ -645,11 +648,11 @@ fn picture_ext(b: &[u8]) -> Option<&'static str> {
 
 /// The icon from the first of these websites that has one: each page as given, then
 /// its home page (a deep link can redirect somewhere that fails).
-fn icon_from_sites(sites: &[String], dir: &Path, key: &str) -> Result<PathBuf, String> {
+fn icon_from_sites(sites: &[String], dir: &Path, key: &str) -> Result<(PathBuf, Option<String>), String> {
     let mut tried: Vec<String> = Vec::new();
     let mut last = String::from("no website");
     // A small icon is kept only if no other page has a sharp one.
-    let mut fallback: Option<PathBuf> = None;
+    let mut fallback: Option<(PathBuf, Option<String>)> = None;
     for site in sites.iter().take(3) {
         let home = format!("{}/", site.splitn(4, '/').take(3).collect::<Vec<_>>().join("/"));
         for page in [site.clone(), home] {
@@ -658,12 +661,12 @@ fn icon_from_sites(sites: &[String], dir: &Path, key: &str) -> Result<PathBuf, S
             }
             tried.push(page.clone());
             match site_icon(&page, dir, key) {
-                Ok((p, true)) => return Ok(p),
-                Ok((p, false)) => {
+                Ok((p, true, url)) => return Ok((p, url)),
+                Ok((p, false, url)) => {
                     // Kept aside under its own name, so a later page can't overwrite it half-way.
                     let aside = p.with_extension(format!("{}.small", p.extension().and_then(|e| e.to_str()).unwrap_or("")));
                     if fallback.is_none() && fs::rename(&p, &aside).is_ok() {
-                        fallback = Some(aside);
+                        fallback = Some((aside, url));
                     } else {
                         let _ = fs::remove_file(&p);
                     }
@@ -672,18 +675,18 @@ fn icon_from_sites(sites: &[String], dir: &Path, key: &str) -> Result<PathBuf, S
             }
         }
     }
-    if let Some(aside) = fallback {
+    if let Some((aside, url)) = fallback {
         // "<key>.site.ico.small" back to "<key>.site.ico".
         let back = aside.with_extension("");
         fs::rename(&aside, &back).map_err(|e| e.to_string())?;
-        return Ok(back);
+        return Ok((back, url));
     }
     Err(last)
 }
 
 /// The game's icon from its own website, saved as `<key>.site.<ext>`.
 /// The page's icon, saved for `key`; and whether it's sharp (else it was the only one).
-fn site_icon(page: &str, dir: &Path, key: &str) -> Result<(PathBuf, bool), String> {
+fn site_icon(page: &str, dir: &Path, key: &str) -> Result<(PathBuf, bool, Option<String>), String> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
@@ -692,7 +695,8 @@ fn site_icon(page: &str, dir: &Path, key: &str) -> Result<(PathBuf, bool), Strin
         .map_err(|e| e.to_string())?;
     let html = client.get(page).send().and_then(|r| r.error_for_status()).and_then(|r| r.text()).map_err(|e| e.to_string())?;
     // The first sharp icon wins; a small one (a 16-pixel favicon) only if there's nothing better.
-    let mut small: Option<(Vec<u8>, &'static str)> = None;
+    let mut small: Option<(Vec<u8>, &'static str, String)> = None;
+    let web = |ext: &str, url: &str| (ext != "ico" && url.starts_with("https://")).then(|| url.to_string());
     for url in page_icons(&html, page).into_iter().take(6) {
         let Ok(bytes) = client.get(&url).send().and_then(|r| r.error_for_status()).and_then(|r| r.bytes()) else { continue };
         if bytes.len() < 100 || bytes.len() > 2_000_000 {
@@ -700,14 +704,14 @@ fn site_icon(page: &str, dir: &Path, key: &str) -> Result<(PathBuf, bool), Strin
         }
         let Some(ext) = picture_ext(&bytes) else { continue };
         if picture_side(&bytes, ext) >= SHARP {
-            return save_site_icon(&bytes, ext, dir, key).map(|p| (p, true));
+            return save_site_icon(&bytes, ext, dir, key).map(|p| (p, true, web(ext, &url)));
         }
         if small.is_none() {
-            small = Some((bytes.to_vec(), ext));
+            small = Some((bytes.to_vec(), ext, url.clone()));
         }
     }
     match small {
-        Some((bytes, ext)) => save_site_icon(&bytes, ext, dir, key).map(|p| (p, false)),
+        Some((bytes, ext, url)) => save_site_icon(&bytes, ext, dir, key).map(|p| (p, false, web(ext, &url))),
         None => Err("no icon on the page".into()),
     }
 }
@@ -776,6 +780,39 @@ pub fn set_logo(game: &str, picture: Option<&Path>) -> Result<(), String> {
 /// (checked again a day later, in case the game gets installed or played).
 /// `online`: look the official icon up on Steam first. A logo you picked
 /// yourself always wins.
+/// The web address of the game's logo, for your Discord status's corner badge: only one
+/// that came from Steam (a logo you picked or one from the game's program is only on this
+/// PC). Reads what's here; never asks the network, so it's fine while playing.
+pub fn icon_url(game: &str) -> Option<String> {
+    let dir = DIR.lock().unwrap().clone()?;
+    icon_url_in(&dir, game)
+}
+
+fn icon_url_in(dir: &Path, game: &str) -> Option<String> {
+    let key = game_key(game);
+    if key.is_empty() || custom_logo(dir, &key).is_some() {
+        return None;
+    }
+    if let Some(url) = FIXED_ICONS.iter().find(|(k, _)| *k == key).map(|(_, u)| *u)
+        && dir.join(format!("{key}.fixed.jpg")).exists()
+    {
+        return Some(url.to_string());
+    }
+    let ok = |u: String| {
+        let u = u.trim().to_string();
+        (u.starts_with("https://") && u.len() < 300 && !u.contains(char::is_whitespace)).then_some(u)
+    };
+    // The same order as the logo in Hindsight: Steam's, then the website's.
+    let steam = dir.join(format!("{key}.steam2.jpg"));
+    if steam.exists()
+        && let Some(u) = fs::read_to_string(steam.with_extension("url")).ok().and_then(ok)
+    {
+        return Some(u);
+    }
+    let site = SITE_EXTS.iter().any(|e| dir.join(format!("{key}.site.{e}")).exists());
+    site.then(|| fs::read_to_string(dir.join(format!("{key}.site.url"))).ok().and_then(ok)).flatten()
+}
+
 pub fn icon(game: &str, online: bool) -> Option<PathBuf> {
     let dir = DIR.lock().unwrap().clone()?;
     let key = game_key(game);
@@ -807,6 +844,22 @@ pub fn icon(game: &str, online: bool) -> Option<PathBuf> {
         // give "Minecraft" the logo of "Minecraft Dungeons").
         let steam = dir.join(format!("{key}.steam2.jpg"));
         if steam.exists() {
+            // Logos from before their address was kept: looked up again once (not while playing).
+            let url_miss = dir.join(format!("{key}.steam2.url-none"));
+            if !steam.with_extension("url").exists() && !crate::games::playing_now() && !tried_recently(&url_miss, 7 * 86_400) {
+                let title = crate::games::tidy_program_name(game).unwrap_or_else(|| game.to_string());
+                let fresh = dir.join(format!("{key}.steam2.new.jpg"));
+                match steam_icon(&title, &fresh) {
+                    Ok(()) => {
+                        let _ = fs::rename(fresh.with_extension("url"), steam.with_extension("url"));
+                        let _ = fs::rename(&fresh, &steam);
+                    }
+                    Err(_) => {
+                        let _ = fs::remove_file(&fresh);
+                        let _ = fs::write(&url_miss, b"");
+                    }
+                }
+            }
             return Some(steam);
         }
         // Never while a game is in front (a game open in the background doesn't stop it:
@@ -858,14 +911,42 @@ pub fn icon(game: &str, online: bool) -> Option<PathBuf> {
     // Citizen, VALORANT…): the icon from the game's own website, found through Wikidata.
     // A miss is asked again after a week, never while a game is in front.
     if online && !not_a_game(&key) {
+        let site_url = dir.join(format!("{key}.site.url"));
         if let Some(p) = SITE_EXTS.iter().map(|e| dir.join(format!("{key}.site.{e}"))).find(|p| p.exists()) {
+            // Logos from before their address was kept: looked up again once (not while
+            // playing), in a folder aside so the logo you have isn't touched.
+            let url_miss = dir.join(format!("{key}.site.url-none"));
+            if !site_url.exists() && !crate::games::playing_now() && !tried_recently(&url_miss, 7 * 86_400) {
+                let title = crate::games::tidy_program_name(game).unwrap_or_else(|| game.to_string());
+                let aside = dir.join(format!("{key}.site-lookup"));
+                let _ = fs::create_dir_all(&aside);
+                match wikidata_sites(&title).and_then(|sites| icon_from_sites(&sites, &aside, &key)) {
+                    Ok((_, Some(url))) => {
+                        let _ = fs::write(&site_url, url);
+                    }
+                    _ => {
+                        let _ = fs::write(&url_miss, b"");
+                    }
+                }
+                let _ = fs::remove_dir_all(&aside);
+            }
             return Some(p);
         }
         let miss = dir.join(format!("{key}.site2-none"));
         if !crate::games::playing_now() && !tried_recently(&miss, 7 * 86_400) {
             let title = crate::games::tidy_program_name(game).unwrap_or_else(|| game.to_string());
             match wikidata_sites(&title).and_then(|sites| icon_from_sites(&sites, &dir, &key)) {
-                Ok(p) => return Some(p),
+                Ok((p, url)) => {
+                    match url {
+                        Some(u) => {
+                            let _ = fs::write(&site_url, u);
+                        }
+                        None => {
+                            let _ = fs::remove_file(&site_url);
+                        }
+                    }
+                    return Some(p);
+                }
                 Err(e) => {
                     crate::log!("game logo for {game} from its website: {e}");
                     let _ = fs::write(&miss, b"");
@@ -880,6 +961,33 @@ pub fn icon(game: &str, online: bool) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_logos_web_address_for_discord() {
+        let dir = std::env::temp_dir().join(format!("hindsight-icon-url-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let steam = "https://shared.akamai.steamstatic.com/community_assets/images/apps/1/a.jpg";
+        fs::write(dir.join("apexlegends.steam2.jpg"), b"x").unwrap();
+        fs::write(dir.join("apexlegends.steam2.url"), steam).unwrap();
+        assert_eq!(icon_url_in(&dir, "Apex Legends").as_deref(), Some(steam));
+        // From the website (VALORANT isn't on Steam).
+        fs::write(dir.join("valorant.site.png"), b"x").unwrap();
+        fs::write(dir.join("valorant.site.url"), "https://playvalorant.com/icon.png
+").unwrap();
+        assert_eq!(icon_url_in(&dir, "VALORANT").as_deref(), Some("https://playvalorant.com/icon.png"));
+        // A logo you picked is only on this PC: no badge (not another logo instead).
+        fs::write(dir.join("valorant.custom.png"), b"x").unwrap();
+        assert_eq!(icon_url_in(&dir, "VALORANT"), None);
+        // An address with no logo kept, or not https: none.
+        fs::write(dir.join("deadlock.steam2.url"), steam).unwrap();
+        assert_eq!(icon_url_in(&dir, "Deadlock"), None);
+        fs::write(dir.join("lethalcompany.steam2.jpg"), b"x").unwrap();
+        fs::write(dir.join("lethalcompany.steam2.url"), "http://x/a.jpg").unwrap();
+        assert_eq!(icon_url_in(&dir, "Lethal Company"), None);
+        assert_eq!(icon_url_in(&dir, "Nothing Here"), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn steam_names_match_only_the_same_game() {

@@ -45,8 +45,9 @@ fn now_ms() -> i64 {
 /// What the status says.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Shown {
-    /// Playing `game` since `since` (ms), with `clips` saved since then.
-    Game { game: String, since: i64, clips: u32 },
+    /// Playing `game` since `since` (ms), with `clips` saved since then; `icon`: its logo's
+    /// web address, shown as the corner badge.
+    Game { game: String, since: i64, clips: u32, icon: Option<String> },
     /// In the Studio since `since` (ms).
     Studio { since: i64 },
     /// Hindsight open on another page since `since` (ms).
@@ -66,8 +67,12 @@ fn fit(s: &str) -> String {
 
 /// The activity for SET_ACTIVITY (None clears it).
 pub fn activity(shown: &Shown) -> Option<Value> {
+    let badge = match shown {
+        Shown::Game { game, icon: Some(url), .. } => Some((url.clone(), fit(game))),
+        _ => None,
+    };
     let (details, state, since) = match shown {
-        Shown::Game { game, since, clips } => (
+        Shown::Game { game, since, clips, .. } => (
             format!("Clipping {game}"),
             match clips {
                 0 => "Replay buffer on".to_string(),
@@ -80,13 +85,18 @@ pub fn activity(shown: &Shown) -> Option<Value> {
         Shown::Browsing { since } => ("Browsing clips".to_string(), "In the library".to_string(), *since),
         Shown::Nothing => return None,
     };
+    let mut assets = json!({ "large_image": "logo", "large_text": "Hindsight", "large_url": SITE });
+    if let Some((url, name)) = badge {
+        assets["small_image"] = json!(url);
+        assets["small_text"] = json!(name);
+    }
     Some(json!({
         "details": fit(&details),
         // Clicking the text or the logo opens the website too.
         "details_url": SITE,
         "state": fit(&state),
         "timestamps": { "start": since },
-        "assets": { "large_image": "logo", "large_text": "Hindsight", "large_url": SITE },
+        "assets": assets,
         "buttons": [{ "label": "Get Hindsight", "url": SITE }],
     }))
 }
@@ -177,8 +187,8 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static) {
     std::thread::spawn(move || {
         let mut pipe: Option<std::fs::File> = None;
         let mut sent: Option<Shown> = None;
-        // The game being played: its name, when it started, and the clip count then.
-        let mut session: Option<(String, i64, u32)> = None;
+        // The game being played: its name, when it started, the clip count then, its logo's address.
+        let mut session: Option<(String, i64, u32, Option<String>)> = None;
         let mut tried: Option<Instant> = None;
         let mut nonce = 0u64;
         let mut said: Option<String> = None;
@@ -194,10 +204,10 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static) {
             let want = match crate::games::running_game() {
                 Some(g) => {
                     if session.as_ref().map(|s| &s.0) != Some(&g) {
-                        session = Some((g.clone(), now_ms(), clips));
+                        session = Some((g.clone(), now_ms(), clips, crate::game_icons::icon_url(&g)));
                     }
-                    let (_, since, base) = session.as_ref().unwrap();
-                    Shown::Game { game: g, since: *since, clips: clips.saturating_sub(*base) }
+                    let (_, since, base, icon) = session.as_ref().unwrap();
+                    Shown::Game { game: g, since: *since, clips: clips.saturating_sub(*base), icon: icon.clone() }
                 }
                 None => {
                     session = None;
@@ -297,7 +307,7 @@ mod tests {
     fn live() {
         let mut p = connect().expect("Discord isn't running");
         handshake(&mut p, DISCORD_APP_ID).unwrap();
-        set_activity(&mut p, &Shown::Game { game: "Valorant".into(), since: now_ms(), clips: 3 }, 1).unwrap();
+        set_activity(&mut p, &Shown::Game { game: "Valorant".into(), since: now_ms(), clips: 3, icon: None }, 1).unwrap();
         std::thread::sleep(Duration::from_secs(20));
         set_activity(&mut p, &Shown::Nothing, 2).unwrap();
     }
@@ -325,7 +335,7 @@ mod tests {
 
     #[test]
     fn the_status_says_the_game_and_the_clips_this_session() {
-        let a = activity(&Shown::Game { game: "Valorant".into(), since: 1000, clips: 3 }).unwrap();
+        let a = activity(&Shown::Game { game: "Valorant".into(), since: 1000, clips: 3, icon: None }).unwrap();
         assert_eq!(a["details"], "Clipping Valorant");
         assert_eq!(a["state"], "3 clips saved this session");
         assert_eq!(a["timestamps"]["start"], 1000);
@@ -333,13 +343,20 @@ mod tests {
         assert_eq!(a["buttons"][0]["label"], "Get Hindsight");
         assert_eq!(a["details_url"], SITE);
         assert_eq!(a["assets"]["large_url"], SITE);
-        assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 1 }).unwrap()["state"], "1 clip saved this session");
-        assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 0 }).unwrap()["state"], "Replay buffer on");
+        // No logo address: no badge, as before.
+        assert!(a["assets"].get("small_image").is_none());
+        let url = "https://shared.akamai.steamstatic.com/community_assets/images/apps/1/abc.jpg";
+        let b = activity(&Shown::Game { game: "VALORANT".into(), since: 0, clips: 0, icon: Some(url.into()) }).unwrap();
+        assert_eq!((b["assets"]["small_image"].as_str(), b["assets"]["small_text"].as_str()), (Some(url), Some("VALORANT")));
+        assert_eq!(b["assets"]["large_image"], "logo", "Hindsight stays the big image");
+        assert!(activity(&Shown::Studio { since: 5 }).unwrap()["assets"].get("small_image").is_none());
+        assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 1, icon: None }).unwrap()["state"], "1 clip saved this session");
+        assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 0, icon: None }).unwrap()["state"], "Replay buffer on");
         assert_eq!(activity(&Shown::Studio { since: 5 }).unwrap()["details"], "Editing clips");
         assert_eq!(activity(&Shown::Browsing { since: 5 }).unwrap()["details"], "Browsing clips");
         assert!(activity(&Shown::Nothing).is_none());
         // Discord turns down text over 128 characters or under 2.
-        let long = activity(&Shown::Game { game: "x".repeat(300), since: 0, clips: 0 }).unwrap();
+        let long = activity(&Shown::Game { game: "x".repeat(300), since: 0, clips: 0, icon: None }).unwrap();
         assert_eq!(long["details"].as_str().unwrap().chars().count(), 128);
     }
 
