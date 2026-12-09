@@ -80,7 +80,7 @@ struct Done(Mutex<Option<mpsc::Sender<()>>>);
 
 impl IActivateAudioInterfaceCompletionHandler_Impl for Done_Impl {
     fn ActivateCompleted(&self, _op: windows::core::Ref<'_, IActivateAudioInterfaceAsyncOperation>) -> windows::core::Result<()> {
-        if let Some(tx) = self.0.lock().unwrap().take() {
+        if let Some(tx) = self.0.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let _ = tx.send(());
         }
         Ok(())
@@ -322,7 +322,7 @@ mod live {
             let got = Arc::new(Mutex::new((0usize, 0f32, 0usize)));
             let (g, st) = (got.clone(), stop.clone());
             let h = std::thread::spawn(move || run(t, st, tx, move |_, s| {
-                let mut g = g.lock().unwrap();
+                let mut g = g.lock().unwrap_or_else(|e| e.into_inner());
                 g.0 += 1;
                 g.2 += s.len();
                 g.1 = s.iter().fold(g.1, |m, x| m.max(x.abs()));
@@ -331,7 +331,7 @@ mod live {
             std::thread::sleep(Duration::from_secs(3));
             stop.store(true, Ordering::Relaxed);
             h.join().unwrap();
-            let g = got.lock().unwrap();
+            let g = got.lock().unwrap_or_else(|e| e.into_inner());
             println!("{t:?}: {} packets, {} samples, peak {:.3}", g.0, g.2, g.1);
         }
     }

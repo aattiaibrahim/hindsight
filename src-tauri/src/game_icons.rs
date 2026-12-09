@@ -29,20 +29,20 @@ static EXES: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 pub fn init(dir: PathBuf) {
     let _ = fs::create_dir_all(&dir);
     let map = fs::read_to_string(dir.join("programs.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    *EXES.lock().unwrap() = Some(map);
-    *DIR.lock().unwrap() = Some(dir);
+    *EXES.lock().unwrap_or_else(|e| e.into_inner()) = Some(map);
+    *DIR.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir);
 }
 
 /// Game detection saw `game` running as `exe`: remember it for its icon.
 pub fn remember(game: &str, exe: &str) {
     let key = game_key(game);
-    let mut g = EXES.lock().unwrap();
+    let mut g = EXES.lock().unwrap_or_else(|e| e.into_inner());
     let Some(map) = g.as_mut() else { return };
     if map.get(&key).map(String::as_str) == Some(exe) {
         return;
     }
     map.insert(key, exe.to_string());
-    if let (Some(dir), Ok(t)) = (DIR.lock().unwrap().clone(), serde_json::to_string(map)) {
+    if let (Some(dir), Ok(t)) = (DIR.lock().unwrap_or_else(|e| e.into_inner()).clone(), serde_json::to_string(map)) {
         let _ = fs::write(dir.join("programs.json"), t);
     }
 }
@@ -100,12 +100,12 @@ pub(crate) fn steam_libraries() -> Vec<PathBuf> {
 /// The program Hindsight saw running for this game, if it's still there (no searching).
 pub(crate) fn known_program(game: &str) -> Option<PathBuf> {
     let key = game_key(game);
-    EXES.lock().unwrap().as_ref().and_then(|m| m.get(&key).cloned()).map(PathBuf::from).filter(|p| p.exists())
+    EXES.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&key).cloned()).map(PathBuf::from).filter(|p| p.exists())
 }
 
 fn find_program(game: &str) -> Option<PathBuf> {
     let key = game_key(game);
-    if let Some(p) = EXES.lock().unwrap().as_ref().and_then(|m| m.get(&key).cloned()).map(PathBuf::from).filter(|p| p.exists()) {
+    if let Some(p) = EXES.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&key).cloned()).map(PathBuf::from).filter(|p| p.exists()) {
         return Some(p);
     }
     // Epic names the program outright.
@@ -760,7 +760,7 @@ fn custom_logo(dir: &Path, key: &str) -> Option<PathBuf> {
 
 /// Use a picture you chose as a game's logo (`None` goes back to the automatic one).
 pub fn set_logo(game: &str, picture: Option<&Path>) -> Result<(), String> {
-    let dir = DIR.lock().unwrap().clone().ok_or("not ready")?;
+    let dir = DIR.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or("not ready")?;
     let key = game_key(game);
     if key.is_empty() {
         return Err("That folder has no name to keep a logo for.".into());
@@ -784,7 +784,7 @@ pub fn set_logo(game: &str, picture: Option<&Path>) -> Result<(), String> {
 /// that came from Steam (a logo you picked or one from the game's program is only on this
 /// PC). Reads what's here; never asks the network, so it's fine while playing.
 pub fn icon_url(game: &str) -> Option<String> {
-    let dir = DIR.lock().unwrap().clone()?;
+    let dir = DIR.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
     icon_url_in(&dir, game)
 }
 
@@ -814,7 +814,7 @@ fn icon_url_in(dir: &Path, game: &str) -> Option<String> {
 }
 
 pub fn icon(game: &str, online: bool) -> Option<PathBuf> {
-    let dir = DIR.lock().unwrap().clone()?;
+    let dir = DIR.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
     let key = game_key(game);
     if key.is_empty() {
         return None;
@@ -889,7 +889,7 @@ pub fn icon(game: &str, online: bool) -> Option<PathBuf> {
     if !png.exists() {
         let miss = dir.join(format!("{key}.none"));
         // A remembered program (a game just played) is always worth trying again.
-        let remembered = EXES.lock().unwrap().as_ref().is_some_and(|m| m.contains_key(&key));
+        let remembered = EXES.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|m| m.contains_key(&key));
         if !tried_recently(&miss, 86_400) || remembered {
             match find_program(game).map(|exe| extract(&exe, &png)) {
                 Some(Ok(side)) => {

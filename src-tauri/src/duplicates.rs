@@ -29,11 +29,11 @@ fn modified(path: &str) -> i64 {
 
 fn remembered(path: &str, size: u64, full: bool, f: impl FnOnce() -> Option<[u8; 32]>) -> Option<[u8; 32]> {
     let key = (path.to_string(), size, modified(path), full);
-    if let Some(h) = SEEN.lock().unwrap().as_ref().and_then(|m| m.get(&key)) {
+    if let Some(h) = SEEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&key)) {
         return Some(*h);
     }
     let h = f()?;
-    SEEN.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, h);
+    SEEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(key, h);
     Some(h)
 }
 

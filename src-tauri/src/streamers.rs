@@ -716,15 +716,15 @@ pub fn sign_in_start() -> Result<SignIn, String> {
     if device.is_empty() {
         return Err(format!("Twitch didn't start the sign-in: {}", s(&body, &["message"])));
     }
-    *DEVICE.lock().unwrap() = Some((device, now_ms() + body["expires_in"].as_i64().unwrap_or(1800) * 1000));
+    *DEVICE.lock().unwrap_or_else(|e| e.into_inner()) = Some((device, now_ms() + body["expires_in"].as_i64().unwrap_or(1800) * 1000));
     Ok(SignIn { code: s(&body, &["user_code"]), url: s(&body, &["verification_uri"]), interval: body["interval"].as_u64().unwrap_or(5) })
 }
 
 /// "pending" until the code is entered on twitch.tv, then "done".
 pub fn sign_in_poll(secrets: &Path) -> Result<&'static str, String> {
-    let Some((device, until)) = DEVICE.lock().unwrap().clone() else { return Err("Start the Twitch sign-in again.".into()) };
+    let Some((device, until)) = DEVICE.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return Err("Start the Twitch sign-in again.".into()) };
     if now_ms() > until {
-        *DEVICE.lock().unwrap() = None;
+        *DEVICE.lock().unwrap_or_else(|e| e.into_inner()) = None;
         return Err("The code expired. Start the Twitch sign-in again.".into());
     }
     let r = client()?
@@ -736,13 +736,13 @@ pub fn sign_in_poll(secrets: &Path) -> Result<&'static str, String> {
     let body: Value = r.json().unwrap_or(Value::Null);
     if let Some(t) = token_from(&body) {
         save_tokens(secrets, &t)?;
-        *DEVICE.lock().unwrap() = None;
+        *DEVICE.lock().unwrap_or_else(|e| e.into_inner()) = None;
         return Ok("done");
     }
     match s(&body, &["message"]).as_str() {
         "authorization_pending" | "slow_down" => Ok("pending"),
         m => {
-            *DEVICE.lock().unwrap() = None;
+            *DEVICE.lock().unwrap_or_else(|e| e.into_inner()) = None;
             Err(if m.contains("denied") { "The sign-in was turned down on Twitch.".into() } else { format!("Twitch didn't finish the sign-in: {m}") })
         }
     }

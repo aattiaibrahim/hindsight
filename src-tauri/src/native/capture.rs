@@ -106,7 +106,7 @@ impl Capture {
             let content = frame.ContentSize()?;
             let access: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
             let tex: ID3D11Texture2D = unsafe { access.GetInterface()? };
-            let mut latest = l.lock().unwrap();
+            let mut latest = l.lock().unwrap_or_else(|e| e.into_inner());
             if content.Width as u32 != latest.width || content.Height as u32 != latest.height {
                 latest.size_changed = true;
                 return Ok(());

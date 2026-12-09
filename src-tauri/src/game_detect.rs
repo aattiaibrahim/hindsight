@@ -252,18 +252,18 @@ pub struct Status {
 static STATUS: Mutex<Option<Status>> = Mutex::new(None);
 
 pub fn status() -> Status {
-    let mut s = STATUS.lock().unwrap().clone().unwrap_or_default();
+    let mut s = STATUS.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
     s.installed = installed();
     s
 }
 
 pub fn init(dir: PathBuf) {
     let prints = std::fs::read_to_string(dir.join("prints.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    *STATE.lock().unwrap() = Some(State { dir, model: None, prints, dirty: false });
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(State { dir, model: None, prints, dirty: false });
 }
 
 pub(crate) fn dir() -> Option<PathBuf> {
-    STATE.lock().unwrap().as_ref().map(|s| s.dir.clone())
+    STATE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| s.dir.clone())
 }
 
 pub fn installed() -> bool {
@@ -340,7 +340,7 @@ pub fn install(mut progress: impl FnMut(Step)) -> Result<(), String> {
     }
     progress(Step { stage: "installing", done: total, total });
     {
-        let mut g = STATE.lock().unwrap();
+        let mut g = STATE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(state) = g.as_mut()
             && state.model.is_none()
         {
@@ -359,7 +359,7 @@ fn print_of(c: &crate::library::ClipFile) -> Option<Vec<f32>> {
     }
     let duration = crate::prepare::probe(&c.path).ok()?.duration;
     let shots = frames(&c.path, duration, 3);
-    let mut g = STATE.lock().unwrap();
+    let mut g = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let state = g.as_mut()?;
     if state.model.is_none() {
         state.model = Some(Model::load(&state.dir.join(PACK[0].0), &state.dir.join(PACK[1].0)).ok()?);
@@ -371,7 +371,7 @@ fn print_of(c: &crate::library::ClipFile) -> Option<Vec<f32>> {
 }
 
 fn flush() {
-    let mut g = STATE.lock().unwrap();
+    let mut g = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(s) = g.as_mut()
         && s.dirty
         && let Ok(t) = serde_json::to_string(&s.prints)
@@ -383,7 +383,7 @@ fn flush() {
 
 /// By the size and date the library scan just read, so a big NAS library isn't asked again.
 fn cached(c: &crate::library::ClipFile) -> Option<Vec<f32>> {
-    let g = STATE.lock().unwrap();
+    let g = STATE.lock().unwrap_or_else(|e| e.into_inner());
     g.as_ref()?.prints.get(&c.path).filter(|(s, m, _)| (*s, *m) == (c.size, c.modified)).map(|(_, _, p)| p.clone())
 }
 
@@ -413,7 +413,7 @@ pub fn start(
                 let all = to_look_at(&library, &also, &skip);
                 let todo: Vec<_> = all.iter().copied().filter(|c| !unreadable.contains(&c.path) && cached(c).is_none()).collect();
                 let looked = all.len() - todo.len();
-                *STATUS.lock().unwrap() = Some(Status { looked_at: looked, to_look_at: all.len(), ..Default::default() });
+                *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = Some(Status { looked_at: looked, to_look_at: all.len(), ..Default::default() });
                 if todo.is_empty() {
                     flush();
                     std::thread::sleep(Duration::from_secs(120));

@@ -77,14 +77,14 @@ static FOUND: Mutex<Option<Found>> = Mutex::new(None);
 
 /// This PC's encoder, worked out once (a few test encodes the first time).
 pub fn found() -> Found {
-    if let Some(f) = FOUND.lock().unwrap().clone() {
+    if let Some(f) = FOUND.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         return f;
     }
     let f = detect();
     // Without ffmpeg (not unpacked yet) the test encodes all fail: don't keep that.
     if crate::ffmpeg::exe("ffmpeg").is_file() || f.kind == Kind::Nvenc {
         crate::log!("[rewind] video encoder: {} ({}) on {}", f.kind.label(), f.codecs.join(", "), if f.gpu.is_empty() { "unknown GPU" } else { &f.gpu });
-        *FOUND.lock().unwrap() = Some(f.clone());
+        *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = Some(f.clone());
     }
     f
 }
@@ -147,13 +147,13 @@ pub fn player_shows(codec: &str) -> bool {
 }
 
 fn unplayable() -> Vec<&'static str> {
-    UNPLAYABLE.lock().unwrap().clone()
+    UNPLAYABLE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// Load what's known about the player (at startup).
 pub fn init_playback(file: std::path::PathBuf) {
-    *UNPLAYABLE.lock().unwrap() = load_unplayable(&file);
-    *PLAYBACK_FILE.lock().unwrap() = Some(file);
+    *UNPLAYABLE.lock().unwrap_or_else(|e| e.into_inner()) = load_unplayable(&file);
+    *PLAYBACK_FILE.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
 }
 
 fn load_unplayable(file: &std::path::Path) -> Vec<&'static str> {
@@ -176,7 +176,7 @@ pub fn set_playable(codec: &str, ok: bool) -> bool {
     };
     let before = effective("auto");
     {
-        let mut off = UNPLAYABLE.lock().unwrap();
+        let mut off = UNPLAYABLE.lock().unwrap_or_else(|e| e.into_inner());
         if off.contains(&c) == !ok {
             return false; // nothing new
         }
@@ -185,7 +185,7 @@ pub fn set_playable(codec: &str, ok: bool) -> bool {
         } else {
             off.push(c);
         }
-        if let Some(file) = PLAYBACK_FILE.lock().unwrap().as_ref() {
+        if let Some(file) = PLAYBACK_FILE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             save_unplayable(file, &off);
         }
     }

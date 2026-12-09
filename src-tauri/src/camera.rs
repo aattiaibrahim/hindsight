@@ -109,7 +109,7 @@ const LINGER: Duration = Duration::from_secs(4);
 /// Settings changed: the box moves or changes at once; a new camera (or off) is picked up by the thread.
 pub fn apply(s: &crate::settings::Settings) {
     let l = Layout::of(s);
-    let mut g = SHARED.lock().unwrap();
+    let mut g = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     // Moving or resizing the box keeps the picture; a new look is made from the next frame.
     let look = |x: &Layout| (x.enabled, x.id.clone(), x.mirror, x.border, x.fill, x.background.clone());
     if g.layout.as_ref().is_none_or(|old| look(old) != look(&l)) {
@@ -123,12 +123,12 @@ pub fn apply(s: &crate::settings::Settings) {
 }
 
 pub fn layout() -> Option<Layout> {
-    SHARED.lock().unwrap().layout.clone().filter(|l| l.enabled)
+    SHARED.lock().unwrap_or_else(|e| e.into_inner()).layout.clone().filter(|l| l.enabled)
 }
 
 /// The camera's picture shape (width / height) once it's open, as the box will be.
 pub fn aspect() -> Option<f64> {
-    let g = SHARED.lock().unwrap();
+    let g = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     let l = g.layout.as_ref()?;
     let raw = g.raw.as_ref()?;
     Some(if l.fill { 4.0 / 3.0 } else { raw.w as f64 / raw.h.max(1) as f64 })
@@ -137,7 +137,7 @@ pub fn aspect() -> Option<f64> {
 /// The recorder asks for the box at this size (screen pixels), every frame.
 /// Returns the newest finished one at that size, if there is one yet.
 pub fn want(w: u32, h: u32) -> Option<Arc<Boxed>> {
-    let mut g = SHARED.lock().unwrap();
+    let mut g = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     g.wanted = Some(Instant::now());
     g.size = (w, h);
     ensure_thread(&mut g);
@@ -146,13 +146,13 @@ pub fn want(w: u32, h: u32) -> Option<Arc<Boxed>> {
 
 /// For Settings: the background effect's progress or problem, if there's one to show.
 pub fn note() -> Option<String> {
-    SHARED.lock().unwrap().note.clone()
+    SHARED.lock().unwrap_or_else(|e| e.into_inner()).note.clone()
 }
 
 /// Small RGBA image with an eight-byte width and height header.
 pub fn preview_frame() -> Result<Vec<u8>, String> {
     let (raw, layout, mask) = {
-        let mut g = SHARED.lock().unwrap();
+        let mut g = SHARED.lock().unwrap_or_else(|e| e.into_inner());
         g.wanted = Some(Instant::now());
         ensure_thread(&mut g);
         if let Some(e) = &g.error {
@@ -186,7 +186,7 @@ fn ensure_thread(g: &mut Shared) {
 
 /// Wanted and turned on: keep the camera open, else close it and end.
 fn still_wanted() -> Option<Layout> {
-    let g = SHARED.lock().unwrap();
+    let g = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     let on = g.layout.clone().filter(|l| l.enabled)?;
     g.wanted.filter(|t| t.elapsed() < LINGER)?;
     Some(on)
@@ -214,7 +214,7 @@ fn run() {
             let raw = Arc::new(Raw { w, h, bgra });
             let mask = if now.effect() { segment(&mut seg, &raw) } else { None };
             let (layout, size) = {
-                let mut g = SHARED.lock().unwrap();
+                let mut g = SHARED.lock().unwrap_or_else(|e| e.into_inner());
                 g.raw = Some(raw.clone());
                 g.mask = mask.clone();
                 g.error = None;
@@ -226,7 +226,7 @@ fn run() {
                 && size.1 >= 8
             {
                 let b = Arc::new(make_box(&raw, &l, size.0, size.1, mask.as_deref().map(|m| m.as_slice())));
-                SHARED.lock().unwrap().boxed = Some(b);
+                SHARED.lock().unwrap_or_else(|e| e.into_inner()).boxed = Some(b);
             }
             fails = 0;
             true
@@ -234,12 +234,12 @@ fn run() {
         if let Err(e) = r {
             fails += 1;
             crate::log!("Camera: {e}");
-            SHARED.lock().unwrap().error = Some(e);
+            SHARED.lock().unwrap_or_else(|e| e.into_inner()).error = Some(e);
             // Busy in another app, unplugged…: try again now and then while it's wanted.
             std::thread::sleep(Duration::from_secs(if fails < 3 { 2 } else { 10 }));
         }
     }
-    let mut g = SHARED.lock().unwrap();
+    let mut g = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     g.running = false;
     g.raw = None;
     g.mask = None;
@@ -248,7 +248,7 @@ fn run() {
 
 /// Where you are in this frame, once the model is ready (None until then: no effect yet).
 fn segment(seg: &mut Seg, raw: &Raw) -> Option<Arc<Vec<f32>>> {
-    let note = |n: Option<&str>| SHARED.lock().unwrap().note = n.map(str::to_string);
+    let note = |n: Option<&str>| SHARED.lock().unwrap_or_else(|e| e.into_inner()).note = n.map(str::to_string);
     match seg {
         Seg::None => {
             note(Some("Getting the background effect ready (a one-time download of about 0.5 MB)…"));
@@ -298,7 +298,7 @@ pub fn list() -> Vec<CameraInfo> {
 /// Tests: a made-up camera picture instead of a real camera (no thread, no device).
 #[cfg(test)]
 pub fn test_feed(l: Layout, w: u32, h: u32, bgra: Vec<u8>) {
-    let mut g = SHARED.lock().unwrap();
+    let mut g = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     g.layout = Some(l);
     g.running = true;
     g.raw = Some(Arc::new(Raw { w, h, bgra }));
@@ -308,7 +308,7 @@ pub fn test_feed(l: Layout, w: u32, h: u32, bgra: Vec<u8>) {
 /// Tests: make the box at the size last asked for, as the camera thread would.
 #[cfg(test)]
 pub fn test_make() {
-    let mut g = SHARED.lock().unwrap();
+    let mut g = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     let (raw, l, (w, h)) = (g.raw.clone().unwrap(), g.layout.clone().unwrap(), g.size);
     g.boxed = Some(Arc::new(make_box(&raw, &l, w, h, None)));
 }

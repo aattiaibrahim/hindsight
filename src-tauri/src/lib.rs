@@ -118,7 +118,7 @@ pub struct AppState {
 }
 
 fn settings_of(app: &AppHandle) -> Settings {
-    app.state::<AppState>().settings.lock().unwrap().clone()
+    app.state::<AppState>().settings.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// Clips folder/<Game or Desktop>/<name from the template in Settings>.mkv
@@ -162,7 +162,7 @@ const MARKS_TAG: &str = "HINDSIGHT_MARKS";
 
 fn mark_now(app: &AppHandle) {
     let now = Instant::now();
-    let mut m = MARKS.lock().unwrap();
+    let mut m = MARKS.lock().unwrap_or_else(|e| e.into_inner());
     m.retain(|t| now.duration_since(*t) < Duration::from_secs(1800));
     m.push(now);
     drop(m);
@@ -197,7 +197,7 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
         if saved.is_ok() { sound::saved() } else { sound::failed() }
     }
     saved?;
-    let marks = take_marks(&mut MARKS.lock().unwrap(), asked, secs);
+    let marks = take_marks(&mut MARKS.lock().unwrap_or_else(|e| e.into_inner()), asked, secs);
     if !marks.is_empty() {
         // Only clips with marks are rewritten (a quick copy): the clip is fine without them.
         if let Err(e) = library::set_format_tag(&out, MARKS_TAG, &marks.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(",")) {
@@ -223,7 +223,7 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
 fn toggle_record_now(app: &AppHandle) -> Result<Option<String>, String> {
     let st = app.state::<AppState>();
     #[cfg(windows)]
-    let mut ai_gate = st.ai_gate.lock().map_err(|_| "AI safety lock failed".to_string())?;
+    let mut ai_gate = st.ai_gate.lock().unwrap_or_else(|e| e.into_inner());
     if !st.engine.is_recording() && !settings_of(app).recording_enabled {
         return Err("Recordings are off. Turn them on in Settings, General.".into());
     }
@@ -317,13 +317,13 @@ fn apply_hotkeys(app: &AppHandle, s: &Settings) {
     for e in [&p.save, &p.record, &p.stream, &p.mark].into_iter().flatten() {
         crate::log!("{e}");
     }
-    *HOTKEY_PROBLEMS.lock().unwrap() = p;
+    *HOTKEY_PROBLEMS.lock().unwrap_or_else(|e| e.into_inner()) = p;
     let _ = app.emit("hotkeys-changed", ());
 }
 
 #[tauri::command]
 fn hotkey_problems() -> HotkeyProblems {
-    HOTKEY_PROBLEMS.lock().unwrap().clone()
+    HOTKEY_PROBLEMS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 // ---------- Live streaming (stream.rs) ----------
@@ -332,7 +332,7 @@ fn hotkey_problems() -> HotkeyProblems {
 fn go_live(app: &AppHandle) -> Result<(), String> {
     let st = app.state::<AppState>();
     #[cfg(windows)]
-    let _source_lock = st.ai_gate.lock().map_err(|_| "Capture safety lock failed")?;
+    let _source_lock = st.ai_gate.lock().unwrap_or_else(|e| e.into_inner());
     st.engine.check_window_source(false)?;
     let s = settings_of(app);
     if !s.live_enabled {
@@ -508,7 +508,7 @@ fn toggle_flyout(app: &AppHandle, at: PhysicalPosition<f64>) {
         return;
     }
     // A click on the tray icon blurs (and hides) the flyout first; don't reopen it.
-    if app.state::<AppState>().flyout_hidden_at.lock().unwrap().elapsed() < Duration::from_millis(300) {
+    if app.state::<AppState>().flyout_hidden_at.lock().unwrap_or_else(|e| e.into_inner()).elapsed() < Duration::from_millis(300) {
         return;
     }
     let size = w.outer_size().unwrap_or_default();
@@ -569,7 +569,7 @@ fn set_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     apply_log(&app, &settings);
     audio::set_mic_gain_db(settings.mic_gain_db);
     let st = app.state::<AppState>();
-    let old = st.settings.lock().unwrap().clone();
+    let old = st.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
     pin_monitor(&mut settings, Some(&old));
     let recording_counts = settings.recording_enabled && !settings.record_hotkey.is_empty();
     if !settings.hotkey.is_empty()
@@ -627,7 +627,7 @@ fn set_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
         }
     }
     settings::save(&st.settings_path, &settings)?;
-    *st.settings.lock().unwrap() = settings.clone();
+    *st.settings.lock().unwrap_or_else(|e| e.into_inner()) = settings.clone();
     library::set_twin(&settings.nas_dir, &settings.clips_dir);
     library::set_nas_app(&settings.nas_dir, &settings.nas_server);
     if old.launch_on_startup != settings.launch_on_startup {
@@ -732,7 +732,7 @@ fn capture_window() -> Option<native::window::WindowId> {
 fn select_capture_window(app: AppHandle, window: Option<native::window::WindowId>) -> Result<(), String> {
     let st = app.state::<AppState>();
     #[cfg(windows)]
-    let _source_lock = st.ai_gate.lock().map_err(|_| "Capture safety lock failed")?;
+    let _source_lock = st.ai_gate.lock().unwrap_or_else(|e| e.into_inner());
     if st.engine.is_recording() || stream::hub().wanted().is_some() {
         return Err("Stop recording or streaming before changing capture sources.".into());
     }
@@ -962,7 +962,7 @@ fn move_anyway(app: AppHandle) {
 
 fn move_status_set(app: &AppHandle, f: impl FnOnce(&mut MoveStatus)) {
     let snap = {
-        let mut s = MOVE_STATUS.lock().unwrap();
+        let mut s = MOVE_STATUS.lock().unwrap_or_else(|e| e.into_inner());
         let st = s.get_or_insert_with(MoveStatus::default);
         f(st);
         st.clone()
@@ -972,12 +972,12 @@ fn move_status_set(app: &AppHandle, f: impl FnOnce(&mut MoveStatus)) {
 
 /// Is a move into Hindsight running in the background (the updater waits for it)?
 pub(crate) fn move_running() -> bool {
-    MOVE_STATUS.lock().unwrap().as_ref().is_some_and(|s| s.running)
+    MOVE_STATUS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.running)
 }
 
 #[tauri::command]
 fn move_status() -> Option<MoveStatus> {
-    MOVE_STATUS.lock().unwrap().clone()
+    MOVE_STATUS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// Stop the background move after the file it's on.
@@ -991,7 +991,7 @@ fn stop_move(app: AppHandle) {
 /// a game runs or a clip is saved or recorded (copying hundreds of GB shouldn't
 /// cost FPS or slow a save), and Stop.
 fn run_in_background(app: &AppHandle, plan: &consolidate::Plan, log: &Path, verb: &str) -> consolidate::Outcome {
-    if MOVE_STATUS.lock().unwrap().as_ref().is_some_and(|s| s.running) {
+    if MOVE_STATUS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.running) {
         let mut out = consolidate::Outcome::default();
         out.failed.push((plan.label.clone(), "another move is still running; try again when it's done".into()));
         return out;
@@ -1017,7 +1017,7 @@ fn run_in_background(app: &AppHandle, plan: &consolidate::Plan, log: &Path, verb
             let st = h.state::<AppState>();
             let game = if MOVE_FORCE.load(std::sync::atomic::Ordering::SeqCst) { None } else { games::running_game() };
             let busy = game.is_some() || st.engine.is_recording() || engine::saves_in_progress() > 0;
-            let (was, was_for) = MOVE_STATUS.lock().unwrap().as_ref().map(|s| (s.paused, s.paused_for.clone())).unwrap_or_default();
+            let (was, was_for) = MOVE_STATUS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| (s.paused, s.paused_for.clone())).unwrap_or_default();
             if busy != was || game != was_for {
                 move_status_set(&h, |s| {
                     s.paused = busy;
@@ -1277,11 +1277,11 @@ async fn allow_cfa(app: AppHandle) -> Result<cfa::Status, String> {
 /// Change saved settings from the backend (same path as the Settings page).
 fn change_settings(app: &AppHandle, f: impl FnOnce(&mut Settings)) -> Result<(), String> {
     let st = app.state::<AppState>();
-    let mut s = st.settings.lock().unwrap().clone();
+    let mut s = st.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
     f(&mut s);
     let s = s.sanitized();
     settings::save(&st.settings_path, &s)?;
-    *st.settings.lock().unwrap() = s.clone();
+    *st.settings.lock().unwrap_or_else(|e| e.into_inner()) = s.clone();
     let _ = app.emit("settings-changed", &s);
     Ok(())
 }
@@ -1416,7 +1416,7 @@ static EDITS: Mutex<(usize, bool)> = Mutex::new((0, false));
 pub(crate) struct Editing;
 impl Editing {
     pub(crate) fn start() -> Result<Self, String> {
-        let mut e = EDITS.lock().unwrap();
+        let mut e = EDITS.lock().unwrap_or_else(|e| e.into_inner());
         if e.1 {
             return Err("Hindsight is restarting to update. Try again once it's back.".into());
         }
@@ -1426,14 +1426,14 @@ impl Editing {
 }
 impl Drop for Editing {
     fn drop(&mut self) {
-        let mut e = EDITS.lock().unwrap();
+        let mut e = EDITS.lock().unwrap_or_else(|e| e.into_inner());
         e.0 = e.0.saturating_sub(1);
     }
 }
 /// The window has a save going (a trim on its way to the backend, or between steps).
 static UI_SAVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub(crate) fn edits_running() -> usize {
-    EDITS.lock().unwrap().0 + UI_SAVING.load(std::sync::atomic::Ordering::SeqCst) as usize
+    EDITS.lock().unwrap_or_else(|e| e.into_inner()).0 + UI_SAVING.load(std::sync::atomic::Ordering::SeqCst) as usize
 }
 /// The window says whether any of its saves are running: an update waits for them too.
 #[tauri::command]
@@ -1442,7 +1442,7 @@ fn hold_updates(on: bool) {
 }
 /// The update may install: no trim running, and none may start now. False while one runs.
 pub(crate) fn begin_update_install() -> bool {
-    let mut e = EDITS.lock().unwrap();
+    let mut e = EDITS.lock().unwrap_or_else(|e| e.into_inner());
     if e.0 > 0 || UI_SAVING.load(std::sync::atomic::Ordering::SeqCst) {
         return false;
     }
@@ -1451,7 +1451,7 @@ pub(crate) fn begin_update_install() -> bool {
 }
 /// The install didn't happen after all: trims may start again.
 pub(crate) fn update_install_failed() {
-    EDITS.lock().unwrap().1 = false;
+    EDITS.lock().unwrap_or_else(|e| e.into_inner()).1 = false;
 }
 
 /// Clips being saved over right now (an edit with "Replace the original", or a heal).
@@ -1466,13 +1466,13 @@ pub(crate) struct Replacing(String);
 impl Replacing {
     pub(crate) fn start(path: &str) -> Self {
         let k = path_key(path);
-        REPLACING.lock().unwrap().push(k.clone());
+        REPLACING.lock().unwrap_or_else(|e| e.into_inner()).push(k.clone());
         Replacing(k)
     }
 }
 impl Drop for Replacing {
     fn drop(&mut self) {
-        let mut v = REPLACING.lock().unwrap();
+        let mut v = REPLACING.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(i) = v.iter().position(|p| *p == self.0) {
             v.remove(i);
         }
@@ -1480,7 +1480,7 @@ impl Drop for Replacing {
 }
 fn being_replaced(path: &str) -> bool {
     let k = path_key(path);
-    REPLACING.lock().unwrap().iter().any(|p| *p == k)
+    REPLACING.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|p| *p == k)
 }
 
 /// A clip's size and date, to tell whether it changed.
@@ -1539,7 +1539,7 @@ fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload:
     let s = settings_of(app);
     let host = upload::Host::parse(host.unwrap_or(&s.upload_host)).ok_or("Unknown upload service.")?;
     {
-        let mut busy = UPLOADING.lock().unwrap();
+        let mut busy = UPLOADING.lock().unwrap_or_else(|e| e.into_inner());
         if busy.iter().any(|p| p == path) {
             return Err("That clip is already uploading.".into());
         }
@@ -1617,7 +1617,7 @@ fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload:
         upload::remember(&data_file(app, "uploads.json")?, path, u.clone());
         Ok(u)
     })();
-    UPLOADING.lock().unwrap().retain(|p| p != path);
+    UPLOADING.lock().unwrap_or_else(|e| e.into_inner()).retain(|p| p != path);
     match &result {
         Ok(u) => {
             crate::log!("[upload] done: {} ({} MB)", u.url, u.bytes / 1_000_000);
@@ -2627,14 +2627,14 @@ async fn rename_clip(app: AppHandle, path: String, name: String) -> Result<Strin
     let seen = new_paths.clone();
     let out = run_sort_plan(app.clone(), "Renamed".into(), move |s| {
         let plan = game_detect::rename_plan(Path::new(&s.clips_dir), Path::new(&s.nas_dir), &p, &st)?;
-        *seen.lock().unwrap() = plan.plan.moves.iter().map(|m| (m.from.to_string_lossy().into_owned(), m.to.to_string_lossy().into_owned())).collect();
+        *seen.lock().unwrap_or_else(|e| e.into_inner()) = plan.plan.moves.iter().map(|m| (m.from.to_string_lossy().into_owned(), m.to.to_string_lossy().into_owned())).collect();
         Ok(plan)
     })
     .await?;
     if let Some((_, why)) = out.failed.first() {
         return Err(format!("Couldn't rename it: {why}"));
     }
-    let renamed = new_paths.lock().unwrap().clone();
+    let renamed = new_paths.lock().unwrap_or_else(|e| e.into_inner()).clone();
     // Lists that remember clips by path follow the new name.
     let mut s = settings_of(&app);
     let mut changed = false;
@@ -3686,7 +3686,7 @@ pub fn run() {
             }
             ("flyout", WindowEvent::Focused(false)) => {
                 let _ = window.hide();
-                *window.app_handle().state::<AppState>().flyout_hidden_at.lock().unwrap() = Instant::now();
+                *window.app_handle().state::<AppState>().flyout_hidden_at.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
             }
             _ => {}
         })
@@ -3860,7 +3860,7 @@ get_settings,
     app.run(|app, event| {
             if let RunEvent::Exit = event {
                 #[cfg(windows)]
-                if let Ok(mut gate) = app.state::<AppState>().ai_gate.lock() { let _ = gate.finish(); }
+                { let _ = app.state::<AppState>().ai_gate.lock().unwrap_or_else(|e| e.into_inner()).finish(); }
                 // A downloaded update installs on quit (after the engine stops).
                 if settings_of(app).auto_update && updater::has_ready_update(app) && !updater::ready_is_blocked(app) {
                     let _ = updater::install(app);

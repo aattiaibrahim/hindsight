@@ -167,7 +167,7 @@ fn note_changes(before: &NasState, after: &mut NasState) {
 /// Note something done with the NAS outside a sync pass (a delete, a replace).
 pub fn note(kind: &'static str, text: String) {
     let snapshot = {
-        let mut s = STATE.lock().unwrap();
+        let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
         let st = s.get_or_insert_with(NasState::default);
         push_event(st, kind, text);
         st.clone()
@@ -445,12 +445,12 @@ pub fn hold(on: bool) {
 
 /// A game folder was renamed by a merge: copied clips under `from` now live under `to`.
 pub fn folder_renamed(from: &str, to: &str) {
-    RENAMED.lock().unwrap().push((format!("{}/", from.to_lowercase()), format!("{}/", to.to_lowercase())));
+    RENAMED.lock().unwrap_or_else(|e| e.into_inner()).push((format!("{}/", from.to_lowercase()), format!("{}/", to.to_lowercase())));
 }
 
 /// One clip moved to another folder (`Game/clip.mp4`): keep the copied-clips record right.
 pub fn clip_renamed(from: &str, to: &str) {
-    RENAMED.lock().unwrap().push((rel_key(from), rel_key(to)));
+    RENAMED.lock().unwrap_or_else(|e| e.into_inner()).push((rel_key(from), rel_key(to)));
 }
 
 /// Look at the NAS again now, so a move shows in the library without waiting for
@@ -458,12 +458,12 @@ pub fn clip_renamed(from: &str, to: &str) {
 pub fn refresh_listing(nas_dir: &str) {
     let root = Path::new(nas_dir);
     let listed = |l: &Option<Listing>| l.as_ref().is_some_and(|l| l.root == nas_dir);
-    if nas_dir.is_empty() || !listed(&LISTING.lock().unwrap()) || !root.is_dir() {
+    if nas_dir.is_empty() || !listed(&LISTING.lock().unwrap_or_else(|e| e.into_inner())) || !root.is_dir() {
         return;
     }
     let files = scan_nas(root);
     let rels: HashSet<String> = files.iter().map(|f| rel_key(&f.rel)).collect();
-    let mut l = LISTING.lock().unwrap();
+    let mut l = LISTING.lock().unwrap_or_else(|e| e.into_inner());
     if listed(&l) {
         *l = Some(Listing { root: nas_dir.to_string(), files, rels });
     }
@@ -493,7 +493,7 @@ pub fn edited(s: &crate::settings::Settings, old: &Path, new: &Path) {
     }
     let dir = Path::new(&s.clips_dir);
     if let (Some(a), Some(b)) = (rel_of(dir, old), rel_of(dir, new)) {
-        EDITS.lock().unwrap().push((a, b));
+        EDITS.lock().unwrap_or_else(|e| e.into_inner()).push((a, b));
         clip_saved();
     }
 }
@@ -605,7 +605,7 @@ pub fn undelete_on_nas(nas_dir: &str, server: &str, rel: &str) -> Result<bool, S
 /// Drop a clip from the cached NAS listing straight away (the next pass rescans anyway).
 fn forget(nas_dir: &str, rel: &str) {
     let key = rel_key(rel);
-    if let Some(l) = LISTING.lock().unwrap().as_mut().filter(|l| l.root == nas_dir) {
+    if let Some(l) = LISTING.lock().unwrap_or_else(|e| e.into_inner()).as_mut().filter(|l| l.root == nas_dir) {
         l.files.retain(|f| rel_key(&f.rel) != key);
         l.rels.remove(&key);
     }
@@ -823,13 +823,13 @@ pub fn exists_on_nas(s: &crate::settings::Settings, local: &Path) -> bool {
         return false;
     }
     let Some(rel) = rel_of(Path::new(&s.clips_dir), local) else { return false };
-    let l = LISTING.lock().unwrap();
+    let l = LISTING.lock().unwrap_or_else(|e| e.into_inner());
     l.as_ref().is_some_and(|l| l.root == s.nas_dir && l.rels.contains(&rel_key(&rel)))
 }
 
 /// Clips on the NAS (cached; refreshed by the worker).
 pub fn listing(nas_dir: &str) -> Vec<NasFile> {
-    let l = LISTING.lock().unwrap();
+    let l = LISTING.lock().unwrap_or_else(|e| e.into_inner());
     match l.as_ref() {
         Some(l) if !nas_dir.is_empty() && l.root == nas_dir => l.files.clone(),
         _ => Vec::new(),
@@ -837,7 +837,7 @@ pub fn listing(nas_dir: &str) -> Vec<NasFile> {
 }
 
 pub fn state() -> NasState {
-    STATE.lock().unwrap().clone().unwrap_or_default()
+    STATE.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
 }
 
 /// A clip was just saved: copy it once it has settled (no need to wait for the 30 s tick).
@@ -851,7 +851,7 @@ pub fn clip_saved() {
 /// Run a pass now (settings changed, or "Sync now").
 pub fn wake() {
     let (m, c) = &WAKE;
-    *m.lock().unwrap() = true;
+    *m.lock().unwrap_or_else(|e| e.into_inner()) = true;
     c.notify_one();
 }
 
@@ -1291,7 +1291,7 @@ fn now_ms() -> i64 {
 
 fn publish(app: &AppHandle, f: impl FnOnce(&mut NasState)) {
     let snapshot = {
-        let mut s = STATE.lock().unwrap();
+        let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
         let st = s.get_or_insert_with(NasState::default);
         let before = st.clone();
         f(st);
@@ -1309,7 +1309,7 @@ fn publish(app: &AppHandle, f: impl FnOnce(&mut NasState)) {
 pub fn start(app: AppHandle) {
     let _ = APP.set(app.clone());
     {
-        let s = app.state::<crate::AppState>().settings.lock().unwrap().clone();
+        let s = app.state::<crate::AppState>().settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
         std::thread::spawn(move || {
             let mut n = sweep_partials(Path::new(&s.clips_dir));
             if !s.nas_dir.is_empty() {
@@ -1327,7 +1327,7 @@ pub fn start(app: AppHandle) {
         let mut synced_root = String::new();
         // Straight away at startup, not after the first 30 s: until now the status bar
         // showed nothing about the NAS for a while, and NAS clips appeared late.
-        if !app.state::<crate::AppState>().settings.lock().unwrap().nas_dir.is_empty() {
+        if !app.state::<crate::AppState>().settings.lock().unwrap_or_else(|e| e.into_inner()).nas_dir.is_empty() {
             publish(&app, |st| {
                 st.enabled = true;
                 st.connecting = true;
@@ -1337,7 +1337,7 @@ pub fn start(app: AppHandle) {
         loop {
             if !first {
                 let (m, c) = &WAKE;
-                let g = m.lock().unwrap();
+                let g = m.lock().unwrap_or_else(|e| e.into_inner());
                 let (mut g, _) = c.wait_timeout_while(g, Duration::from_secs(30), |woken| !*woken).unwrap();
                 *g = false;
             }
@@ -1345,9 +1345,9 @@ pub fn start(app: AppHandle) {
             if HOLD.load(std::sync::atomic::Ordering::SeqCst) {
                 continue; // a merge is moving folders; `hold(false)` wakes us again
             }
-            let s = app.state::<crate::AppState>().settings.lock().unwrap().clone();
+            let s = app.state::<crate::AppState>().settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
             if s.nas_dir.is_empty() {
-                *LISTING.lock().unwrap() = None;
+                *LISTING.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 publish(&app, |st| *st = NasState::default());
                 continue;
             }
@@ -1367,11 +1367,11 @@ pub fn start(app: AppHandle) {
                     st.login_rejected = rejected;
                 });
                 let ours = here && (s.nas_library_id.is_empty() || read_marker(&root).as_deref() == Some(s.nas_library_id.as_str()));
-                let listed = LISTING.lock().unwrap().as_ref().is_some_and(|l| l.root == s.nas_dir);
+                let listed = LISTING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|l| l.root == s.nas_dir);
                 if ours && !listed {
                     let files = scan_nas(&root);
                     let rels: HashSet<String> = files.iter().map(|f| rel_key(&f.rel)).collect();
-                    *LISTING.lock().unwrap() = Some(Listing { root: s.nas_dir.clone(), files, rels });
+                    *LISTING.lock().unwrap_or_else(|e| e.into_inner()) = Some(Listing { root: s.nas_dir.clone(), files, rels });
                     let _ = app.emit("clips-changed", ());
                 }
             }
@@ -1430,7 +1430,7 @@ pub fn start(app: AppHandle) {
                         };
                         if let Ok(id) = id {
                             let st = app.state::<crate::AppState>();
-                            let mut cur = st.settings.lock().unwrap();
+                            let mut cur = st.settings.lock().unwrap_or_else(|e| e.into_inner());
                             if cur.nas_dir == s.nas_dir {
                                 cur.nas_library_id = id;
                                 let _ = crate::settings::save(&st.settings_path, &cur);
@@ -1460,7 +1460,7 @@ pub fn start(app: AppHandle) {
                 verified = verified_file.as_deref().map(|p| load_synced(p, &s.nas_dir)).unwrap_or_default();
                 synced_root = s.nas_dir.clone();
             }
-            let renames = std::mem::take(&mut *RENAMED.lock().unwrap());
+            let renames = std::mem::take(&mut *RENAMED.lock().unwrap_or_else(|e| e.into_inner()));
             if !renames.is_empty() {
                 apply_renames(&mut synced, &renames);
                 if let Some(p) = &manifest {
@@ -1468,7 +1468,7 @@ pub fn start(app: AppHandle) {
                 }
             }
             let nas = PathBuf::from(&s.nas_dir);
-            edits.append(&mut EDITS.lock().unwrap());
+            edits.append(&mut EDITS.lock().unwrap_or_else(|e| e.into_inner()));
             let a = app.clone();
             let mut started: Option<std::time::Instant> = None;
             let mut last_emit = std::time::Instant::now() - Duration::from_secs(1);
@@ -1573,7 +1573,7 @@ pub fn start(app: AppHandle) {
             if reachable {
                 let files = scan_nas(&nas);
                 let rels: HashSet<String> = files.iter().map(|f| rel_key(&f.rel)).collect();
-                let mut l = LISTING.lock().unwrap();
+                let mut l = LISTING.lock().unwrap_or_else(|e| e.into_inner());
                 let before = l.as_ref().filter(|l| l.root == s.nas_dir).map(|l| l.rels.clone());
                 changed |= before.as_ref() != Some(&rels);
                 *l = Some(Listing { root: s.nas_dir.clone(), files, rels });

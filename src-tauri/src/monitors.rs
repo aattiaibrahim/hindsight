@@ -34,7 +34,7 @@ pub fn preview_source(name: &str, id: &str, mode: &str, fixed: &str, fixed_id: &
     type Cached = (String, Instant, Option<String>);
     static SOURCE: Mutex<Option<Cached>> = Mutex::new(None);
     let key = format!("{name}|{id}|{mode}|{fixed}|{fixed_id}");
-    let mut source = SOURCE.lock().unwrap();
+    let mut source = SOURCE.lock().unwrap_or_else(|e| e.into_inner());
     if source.as_ref().is_none_or(|(old, at, _)| old != &key || at.elapsed() >= Duration::from_millis(500)) {
         let monitors = list();
         let monitor = (!name.is_empty()).then(|| find_fixed(name, id, &monitors)).flatten().cloned()

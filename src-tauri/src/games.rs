@@ -219,7 +219,7 @@ pub fn observe() {
         && let Some(game) = detect(&path, &title, fullscreen)
     {
         crate::game_icons::remember(&game, &path);
-        *LAST.lock().unwrap() = Some(Seen { game, pid, at: std::time::Instant::now() });
+        *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(Seen { game, pid, at: std::time::Instant::now() });
     }
 }
 
@@ -246,7 +246,7 @@ pub fn current_game() -> Option<String> {
     if let Some(g) = foreground_game() {
         return Some(g);
     }
-    let last = LAST.lock().unwrap();
+    let last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     let s = last.as_ref()?;
     (s.at.elapsed() < STICKY && still_running(s.pid)).then(|| s.game.clone())
 }
@@ -257,7 +257,7 @@ pub fn running_game() -> Option<String> {
     if let Some(g) = foreground_game() {
         return Some(g);
     }
-    let last = LAST.lock().unwrap();
+    let last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     last.as_ref().filter(|s| still_running(s.pid)).map(|s| s.game.clone())
 }
 
@@ -267,7 +267,7 @@ pub fn game_running() -> bool {
     if foreground_game().is_some() {
         return true;
     }
-    let last = LAST.lock().unwrap();
+    let last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     last.as_ref().is_some_and(|s| still_running(s.pid))
 }
 
@@ -312,7 +312,7 @@ pub fn open_game() -> Option<String> {
         return Some(g);
     }
     static SCAN: std::sync::Mutex<Option<(std::time::Instant, Option<String>)>> = std::sync::Mutex::new(None);
-    let mut scan = SCAN.lock().unwrap();
+    let mut scan = SCAN.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((at, game)) = scan.as_ref()
         && at.elapsed() < std::time::Duration::from_secs(3)
     {
@@ -422,7 +422,7 @@ mod store {
 
     pub fn name_for(exe_path: &str) -> Option<String> {
         let lower = exe_path.to_lowercase();
-        let mut guard = CACHE.lock().unwrap();
+        let mut guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
         let c = guard.get_or_insert_with(|| Cache { steam: HashMap::new(), epic: Vec::new(), loaded: None });
         // Re-read at most every 10 minutes (a game installed since then gets picked up).
         if c.loaded.map(|t| t.elapsed() > Duration::from_secs(600)).unwrap_or(true) {

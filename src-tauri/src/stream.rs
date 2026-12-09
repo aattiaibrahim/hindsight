@@ -100,7 +100,7 @@ pub fn hub() -> &'static Hub {
 impl Hub {
     /// What to encode for the stream right now, and which stream it's for (None: not streaming).
     pub fn wanted(&self) -> Option<(u64, Format)> {
-        self.want.lock().unwrap().clone()
+        self.want.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
     /// Should the next stream frame be a keyframe? (Asked once per frame.)
     pub fn take_key_request(&self) -> bool {
@@ -109,13 +109,13 @@ impl Hub {
     /// A new run starts (first stream frame, or after a capture restart). Returns its id.
     pub fn begin_run(&self, info: RunInfo) -> u64 {
         let id = self.run_id.fetch_add(1, Ordering::SeqCst) + 1;
-        *self.run.lock().unwrap() = Some((id, Arc::new(info)));
+        *self.run.lock().unwrap_or_else(|e| e.into_inner()) = Some((id, Arc::new(info)));
         id
     }
     /// One encoded stream frame. Never blocks the capture thread: if the connection
     /// is too far behind, the frame is dropped (and the session restarts the connection).
     pub fn send_video(&self, run: u64, index: u64, key: bool, data: Vec<u8>) {
-        let tx = self.tx.lock().unwrap();
+        let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
         let Some(tx) = tx.as_ref() else { return };
         self.queued.fetch_add(1, Ordering::Relaxed);
         match tx.try_send(Video { run, index, key, data }) {
@@ -129,30 +129,30 @@ impl Hub {
     /// The capture thread couldn't make the stream's encoder.
     pub fn fail(&self, e: String) {
         crate::log!("[stream] encoder: {e}");
-        *self.error.lock().unwrap() = Some(e);
-        *self.want.lock().unwrap() = None;
+        *self.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
+        *self.want.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
     pub fn mic_on(&self) -> bool {
         self.mic.load(Ordering::Relaxed)
     }
     fn arm(&self, f: Format) -> Receiver<Video> {
         let (tx, rx) = sync_channel(QUEUE);
-        *self.error.lock().unwrap() = None;
-        *self.run.lock().unwrap() = None;
+        *self.error.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.run.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.queued.store(0, Ordering::Relaxed);
         self.dropped.store(0, Ordering::Relaxed);
-        *self.tx.lock().unwrap() = Some(tx);
+        *self.tx.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
         let epoch = self.epoch.fetch_add(1, Ordering::SeqCst) + 1;
-        *self.want.lock().unwrap() = Some((epoch, f));
+        *self.want.lock().unwrap_or_else(|e| e.into_inner()) = Some((epoch, f));
         rx
     }
     fn disarm(&self) {
-        *self.want.lock().unwrap() = None;
-        *self.tx.lock().unwrap() = None;
-        *self.run.lock().unwrap() = None;
+        *self.want.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.tx.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.run.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
     fn current_run(&self) -> Option<(u64, Arc<RunInfo>)> {
-        self.run.lock().unwrap().clone()
+        self.run.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }
 
@@ -396,14 +396,14 @@ pub struct Streamer {
 impl Streamer {
     pub fn new() -> Streamer {
         let s = Streamer::default();
-        s.status.lock().unwrap().state = "off".into();
+        s.status.lock().unwrap_or_else(|e| e.into_inner()).state = "off".into();
         s
     }
 
     pub fn status(&self) -> StreamStatus {
-        let mut st = self.status.lock().unwrap().clone();
+        let mut st = self.status.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if st.state == "live" || st.state == "reconnecting" || st.state == "connecting" {
-            st.seconds = self.started.lock().unwrap().map(|t| t.elapsed().as_secs()).unwrap_or(0);
+            st.seconds = self.started.lock().unwrap_or_else(|e| e.into_inner()).map(|t| t.elapsed().as_secs()).unwrap_or(0);
         }
         st.mic = hub().mic_on();
         st
@@ -411,12 +411,12 @@ impl Streamer {
 
     /// Streaming (or trying to: connecting, reconnecting)?
     pub fn is_on(&self) -> bool {
-        matches!(self.status.lock().unwrap().state.as_str(), "connecting" | "live" | "reconnecting")
+        matches!(self.status.lock().unwrap_or_else(|e| e.into_inner()).state.as_str(), "connecting" | "live" | "reconnecting")
     }
 
     /// Notices for the interface (a dropped connection, back live, …): (is_error, text).
     pub fn take_notices(&self) -> Vec<(bool, String)> {
-        std::mem::take(&mut self.notices.lock().unwrap())
+        std::mem::take(&mut self.notices.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     pub fn set_mic(&self, on: bool) {
@@ -425,7 +425,7 @@ impl Streamer {
 
     pub fn start(&self, t: Target) -> Result<(), String> {
         parse_server(&t.url)?;
-        let mut slot = self.session.lock().unwrap();
+        let mut slot = self.session.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(s) = slot.as_ref()
             && s.thread.as_ref().is_some_and(|h| !h.is_finished())
         {
@@ -440,7 +440,7 @@ impl Streamer {
         let host = parse_server(&t.url).map(|x| x.1).unwrap_or_default();
         crate::log!("[stream] going live on {} ({host}): {:?}", platform_label(&t.platform), t.format);
         {
-            let mut st = self.status.lock().unwrap();
+            let mut st = self.status.lock().unwrap_or_else(|e| e.into_inner());
             *st = StreamStatus {
                 state: "connecting".into(),
                 platform: t.platform.clone(),
@@ -451,7 +451,7 @@ impl Streamer {
                 ..Default::default()
             };
         }
-        *self.started.lock().unwrap() = Some(Instant::now());
+        *self.started.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         let rx = hub().arm(t.format.clone());
         let stop = Arc::new(AtomicBool::new(false));
         let child = Arc::new(Mutex::new(None));
@@ -469,7 +469,7 @@ impl Streamer {
 
     /// End the stream (sends what's queued, then closes the connection).
     pub fn stop(&self) {
-        let Some(mut s) = self.session.lock().unwrap().take() else { return };
+        let Some(mut s) = self.session.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
         s.stop.store(true, Ordering::SeqCst);
         hub().disarm();
         let deadline = Instant::now() + Duration::from_secs(4);
@@ -478,14 +478,14 @@ impl Streamer {
         }
         // Still stuck (a write waiting on a dead connection): end FFmpeg, which frees it.
         if s.thread.as_ref().is_some_and(|h| !h.is_finished())
-            && let Some(c) = s.child.lock().unwrap().as_mut()
+            && let Some(c) = s.child.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
         {
             let _ = c.kill();
         }
         if let Some(h) = s.thread.take() {
             let _ = h.join();
         }
-        let mut st = self.status.lock().unwrap();
+        let mut st = self.status.lock().unwrap_or_else(|e| e.into_inner());
         if st.state != "error" {
             st.state = "off".into();
         }
@@ -528,7 +528,7 @@ pub fn ffmpeg_args(info: &RunInfo, ports: &[u16], url: &str) -> Vec<String> {
     push(&["-f", info.raw_format, "-framerate", &info.fps.to_string(), "-i", "pipe:0"]);
     for ((_, ring), port) in info.tracks.iter().zip(ports) {
         let (rate, ch) = {
-            let r = ring.lock().unwrap();
+            let r = ring.lock().unwrap_or_else(|e| e.into_inner());
             (r.rate, r.channels)
         };
         push(&["-probesize", "32", "-analyzeduration", "0", "-f", "f32le"]);
@@ -587,7 +587,7 @@ impl Conn {
                         if recent.len() > 3 {
                             recent.pop_front();
                         }
-                        *p.lock().unwrap() = (cur.clone(), Instant::now(), kbps);
+                        *p.lock().unwrap_or_else(|e| e.into_inner()) = (cur.clone(), Instant::now(), kbps);
                     }
                 }
             });
@@ -598,7 +598,7 @@ impl Conn {
             thread::spawn(move || {
                 for line in BufReader::new(err).lines().map_while(Result::ok) {
                     let line = redact(&line, &key);
-                    let mut q = log.lock().unwrap();
+                    let mut q = log.lock().unwrap_or_else(|e| e.into_inner());
                     q.push(line);
                     if q.len() > 20 {
                         q.remove(0);
@@ -606,7 +606,7 @@ impl Conn {
                 }
             });
         }
-        *child_slot.lock().unwrap() = Some(child);
+        *child_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
 
         let stop_audio = Arc::new(AtomicBool::new(false));
         let audio_start: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
@@ -630,7 +630,7 @@ impl Conn {
             }
             self.waiting_key = false;
             let at = self.info.start + Duration::from_secs_f64(v.index as f64 / self.info.fps.max(1) as f64);
-            *self.audio_start.lock().unwrap() = Some(at);
+            *self.audio_start.lock().unwrap_or_else(|e| e.into_inner()) = Some(at);
         }
         let Some(stdin) = self.stdin.as_mut() else { return Err(()) };
         stdin.write_all(&v.data).map_err(|_| ())?;
@@ -638,7 +638,7 @@ impl Conn {
     }
 
     fn tail(&self) -> String {
-        self.log.lock().unwrap().join("\n")
+        self.log.lock().unwrap_or_else(|e| e.into_inner()).join("\n")
     }
 
     /// Close the inputs so FFmpeg sends what it has and ends; then make sure it has.
@@ -647,7 +647,7 @@ impl Conn {
         self.stop_audio.store(true, Ordering::SeqCst);
         let deadline = Instant::now() + wait;
         loop {
-            let mut slot = child_slot.lock().unwrap();
+            let mut slot = child_slot.lock().unwrap_or_else(|e| e.into_inner());
             let Some(c) = slot.as_mut() else { break };
             match c.try_wait() {
                 Ok(Some(_)) | Err(_) => {
@@ -691,7 +691,7 @@ fn feed_audio(l: TcpListener, title: &'static str, ring: Arc<Mutex<AudioRing>>, 
         if stop.load(Ordering::Relaxed) {
             return;
         }
-        if let Some(s) = *start.lock().unwrap() {
+        if let Some(s) = *start.lock().unwrap_or_else(|e| e.into_inner()) {
             break s;
         }
         thread::sleep(Duration::from_millis(10));
@@ -700,7 +700,7 @@ fn feed_audio(l: TcpListener, title: &'static str, ring: Arc<Mutex<AudioRing>>, 
     let is_mic = title == "Microphone";
     while !stop.load(Ordering::Relaxed) {
         let pcm = {
-            let r = ring.lock().unwrap();
+            let r = ring.lock().unwrap_or_else(|e| e.into_inner());
             let until = r.end_time().min(Instant::now());
             let want = if until > start { ((until - start).as_secs_f64() * r.rate as f64) as u64 } else { 0 };
             if want <= written {
@@ -726,7 +726,7 @@ fn feed_audio(l: TcpListener, title: &'static str, ring: Arc<Mutex<AudioRing>>, 
 
 fn note(notes: &Arc<Mutex<Vec<(bool, String)>>>, err: bool, text: String) {
     crate::log!("[stream] {text}");
-    notes.lock().unwrap().push((err, text));
+    notes.lock().unwrap_or_else(|e| e.into_inner()).push((err, text));
 }
 
 /// The life of one stream: connect, send, reconnect after drops, until stopped.
@@ -741,7 +741,7 @@ fn session(
     let host = parse_server(&t.url).map(|x| x.1).unwrap_or_default();
     let fatal = |why: String| {
         note(notes, true, format!("Stream ended: {why}"));
-        let mut st = status.lock().unwrap();
+        let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
         st.state = "error".into();
         st.error = Some(why);
         st.health.clear();
@@ -763,7 +763,7 @@ fn session(
             if stop.load(Ordering::SeqCst) {
                 break 'connect;
             }
-            if let Some(e) = h.error.lock().unwrap().clone() {
+            if let Some(e) = h.error.lock().unwrap_or_else(|e| e.into_inner()).clone() {
                 fatal(format!("the stream's encoder couldn't start ({e})."));
                 break 'connect;
             }
@@ -780,7 +780,7 @@ fn session(
             thread::sleep(Duration::from_millis(50));
         };
         {
-            let mut st = status.lock().unwrap();
+            let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
             (st.width, st.height, st.fps) = (info.width, info.height, info.fps);
             if st.state != "reconnecting" {
                 st.state = "connecting".into();
@@ -833,7 +833,7 @@ fn session(
                 Err(RecvTimeoutError::Disconnected) => broke = Some("stopped".into()),
             }
             if broke.is_none()
-                && let Some(c) = child.lock().unwrap().as_mut()
+                && let Some(c) = child.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
                 && let Ok(Some(_)) = c.try_wait()
             {
                 broke = Some(String::new());
@@ -845,7 +845,7 @@ fn session(
                 broke = Some("Your upload couldn't keep up with the stream's bitrate.".into());
             }
             // Numbers for the Live page.
-            let (p, at, kbps) = conn.progress.lock().unwrap().clone();
+            let (p, at, kbps) = conn.progress.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let drops = h.dropped.load(Ordering::Relaxed);
             let now = Instant::now();
             drop_window.push((now, drops.saturating_sub(last_drops)));
@@ -853,13 +853,13 @@ fn session(
             drop_window.retain(|(t, _)| now - *t < Duration::from_secs(10));
             let recent: u64 = drop_window.iter().map(|(_, d)| d).sum();
             let lag_ms = (queued * 1000 / fps) as u32;
-            let mut st = status.lock().unwrap();
+            let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
             if p.total_size > 0 && conn.connected_at.is_none() {
                 conn.connected_at = Some(at);
                 if ever_live {
                     drop(st);
                     note(notes, false, format!("Back live on {}.", platform_label(&t.platform)));
-                    st = status.lock().unwrap();
+                    st = status.lock().unwrap_or_else(|e| e.into_inner());
                 } else {
                     crate::log!("[stream] live");
                 }
@@ -897,7 +897,7 @@ fn session(
                 }
                 attempts += 1;
                 {
-                    let mut st = status.lock().unwrap();
+                    let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
                     st.state = "reconnecting".into();
                     st.reconnects += u32::from(was_live);
                     st.error = Some(why.clone());
@@ -1312,8 +1312,8 @@ mod tests {
                         [v, v]
                     })
                     .collect();
-                self.desk.lock().unwrap().push_for_test(&tone);
-                self.mic.lock().unwrap().push_for_test(&vec![0.0; k]);
+                self.desk.lock().unwrap_or_else(|e| e.into_inner()).push_for_test(&tone);
+                self.mic.lock().unwrap_or_else(|e| e.into_inner()).push_for_test(&vec![0.0; k]);
                 self.pushed = want;
             }
             hub().send_video(self.run, n as u64, *key, f.clone());

@@ -39,7 +39,7 @@ fn stamp(p: &Path) -> Option<(u64, i64)> {
 /// Where remembered details live. Set once at startup.
 pub fn init(file: PathBuf) {
     let map = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    *CACHE.lock().unwrap() = Some(Cache { file, map, dirty: false, saved: Instant::now() });
+    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Cache { file, map, dirty: false, saved: Instant::now() });
 }
 
 fn save(c: &mut Cache) {
@@ -56,7 +56,7 @@ fn save(c: &mut Cache) {
 /// `library::probe`, remembered until the file changes.
 pub fn probe(path: &str) -> Result<Probe, String> {
     let st = stamp(Path::new(path));
-    if let (Some((size, modified)), Some(c)) = (st, CACHE.lock().unwrap().as_ref())
+    if let (Some((size, modified)), Some(c)) = (st, CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref())
         && let Some(e) = c.map.get(path)
         && e.size == size
         && e.modified == modified
@@ -65,7 +65,7 @@ pub fn probe(path: &str) -> Result<Probe, String> {
     }
     // A clip on the NAS whose copy was on this PC: same size and date, same details.
     if let (Some((size, modified)), Some(twin)) = (st, library::local_twin(path))
-        && let Some(c) = CACHE.lock().unwrap().as_mut()
+        && let Some(c) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
         && let Some(e) = c.map.get(&twin).filter(|e| e.size == size && e.modified == modified).cloned()
     {
         c.map.insert(path.to_string(), e.clone());
@@ -73,7 +73,7 @@ pub fn probe(path: &str) -> Result<Probe, String> {
         return Ok(e.probe);
     }
     let p = library::probe(path)?;
-    if let (Some((size, modified)), Some(c)) = (st, CACHE.lock().unwrap().as_mut()) {
+    if let (Some((size, modified)), Some(c)) = (st, CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_mut()) {
         c.map.insert(path.to_string(), Entry { size, modified, probe: p.clone() });
         c.dirty = true;
         // Saved in batches, not after every clip.
@@ -88,7 +88,7 @@ pub fn probe(path: &str) -> Result<Probe, String> {
 /// clip as (path, size, modified in ms) from the library list. 0 = not known yet.
 /// For To trim's "how much would trimming free", which needs every clip's length.
 pub fn known_lengths(clips: &[(String, u64, i64)]) -> Vec<f64> {
-    let g = CACHE.lock().unwrap();
+    let g = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(c) = g.as_ref() else { return vec![0.0; clips.len()] };
     clips
         .iter()
@@ -100,7 +100,7 @@ pub fn known_lengths(clips: &[(String, u64, i64)]) -> Vec<f64> {
 }
 
 pub fn flush() {
-    if let Some(c) = CACHE.lock().unwrap().as_mut()
+    if let Some(c) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
         && c.dirty
     {
         save(c);
@@ -110,7 +110,7 @@ pub fn flush() {
 fn known(path: &str) -> bool {
     let st = stamp(Path::new(path));
     let twin = library::local_twin(path);
-    CACHE.lock().unwrap().as_ref().is_some_and(|c| {
+    CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|c| {
         [Some(path.to_string()), twin].into_iter().flatten().any(|k| c.map.get(&k).is_some_and(|e| Some((e.size, e.modified)) == st))
     })
 }

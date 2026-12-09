@@ -29,7 +29,7 @@ pub fn clip_saved() {
 
 /// The window showed a page (`studio`: the Studio or another), or hid (None).
 pub fn window(studio: Option<bool>) {
-    let mut w = WINDOW.lock().unwrap();
+    let mut w = WINDOW.lock().unwrap_or_else(|e| e.into_inner());
     *w = match (studio, *w) {
         (None, _) => None,
         // Same place: the timer keeps going.
@@ -226,7 +226,7 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, online_logos: impl Fn(
                 }
                 None => {
                     session = None;
-                    match *WINDOW.lock().unwrap() {
+                    match *WINDOW.lock().unwrap_or_else(|e| e.into_inner()) {
                         Some((true, since)) => Shown::Studio { since },
                         Some((false, since)) => Shown::Browsing { since },
                         None => Shown::Nothing,
@@ -330,13 +330,13 @@ mod tests {
     #[test]
     fn the_timer_keeps_going_on_the_same_page() {
         window(Some(false));
-        let (_, a) = WINDOW.lock().unwrap().unwrap();
+        let (_, a) = WINDOW.lock().unwrap_or_else(|e| e.into_inner()).unwrap();
         window(Some(false));
-        assert_eq!(*WINDOW.lock().unwrap(), Some((false, a)));
+        assert_eq!(*WINDOW.lock().unwrap_or_else(|e| e.into_inner()), Some((false, a)));
         window(Some(true));
-        assert_eq!(WINDOW.lock().unwrap().map(|w| w.0), Some(true));
+        assert_eq!(WINDOW.lock().unwrap_or_else(|e| e.into_inner()).map(|w| w.0), Some(true));
         window(None);
-        assert_eq!(*WINDOW.lock().unwrap(), None);
+        assert_eq!(*WINDOW.lock().unwrap_or_else(|e| e.into_inner()), None);
     }
 
     #[test]

@@ -713,7 +713,7 @@ Max 200MB");
         let file = clip_file(300_000);
         let seen = std::sync::Arc::new(std::sync::Mutex::new(0u64));
         let s2 = seen.clone();
-        let link = send(Host::Catbox, &file, &Config::default(), &eps(&url), Box::new(move |sent, _| *s2.lock().unwrap() = sent)).unwrap();
+        let link = send(Host::Catbox, &file, &Config::default(), &eps(&url), Box::new(move |sent, _| *s2.lock().unwrap_or_else(|e| e.into_inner()) = sent)).unwrap();
         assert_eq!(link, "https://files.catbox.moe/abc123.mp4");
         let (head, body) = rx.recv().unwrap();
         let body = String::from_utf8_lossy(&body);
@@ -721,7 +721,7 @@ Max 200MB");
         assert!(body.contains("name=\"reqtype\"") && body.contains("fileupload"));
         assert!(body.contains("name=\"fileToUpload\"; filename=\"clip.mp4\""));
         assert!(body.contains("Content-Type: video/mp4"));
-        assert_eq!(*seen.lock().unwrap(), 300_000, "progress reached the whole file");
+        assert_eq!(*seen.lock().unwrap_or_else(|e| e.into_inner()), 300_000, "progress reached the whole file");
     }
 
     #[test]

@@ -28,7 +28,7 @@ impl Preview {
         let gpu = Gpu::new(&adapter, label).map_err(|e| e.to_string())?;
         let capture = Capture::start_preview(&gpu, monitor, source.1, source.2).map_err(|e| e.to_string())?;
         let (width, height) = {
-            let frame = capture.latest.lock().unwrap();
+            let frame = capture.latest.lock().unwrap_or_else(|e| e.into_inner());
             (frame.width, frame.height)
         };
         let ratio = (640.0 / width as f64).min(640.0 / height as f64).min(1.0);
@@ -53,7 +53,7 @@ impl Preview {
 }
 
 pub fn frame(monitor: String, window: Option<WindowId>, cursor: bool) -> Result<Vec<u8>, String> {
-    let mut slot = ACTIVE.lock().unwrap();
+    let mut slot = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
     if window.is_some_and(|w| w.dimensions().is_none()) {
         *slot = None;
         return Err("Restore the selected app window, or choose another source.".into());
@@ -62,7 +62,7 @@ pub fn frame(monitor: String, window: Option<WindowId>, cursor: bool) -> Result<
     let cleanup_needed = slot.is_none();
     if slot
         .as_ref()
-        .is_none_or(|p| p.source != source || p.capture.latest.lock().unwrap().size_changed)
+        .is_none_or(|p| p.source != source || p.capture.latest.lock().unwrap_or_else(|e| e.into_inner()).size_changed)
     {
         *slot = None;
         *slot = Some(Preview::open(source)?);
@@ -71,7 +71,7 @@ pub fn frame(monitor: String, window: Option<WindowId>, cursor: bool) -> Result<
         std::thread::spawn(|| {
             loop {
                 std::thread::sleep(Duration::from_millis(500));
-                let mut slot = ACTIVE.lock().unwrap();
+                let mut slot = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
                 if slot
                     .as_ref()
                     .is_none_or(|p| p.requested.elapsed() > Duration::from_secs(1))
@@ -85,7 +85,7 @@ pub fn frame(monitor: String, window: Option<WindowId>, cursor: bool) -> Result<
     let preview = slot.as_mut().unwrap();
     preview.requested = Instant::now();
     {
-        let latest = preview.capture.latest.lock().unwrap();
+        let latest = preview.capture.latest.lock().unwrap_or_else(|e| e.into_inner());
         // Block briefly off the UI thread so the next compositor frame can be
         // delivered as soon as it arrives, without round-trip polling.
         #[cfg(not(test))]

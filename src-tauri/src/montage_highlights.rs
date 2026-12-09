@@ -6,7 +6,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::{AppState, montage_ai_job::AiJob};
 
 struct WorkerCleanup { app: AppHandle, token: u64 }
-impl Drop for WorkerCleanup { fn drop(&mut self) { if let Ok(mut gate)=self.app.state::<AppState>().ai_gate.lock(){let _=gate.finish_if_current(self.token);} } }
+impl Drop for WorkerCleanup { fn drop(&mut self) { { let _ = self.app.state::<AppState>().ai_gate.lock().unwrap_or_else(|e| e.into_inner()).finish_if_current(self.token); } } }
 struct FramesDir(PathBuf);
 impl Drop for FramesDir { fn drop(&mut self){let _=std::fs::remove_dir_all(&self.0);} }
 
@@ -35,7 +35,7 @@ pub fn montage_vision_ready(app:AppHandle)->bool {
 pub(crate) fn worker(app:&AppHandle, script:&str, config:serde_json::Value)->Result<serde_json::Value,String> {
     let st=app.state::<AppState>();
     let (mut child,token)={
-        let mut gate=st.ai_gate.lock().map_err(|_|"AI safety lock failed")?;
+        let mut gate=st.ai_gate.lock().unwrap_or_else(|e| e.into_inner());
         if st.engine.is_recording() { return Err("Analysis stopped for recording. Try again after recording finishes.".into()); }
         if crate::games::game_running() { return Err("Close your game before running montage analysis.".into()); }
         gate.recording_stopped();
@@ -70,7 +70,7 @@ pub(crate) fn worker(app:&AppHandle, script:&str, config:serde_json::Value)->Res
     }
     // Close the job even after a malformed response. No model stays warm at idle.
     let exited=child.try_wait().map_err(|e|e.to_string())?;
-    st.ai_gate.lock().map_err(|_|"AI safety lock failed")?.finish_if_current(token)?;
+    st.ai_gate.lock().unwrap_or_else(|e| e.into_inner()).finish_if_current(token)?;
     let status=match exited {Some(status)=>status,None=>child.wait().map_err(|e|e.to_string())?};
     if let Some(error)=error{return Err(error)}
     // A result is emitted only after completion. Cancellation kills the pipe before it.

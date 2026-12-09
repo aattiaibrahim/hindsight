@@ -125,7 +125,7 @@ fn status_json(app: &AppHandle) -> String {
     let st = app.state::<crate::AppState>().engine.status();
     let s = crate::settings_of(app);
     #[cfg(windows)]
-    let ai_processes=app.state::<crate::AppState>().ai_gate.lock().ok().and_then(|gate|gate.active_processes().ok());
+    let ai_processes=app.state::<crate::AppState>().ai_gate.lock().unwrap_or_else(|e| e.into_inner()).active_processes().ok();
     #[cfg(not(windows))]
     let ai_processes=Some(0u32);
     serde_json::json!({

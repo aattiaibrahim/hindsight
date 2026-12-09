@@ -540,7 +540,7 @@ mod stage_tests {
         let seen = Arc::new(Mutex::new(Vec::<f64>::new()));
         let s2 = seen.clone();
         let out = std::env::temp_dir().join(format!("hindsight-stage-{}.mp4", std::process::id()));
-        with_progress(move |secs| s2.lock().unwrap().push(secs), || {
+        with_progress(move |secs| s2.lock().unwrap_or_else(|e| e.into_inner()).push(secs), || {
             // The second half of a 20 s bar: from 10 s, half of each second written.
             let _stage = stage(10.0, 0.5);
             let mut a = args(&["-hide_banner", "-loglevel", "error", "-y", "-re", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30", "-t", "2", "-c:v", "mpeg4"]);
@@ -548,7 +548,7 @@ mod stage_tests {
             run("ffmpeg", &a).unwrap();
         });
         let _ = std::fs::remove_file(&out);
-        let seen = seen.lock().unwrap();
+        let seen = seen.lock().unwrap_or_else(|e| e.into_inner());
         assert!(!seen.is_empty(), "it reported");
         assert!(seen.iter().all(|s| (10.0..=12.1).contains(s)), "{seen:?}");
         // And back to the whole bar afterwards.

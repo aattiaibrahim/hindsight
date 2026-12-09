@@ -93,16 +93,16 @@ struct RamRing {
 
 impl RamRing {
     fn push(&self, seq: u64, data: Vec<u8>) {
-        *self.last_push.lock().unwrap() = Instant::now();
-        let mut q = self.segs.lock().unwrap();
+        *self.last_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        let mut q = self.segs.lock().unwrap_or_else(|e| e.into_inner());
         q.push_back((seq, Arc::new(data)));
-        let cap = *self.cap.lock().unwrap();
+        let cap = *self.cap.lock().unwrap_or_else(|e| e.into_inner());
         while q.len() > cap {
             q.pop_front();
         }
     }
     fn bytes(&self) -> usize {
-        self.segs.lock().unwrap().iter().map(|(_, d)| d.len()).sum()
+        self.segs.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(_, d)| d.len()).sum()
     }
 }
 
@@ -125,7 +125,7 @@ fn segments_of(g: &Gen) -> Vec<SegRef> {
         Some(r) => r
             .segs
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .iter()
             .map(|(n, d)| SegRef { id: format!("{}#{n}", g.dir.display()), seg: Seg::Ram(d.clone()) })
             .collect(),
@@ -253,32 +253,32 @@ impl Engine {
     /// refused to start an update's installer: Hindsight had stopped capturing for it
     /// and, before, stayed that way until it was reopened). The old buffer is gone.
     pub fn resume(&self) {
-        self.gens.lock().unwrap().clear();
+        self.gens.lock().unwrap_or_else(|e| e.into_inner()).clear();
         {
-            let mut n = self.native.lock().unwrap();
+            let mut n = self.native.lock().unwrap_or_else(|e| e.into_inner());
             n.run = None;
             n.runs.clear();
         }
         let _ = fs::create_dir_all(&self.buffer_root);
         let (tx, rx) = channel();
-        *self.tx.lock().unwrap() = tx;
+        *self.tx.lock().unwrap_or_else(|e| e.into_inner()) = tx;
         let (s, g, r, n, root, set) = (self.status.clone(), self.gens.clone(), self.rec.clone(), self.native.clone(), self.buffer_root.clone(), self.settings.clone());
         thread::spawn(move || supervise(set, s, g, r, n, root, rx));
     }
 
     pub fn status(&self) -> Status {
-        self.status.lock().unwrap().clone()
+        self.status.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Hand over finished recordings once (the caller announces them).
     pub fn take_finished_recordings(&self) -> (Vec<String>, Option<String>) {
-        let mut st = self.status.lock().unwrap();
+        let mut st = self.status.lock().unwrap_or_else(|e| e.into_inner());
         (std::mem::take(&mut st.finished_recordings), st.recording_error.take())
     }
 
     pub fn change_window_source(&self, window: Option<native::window::WindowId>) {
-        let mut state = self.native.lock().unwrap();
-        let mut selected = native::window::SELECTED.lock().unwrap();
+        let mut state = self.native.lock().unwrap_or_else(|e| e.into_inner());
+        let mut selected = native::window::SELECTED.lock().unwrap_or_else(|e| e.into_inner());
         if *selected != window {
             state.runs.clear();
             state.failures = 0;
@@ -295,19 +295,19 @@ impl Engine {
             if window.dimensions().is_none() {
                 return Err("Restore the selected app window or choose another source in Live.".into());
             }
-            let state = self.native.lock().unwrap();
+            let state = self.native.lock().unwrap_or_else(|e| e.into_inner());
             let mismatched = state.run.as_ref().is_some_and(|run| run.window != Some(window) || run.p.failed().is_some());
             if mismatched || (require_buffer && state.run.is_none()) {
                 return Err("The selected app capture is getting ready. Try again in a moment.".into());
             }
-        } else if self.native.lock().unwrap().run.as_ref().is_some_and(|run| run.window.is_some()) {
+        } else if self.native.lock().unwrap_or_else(|e| e.into_inner()).run.as_ref().is_some_and(|run| run.window.is_some()) {
             return Err("The screen capture is getting ready. Try again in a moment.".into());
         }
         Ok(())
     }
 
     pub fn restart(&self) {
-        let _ = self.tx.lock().unwrap().send(Cmd::Restart);
+        let _ = self.tx.lock().unwrap_or_else(|e| e.into_inner()).send(Cmd::Restart);
     }
 
     /// Stop ffmpeg cleanly before the app exits (finishing any recording first).
@@ -322,9 +322,9 @@ impl Engine {
             let _ = self.stop_recording();
         }
         // Stop the native pipeline (joins its capture thread).
-        self.native.lock().unwrap().run = None;
+        self.native.lock().unwrap_or_else(|e| e.into_inner()).run = None;
         let (done_tx, done_rx) = channel();
-        if self.tx.lock().unwrap().send(Cmd::Shutdown(done_tx)).is_ok() {
+        if self.tx.lock().unwrap_or_else(|e| e.into_inner()).send(Cmd::Shutdown(done_tx)).is_ok() {
             let _ = done_rx.recv_timeout(Duration::from_secs(4));
         }
     }
@@ -334,11 +334,11 @@ impl Engine {
         let _saving = SaveGuard::new();
         check_space(out, MIN_FREE_FOR_CLIP)?;
         self.check_window_source(true)?;
-        let native_runs = self.native.lock().unwrap().runs.clone();
+        let native_runs = self.native.lock().unwrap_or_else(|e| e.into_inner()).runs.clone();
         if !native_runs.is_empty() {
             return native::pipeline::save(&native_runs, seconds, out, &self.buffer_root);
         }
-        let gens = self.gens.lock().unwrap().clone();
+        let gens = self.gens.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let newest = gens.last().ok_or("The replay buffer isn't running yet.")?;
         wait_for_next_segment(newest);
 
@@ -351,7 +351,7 @@ impl Engine {
     }
 
     pub fn is_recording(&self) -> bool {
-        self.rec.lock().unwrap().is_some() || self.native.lock().unwrap().rec.is_some()
+        self.rec.lock().unwrap_or_else(|e| e.into_inner()).is_some() || self.native.lock().unwrap_or_else(|e| e.into_inner()).rec.is_some()
     }
 
     /// Start a full recording that will be saved to `out`.
@@ -371,7 +371,7 @@ impl Engine {
 
         // Native engine: the running pipeline streams straight into `tmp`.
         {
-            let mut n = self.native.lock().unwrap();
+            let mut n = self.native.lock().unwrap_or_else(|e| e.into_inner());
             if window.is_some() || n.run.is_some() || !n.runs.is_empty() {
                 let mut rec = NativeRec { tmp: tmp.clone(), out: out.to_path_buf(), started: Instant::now(), next_part: 0, last_disk_check: Instant::now() };
                 if let Some(run) = n.run.as_mut() {
@@ -386,10 +386,10 @@ impl Engine {
             }
         }
 
-        let mut rec = self.rec.lock().unwrap();
+        let mut rec = self.rec.lock().unwrap_or_else(|e| e.into_inner());
         // Everything already in the buffer is from before "start": skip it.
         let mut seen = HashSet::new();
-        for g in self.gens.lock().unwrap().iter() {
+        for g in self.gens.lock().unwrap_or_else(|e| e.into_inner()).iter() {
             seen.extend(segments_of(g).into_iter().map(|s| s.id));
         }
         *rec = Some(Recording {
@@ -408,7 +408,7 @@ impl Engine {
     /// Stop recording and join the pieces. Returns the saved file(s).
     pub fn stop_recording(&self) -> Result<Vec<String>, String> {
         let native_rec = {
-            let mut n = self.native.lock().unwrap();
+            let mut n = self.native.lock().unwrap_or_else(|e| e.into_inner());
             let rec = n.rec.take();
             if rec.is_some()
                 && let Some(run) = n.run.as_mut()
@@ -422,19 +422,19 @@ impl Engine {
             native::pipeline::mux_recording_parts(&rec.tmp);
             return finalize(&rec.tmp, &rec.out, &self.buffer_root);
         }
-        if let Some(newest) = self.gens.lock().unwrap().last().cloned() {
+        if let Some(newest) = self.gens.lock().unwrap_or_else(|e| e.into_inner()).last().cloned() {
             wait_for_next_segment(&newest);
         }
-        let mut guard = self.rec.lock().unwrap();
+        let mut guard = self.rec.lock().unwrap_or_else(|e| e.into_inner());
         let mut rec = guard.take().ok_or("Not recording.")?;
-        copy_new_segments(&mut rec, &self.gens.lock().unwrap());
+        copy_new_segments(&mut rec, &self.gens.lock().unwrap_or_else(|e| e.into_inner()));
         drop(guard);
         finalize(&rec.tmp, &rec.out, &self.buffer_root)
     }
 
     fn restart_if_idle(&self) {
         // Nudge the supervisor so capture starts now if the buffer was paused.
-        let _ = self.tx.lock().unwrap().send(Cmd::Restart);
+        let _ = self.tx.lock().unwrap_or_else(|e| e.into_inner()).send(Cmd::Restart);
     }
 }
 
@@ -569,7 +569,7 @@ fn trim_ram(gens: &[Gen], cap: usize) {
     let mut kept = 0usize;
     for g in gens.iter().rev() {
         let Some(r) = &g.ram else { continue };
-        let mut q = r.segs.lock().unwrap();
+        let mut q = r.segs.lock().unwrap_or_else(|e| e.into_inner());
         if g.key() != newest.key() {
             q.clear();
             continue;
@@ -809,7 +809,7 @@ fn freeze_note(log: &VecDeque<String>) -> String {
 /// How long ago the running capture last finished a segment.
 fn segment_age(r: &Running) -> Duration {
     match &r.ram {
-        Some(ring) => ring.last_push.lock().unwrap().elapsed(),
+        Some(ring) => ring.last_push.lock().unwrap_or_else(|e| e.into_inner()).elapsed(),
         None => fs::metadata(r.dir.join("list.txt"))
             .and_then(|m| m.modified())
             .ok()
@@ -845,7 +845,7 @@ fn supervise_native(
 ) -> NativeTick {
     // 1. Is the running pipeline still healthy and still what's wanted?
     {
-        let mut n = native.lock().unwrap();
+        let mut n = native.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(run) = n.run.as_ref() {
             let problem: Option<Option<String>> = if !want {
                 Some(None)
@@ -867,7 +867,7 @@ fn supervise_native(
                 drop(run); // stops the thread; an open recording part is closed
                 if let Some(e) = err {
                     crate::log!("[rewind] native capture: {e}");
-                    let mut st = status.lock().unwrap();
+                    let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
                     st.last_error = Some(e);
                     st.restarts += 1;
                     *retry_at = Instant::now() + Duration::from_secs(1);
@@ -877,14 +877,14 @@ fn supervise_native(
     }
 
     // 2. Start one if needed.
-    let need_start = want && Instant::now() >= *retry_at && native.lock().unwrap().run.is_none();
+    let need_start = want && Instant::now() >= *retry_at && native.lock().unwrap_or_else(|e| e.into_inner()).run.is_none();
     if need_start && let Some(m) = picked {
         let (w, h) = match window {
             Some(id) => {
                 let Some((width, height)) = id.dimensions() else {
-                    status.lock().unwrap().last_error = Some("Restore the selected app window or choose another source in Live.".into());
+                    status.lock().unwrap_or_else(|e| e.into_inner()).last_error = Some("Restore the selected app window or choose another source in Live.".into());
                     *retry_at = Instant::now() + Duration::from_secs(1);
-                    return NativeTick { running: false, buffered: 0, ram_mb: 0, rec_secs: native.lock().unwrap().rec.as_ref().map(|r| r.started.elapsed().as_secs() as u32) };
+                    return NativeTick { running: false, buffered: 0, ram_mb: 0, rec_secs: native.lock().unwrap_or_else(|e| e.into_inner()).rec.as_ref().map(|r| r.started.elapsed().as_secs() as u32) };
                 };
                 let (width, height) = output_size(&monitors::Monitor { width, height, ..m.clone() }, s.output_height);
                 ((width & !1).max(2), (height & !1).max(2))
@@ -896,7 +896,7 @@ fn supervise_native(
         let key = format!("{w}x{h}_{}_{}_{source}", s.encoder, s.fps);
         match native::pipeline::Pipeline::start_source(s, m, w as u32, h as u32, key.clone(), window) {
             Ok(p) => {
-                let mut n = native.lock().unwrap();
+                let mut n = native.lock().unwrap_or_else(|e| e.into_inner());
                 if native::window::selected() != window {
                     return NativeTick { running: false, buffered: 0, ram_mb: 0, rec_secs: None };
                 }
@@ -908,7 +908,7 @@ fn supervise_native(
                 while n.runs.len() > 3 {
                     n.runs.remove(0);
                 }
-                let mut st = status.lock().unwrap();
+                let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
                 st.monitor = Some(m.label());
                 (st.width, st.height) = (w, h);
                 st.audio = p.labels.clone();
@@ -917,7 +917,7 @@ fn supervise_native(
                 n.run = Some(NativeRun { p, window, sig: sig.to_string(), started: Instant::now(), recording_part: None });
             }
             Err(e) => {
-                let mut n = native.lock().unwrap();
+                let mut n = native.lock().unwrap_or_else(|e| e.into_inner());
                 n.failures += 1;
                 if n.failures >= NATIVE_MAX_FAILURES {
                     n.gave_up_at = Some(Instant::now());
@@ -928,7 +928,7 @@ fn supervise_native(
                     format!("Native capture couldn't start: {e}")
                 };
                 crate::log!("[rewind] {msg}");
-                status.lock().unwrap().last_error = Some(msg);
+                status.lock().unwrap_or_else(|e| e.into_inner()).last_error = Some(msg);
                 *retry_at = Instant::now() + Duration::from_secs(2);
             }
         }
@@ -936,7 +936,7 @@ fn supervise_native(
 
     // 3. Recording: a fresh pipeline joins a recording in progress as a new
     //    part; stop it automatically when the disk runs low.
-    let mut n = native.lock().unwrap();
+    let mut n = native.lock().unwrap_or_else(|e| e.into_inner());
     let mut auto_stop: Option<String> = None;
     let NativeState { run, rec, .. } = &mut *n;
     if let Some(rec) = rec.as_mut() {
@@ -964,12 +964,12 @@ fn supervise_native(
         drop(n);
         native::pipeline::mux_recording_parts(&r.tmp);
         let result = finalize(&r.tmp, &r.out, root);
-        let mut st = status.lock().unwrap();
+        let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
         if let Ok(files) = result {
             st.finished_recordings.extend(files);
         }
         st.recording_error = Some(why);
-        n = native.lock().unwrap();
+        n = native.lock().unwrap_or_else(|e| e.into_inner());
     }
 
     // 4. Numbers for the status panel.
@@ -978,14 +978,14 @@ fn supervise_native(
     let mut bytes = 0usize;
     let mut fps = s.fps.max(1);
     for b in n.runs.iter().rev() {
-        let v = b.video.lock().unwrap();
+        let v = b.video.lock().unwrap_or_else(|e| e.into_inner());
         bytes += v.packets.iter().map(|p| p.data.len()).sum::<usize>();
         if Some(&b.key) == newest_key.as_ref() {
             frames += v.packets.len();
             fps = v.fps.max(1);
         }
         drop(v);
-        bytes += b.audio.iter().map(|t| t.ring.lock().unwrap().bytes()).sum::<usize>();
+        bytes += b.audio.iter().map(|t| t.ring.lock().unwrap_or_else(|e| e.into_inner()).bytes()).sum::<usize>();
     }
     NativeTick {
         running: n.run.is_some(),
@@ -1009,14 +1009,14 @@ fn supervise(
     let mut retry_at = Instant::now();
 
     loop {
-        let mut s = settings.lock().unwrap().clone();
+        let mut s = settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
         // "auto", or a choice this GPU can't encode, becomes what it can (AV1 needs an RTX 40,
         // a Radeon RX 7000 or an Intel Arc).
         s.encoder = crate::encoders::effective(&s.encoder).to_string();
         // Back on compatibility capture for a while: try native again (never mid-recording).
         {
-            let mut n = native.lock().unwrap();
-            if n.failures >= NATIVE_MAX_FAILURES && n.gave_up_at.is_some_and(|t| t.elapsed() >= NATIVE_RETRY) && rec.lock().unwrap().is_none() {
+            let mut n = native.lock().unwrap_or_else(|e| e.into_inner());
+            if n.failures >= NATIVE_MAX_FAILURES && n.gave_up_at.is_some_and(|t| t.elapsed() >= NATIVE_RETRY) && rec.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
                 crate::log!("[rewind] trying native capture again");
                 n.failures = NATIVE_MAX_FAILURES - 1; // one try; a failure waits another NATIVE_RETRY
                 n.gave_up_at = None;
@@ -1025,8 +1025,8 @@ fn supervise(
         // The native engine is NVENC's: AMD, Intel and other GPUs record with the FFmpeg engine.
         let window = native::window::selected();
         let use_native = s.capture_engine == "native" && crate::encoders::is_nvenc()
-            && (window.is_some() || native.lock().unwrap().failures < NATIVE_MAX_FAILURES);
-        let recording = rec.lock().unwrap().is_some() || native.lock().unwrap().rec.is_some();
+            && (window.is_some() || native.lock().unwrap_or_else(|e| e.into_inner()).failures < NATIVE_MAX_FAILURES);
+        let recording = rec.lock().unwrap_or_else(|e| e.into_inner()).is_some() || native.lock().unwrap_or_else(|e| e.into_inner()).rec.is_some();
         // A recording or a live stream keeps capture running even if the replay buffer is paused.
         let want = s.buffer_enabled || recording || crate::stream::hub().wanted().is_some();
         let mons = monitors::list();
@@ -1064,7 +1064,7 @@ fn supervise(
             }
             Some(supervise_native(&s, window, picked.as_ref(), &sig, want && use_native, &native, &status, &root, &mut retry_at))
         } else {
-            let mut n = native.lock().unwrap();
+            let mut n = native.lock().unwrap_or_else(|e| e.into_inner());
             if n.run.is_some() || !n.runs.is_empty() {
                 n.run = None;
                 n.runs.clear();
@@ -1075,10 +1075,10 @@ fn supervise(
         if !use_native && window.is_none() && let Some(r) = cur.as_mut() {
             match r.child.try_wait() {
                 Ok(Some(code)) => {
-                    let log = r.log.lock().unwrap();
+                    let log = r.log.lock().unwrap_or_else(|e| e.into_inner());
                     grabber_after_failure(r.wgc, r.started.elapsed(), &log);
                     let tail: Vec<String> = log.iter().rev().take(3).rev().cloned().collect();
-                    let mut st = status.lock().unwrap();
+                    let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
                     st.last_error = Some(format!("ffmpeg stopped ({code}). {}", tail.join(" ")));
                     crate::log!("[rewind] capture stopped: {:?}", st.last_error);
                     st.restarts += 1;
@@ -1098,10 +1098,10 @@ fn supervise(
                     let age = segment_age(r).as_secs();
                     // What ffmpeg said last, so a log shows why (a friend's AMD PC froze
                     // every few seconds and the log couldn't say).
-                    let said = freeze_note(&r.log.lock().unwrap());
+                    let said = freeze_note(&r.log.lock().unwrap_or_else(|e| e.into_inner()));
                     crate::log!("[rewind] capture froze (no new video for {age} s), restarting{said}");
-                    grabber_after_failure(r.wgc, r.started.elapsed(), &r.log.lock().unwrap());
-                    let mut st = status.lock().unwrap();
+                    grabber_after_failure(r.wgc, r.started.elapsed(), &r.log.lock().unwrap_or_else(|e| e.into_inner()));
+                    let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
                     st.last_error = Some(format!("Capture froze for {age} s and was restarted automatically."));
                     st.restarts += 1;
                     st.freezes += 1;
@@ -1128,14 +1128,14 @@ fn supervise(
                     match spawn(&s, &m, &generation) {
                         Ok(sp) => {
                             generation.ram = sp.ram.clone();
-                            let mut g = gens.lock().unwrap();
+                            let mut g = gens.lock().unwrap_or_else(|e| e.into_inner());
                             g.push(generation);
                             while g.len() > 4 {
                                 let old = g.remove(0);
                                 let _ = fs::remove_dir_all(&old.dir);
                             }
                             drop(g);
-                            let mut st = status.lock().unwrap();
+                            let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
                             st.monitor = Some(m.label());
                             (st.width, st.height) = capture_size(&s, &m);
                             st.audio = sp.labels;
@@ -1145,19 +1145,19 @@ fn supervise(
                                 sig: sig.clone(),
                                 log: sp.log,
                                 started: Instant::now(),
-                                dir: gens.lock().unwrap().last().map(|g| g.dir.clone()).unwrap_or_default(),
+                                dir: gens.lock().unwrap_or_else(|e| e.into_inner()).last().map(|g| g.dir.clone()).unwrap_or_default(),
                                 _audio: sp.audio,
                                 ram: sp.ram,
                                 wgc: sp.wgc,
                             });
                         }
                         Err(e) => {
-                            status.lock().unwrap().last_error = Some(e);
+                            status.lock().unwrap_or_else(|e| e.into_inner()).last_error = Some(e);
                             retry_at = Instant::now() + Duration::from_secs(3);
                         }
                     }
                 }
-                None => status.lock().unwrap().last_error = Some("No monitor found.".into()),
+                None => status.lock().unwrap_or_else(|e| e.into_inner()).last_error = Some("No monitor found.".into()),
             }
         }
 
@@ -1165,9 +1165,9 @@ fn supervise(
         let mut rec_secs = 0;
         let mut auto_stopped: Option<(Recording, String)> = None;
         {
-            let mut guard = rec.lock().unwrap();
+            let mut guard = rec.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(r) = guard.as_mut() {
-                copy_new_segments(r, &gens.lock().unwrap());
+                copy_new_segments(r, &gens.lock().unwrap_or_else(|e| e.into_inner()));
                 rec_secs = r.started.elapsed().as_secs() as u32;
                 if r.last_disk_check.elapsed() > Duration::from_secs(5) {
                     r.last_disk_check = Instant::now();
@@ -1179,7 +1179,7 @@ fn supervise(
         }
         if let Some((r, why)) = auto_stopped {
             let result = finalize(&r.tmp, &r.out, &root);
-            let mut st = status.lock().unwrap();
+            let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
             if let Ok(files) = result {
                 st.finished_recordings.extend(files);
             }
@@ -1187,7 +1187,7 @@ fn supervise(
         }
 
         {
-            let g = gens.lock().unwrap();
+            let g = gens.lock().unwrap_or_else(|e| e.into_inner());
             trim_ram(&g, segs_needed(s.buffer_seconds) as usize + 1);
             let buffered = if cur.is_some() {
                 let n = collect_segments(&g, usize::MAX).len() as u32;
@@ -1198,7 +1198,7 @@ fn supervise(
             let ram_bytes: usize = g.iter().filter_map(|x| x.ram.as_ref()).map(|r| r.bytes()).sum();
             drop(g);
             let game = games::foreground_game();
-            let mut st = status.lock().unwrap();
+            let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
             st.enabled = s.buffer_enabled;
             st.encoder = s.encoder.clone();
             st.fps = s.fps;
@@ -1217,7 +1217,7 @@ fn supervise(
                 None => {
                     st.running = cur.is_some();
                     st.buffered_seconds = buffered;
-                    st.recording = rec.lock().unwrap().is_some();
+                    st.recording = rec.lock().unwrap_or_else(|e| e.into_inner()).is_some();
                     st.recording_seconds = rec_secs;
                     st.in_ram = s.buffer_in_ram;
                     st.buffer_mb = (ram_bytes / (1024 * 1024)) as u32;
@@ -1233,7 +1233,7 @@ fn supervise(
         match rx.recv_timeout(Duration::from_millis(1000)) {
             Ok(Cmd::Restart) => {
                 // Only a real restart if something is running and nothing is recording.
-                if !rec.lock().unwrap().is_some()
+                if !rec.lock().unwrap_or_else(|e| e.into_inner()).is_some()
                     && let Some(r) = cur.take()
                 {
                     stop(r);
@@ -1244,7 +1244,7 @@ fn supervise(
                 if let Some(r) = cur.take() {
                     stop(r);
                 }
-                native.lock().unwrap().run = None;
+                native.lock().unwrap_or_else(|e| e.into_inner()).run = None;
                 let _ = fs::remove_dir_all(&root);
                 let _ = done.send(());
                 return;
@@ -1492,7 +1492,7 @@ fn spawn(s: &Settings, m: &monitors::Monitor, generation: &Gen) -> Result<Spawne
         let log = log.clone();
         thread::spawn(move || {
             for line in BufReader::new(err).lines().map_while(Result::ok) {
-                let mut q = log.lock().unwrap();
+                let mut q = log.lock().unwrap_or_else(|e| e.into_inner());
                 q.push_back(line);
                 if q.len() > 30 {
                     q.pop_front();
@@ -1613,7 +1613,7 @@ mod tests {
         for i in 0..15 {
             a.push(i, vec![0u8; 100]);
         }
-        assert_eq!(a.segs.lock().unwrap().len(), 10, "ring keeps only its cap");
+        assert_eq!(a.segs.lock().unwrap_or_else(|e| e.into_inner()).len(), 10, "ring keeps only its cap");
         for i in 0..6 {
             b.push(i, vec![0u8; 100]);
         }
@@ -1622,14 +1622,14 @@ mod tests {
         let mut g2 = mk_gen(Path::new("g2"), 1920);
         g2.ram = Some(b.clone());
         trim_ram(&[g1.clone(), g2.clone()], 8);
-        assert_eq!(b.segs.lock().unwrap().len(), 6, "newest generation kept whole");
-        assert_eq!(a.segs.lock().unwrap().len(), 2, "older one trimmed to fit");
+        assert_eq!(b.segs.lock().unwrap_or_else(|e| e.into_inner()).len(), 6, "newest generation kept whole");
+        assert_eq!(a.segs.lock().unwrap_or_else(|e| e.into_inner()).len(), 2, "older one trimmed to fit");
         assert_eq!(collect_segments(&[g1.clone(), g2.clone()], usize::MAX).len(), 8);
         // A different-format generation in front frees the old ones.
         let mut g3 = mk_gen(Path::new("g3"), 2560);
         g3.ram = Some(ring(10));
         trim_ram(&[g1, g2, g3], 8);
-        assert_eq!(a.segs.lock().unwrap().len() + b.segs.lock().unwrap().len(), 0);
+        assert_eq!(a.segs.lock().unwrap_or_else(|e| e.into_inner()).len() + b.segs.lock().unwrap_or_else(|e| e.into_inner()).len(), 0);
     }
 
     #[test]
@@ -1932,9 +1932,9 @@ mod tests {
         let expect = if engine_kind == "native" {
             // Start a recording, then "crash": abandon it without finishing.
             engine.start_recording(&crashed.with_extension("mkv")).unwrap();
-            let tmp = engine.native.lock().unwrap().rec.as_ref().unwrap().tmp.clone();
+            let tmp = engine.native.lock().unwrap_or_else(|e| e.into_inner()).rec.as_ref().unwrap().tmp.clone();
             thread::sleep(Duration::from_secs(4));
-            let mut n = engine.native.lock().unwrap();
+            let mut n = engine.native.lock().unwrap_or_else(|e| e.into_inner());
             n.rec = None;
             n.run = None; // the pipeline closes its files as the app would on exit
             drop(n);
@@ -1942,7 +1942,7 @@ mod tests {
             fs::rename(&tmp, &crashed).unwrap();
             3.0..=5.5
         } else {
-            let g = engine.gens.lock().unwrap().last().cloned().unwrap();
+            let g = engine.gens.lock().unwrap_or_else(|e| e.into_inner()).last().cloned().unwrap();
             for (i, s) in segments_of(&g).iter().take(3).enumerate() {
                 let dest = crashed.join(format!("{i:06}_{}.mkv", g.key()));
                 match &s.seg {

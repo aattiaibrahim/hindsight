@@ -77,7 +77,7 @@ fn check_last_attempt(app: &AppHandle) {
 
 /// The update waiting to install is one Windows already refused.
 pub fn ready_is_blocked(app: &AppHandle) -> bool {
-    let ready = app.state::<Updates>().ready.lock().unwrap().as_ref().map(|(u, _)| u.version.clone());
+    let ready = app.state::<Updates>().ready.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(u, _)| u.version.clone());
     ready.is_some() && ready == blocked_version(app)
 }
 
@@ -124,7 +124,7 @@ pub struct Updates {
 fn set(app: &AppHandle, f: impl FnOnce(&mut UpdateState)) {
     let u = app.state::<Updates>();
     let snapshot = {
-        let mut s = u.state.lock().unwrap();
+        let mut s = u.state.lock().unwrap_or_else(|e| e.into_inner());
         f(&mut s);
         s.clone()
     };
@@ -133,13 +133,13 @@ fn set(app: &AppHandle, f: impl FnOnce(&mut UpdateState)) {
 
 pub fn state(app: &AppHandle) -> UpdateState {
     let u = app.state::<Updates>();
-    let mut s = u.state.lock().unwrap().clone();
+    let mut s = u.state.lock().unwrap_or_else(|e| e.into_inner()).clone();
     s.current = app.package_info().version.to_string();
     s
 }
 
 pub fn has_ready_update(app: &AppHandle) -> bool {
-    app.state::<Updates>().ready.lock().unwrap().is_some()
+    app.state::<Updates>().ready.lock().unwrap_or_else(|e| e.into_inner()).is_some()
 }
 
 /// Check, and download if `download` is set. Returns the new version, if any.
@@ -185,7 +185,7 @@ pub async fn check(app: &AppHandle, download: bool) -> Result<Option<String>, St
             };
             // download() also checks the signature and fails on a mismatch.
             let bytes = update.download(progress, || {}).await.map_err(|e| e.to_string())?;
-            *app.state::<Updates>().ready.lock().unwrap() = Some((update, bytes));
+            *app.state::<Updates>().ready.lock().unwrap_or_else(|e| e.into_inner()) = Some((update, bytes));
             let blocked = blocked_version(app).as_deref() == Some(version.as_str());
             set(app, |s| {
                 s.stage = "ready".into();
@@ -212,7 +212,7 @@ pub const TRIM_RUNNING: &str = "A trim is still saving. Hindsight will update on
 /// Install the downloaded update (Hindsight closes and reopens on the new version).
 /// Never while a trim (or other save) is running: that would cut it off.
 pub fn install(app: &AppHandle) -> Result<(), String> {
-    if !app.state::<Updates>().ready.lock().unwrap().is_some() && std::env::var("REWIND_UPDATE_DRYRUN").is_err() {
+    if !app.state::<Updates>().ready.lock().unwrap_or_else(|e| e.into_inner()).is_some() && std::env::var("REWIND_UPDATE_DRYRUN").is_err() {
         return Err("No update has been downloaded yet.".into());
     }
     if !crate::begin_update_install() {
@@ -224,7 +224,7 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
         crate::update_install_failed();
         return Ok(());
     }
-    let Some((update, bytes)) = app.state::<Updates>().ready.lock().unwrap().take() else {
+    let Some((update, bytes)) = app.state::<Updates>().ready.lock().unwrap_or_else(|e| e.into_inner()).take() else {
         crate::update_install_failed();
         return Err("No update has been downloaded yet.".into());
     };
@@ -266,7 +266,7 @@ pub fn start(app: AppHandle) {
         tokio_sleep(Duration::from_secs(8)).await;
         let mut first = true;
         loop {
-            let auto = app.state::<crate::AppState>().settings.lock().unwrap().auto_update;
+            let auto = app.state::<crate::AppState>().settings.lock().unwrap_or_else(|e| e.into_inner()).auto_update;
             if let Ok(Some(_)) = check(&app, auto).await
                 && auto
                 && first

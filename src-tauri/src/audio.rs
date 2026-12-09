@@ -183,13 +183,13 @@ fn open_per_app(target: crate::app_audio::Target, stop: Arc<AtomicBool>, q: Queu
         .spawn(move || {
             crate::app_audio::run(target, stop, tx, move |at, samples| {
                 if let Some(chunks) = &chunks {
-                    let mut c = chunks.lock().unwrap();
+                    let mut c = chunks.lock().unwrap_or_else(|e| e.into_inner());
                     c.push_back((at, samples));
                     while c.len() > 400 {
                         c.pop_front();
                     }
                 } else {
-                    let mut q = q.lock().unwrap();
+                    let mut q = q.lock().unwrap_or_else(|e| e.into_inner());
                     q.extend(samples);
                     while q.len() > max {
                         q.pop_front();
@@ -286,7 +286,7 @@ where
                 if is_mic {
                     apply_gain(&mut samples, mic_gain());
                 }
-                let mut c = chunks.lock().unwrap();
+                let mut c = chunks.lock().unwrap_or_else(|e| e.into_inner());
                 c.push_back((at, samples));
                 while c.len() > 400 {
                     c.pop_front(); // nobody is reading: don't grow forever
@@ -294,7 +294,7 @@ where
                 return;
             }
             let g = if is_mic { mic_gain() } else { 1.0 };
-            let mut q = q.lock().unwrap();
+            let mut q = q.lock().unwrap_or_else(|e| e.into_inner());
             q.extend(samples_in.iter().map(|&x| (x * g).clamp(-1.0, 1.0)));
             while q.len() > max {
                 q.pop_front();
@@ -322,7 +322,7 @@ fn pump(listener: TcpListener, q: Queue, rate: u32, ch: usize, delay: f64, stop:
     };
     let _ = sock.set_nonblocking(false);
     let _ = sock.set_nodelay(true);
-    q.lock().unwrap().clear(); // start the timeline now
+    q.lock().unwrap_or_else(|e| e.into_inner()).clear(); // start the timeline now
 
     // Sync offset: a silent lead-in pushes every later sample back by `delay`.
     let lead = vec![0u8; (rate as f64 * delay) as usize * ch * 4];
@@ -356,7 +356,7 @@ fn pace(q: &Queue, rate: u32, ch: usize, stop: &AtomicBool, t0: Instant, mut emi
         let need = (due - cushion - written) as usize;
         buf.clear();
         {
-            let mut q = q.lock().unwrap();
+            let mut q = q.lock().unwrap_or_else(|e| e.into_inner());
             let avail = q.len() / ch;
             if avail > need + backlog {
                 let drop_frames = avail - need - cushion as usize;
@@ -688,14 +688,14 @@ fn stretch(samples: &[f32], ch: usize, out: usize) -> Vec<f32> {
 /// Put captured chunks into the ring (see `Placer`).
 fn place(chunks: &Chunks, ring: &Arc<Mutex<AudioRing>>, stop: &AtomicBool) {
     let mut placer = {
-        let r = ring.lock().unwrap();
+        let r = ring.lock().unwrap_or_else(|e| e.into_inner());
         Placer::new(r.rate, r.channels as usize)
     };
     let mut last_chunk = Instant::now();
     while !stop.load(Ordering::Relaxed) {
         thread::sleep(Duration::from_millis(5));
-        let batch: Vec<(Instant, Vec<f32>)> = chunks.lock().unwrap().drain(..).collect();
-        let mut r = ring.lock().unwrap();
+        let batch: Vec<(Instant, Vec<f32>)> = chunks.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect();
+        let mut r = ring.lock().unwrap_or_else(|e| e.into_inner());
         if !batch.is_empty() {
             last_chunk = Instant::now();
         }
@@ -922,7 +922,7 @@ mod tests {
             let mut got: Vec<(Instant, Vec<f32>)> = Vec::new();
             while t0.elapsed() < Duration::from_secs(15) {
                 thread::sleep(Duration::from_millis(5));
-                got.extend(chunks.lock().unwrap().drain(..));
+                got.extend(chunks.lock().unwrap_or_else(|e| e.into_inner()).drain(..));
             }
             stop.store(true, Ordering::Relaxed);
             if got.len() < 10 {

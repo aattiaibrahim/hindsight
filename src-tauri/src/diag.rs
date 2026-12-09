@@ -443,7 +443,7 @@ mod tests {
         let escaped = format!("\"{}\\\\Videos\"", home.replace('\\', "\\\\"));
         assert_eq!(anonymize(&escaped), "\"%USERPROFILE%\\\\Videos\"");
         crate::log!("[rewind] test line {}", 42);
-        assert!(LINES.lock().unwrap().iter().any(|l| l.ends_with("[rewind] test line 42")));
+        assert!(LINES.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|l| l.ends_with("[rewind] test line 42")));
     }
 
     #[test]

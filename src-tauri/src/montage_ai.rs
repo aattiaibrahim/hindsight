@@ -63,7 +63,7 @@ pub async fn montage_prompt(app: AppHandle, prompt: String, has_song: bool, song
 #[tauri::command]
 pub fn cancel_montage_prompt(app: AppHandle) -> Result<(), String> {
     let st = app.state::<AppState>();
-    let mut gate = st.ai_gate.lock().map_err(|_| "AI safety lock failed".to_string())?;
+    let mut gate = st.ai_gate.lock().unwrap_or_else(|e| e.into_inner());
     gate.finish()?;
     gate.token();
     Ok(())
@@ -77,7 +77,7 @@ pub(crate) fn run(app: &AppHandle, prompt: String, has_song: bool, song_db: f64,
     let host = format!("http://{addr}");
     let st = app.state::<AppState>();
     let (mut server, token) = {
-        let mut gate = st.ai_gate.lock().map_err(|_| "AI safety lock failed".to_string())?;
+        let mut gate = st.ai_gate.lock().unwrap_or_else(|e| e.into_inner());
         if st.engine.is_recording() { return Err("Montage AI is unavailable while recording.".into()); }
         if crate::games::game_running() { return Err("Montage AI is unavailable while a game is detected.".into()); }
         gate.recording_stopped();
@@ -109,7 +109,7 @@ pub(crate) fn run(app: &AppHandle, prompt: String, has_song: bool, song_db: f64,
         let response: serde_json::Value = response.json().map_err(|_| "The local AI returned an unreadable response.".to_string())?;
         response.pointer("/message/content").and_then(|v| v.as_str()).filter(|s| s.len() <= 5000).map(str::to_string).ok_or_else(|| "The AI returned an invalid response.".into())
     })();
-    let cleanup = st.ai_gate.lock().map_err(|_| "AI safety lock failed".to_string())?.finish_if_current(token);
+    let cleanup = st.ai_gate.lock().unwrap_or_else(|e| e.into_inner()).finish_if_current(token);
     let _ = server.wait();
     cleanup?;
     result

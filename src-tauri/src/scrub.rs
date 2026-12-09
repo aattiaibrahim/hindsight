@@ -91,7 +91,7 @@ pub fn smooth_copy(dir: &Path, path: &str, picture: bool, progress: impl Fn(f64)
     }
     // One at a time per clip.
     loop {
-        let mut m = MAKING.lock().unwrap();
+        let mut m = MAKING.lock().unwrap_or_else(|e| e.into_inner());
         let set = m.get_or_insert_with(HashSet::new);
         if set.insert(path.to_lowercase()) {
             break;
@@ -103,7 +103,7 @@ pub fn smooth_copy(dir: &Path, path: &str, picture: bool, progress: impl Fn(f64)
         }
     }
     let result = make(dir, path, &out, progress);
-    MAKING.lock().unwrap().get_or_insert_with(HashSet::new).remove(&path.to_lowercase());
+    MAKING.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashSet::new).remove(&path.to_lowercase());
     result.map(Some)
 }
 

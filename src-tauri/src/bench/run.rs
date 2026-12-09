@@ -104,7 +104,7 @@ pub fn name(app: App) -> &'static str {
 }
 
 pub fn last_report() -> Option<Report> {
-    LAST.lock().unwrap().clone()
+    LAST.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 pub fn is_running() -> bool {
@@ -464,7 +464,7 @@ pub fn start(app: AppHandle, opts: Options) -> Result<(), String> {
         if report.error.is_none() {
             say("Performance test finished. Switch back to Hindsight to see the results.");
         }
-        *LAST.lock().unwrap() = Some(report.clone());
+        *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(report.clone());
         let _ = app.emit("bench-done", report);
         RUNNING.store(false, Ordering::Relaxed);
     });

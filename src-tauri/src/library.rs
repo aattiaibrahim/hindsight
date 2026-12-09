@@ -638,14 +638,14 @@ fn thumbnail_key(path: &str, meta: &fs::Metadata, cache: &Path) -> PathBuf {
 static TWIN: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
 
 pub fn set_twin(nas_dir: &str, clips_dir: &str) {
-    *TWIN.lock().unwrap() = (!nas_dir.is_empty()).then(|| (format!("{}\\", nas_dir.trim_end_matches(['\\', '/']).to_lowercase()), clips_dir.trim_end_matches(['\\', '/']).to_string()));
+    *TWIN.lock().unwrap_or_else(|e| e.into_inner()) = (!nas_dir.is_empty()).then(|| (format!("{}\\", nas_dir.trim_end_matches(['\\', '/']).to_lowercase()), clips_dir.trim_end_matches(['\\', '/']).to_string()));
 }
 
 /// For a clip on the NAS: where its copy on this PC is, or was before it was
 /// freed up (same game folder and name). Its size and date are the same there,
 /// so its thumbnail and details can be reused instead of read over the network.
 pub fn local_twin(path: &str) -> Option<String> {
-    let t = TWIN.lock().unwrap();
+    let t = TWIN.lock().unwrap_or_else(|e| e.into_inner());
     let (nas, local) = t.as_ref()?;
     let p = path.replace('/', "\\");
     let rest = if p.to_lowercase().starts_with(nas.as_str()) { p.get(nas.len()..)? } else { return None };
@@ -674,7 +674,7 @@ static NAS_APP_DOWN: std::sync::Mutex<Option<std::time::Instant>> = std::sync::M
 
 pub fn set_nas_app(nas_dir: &str, server: &str) {
     let server = server.trim().trim_end_matches('/');
-    *NAS_APP.lock().unwrap() = (!nas_dir.is_empty() && !server.is_empty())
+    *NAS_APP.lock().unwrap_or_else(|e| e.into_inner()) = (!nas_dir.is_empty() && !server.is_empty())
         .then(|| (format!("{}\\", nas_dir.replace('/', "\\").trim_end_matches('\\').to_lowercase()), server.to_string()));
 }
 
@@ -687,13 +687,13 @@ fn url_encode(s: &str) -> String {
 /// reading the video over the network). False when it isn't a NAS clip, the NAS
 /// app isn't paired, or it can't give one: then ffmpeg makes it as before.
 fn nas_app_thumbnail(path: &str, out: &Path) -> bool {
-    let Some((root, server)) = NAS_APP.lock().unwrap().clone() else { return false };
+    let Some((root, server)) = NAS_APP.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return false };
     let p = path.replace('/', "\\");
     let Some(rest) = p.to_lowercase().starts_with(&root).then(|| p.get(root.len()..)).flatten() else { return false };
     let rel = rest.replace('\\', "/");
     // After the NAS app failed to answer, leave it alone for a minute (ffmpeg makes
     // thumbnails meanwhile) instead of making every card wait for it again.
-    if NAS_APP_DOWN.lock().unwrap().is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(60)) {
+    if NAS_APP_DOWN.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(60)) {
         return false;
     }
     // One client for all requests: no new connection and name lookup per thumbnail.
@@ -711,7 +711,7 @@ fn nas_app_thumbnail(path: &str, out: &Path) -> bool {
     let res = client.get(format!("{server}/api/thumb?rel={}", url_encode(&rel))).send();
     let Ok(res) = res else {
         // Not answering at all (vs. a clip it has no thumbnail for).
-        *NAS_APP_DOWN.lock().unwrap() = Some(std::time::Instant::now());
+        *NAS_APP_DOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
         return false;
     };
     let Some(bytes) = Some(res).filter(|r| r.status().is_success()).and_then(|r| r.bytes().ok()) else {

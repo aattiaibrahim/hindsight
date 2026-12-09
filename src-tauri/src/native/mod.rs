@@ -66,7 +66,7 @@ mod tests {
         std::thread::sleep(Duration::from_secs(16));
         assert!(p.failed().is_none(), "{:?}", p.failed());
         assert!(p.frame_age() < Duration::from_millis(100), "frames stopped");
-        let frames = p.buffers.video.lock().unwrap().packets.len();
+        let frames = p.buffers.video.lock().unwrap_or_else(|e| e.into_inner()).packets.len();
         let cpu = cpu_time() - cpu0;
         println!("{frames} frames buffered in 16 s; process CPU {:.2} s ({:.1}% of one core)", cpu, cpu / 16.0 * 100.0);
         let out = std::env::temp_dir().join("rewind-native-sync.mkv");
@@ -134,7 +134,7 @@ mod tests {
         let cap = capture::Capture::start(&g, hmon, true).unwrap();
         std::thread::sleep(Duration::from_millis(300));
         let (src, w, h) = {
-            let l = cap.latest.lock().unwrap();
+            let l = cap.latest.lock().unwrap_or_else(|e| e.into_inner());
             (l.texture.clone(), l.width, l.height)
         };
         let dir = std::env::temp_dir().join("rewind-native-encode");
@@ -204,7 +204,7 @@ mod tests {
         let start = Instant::now();
         std::thread::sleep(Duration::from_millis(1500));
         let (frames, w, h, tex) = {
-            let l = cap.latest.lock().unwrap();
+            let l = cap.latest.lock().unwrap_or_else(|e| e.into_inner());
             (l.frames, l.width, l.height, l.texture.clone())
         };
         println!("captured {frames} frames in {:?} at {w}x{h}", start.elapsed());

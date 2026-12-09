@@ -186,7 +186,7 @@ impl Pipeline {
                     }.map_err(|e| format!("Screen capture: {e}"))?;
                     if window.is_some() {
                         let deadline = Instant::now() + Duration::from_secs(2);
-                        while cap.latest.lock().unwrap().frames == 0 {
+                        while cap.latest.lock().unwrap_or_else(|e| e.into_inner()).frames == 0 {
                             if Instant::now() >= deadline {
                                 return Err("The app window did not provide a frame.".into());
                             }
@@ -194,7 +194,7 @@ impl Pipeline {
                         }
                     }
                     let (w, h) = {
-                        let l = cap.latest.lock().unwrap();
+                        let l = cap.latest.lock().unwrap_or_else(|e| e.into_inner());
                         (l.width, l.height)
                     };
                     // The recording area, measured on the captured frame itself.
@@ -240,11 +240,11 @@ impl Pipeline {
                     if due > now {
                         spin_sleep(due - now);
                     }
-                    if cap.latest.lock().unwrap().size_changed {
-                        *err2.lock().unwrap() = Some("The screen resolution changed.".into());
+                    if cap.latest.lock().unwrap_or_else(|e| e.into_inner()).size_changed {
+                        *err2.lock().unwrap_or_else(|e| e.into_inner()) = Some("The screen resolution changed.".into());
                         return;
                     }
-                    let src = cap.latest.lock().unwrap().texture.clone();
+                    let src = cap.latest.lock().unwrap_or_else(|e| e.into_inner()).texture.clone();
                     // The camera box (if it's on) goes onto a copy of the screen frame.
                     let src = camera.draw(&g, &src, recorded).unwrap_or(src);
                     let packet = conv
@@ -254,16 +254,16 @@ impl Pipeline {
                     let p = match packet {
                         Ok(p) => p,
                         Err(e) => {
-                            *err2.lock().unwrap() = Some(e);
+                            *err2.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
                             return;
                         }
                     };
                     let vp = VPacket { index: p.index, key: p.key, data: Arc::new(p.data) };
-                    if let Some(r) = rec2.lock().unwrap().as_mut() {
+                    if let Some(r) = rec2.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                         record_frame(r, &vp, &buffers);
                     }
-                    buffers.video.lock().unwrap().push(vp);
-                    *last2.lock().unwrap() = Instant::now();
+                    buffers.video.lock().unwrap_or_else(|e| e.into_inner()).push(vp);
+                    *last2.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
                     // Live: the same frame again for the stream (its own size and bitrate).
                     stream_frame(&mut stream, &g, &conv, &src, recorded, fps, n, t0 + frame * n as u32, &tracks);
                     n += 1;
@@ -289,16 +289,16 @@ impl Pipeline {
     }
 
     pub fn failed(&self) -> Option<String> {
-        self.error.lock().unwrap().clone()
+        self.error.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn frame_age(&self) -> Duration {
-        self.last_frame.lock().unwrap().elapsed()
+        self.last_frame.lock().unwrap_or_else(|e| e.into_inner()).elapsed()
     }
 
     /// Start writing this run into `dir` as recording part `part`.
     pub fn begin_recording(&self, dir: &Path, part: u32) -> Result<(), String> {
-        let v = self.buffers.video.lock().unwrap();
+        let v = self.buffers.video.lock().unwrap_or_else(|e| e.into_inner());
         let meta = PartMeta {
             format: v.codec.raw_format().into(),
             fps: v.fps,
@@ -307,7 +307,7 @@ impl Pipeline {
                 .audio
                 .iter()
                 .map(|t| {
-                    let r = t.ring.lock().unwrap();
+                    let r = t.ring.lock().unwrap_or_else(|e| e.into_inner());
                     TrackMeta { title: t.title.into(), bitrate: t.bitrate.into(), rate: r.rate, channels: r.channels }
                 })
                 .collect(),
@@ -324,11 +324,11 @@ impl Pipeline {
         let mut sink = RecSink { dir: dir.to_path_buf(), part, first: None, video, audio, audio_written: vec![0; n] };
         // Lock order matches the capture thread (recording, then video), so the
         // next frame it encodes follows straight on from what we write here.
-        let mut guard = self.rec.lock().unwrap();
+        let mut guard = self.rec.lock().unwrap_or_else(|e| e.into_inner());
         {
             // Start from the most recent keyframe, so nothing after the click
             // is lost (the recording may begin up to a second early instead).
-            let v = self.buffers.video.lock().unwrap();
+            let v = self.buffers.video.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(pos) = v.packets.iter().rposition(|p| p.key) {
                 for p in v.packets.range(pos..) {
                     sink.first.get_or_insert(p.index);
@@ -347,7 +347,7 @@ impl Pipeline {
         while Instant::now() < deadline && !audio_caught_up(&self.buffers) {
             thread::sleep(Duration::from_millis(20));
         }
-        let mut sink = self.rec.lock().unwrap().take()?;
+        let mut sink = self.rec.lock().unwrap_or_else(|e| e.into_inner()).take()?;
         flush_audio(&mut sink, &self.buffers, true);
         Some((sink.dir, sink.part))
     }
@@ -612,13 +612,13 @@ fn record_frame(r: &mut RecSink, p: &VPacket, b: &Buffers) {
 /// Append the audio that belongs with the frames written so far.
 fn flush_audio(r: &mut RecSink, b: &Buffers, final_flush: bool) {
     let Some(first) = r.first else { return };
-    let v = b.video.lock().unwrap();
+    let v = b.video.lock().unwrap_or_else(|e| e.into_inner());
     let start = v.time(first);
     let last = v.packets.back().map(|p| p.index).unwrap_or(first);
     let video_end = v.time(last + 1);
     drop(v);
     for (i, t) in b.audio.iter().enumerate() {
-        let ring = t.ring.lock().unwrap();
+        let ring = t.ring.lock().unwrap_or_else(|e| e.into_inner());
         // Audio lags real time a little; only take what has actually arrived.
         let until = if final_flush { video_end } else { ring.end_time().min(video_end) };
         let want = if until > start { ((until - start).as_secs_f64() * ring.rate as f64).round() as u64 } else { 0 };
@@ -634,11 +634,11 @@ fn flush_audio(r: &mut RecSink, b: &Buffers, final_flush: bool) {
 }
 
 fn audio_caught_up(b: &Buffers) -> bool {
-    let v = b.video.lock().unwrap();
+    let v = b.video.lock().unwrap_or_else(|e| e.into_inner());
     let Some(last) = v.packets.back() else { return true };
     let end = v.time(last.index + 1);
     drop(v);
-    b.audio.iter().all(|t| t.ring.lock().unwrap().end_time() >= end)
+    b.audio.iter().all(|t| t.ring.lock().unwrap_or_else(|e| e.into_inner()).end_time() >= end)
 }
 
 /// One stretch of one run to put in a clip: packets [from, to] (indices).
@@ -657,7 +657,7 @@ pub fn save(runs: &[Arc<Buffers>], seconds: u32, out: &Path, scratch: &Path) -> 
         thread::sleep(Duration::from_millis(20));
     }
     let end = {
-        let v = newest.video.lock().unwrap();
+        let v = newest.video.lock().unwrap_or_else(|e| e.into_inner());
         let last = v.packets.back().ok_or("Nothing buffered yet. Wait a moment.")?;
         v.time(last.index + 1)
     };
@@ -668,7 +668,7 @@ pub fn save(runs: &[Arc<Buffers>], seconds: u32, out: &Path, scratch: &Path) -> 
         if run.key != newest.key {
             break;
         }
-        let v = run.video.lock().unwrap();
+        let v = run.video.lock().unwrap_or_else(|e| e.into_inner());
         let (Some(first), Some(last)) = (v.packets.front(), v.packets.back()) else { continue };
         let (first_i, last_i) = (first.index, last.index);
         // Start on the last keyframe at or before the wanted start.
@@ -684,7 +684,7 @@ pub fn save(runs: &[Arc<Buffers>], seconds: u32, out: &Path, scratch: &Path) -> 
         };
         drop(v);
         spans.insert(0, Span { buffers: run.clone(), from, to: last_i });
-        if from > first_i || run.video.lock().unwrap().time(first_i) <= want_from {
+        if from > first_i || run.video.lock().unwrap_or_else(|e| e.into_inner()).time(first_i) <= want_from {
             break; // the window starts inside this run
         }
     }
@@ -726,7 +726,7 @@ struct SaveMeta {
 const SAVE_DIR_PREFIX: &str = ".rewind-save-";
 
 fn mux_span(s: &Span, out: &Path, staging: &Path, resumable: bool) -> Result<(), String> {
-    let v = s.buffers.video.lock().unwrap();
+    let v = s.buffers.video.lock().unwrap_or_else(|e| e.into_inner());
     let start = v.time(s.from);
     let frames = s.to - s.from + 1;
     let video_path = staging.join("video.raw");
@@ -740,7 +740,7 @@ fn mux_span(s: &Span, out: &Path, staging: &Path, resumable: bool) -> Result<(),
     let secs = frames as f64 / fps as f64;
     let mut tracks = Vec::new();
     for (i, t) in s.buffers.audio.iter().enumerate() {
-        let ring = t.ring.lock().unwrap();
+        let ring = t.ring.lock().unwrap_or_else(|e| e.into_inner());
         let pcm = ring.slice(start, (secs * ring.rate as f64).round() as usize);
         let path = staging.join(format!("a{i}.raw"));
         let bytes: Vec<u8> = pcm.iter().flat_map(|x| x.to_le_bytes()).collect();

@@ -287,7 +287,7 @@ pub fn heal(path: &str, best: (f64, f64)) -> Result<String, String> {
 static CACHE: Mutex<Option<(PathBuf, BTreeMap<String, Health>)>> = Mutex::new(None);
 
 fn with_cache<R>(file: &Path, f: impl FnOnce(&mut BTreeMap<String, Health>) -> R) -> R {
-    let mut g = CACHE.lock().unwrap();
+    let mut g = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if g.as_ref().map(|(p, _)| p != file).unwrap_or(true) {
         let map = fs::read_to_string(file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         *g = Some((file.to_path_buf(), map));
@@ -296,7 +296,7 @@ fn with_cache<R>(file: &Path, f: impl FnOnce(&mut BTreeMap<String, Health>) -> R
 }
 
 fn save_cache(file: &Path) {
-    let g = CACHE.lock().unwrap();
+    let g = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, map)) = g.as_ref()
         && let Ok(t) = serde_json::to_string(map)
     {
@@ -340,7 +340,7 @@ pub struct Progress {
 
 static PROGRESS: Mutex<Option<Progress>> = Mutex::new(None);
 pub fn progress() -> Progress {
-    PROGRESS.lock().unwrap().clone().unwrap_or_default()
+    PROGRESS.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
 }
 
 /// Background checker: clips that haven't been checked yet, one at a time,
@@ -356,7 +356,7 @@ pub fn start(
         std::thread::sleep(Duration::from_secs(45)); // let startup settle first
         loop {
             if !enabled() {
-                *PROGRESS.lock().unwrap() = None;
+                *PROGRESS.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 std::thread::sleep(Duration::from_secs(30));
                 continue;
             }
@@ -365,7 +365,7 @@ pub fn start(
             let damaged = done.values().filter(|h| is_bad(&h.state)).count();
             let todo: Vec<&String> = all.iter().filter(|p| !done.contains_key(*p) && !p.starts_with(r"\\")).collect();
             let paused = busy();
-            *PROGRESS.lock().unwrap() = Some(Progress { checked: all.len() - todo.len(), total: all.len(), damaged, paused, running: !todo.is_empty() });
+            *PROGRESS.lock().unwrap_or_else(|e| e.into_inner()) = Some(Progress { checked: all.len() - todo.len(), total: all.len(), damaged, paused, running: !todo.is_empty() });
             let Some(next) = todo.first().map(|s| s.to_string()) else {
                 std::thread::sleep(Duration::from_secs(60));
                 continue;

@@ -286,7 +286,7 @@ pub fn open_share(share_path: &str, user: &str, password: &str) -> Result<String
 pub fn reconnect(dir: &str) -> bool {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     {
-        let mut last = LAST.lock().unwrap();
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
         if last.is_some_and(|t| t.elapsed() < Duration::from_secs(60)) {
             return false;
         }

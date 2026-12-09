@@ -87,5 +87,5 @@ pub fn list() -> Vec<CaptureWindow> {
 pub static SELECTED: Mutex<Option<WindowId>> = Mutex::new(None);
 
 pub fn selected() -> Option<WindowId> {
-    *SELECTED.lock().unwrap()
+    *SELECTED.lock().unwrap_or_else(|e| e.into_inner())
 }
