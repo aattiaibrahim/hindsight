@@ -923,6 +923,11 @@ export const api = {
   streamerDismiss: (player: string, login: string) => invoke<void>("streamer_dismiss", { player, login }),
   /** The players you linked: player key → Twitch channel. */
   streamerLinks: () => invoke<Record<string, string>>("streamer_links"),
+  /** Agent (Valorant) or operator (Siege) icons, name → image address; downloaded once. */
+  agentIcons: (game: "valorant" | "siege", names: string[]) =>
+    invoke<Record<string, string>>("agent_icons", { game, names }).then((m) =>
+      Object.fromEntries(Object.entries(m).map(([k, p]) => [k, p.startsWith("data:") ? p : convertFileSrc(p)])),
+    ),
   /** Where Siege's match replays are, and how many matches are saved there. */
   siegeReplays: () => invoke<{ folder: string | null; matches: number }>("siege_replays"),
   twitchSignIn: () => invoke<{ code: string; url: string; interval: number }>("twitch_sign_in"),

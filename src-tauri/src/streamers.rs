@@ -586,6 +586,11 @@ fn form_body(pairs: &[(&str, &str)]) -> String {
     u.query().unwrap_or_default().to_string()
 }
 
+/// The same client, for the lobby's agent icons.
+pub(crate) fn http_client() -> Result<reqwest::blocking::Client, String> {
+    client()
+}
+
 fn client() -> Result<reqwest::blocking::Client, String> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::blocking::Client::builder()

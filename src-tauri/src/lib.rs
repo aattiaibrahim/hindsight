@@ -83,6 +83,7 @@ mod naming;
 mod settings;
 mod streamers;
 mod siege_replay;
+mod agent_icons;
 mod startup;
 mod stream;
 #[cfg(windows)]
@@ -1787,6 +1788,19 @@ async fn streamers_refresh(app: AppHandle, clips: Vec<(i64, i64)>, siege_clips: 
         };
         let siege = if siege_clips.is_empty() { Ok(()) } else { streamers::siege_refresh(&dir, &secrets_file, &siege_replay::saved(&siege_replay::replay_dirs()), &siege_clips) };
         valorant.and(siege)
+    })
+    .await
+}
+
+/// The lobby's agent (Valorant) or operator (Siege) icons: name → file, downloaded once
+/// and kept here. Nothing is downloaded while a game is running.
+#[tauri::command]
+async fn agent_icons(app: AppHandle, game: String, names: Vec<String>) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("agent_icons");
+    blocking(move || {
+        let names: Vec<String> = names.into_iter().take(30).collect();
+        let got = agent_icons::icons(&dir, &game, &names, !crate::games::game_running());
+        Ok(got.into_iter().map(|(k, v)| (k, v.to_string_lossy().into_owned())).collect())
     })
     .await
 }
@@ -3762,6 +3776,7 @@ get_settings,
             twitch_sign_in,
             siege_replays,
             streamer_link,
+            agent_icons,
             streamer_dismiss,
             streamer_links,
             twitch_sign_in_poll,

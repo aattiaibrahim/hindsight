@@ -2554,3 +2554,7 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .lobby-name:hover { text-decoration: underline; }
 .lobby-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
 .lobby-kda { flex: none; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.lobby-ag.icon { background: transparent; overflow: hidden; }
+.lobby-ag.icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* Siege's operator icons are a colored tile with a frame: shown whole. */
+.lobby-ag.icon.siege img { object-fit: contain; }

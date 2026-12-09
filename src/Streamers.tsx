@@ -326,6 +326,21 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
   const [state, setState] = useState<{ found?: StreamersFound | null; err?: string; busy?: boolean }>({});
   const [again, setAgain] = useState(0);
   const [copied, setCopied] = useState("");
+  // The lobby's agent / operator icons (letters until they're here, or if they can't be had).
+  const [icons, setIcons] = useState<Record<string, string>>({});
+  const agents = (state.found?.lobby ?? []).map((l) => l.agent).filter(Boolean);
+  const agentsKey = [...new Set(agents)].sort().join("|");
+  useEffect(() => {
+    if (!agentsKey) return;
+    let alive = true;
+    api
+      .agentIcons(siege ? "siege" : "valorant", agentsKey.split("|"))
+      .then((m) => alive && setIcons((was) => ({ ...was, ...m })))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [agentsKey, siege]);
   const copyName = (l: LobbyPlayer) => {
     api
       .copyText(l.tag ? `${l.name}#${l.tag}` : l.name)
@@ -396,8 +411,8 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
                 const p = f.streamers.find((x) => x.player === l.player);
                 return (
                   <div key={l.player} className={`lobby-row${l.me ? " me" : ""}`}>
-                    <span className="lobby-ag" title={l.agent || undefined} aria-hidden="true">
-                      {(l.agent || l.name).slice(0, 2).toUpperCase()}
+                    <span className={`lobby-ag${icons[l.agent] ? (siege ? " icon siege" : " icon") : ""}`} title={l.agent || undefined} aria-hidden="true">
+                      {icons[l.agent] ? <img src={icons[l.agent]} alt="" draggable={false} /> : (l.agent || l.name).slice(0, 2).toUpperCase()}
                     </span>
                     <span className="lobby-who">
                       <span>

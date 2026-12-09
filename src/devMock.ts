@@ -424,6 +424,14 @@ let mockAiEpoch = 0;
       return null;
     },
     streamer_links: () => ({ ...mockLinks }),
+    // A stand-in icon per agent (the real ones are downloaded).
+    agent_icons: (a) =>
+      Object.fromEntries(
+        (a.names as string[]).map((n, i) => [
+          n,
+          `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="${a.game === "siege" ? "black" : `hsl(${i * 47} 70% 60%)`}"/></svg>`)}`,
+        ]),
+      ),
     streamers_for_clip: async (a) => {
       await new Promise((r) => setTimeout(r, a.network ? 700 : 50));
       if (!secrets.twitch_tokens && !a.siege)
