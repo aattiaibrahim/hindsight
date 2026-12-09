@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.200",
+    title: "True black keeps its outline while you scroll",
+    tag: "fixed",
+    date: "2026-12-09T21:37:27Z",
+    notes: "True black: the thin outline on the left of the page no longer stops behind the title, game chips and Filters that stay at the top while you scroll the library.",
+  },
+  {
     version: "0.1.199",
     title: "Split from the playhead, and a menu for each part",
     tag: "improved",
