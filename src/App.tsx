@@ -4,7 +4,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ShareConfirm, ShareRequest, useUploads } from "./Share";
 import { useHealth } from "./Health";
 import type { UploadHost, UploadProgress } from "./api";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import { api, ClipFile, errText, forDesktop, GameSuggestion, logUi } from "./api";
 import { finished, leave, started, stay, useJobs } from "./activity";
@@ -29,14 +29,30 @@ import { hideAll, setMarked, spoilerKey } from "./spoiler";
 import { OldFolderDialog } from "./OldFolder";
 import { useAppearance, useClips, useMediaReady, useSettings, useStatus, useUpdate } from "./hooks";
 import { Library } from "./Library";
-import { Performance } from "./Performance";
 import logo from "./logo.svg";
-import { SettingsView } from "./SettingsView";
-import { Studio } from "./Studio";
 import { SlidingPill } from "./SlidingPill";
-import { MontageView } from "./Montage";
 import { flashClip } from "./flash";
 import { dupeKey, lastDupes, liveSets, lookForDupes, useDupesVersion } from "./dupes";
+
+// The big pages load when first opened, so the window comes up sooner. They're
+// fetched in the background a moment after start, so opening one doesn't wait.
+const loadStudio = () => import("./Studio");
+const loadMontage = () => import("./Montage");
+const loadSettings = () => import("./SettingsView");
+const loadPerformance = () => import("./Performance");
+const Studio = lazy(() => loadStudio().then((m) => ({ default: m.Studio })));
+const MontageView = lazy(() => loadMontage().then((m) => ({ default: m.MontageView })));
+const SettingsView = lazy(() => loadSettings().then((m) => ({ default: m.SettingsView })));
+const Performance = lazy(() => loadPerformance().then((m) => ({ default: m.Performance })));
+function usePreloadPages() {
+  useEffect(() => {
+    const t = setTimeout(() => {
+      // Only a head start: opening the page loads it anyway.
+      for (const load of [loadStudio, loadSettings, loadMontage]) load().catch(() => {});
+    }, 1500);
+    return () => clearTimeout(t);
+  }, []);
+}
 
 type View = "clips" | "totrim" | "damaged" | "cleanup" | "montage" | "live" | "notifications" | "kept" | "studio" | "performance" | "settings";
 /** The clip lists (Studio goes back to whichever you came from). */
@@ -87,6 +103,7 @@ function wholeFoldersOf(paths: string[], clips: ClipFile[]): string[] {
 }
 
 export default function App() {
+  usePreloadPages();
   const [view, setView] = useState<View>("clips");
   useEffect(() => {
     logUi(`navigation: section rendered: ${view}`);
@@ -982,6 +999,7 @@ export default function App() {
             alreadyTrimmed={alreadyTrimmed}
           />
         )}
+        <Suspense fallback={null}>
         {view === "montage" && <MontageView clips={clips} untrimmed={trimClips} onOpen={openInStudio} />}
         {view === "live" && settings && (
           <LivePage
@@ -1033,6 +1051,7 @@ export default function App() {
             installing={installing}
           />
         )}
+        </Suspense>
       </main>
       <TagMenu />
       <Intro />
