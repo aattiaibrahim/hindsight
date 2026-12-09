@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.197",
+    title: "Smooth scrolling and a faster start",
+    tag: "improved",
+    date: "2026-12-09T09:21:28Z",
+    notes: "Scrolling glides with the mouse wheel, like in a browser, even when Windows has its animations off (not when Animations is Off in Settings). Hindsight opens faster: Studio, Montage and Settings load in the background just after start. Internal locks recover after an error instead of failing from then on.",
+  },
+  {
     version: "0.1.196",
     title: "MP3s you save show in Clips",
     tag: "improved",
