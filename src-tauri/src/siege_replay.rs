@@ -221,10 +221,10 @@ pub fn as_match(saved: &Saved, round: &Round) -> (Match, String) {
     let last = saved.rounds.last().map(|r| r.1).unwrap_or(0);
     let started_ms = round.start_ms.map(|s| s.min(first)).unwrap_or(first - BEFORE_MS);
     let players: Vec<Player> =
-        round.players.iter().map(|p| Player { name: p.name.clone(), tag: String::new(), team: p.team.clone(), agent: p.operator.clone() }).collect();
+        round.players.iter().map(|p| Player { name: p.name.clone(), tag: String::new(), team: p.team.clone(), agent: p.operator.clone(), kda: None }).collect();
     let me = round.players.iter().find(|p| p.id == round.recorder).map(|p| crate::streamers::key_of(&p.name, "")).unwrap_or_default();
     (
-        Match { id: format!("siege:{}", saved.name), map: String::new(), started_ms, length_ms: (last - started_ms).max(1), players, kills: Vec::new() },
+        Match { id: format!("siege:{}", saved.name), map: String::new(), started_ms, length_ms: (last - started_ms).max(1), players, kills: Vec::new(), teams: Vec::new() },
         me,
     )
 }

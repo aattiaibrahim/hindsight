@@ -2,7 +2,7 @@
  *  the "In this match" panel in the editor, and the badge on clip cards. */
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ClipFile, errText, RiotRegion, Settings, StreamerHit, StreamersFound } from "./api";
+import { api, ClipFile, errText, LobbyPlayer, RiotRegion, Settings, StreamerHit, StreamersFound } from "./api";
 import { Icon } from "./icons";
 import { Select } from "./Select";
 
@@ -29,6 +29,20 @@ export const isSiege = (c: ClipFile | undefined | null) => {
 /** A clip's time on the wall clock: it ends when it was saved. Without its length, the
  *  replay buffer's longest (2 minutes) is near enough to find its match. */
 export const clipSpan = (c: ClipFile, duration?: number): [number, number] => [c.modified - Math.round((duration && duration > 0 ? duration : 120) * 1000), c.modified];
+
+/** The lobby by team: yours first (you, then streamers, then the rest), or one list when
+ *  you aren't in it (a replay recorded by someone else). */
+function lobbyGroups(f: StreamersFound): [string, LobbyPlayer[], "ally" | "enemy" | "all"][] {
+  const live = new Set(f.streamers.map((s) => s.player));
+  const order = (xs: LobbyPlayer[]) => [...xs].sort((a, b) => Number(b.me) - Number(a.me) || Number(live.has(b.player)) - Number(live.has(a.player)));
+  if (!f.lobby.some((l) => l.me)) return f.lobby.length ? [["Players", order(f.lobby), "all"]] : [];
+  return (
+    [
+      ["Your team", order(f.lobby.filter((l) => l.ally)), "ally"],
+      ["Enemy team", order(f.lobby.filter((l) => !l.ally)), "enemy"],
+    ] as [string, LobbyPlayer[], "ally" | "enemy"][]
+  ).filter(([, xs]) => xs.length);
+}
 
 /** How sure a match is, in words. */
 const howLabel = (p: StreamerHit) =>
@@ -145,8 +159,8 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
           Find streamers in your matches
           <small>
             Valorant and Rainbow Six Siege.
-            When a Twitch streamer was in the match, your clip shows it, with a link to their broadcast at that moment. It looks after
-            you close the game, never while you play.
+            A clip shows everyone in its match by team (with Valorant's scores), and which of them were streaming, with a link to their
+            broadcast at that moment. It looks after you close the game, never while you play.
           </small>
         </span>
         <Toggle label="Find streamers in your matches" checked={!!s.streamers} onChange={(v) => set({ streamers: v })} />
@@ -311,6 +325,16 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
   const on = !!settings?.streamers && (isValorant(clip) || siege) && duration > 0;
   const [state, setState] = useState<{ found?: StreamersFound | null; err?: string; busy?: boolean }>({});
   const [again, setAgain] = useState(0);
+  const [copied, setCopied] = useState("");
+  const copyName = (l: LobbyPlayer) => {
+    api
+      .copyText(l.tag ? `${l.name}#${l.tag}` : l.name)
+      .then(() => {
+        setCopied(l.player);
+        setTimeout(() => setCopied((c) => (c === l.player ? "" : c)), 1500);
+      })
+      .catch(() => {});
+  };
   const [linking, setLinking] = useState<Record<string, string> | null>(null);
   const [linkErr, setLinkErr] = useState("");
   useEffect(() => setLinking(null), [clip?.path]);
@@ -351,7 +375,7 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
   const f = state.found;
   return (
     <div className="streamers-panel">
-      <div className="label">In this match{f?.map ? ` · ${f.map}` : ""}</div>
+      <div className="label">Lobby{f?.map ? ` · ${f.map}` : ""}{f?.score ? ` · ${f.score[0]}–${f.score[1]}` : ""}</div>
       {state.busy && !f && <small className="muted">Looking up the match…</small>}
       {!state.busy && f === null && !state.err && (
         <small className="muted">
@@ -359,51 +383,73 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
         </small>
       )}
       {state.err && !f?.streamers.length && <small className="muted">{state.err}</small>}
-      {f && f.twitchNeeded && <small className="muted">Sign in to Twitch in Settings → Streamers to check the players.</small>}
-      {f && !f.twitchNeeded && (
+      {f && (
         <div className="stack">
-          {f.streamers.map((p) => (
-            <div key={p.login} className="streamer-row">
-              <span className="streamer-av" aria-hidden="true">
-                {p.display.slice(0, 2).toUpperCase()}
-              </span>
-              <span className="streamer-who">
-                <span>
-                  {p.how === "same" ? p.display : p.name} <span className="muted">· {p.ally ? "your team" : "enemy"}{p.agent ? ` · ${p.agent}` : ""}</span>
-                </span>
-                <small className="muted streamer-how">
-                  <span className={`how-tag ${p.how}`} title={howTitle[p.how]}>
-                    {howLabel(p)}
-                  </span>
-                  {p.how !== "same" && <span>twitch.tv/{p.login}</span>}
-                </small>
-                <small className="muted">
-                  {p.killAt != null ? (p.youKilled ? `You killed them at ${fmt(p.killAt)} in this clip` : `They killed you at ${fmt(p.killAt)} in this clip`) : "Streaming this match"}
-                </small>
-              </span>
-              {p.vod && (
-                <button className="btn small" onClick={() => openUrl(p.vod!).catch(() => {})} title="Opens their past broadcast on Twitch at this moment">
-                  <Icon name="live" size={13} /> {p.killAt != null ? `Their view at ${fmt(p.killAt)}` : "Their view"}
-                </button>
-              )}
-              {p.how === "likely" && (
-                <button className="notif-x" onClick={() => notThem(p)} title="Not them: don't show this guess again" aria-label={`${p.display} isn't ${p.name}`}>
-                  <Icon name="close" size={14} />
+          {lobbyGroups(f).map(([label, players, side]) => (
+            <div key={label} className="lobby-team">
+              <div className={`lobby-head ${side}`}>
+                <span>{label}</span>
+                {side === "ally" && f.score && <span>{f.score[0] > f.score[1] ? "Won" : f.score[0] < f.score[1] ? "Lost" : "Draw"}</span>}
+                {side === "enemy" && f.score && <span>{f.score[1] > f.score[0] ? "Won" : f.score[1] < f.score[0] ? "Lost" : "Draw"}</span>}
+              </div>
+              {players.map((l) => {
+                const p = f.streamers.find((x) => x.player === l.player);
+                return (
+                  <div key={l.player} className={`lobby-row${l.me ? " me" : ""}`}>
+                    <span className="lobby-ag" title={l.agent || undefined} aria-hidden="true">
+                      {(l.agent || l.name).slice(0, 2).toUpperCase()}
+                    </span>
+                    <span className="lobby-who">
+                      <span>
+                        <button className="lobby-name" title={copied === l.player ? "Copied" : "Copy their name"} onClick={() => copyName(l)}>
+                          {l.me ? "You" : l.name}
+                          {l.tag && !l.me && <span className="muted">#{l.tag}</span>}
+                        </button>
+                        {l.agent && <span className="muted"> · {l.agent}</span>}
+                        {copied === l.player && <span className="muted"> · copied</span>}
+                      </span>
+                      {p && (
+                        <small className="muted streamer-how">
+                          <span className={`how-tag ${p.how}`} title={howTitle[p.how]}>
+                            {howLabel(p)}
+                          </span>
+                          {p.how !== "same" && <span>twitch.tv/{p.login}</span>}
+                          {p.killAt != null && <span>{p.youKilled ? `You killed them at ${fmt(p.killAt)}` : `They killed you at ${fmt(p.killAt)}`}</span>}
+                        </small>
+                      )}
+                    </span>
+                    {p?.vod ? (
+                      <button className="btn small" onClick={() => openUrl(p.vod!).catch(() => {})} title={`Opens ${p.display}'s past broadcast on Twitch at this moment`}>
+                        <Icon name="live" size={13} /> {p.killAt != null ? fmt(p.killAt) : "Their view"}
+                      </button>
+                    ) : (
+                      l.kda && <span className="lobby-kda" title="Kills / deaths / assists">{l.kda.join("/")}</span>
+                    )}
+                    {p?.how === "likely" && (
+                      <button className="notif-x" onClick={() => notThem(p)} title="Not them: don't show this guess again" aria-label={`${p.display} isn't ${p.name}`}>
+                        <Icon name="close" size={14} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+          {f.twitchNeeded ? (
+            <small className="muted">Sign in to Twitch in Settings → Streamers to see who was streaming.</small>
+          ) : (
+            <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+              <small className="muted" style={{ flex: 1 }}>
+                {f.streamers.length ? `${f.streamers.length} streaming. Click a name to copy it.` : "Nobody was found streaming. Click a name to copy it."}
+                {state.busy ? " Checking…" : ""}
+              </small>
+              {f.unfound.length > 0 && !linking && (
+                <button className="btn small" style={{ flex: "none" }} onClick={() => setLinking({})} title="Know who someone streams as? Link them once, for every clip">
+                  Link a player…
                 </button>
               )}
             </div>
-          ))}
-          <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
-            <small className="muted" style={{ flex: 1 }}>
-              {f.streamers.length ? `${f.others} other${f.others === 1 ? "" : "s"} weren't found on Twitch.` : `No streamers found among the ${f.others} other players.`}
-              {state.busy ? " Checking…" : ""}
-            </small>
-            {f.unfound.length > 0 && !linking && (
-              <button className="btn small" style={{ flex: "none" }} onClick={() => setLinking({})} title="Know who someone streams as? Link them once, for every clip">
-                Link a player…
-              </button>
-            )}
-          </div>
+          )}
           {linking && (
             <div className="link-players">
               <strong>Link a player to their Twitch</strong>

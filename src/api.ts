@@ -456,7 +456,19 @@ export type StreamerHow = "linked" | "same" | "stripped" | "likely";
 export type StreamerHit = { name: string; agent: string; ally: boolean; login: string; display: string; vod: string | null; killAt: number | null; youKilled: boolean; how: StreamerHow; player: string };
 /** A player not found on Twitch, to link by hand (`player` is their key). */
 export type StreamerUnfound = { player: string; name: string; agent: string; ally: boolean };
-export type StreamersFound = { matchId: string; map: string; streamers: StreamerHit[]; others: number; twitchNeeded: boolean; unfound: StreamerUnfound[] };
+/** Everyone in a clip's match, your team first and you at its top. `kda`: Valorant only. */
+export type LobbyPlayer = { player: string; name: string; tag: string; agent: string; ally: boolean; me: boolean; kda: [number, number, number] | null };
+export type StreamersFound = {
+  matchId: string;
+  map: string;
+  streamers: StreamerHit[];
+  others: number;
+  twitchNeeded: boolean;
+  unfound: StreamerUnfound[];
+  lobby: LobbyPlayer[];
+  /** Your team's rounds won and lost (Valorant) */
+  score: [number, number] | null;
+};
 export type ClipSize = "tiny" | "small" | "medium" | "large" | "huge";
 /** Clip sizes, smallest first: the name, and the narrowest a card gets (px) in the clip lists. */
 export const CLIP_SIZES: { id: ClipSize; label: string; min: number }[] = [

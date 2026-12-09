@@ -29,12 +29,23 @@ const USER_TTL_MS: i64 = 7 * 24 * 3600 * 1000;
 /// broadcast still going gets longer; one just ended may not be saved yet).
 const VOD_TTL_MS: i64 = 15 * 60 * 1000;
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Player {
     pub name: String,
     pub tag: String,
     pub team: String,
     pub agent: String,
+    /// Kills, deaths, assists (Valorant; matches looked up before this have none)
+    #[serde(default)]
+    pub kda: Option<[u32; 3]>,
+}
+
+/// A team's rounds won and lost.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct TeamScore {
+    pub team: String,
+    pub won: u32,
+    pub lost: u32,
 }
 
 /// One kill, at its time on the wall clock (ms), by "name#tag".
@@ -53,6 +64,9 @@ pub struct Match {
     pub length_ms: i64,
     pub players: Vec<Player>,
     pub kills: Vec<Kill>,
+    /// Each team's rounds (Valorant)
+    #[serde(default)]
+    pub teams: Vec<TeamScore>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -103,6 +117,24 @@ pub struct Found {
     pub twitch_needed: bool,
     /// The players not found on Twitch (those with a name), to link by hand
     pub unfound: Vec<Unfound>,
+    /// Everyone in the match: your team first, you at its top
+    pub lobby: Vec<LobbyPlayer>,
+    /// Your team's rounds won and lost, when known (Valorant)
+    pub score: Option<[u32; 2]>,
+}
+
+/// One player in a clip's match, for the lobby list.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LobbyPlayer {
+    /// Their key, as in Streamer and Unfound
+    pub player: String,
+    pub name: String,
+    pub tag: String,
+    pub agent: String,
+    pub ally: bool,
+    pub me: bool,
+    pub kda: Option<[u32; 3]>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -250,6 +282,11 @@ pub fn parse_matches(body: &Value) -> Vec<Match> {
                             tag: s(p, &["tag"]),
                             team: s(p, &["team_id"]),
                             agent: [s(p, &["agent", "name"]), s(p, &["agent"])].into_iter().find(|x| !x.is_empty()).unwrap_or_default(),
+                            kda: (|| {
+                                let st = &p["stats"];
+                                let n = |k: &str| st[k].as_u64().and_then(|v| u32::try_from(v).ok());
+                                Some([n("kills")?, n("deaths")?, n("assists")?])
+                            })(),
                         })
                         .filter(|p| !p.name.is_empty())
                         .collect()
@@ -270,7 +307,19 @@ pub fn parse_matches(body: &Value) -> Vec<Match> {
                         .collect()
                 })
                 .unwrap_or_default();
-            Some(Match { id, map: s(m, &["metadata", "map", "name"]), started_ms, length_ms, players, kills })
+            let teams = m["teams"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|t| {
+                            let n = |k: &str| t["rounds"][k].as_u64().and_then(|v| u32::try_from(v).ok());
+                            Some(TeamScore { team: s(t, &["team_id"]), won: n("won")?, lost: n("lost")? })
+                        })
+                        .filter(|t| !t.team.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some(Match { id, map: s(m, &["metadata", "map", "name"]), started_ms, length_ms, players, kills, teams })
         })
         .collect()
 }
@@ -473,6 +522,23 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
     let my_team = m.players.iter().find(|p| key_of(&p.name, &p.tag) == me).map(|p| p.team.clone()).unwrap_or_default();
     let game = game_of(m);
     let mut out = Found { match_id: m.id.clone(), map: m.map.clone(), ..Default::default() };
+    out.score = m.teams.iter().find(|t| !my_team.is_empty() && t.team == my_team).map(|t| [t.won, t.lost]);
+    let mut lobby: Vec<LobbyPlayer> = m
+        .players
+        .iter()
+        .map(|p| LobbyPlayer {
+            player: player_key(game, p),
+            name: p.name.clone(),
+            tag: p.tag.clone(),
+            agent: p.agent.clone(),
+            ally: !my_team.is_empty() && p.team == my_team,
+            me: key_of(&p.name, &p.tag) == me,
+            kda: p.kda,
+        })
+        .collect();
+    // Your team, you first; then by kills where known (a stable sort keeps the game's order otherwise).
+    lobby.sort_by_key(|l| (!l.ally, !l.me, std::cmp::Reverse(l.kda.map(|k| k[0]).unwrap_or(0))));
+    out.lobby = lobby;
     for p in &m.players {
         let k = key_of(&p.name, &p.tag);
         if k == me {
@@ -985,11 +1051,12 @@ mod tests {
         serde_json::json!({"status": 200, "data": [{
             "metadata": {"match_id": "m1", "map": {"id": "x", "name": "Ascent"}, "started_at": "2026-12-04T10:00:00.000Z", "game_length_in_ms": 1800000},
             "players": [
-                {"puuid": "a", "name": "Me Here", "tag": "NA1", "team_id": "Red", "agent": {"id": "1", "name": "Jett"}},
-                {"puuid": "b", "name": "tarik", "tag": "1337", "team_id": "Blue", "agent": {"id": "2", "name": "Sova"}},
-                {"puuid": "c", "name": "kyedae", "tag": "AAA", "team_id": "Red", "agent": {"id": "3", "name": "Sage"}},
+                {"puuid": "a", "name": "Me Here", "tag": "NA1", "team_id": "Red", "agent": {"id": "1", "name": "Jett"}, "stats": {"score": 5000, "kills": 21, "deaths": 12, "assists": 4}},
+                {"puuid": "b", "name": "tarik", "tag": "1337", "team_id": "Blue", "agent": {"id": "2", "name": "Sova"}, "stats": {"kills": 18, "deaths": 13, "assists": 2}},
+                {"puuid": "c", "name": "kyedae", "tag": "AAA", "team_id": "Red", "agent": {"id": "3", "name": "Sage"}, "stats": {"kills": 9, "deaths": 14}},
                 {"puuid": "d", "name": "Some One", "tag": "123", "team_id": "Blue", "agent": {"id": "4", "name": "Omen"}}
             ],
+            "teams": [{"team_id": "Red", "rounds": {"won": 13, "lost": 9}, "won": true}, {"team_id": "Blue", "rounds": {"won": 9, "lost": 13}, "won": false}],
             "kills": [
                 {"time_in_match_in_ms": 600000, "killer": {"name": "Me Here", "tag": "NA1"}, "victim": {"name": "tarik", "tag": "1337"}},
                 {"time_in_match_in_ms": 900000, "killer": {"name": "tarik", "tag": "1337"}, "victim": {"name": "Me Here", "tag": "NA1"}}
@@ -1004,10 +1071,26 @@ mod tests {
         assert_eq!((m[0].id.as_str(), m[0].map.as_str(), m[0].length_ms), ("m1", "Ascent", 1_800_000));
         assert_eq!(m[0].players.len(), 4);
         assert_eq!(m[0].players[1].agent, "Sova");
+        assert_eq!(m[0].players[0].kda, Some([21, 12, 4]));
+        assert_eq!(m[0].players[2].kda, None, "no assists given: none rather than a wrong number");
+        assert_eq!(m[0].teams, [TeamScore { team: "Red".into(), won: 13, lost: 9 }, TeamScore { team: "Blue".into(), won: 9, lost: 13 }]);
         assert_eq!(m[0].kills[0], Kill { at_ms: m[0].started_ms + 600_000, killer: "me here#na1".into(), victim: "tarik#1337".into() });
         // Nothing usable: nothing, not a crash.
         assert!(parse_matches(&serde_json::json!({"data": [{"metadata": {}}]})).is_empty());
         assert!(parse_matches(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn the_lobby_your_team_first() {
+        let m = parse_matches(&sample());
+        let none = BTreeMap::new();
+        let f = found(&m[0], "me here#na1", m[0].started_ms, m[0].started_ms + 30_000, &Known { users: &none, vods: &BTreeMap::new(), searched: &BTreeMap::new(), links: &Links::default() });
+        let got: Vec<(&str, bool, bool)> = f.lobby.iter().map(|l| (l.name.as_str(), l.ally, l.me)).collect();
+        assert_eq!(got, [("Me Here", true, true), ("kyedae", true, false), ("tarik", false, false), ("Some One", false, false)]);
+        assert_eq!(f.lobby[2].player, "valorant:tarik#1337");
+        assert_eq!(f.score, Some([13, 9]));
+        // Without Twitch the lobby is still there.
+        assert!(f.streamers.is_empty() && f.lobby.len() == 4);
     }
 
     #[test]
@@ -1080,8 +1163,8 @@ mod tests {
     #[test]
     fn the_surest_channel_with_a_broadcast_then_and_your_links() {
         let t = 1_800_000_000_000i64;
-        let p = |name: &str, team: &str| Player { name: name.into(), tag: String::new(), team: team.into(), agent: "Ash".into() };
-        let m = Match { id: "siege:M".into(), map: String::new(), started_ms: t, length_ms: 1_800_000, players: vec![p("Me", "1"), p("pixel_ttv", "0"), p("snowy.R6", "0"), p("BravoSix", "1"), p("Hidden.Guy", "0")], kills: vec![] };
+        let p = |name: &str, team: &str| Player { name: name.into(), team: team.into(), agent: "Ash".into(), ..Default::default() };
+        let m = Match { id: "siege:M".into(), map: String::new(), started_ms: t, length_ms: 1_800_000, players: vec![p("Me", "1"), p("pixel_ttv", "0"), p("snowy.R6", "0"), p("BravoSix", "1"), p("Hidden.Guy", "0")], kills: vec![], teams: vec![] };
         let user = |id: &str, login: &str| (0i64, Some(TwitchUser { id: id.into(), login: login.into(), display: login.into() }));
         let mut users = BTreeMap::new();
         users.insert("pixel".to_string(), user("1", "pixel"));
