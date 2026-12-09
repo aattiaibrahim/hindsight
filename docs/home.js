@@ -114,3 +114,43 @@
     seen.observe(el);
   });
 })();
+
+// The headline's length rolls through the lengths the app offers (Settings → Recording).
+(function () {
+  var roll = document.getElementById("roll");
+  if (!roll) return;
+  var lengths = ["15 seconds", "30 seconds", "minute", "two minutes", "three minutes", "five minutes", "ten minutes", "twenty minutes"];
+  var size = roll.querySelector(".roll-size");
+  var i = lengths.indexOf(size.textContent);
+  var word = document.createElement("span");
+  word.className = "roll-word";
+  word.textContent = size.textContent;
+  roll.appendChild(word);
+  var fit = function () {
+    roll.style.width = "";
+    roll.style.width = size.getBoundingClientRect().width + "px";
+  };
+  fit();
+  addEventListener("resize", fit);
+  if (document.fonts) document.fonts.ready.then(fit);
+  // Only while the headline is on screen and the tab is in front.
+  var onScreen = true;
+  if ("IntersectionObserver" in window) new IntersectionObserver(function (e) { onScreen = e[0].isIntersecting; }).observe(roll);
+  var next = function () {
+    if (document.hidden || !onScreen) return;
+    i = (i + 1) % lengths.length;
+    var old = word;
+    old.classList.add("above");
+    setTimeout(function () { old.remove(); }, 600);
+    word = document.createElement("span");
+    word.className = "roll-word below";
+    word.textContent = lengths[i];
+    roll.appendChild(word);
+    size.textContent = lengths[i];
+    roll.style.width = size.getBoundingClientRect().width + "px";
+    // Lay it out below first (reading its size does that), then let it slide up.
+    void word.offsetWidth;
+    word.classList.remove("below");
+  };
+  setInterval(next, 2400);
+})();

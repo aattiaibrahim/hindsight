@@ -43,7 +43,20 @@ header .ver { color: var(--muted); }
 .hero { padding: 72px 0 0; }
 .hero-top { display: grid; grid-template-columns: 1.55fr 1fr; gap: 48px; align-items: end; }
 h1 { font-family: var(--head); font-weight: 760; font-size: clamp(44px, 4.6vw, 58px); line-height: 0.98; letter-spacing: -0.035em; margin: 0; }
-h1 span { color: var(--muted); }
+h1 > span:last-child { color: var(--muted); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* The headline's length rolls through the ones the app offers: the old one slides up and out,
+   the next comes up from below. The hidden copy keeps the line's baseline; the width eases. */
+.roll { position: relative; display: inline-block; white-space: nowrap; clip-path: inset(-0.1em -0.3em -0.2em -0.3em); transition: width 0.5s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.roll-size { visibility: hidden; }
+/* On phones the length gets its own line, so the headline keeps one height while it changes. */
+br.phone { display: none; }
+@media (max-width: 900px) { br.phone { display: inline; } }
+.roll-word { position: absolute; left: 0; top: 0; white-space: nowrap; transition: transform 0.55s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.4s; }
+.roll-word.below { transform: translateY(105%); opacity: 0; }
+.roll-word.above { transform: translateY(-105%); opacity: 0; }
+/* With reduced motion: a soft crossfade, no movement. */
+@media (prefers-reduced-motion: reduce) { .roll { transition: none; } .roll-word.below, .roll-word.above { transform: none; } }
 .lead { color: var(--text-2); font-size: 17px; margin: 0 0 22px; max-width: 440px; }
 .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .facts { margin-top: 14px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 14px; }
@@ -161,7 +174,7 @@ footer .sp { flex: 1; }
 
 @media (max-width: 900px) {
   .wrap { padding: 0 20px; }
-  h1 { font-size: 44px; }
+  h1 { font-size: min(44px, 11.2vw); }
   .hero { padding-top: 48px; }
   .hero-top, .head, .list, .split { grid-template-columns: 1fr; gap: 14px; }
   .specs { grid-template-columns: 1fr 1fr; }
@@ -228,3 +241,5 @@ dialog .x:focus-visible { outline: 2px solid var(--accent); }
   .js .rv.in { opacity: 1; transform: none; }
 }
 @media print { .js .rv { opacity: 1; transform: none; } dialog { display: none; } }
+/* Very narrow phones: no version tag in the header, and long code can wrap. */
+@media (max-width: 360px) { #nav-version { display: none; } code { overflow-wrap: anywhere; } }
