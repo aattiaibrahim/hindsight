@@ -21,6 +21,9 @@ const SITE: &str = "https://aattiaibrahim.github.io/hindsight/";
 /// Hindsight's logo, from the website (Discord shows pictures by address the same way as
 /// the games' logos, without needing art uploaded to the app).
 const LOGO: &str = "https://aattiaibrahim.github.io/hindsight/apple-touch-icon.png";
+/// The logo as a round badge, for the corner of a game's picture: Discord shows that one
+/// in a circle, where the square tile looked boxy.
+const BADGE: &str = "https://aattiaibrahim.github.io/hindsight/discord-badge.png";
 
 /// Clips saved since Hindsight started (each "clip-saved").
 static CLIPS: AtomicU32 = AtomicU32::new(0);
@@ -92,7 +95,7 @@ pub fn activity(shown: &Shown) -> Option<Value> {
     };
     // The game's logo big with Hindsight's in the corner; without the game's, Hindsight's alone.
     let assets = match logo {
-        Some((url, name)) => json!({ "large_image": url, "large_text": name, "small_image": LOGO, "small_text": "Hindsight", "small_url": SITE }),
+        Some((url, name)) => json!({ "large_image": url, "large_text": name, "small_image": BADGE, "small_text": "Hindsight", "small_url": SITE }),
         None => json!({ "large_image": LOGO, "large_text": "Hindsight", "large_url": SITE }),
     };
     let mut buttons = Vec::new();
@@ -386,7 +389,7 @@ mod tests {
         let clip = "https://files.catbox.moe/abc123.mp4";
         let b = activity(&Shown::Game { game: "VALORANT".into(), since: 0, clips: 0, icon: Some(url.into()), clip: Some(clip.into()) }).unwrap();
         assert_eq!((b["assets"]["large_image"].as_str(), b["assets"]["large_text"].as_str()), (Some(url), Some("VALORANT")), "the game is the big picture");
-        assert_eq!((b["assets"]["small_image"].as_str(), b["assets"]["small_text"].as_str()), (Some(LOGO), Some("Hindsight")), "Hindsight in the corner");
+        assert_eq!((b["assets"]["small_image"].as_str(), b["assets"]["small_text"].as_str()), (Some(BADGE), Some("Hindsight")), "Hindsight in the corner");
         assert_eq!(b["buttons"], json!([{ "label": "Watch my last clip", "url": clip }, { "label": "Get Hindsight", "url": SITE }]));
         let studio = activity(&Shown::Studio { since: 5 }).unwrap();
         assert!(studio["assets"].get("small_image").is_none() && studio.get("name").is_none(), "the Studio keeps Hindsight's name and logo");
