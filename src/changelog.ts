@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.206",
+    title: "Hotkeys that play nice, any replay length",
+    tag: "new",
+    date: "2026-12-10T10:56:37Z",
+    notes: "Home, End, Page Up and other keys you don't type with can be a hotkey on their own, and still reach the app you're in. Settings warns when another running app uses the same hotkey, and a Test button checks your hotkey reaches Hindsight. The replay length can be any length from 5 seconds to 30 minutes (Custom…), and Frame rate explains each choice with its file size. Thanks to Spencer on the About page.",
+  },
+  {
     version: "0.1.205",
     title: "Game logos in your Discord status",
     tag: "fixed",
