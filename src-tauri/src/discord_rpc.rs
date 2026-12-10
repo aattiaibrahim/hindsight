@@ -1,6 +1,7 @@
-//! Your Discord status (Settings → Sharing): "Clipping Valorant · 3 clips saved this
-//! session" while you play, "Editing clips" in the Studio, "Browsing clips" with Hindsight
-//! open, and a "Get Hindsight" button.
+//! Your Discord status (Settings → Sharing): "Valorant with Hindsight", with the game's
+//! logo, "Clipping Valorant · 3 clips saved this session" and a "Watch my last clip" button
+//! while you play; "Editing clips" in the Studio, "Browsing clips" with Hindsight open; and
+//! a "Get Hindsight" button.
 //!
 //! It talks to the Discord app on this PC over its local pipe (\\.\pipe\discord-ipc-N),
 //! no network and no sign-in. Every few seconds it works out what to show and writes only
@@ -13,10 +14,13 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Hindsight's application in the Discord Developer Portal: its name is what Discord shows
-/// ("Playing Hindsight"), and its Rich Presence art holds the "logo" image.
+/// ("Playing Hindsight") outside a game; in a game the status names itself "<game> with Hindsight".
 pub const DISCORD_APP_ID: &str = "1579794674435227811";
 
 const SITE: &str = "https://aattiaibrahim.github.io/hindsight/";
+/// Hindsight's logo, from the website (Discord shows pictures by address the same way as
+/// the games' logos, without needing art uploaded to the app).
+const LOGO: &str = "https://aattiaibrahim.github.io/hindsight/apple-touch-icon.png";
 
 /// Clips saved since Hindsight started (each "clip-saved").
 static CLIPS: AtomicU32 = AtomicU32::new(0);
@@ -46,8 +50,9 @@ fn now_ms() -> i64 {
 #[derive(Clone, PartialEq, Debug)]
 pub enum Shown {
     /// Playing `game` since `since` (ms), with `clips` saved since then; `icon`: its logo's
-    /// web address, shown as the corner badge.
-    Game { game: String, since: i64, clips: u32, icon: Option<String> },
+    /// web address, shown as the big picture (Hindsight's logo in the corner); `clip`: the
+    /// link to your last shared clip, for a "Watch my last clip" button.
+    Game { game: String, since: i64, clips: u32, icon: Option<String>, clip: Option<String> },
     /// In the Studio since `since` (ms).
     Studio { since: i64 },
     /// Hindsight open on another page since `since` (ms).
@@ -67,7 +72,7 @@ fn fit(s: &str) -> String {
 
 /// The activity for SET_ACTIVITY (None clears it).
 pub fn activity(shown: &Shown) -> Option<Value> {
-    let badge = match shown {
+    let logo = match shown {
         Shown::Game { game, icon: Some(url), .. } => Some((url.clone(), fit(game))),
         _ => None,
     };
@@ -85,20 +90,31 @@ pub fn activity(shown: &Shown) -> Option<Value> {
         Shown::Browsing { since } => ("Browsing clips".to_string(), "In the library".to_string(), *since),
         Shown::Nothing => return None,
     };
-    let mut assets = json!({ "large_image": "logo", "large_text": "Hindsight", "large_url": SITE });
-    if let Some((url, name)) = badge {
-        assets["small_image"] = json!(url);
-        assets["small_text"] = json!(name);
+    // The game's logo big with Hindsight's in the corner; without the game's, Hindsight's alone.
+    let assets = match logo {
+        Some((url, name)) => json!({ "large_image": url, "large_text": name, "small_image": LOGO, "small_text": "Hindsight", "small_url": SITE }),
+        None => json!({ "large_image": LOGO, "large_text": "Hindsight", "large_url": SITE }),
+    };
+    let mut buttons = Vec::new();
+    if let Shown::Game { clip: Some(url), .. } = shown {
+        buttons.push(json!({ "label": "Watch my last clip", "url": url }));
     }
-    Some(json!({
+    buttons.push(json!({ "label": "Get Hindsight", "url": SITE }));
+    let mut a = json!({
         "details": fit(&details),
         // Clicking the text or the logo opens the website too.
         "details_url": SITE,
         "state": fit(&state),
         "timestamps": { "start": since },
         "assets": assets,
-        "buttons": [{ "label": "Get Hindsight", "url": SITE }],
-    }))
+        "buttons": buttons,
+    });
+    // The card's title and "Playing …" in the member list: "Valorant with Hindsight"
+    // (otherwise the app's name, Hindsight).
+    if let Shown::Game { game, .. } = shown {
+        a["name"] = json!(fit(&format!("{game} with Hindsight")));
+    }
+    Some(a)
 }
 
 /// One message on the pipe: opcode and length (little-endian u32s), then the JSON.
@@ -181,7 +197,8 @@ fn connect() -> Option<std::fs::File> {
 
 /// Runs for as long as Hindsight does; `enabled` reads the setting.
 /// `online_logos`: Settings' Online game logos, which lets a game's logo be looked up for the badge.
-pub fn start(enabled: impl Fn() -> bool + Send + 'static, online_logos: impl Fn() -> bool + Send + 'static) {
+/// `last_clip`: the link to your last shared clip, if there's one to show.
+pub fn start(enabled: impl Fn() -> bool + Send + 'static, online_logos: impl Fn() -> bool + Send + 'static, last_clip: impl Fn() -> Option<String> + Send + 'static) {
     if DISCORD_APP_ID.is_empty() {
         return;
     }
@@ -222,7 +239,7 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, online_logos: impl Fn(
                         s.3 = crate::game_icons::icon_url(&g);
                     }
                     let (_, since, base, icon) = session.as_ref().unwrap();
-                    Shown::Game { game: g, since: *since, clips: clips.saturating_sub(*base), icon: icon.clone() }
+                    Shown::Game { game: g, since: *since, clips: clips.saturating_sub(*base), icon: icon.clone(), clip: last_clip() }
                 }
                 None => {
                     session = None;
@@ -322,7 +339,7 @@ mod tests {
     fn live() {
         let mut p = connect().expect("Discord isn't running");
         handshake(&mut p, DISCORD_APP_ID).unwrap();
-        set_activity(&mut p, &Shown::Game { game: "Valorant".into(), since: now_ms(), clips: 3, icon: None }, 1).unwrap();
+        set_activity(&mut p, &Shown::Game { game: "Valorant".into(), since: now_ms(), clips: 3, icon: None, clip: None }, 1).unwrap();
         std::thread::sleep(Duration::from_secs(20));
         set_activity(&mut p, &Shown::Nothing, 2).unwrap();
     }
@@ -350,29 +367,35 @@ mod tests {
 
     #[test]
     fn the_status_says_the_game_and_the_clips_this_session() {
-        let a = activity(&Shown::Game { game: "Valorant".into(), since: 1000, clips: 3, icon: None }).unwrap();
+        let a = activity(&Shown::Game { game: "Valorant".into(), since: 1000, clips: 3, icon: None, clip: None }).unwrap();
+        assert_eq!(a["name"], "Valorant with Hindsight");
         assert_eq!(a["details"], "Clipping Valorant");
         assert_eq!(a["state"], "3 clips saved this session");
         assert_eq!(a["timestamps"]["start"], 1000);
-        assert_eq!(a["assets"]["large_image"], "logo");
+        assert_eq!(a["assets"]["large_image"], LOGO);
         assert_eq!(a["buttons"][0]["label"], "Get Hindsight");
+        assert_eq!(a["buttons"].as_array().unwrap().len(), 1, "no shared clip: no Watch button");
         assert_eq!(a["details_url"], SITE);
         assert_eq!(a["assets"]["large_url"], SITE);
-        // No logo address: no badge, as before.
+        // No logo address: Hindsight's logo alone, as before.
         assert!(a["assets"].get("small_image").is_none());
         let url = "https://shared.akamai.steamstatic.com/community_assets/images/apps/1/abc.jpg";
-        let b = activity(&Shown::Game { game: "VALORANT".into(), since: 0, clips: 0, icon: Some(url.into()) }).unwrap();
-        assert_eq!((b["assets"]["small_image"].as_str(), b["assets"]["small_text"].as_str()), (Some(url), Some("VALORANT")));
-        assert_eq!(b["assets"]["large_image"], "logo", "Hindsight stays the big image");
-        assert!(activity(&Shown::Studio { since: 5 }).unwrap()["assets"].get("small_image").is_none());
-        assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 1, icon: None }).unwrap()["state"], "1 clip saved this session");
-        assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 0, icon: None }).unwrap()["state"], "Replay buffer on");
+        let clip = "https://files.catbox.moe/abc123.mp4";
+        let b = activity(&Shown::Game { game: "VALORANT".into(), since: 0, clips: 0, icon: Some(url.into()), clip: Some(clip.into()) }).unwrap();
+        assert_eq!((b["assets"]["large_image"].as_str(), b["assets"]["large_text"].as_str()), (Some(url), Some("VALORANT")), "the game is the big picture");
+        assert_eq!((b["assets"]["small_image"].as_str(), b["assets"]["small_text"].as_str()), (Some(LOGO), Some("Hindsight")), "Hindsight in the corner");
+        assert_eq!(b["buttons"], json!([{ "label": "Watch my last clip", "url": clip }, { "label": "Get Hindsight", "url": SITE }]));
+        let studio = activity(&Shown::Studio { since: 5 }).unwrap();
+        assert!(studio["assets"].get("small_image").is_none() && studio.get("name").is_none(), "the Studio keeps Hindsight's name and logo");
+        assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 1, icon: None, clip: None }).unwrap()["state"], "1 clip saved this session");
+        assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 0, icon: None, clip: None }).unwrap()["state"], "Replay buffer on");
         assert_eq!(activity(&Shown::Studio { since: 5 }).unwrap()["details"], "Editing clips");
         assert_eq!(activity(&Shown::Browsing { since: 5 }).unwrap()["details"], "Browsing clips");
         assert!(activity(&Shown::Nothing).is_none());
         // Discord turns down text over 128 characters or under 2.
-        let long = activity(&Shown::Game { game: "x".repeat(300), since: 0, clips: 0, icon: None }).unwrap();
+        let long = activity(&Shown::Game { game: "x".repeat(300), since: 0, clips: 0, icon: None, clip: None }).unwrap();
         assert_eq!(long["details"].as_str().unwrap().chars().count(), 128);
+        assert_eq!(long["name"].as_str().unwrap().chars().count(), 128);
     }
 
     #[test]

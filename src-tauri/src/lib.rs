@@ -1647,6 +1647,21 @@ async fn upload_clip(app: AppHandle, path: String, host: Option<String>) -> Resu
     blocking(move || upload_now(&app, &path, host.as_deref())).await
 }
 
+/// For the Discord status's "Watch my last clip": the newest link you shared that still
+/// works and anyone can open. Not Discord's (those are for its own channels, and expire),
+/// a spoiler's, or one about to expire.
+fn last_shared_clip(app: &AppHandle) -> Option<String> {
+    let all = upload::history(&data_file(app, "uploads.json").ok()?);
+    let s = settings_of(app);
+    let soon = chrono::Utc::now().timestamp_millis() + 3_600_000;
+    all.iter()
+        .filter(|(path, _)| !s.is_spoiler(path))
+        .flat_map(|(_, list)| list.iter())
+        .filter(|u| u.host != upload::Host::Discord && u.url.starts_with("https://") && u.url.len() <= 512 && u.expires.is_none_or(|e| e > soon))
+        .max_by_key(|u| u.at)
+        .map(|u| u.url.clone())
+}
+
 /// Every clip's links (path → uploads, newest last).
 #[tauri::command]
 fn upload_history(app: AppHandle) -> Result<std::collections::BTreeMap<String, Vec<upload::Upload>>, String> {
@@ -3533,7 +3548,8 @@ pub fn run() {
                 handle.listen_any("clip-saved", |_| discord_rpc::clip_saved());
                 let h = handle.clone();
                 let h2 = h.clone();
-                discord_rpc::start(move || settings_of(&h).discord_presence, move || settings_of(&h2).online_game_logos);
+                let h3 = h.clone();
+                discord_rpc::start(move || settings_of(&h).discord_presence, move || settings_of(&h2).online_game_logos, move || last_shared_clip(&h3));
             }
             // Remember the game you're playing, so a clip saved while tabbed out still goes to it.
             thread::spawn(|| loop {
