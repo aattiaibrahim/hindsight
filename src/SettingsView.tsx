@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Icon, IconName } from "./icons";
 import { moving } from "./activity";
 import { StreamerSettings } from "./Streamers";
-import { Accent, api, bufferEstimateMb, CLIP_SIZES, clipSizeOf, errText, fmtDb, fmtReplayLength, GpuEncoders, Monitor, monitorLabel, Settings, Theme } from "./api";
+import { Accent, api, bufferEstimateMb, CLIP_SIZES, clipSizeOf, errText, estimateMbps, fmtDb, fmtReplayLength, GpuEncoders, Monitor, monitorLabel, Settings, Theme } from "./api";
 import { ConfirmDialog } from "./ConfirmUpdate";
 import { LibrarySettings } from "./LibrarySettings";
 import { SharingSettings } from "./Share";
@@ -42,6 +42,47 @@ function hotkeyFrom(e: React.KeyboardEvent): string | null {
   // common clip key). Not Delete or Backspace: you'd lose them everywhere else.
   if (!mods.length && !BARE_KEY.test(key)) return "refused";
   return [...mods, key].join("+");
+}
+
+const FPS_CHOICES: [number, string][] = [
+  [30, "Smaller files"],
+  [60, "Recommended"],
+  [120, "Very smooth"],
+  [144, "Smoothest"],
+];
+
+/** The clip frame rate as four choices, each with roughly how big a minute of clip gets
+ *  at your quality, and what a high one costs. */
+function FrameRate({ s, onPick }: { s: Settings; onPick: (fps: number) => void }) {
+  const perMin = (fps: number) => {
+    const mb = (estimateMbps({ ...s, fps }) * 60) / 8;
+    return mb >= 1000 ? `~${(mb / 1000).toFixed(1)} GB/min` : `~${Math.round(mb / 10) * 10} MB/min`;
+  };
+  const ratio = (fps: number) => (Math.pow(fps / 60, 0.75)).toFixed(1).replace(/\.0$/, "");
+  return (
+    <div className="setting fps-setting">
+      <span>
+        Frame rate
+        <small>How many pictures a second your clips record. This isn't your game's frame rate: your game keeps running at its own.</small>
+      </span>
+      <div className="fps-cards" role="radiogroup" aria-label="Frame rate">
+        {FPS_CHOICES.map(([fps, what]) => (
+          <button key={fps} type="button" role="radio" aria-checked={s.fps === fps} className={`fps-card${s.fps === fps ? " on" : ""}`} onClick={() => onPick(fps)}>
+            <b>{fps} fps</b>
+            <span>{what}</span>
+            <span className="fps-size">{perMin(fps)}</span>
+          </button>
+        ))}
+      </div>
+      {s.fps > 60 && (
+        <small className="fps-note">
+          About {ratio(s.fps)}× the file size of 60 fps, and more work for your graphics card, which can cost your game a few frames. Most video players,
+          YouTube and Discord show 60 at most, so it's only worth it if you'll watch or edit clips at {s.fps}.
+        </small>
+      )}
+      {!FPS_CHOICES.some(([f]) => f === s.fps) && <small className="fps-note">Set to {s.fps} fps. Pick one above to change it.</small>}
+    </div>
+  );
 }
 
 const REPLAY_CHOICES = [15, 30, 60, 120, 180, 300, 600, 1200];
@@ -942,16 +983,7 @@ export function SettingsView({
             </span>
             <Slider min={15} max={35} value={s.quality} aria-label="Quality" onValue={(v) => set({ quality: v })} />
           </label>
-          <label className="setting">
-            <span>Frame rate</span>
-            <Select className="select" value={s.fps} onChange={(e) => set({ fps: Number(e.target.value) })}>
-              {[30, 60, 120, 144].map((f) => (
-                <option key={f} value={f}>
-                  {f} fps
-                </option>
-              ))}
-            </Select>
-          </label>
+          <FrameRate s={s} onPick={(fps) => set({ fps })} />
           <label className="setting">
             <span>
               Keep the replay buffer in RAM

@@ -1061,8 +1061,14 @@ export function errText(e: unknown) {
 }
 
 /** Rough RAM-free disk use of the buffer, for the settings hint (MB). */
-export function bufferEstimateMb(s: Pick<Settings, "bufferSeconds" | "quality" | "encoder">) {
-  const base = { auto: 22, av1: 22, hevc: 28, h264: 40 }[s.encoder]; // Mbps at CQ 20, busy 1440p60 game
-  const mbps = base * Math.pow(0.88, s.quality - 20);
-  return Math.round((mbps * s.bufferSeconds) / 8);
+export function bufferEstimateMb(s: Pick<Settings, "bufferSeconds" | "quality" | "encoder"> & { fps?: number }) {
+  return Math.round((estimateMbps(s) * s.bufferSeconds) / 8);
+}
+
+/** Roughly how many megabits a second a clip takes, for a busy 1440p game. More frames a
+ *  second cost less than in proportion (each frame changes less from the one before):
+ *  about 1.7× at 120 fps and 2× at 144, against 60. */
+export function estimateMbps(s: Pick<Settings, "quality" | "encoder"> & { fps?: number }) {
+  const base = { auto: 22, av1: 22, hevc: 28, h264: 40 }[s.encoder] ?? 22; // Mbps at CQ 20, busy 1440p60 game
+  return base * Math.pow(0.88, s.quality - 20) * Math.pow((s.fps ?? 60) / 60, 0.75);
 }
