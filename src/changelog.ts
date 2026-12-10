@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.209",
+    title: "Old folders that really go, and a tidier Studio bar",
+    tag: "fixed",
+    date: "2026-12-10T13:10:17Z",
+    notes: "Deleting an old recorder folder now tells you when another app (like Medal) still has files in it open, instead of saying it moved when it didn't. Studio's top bar fits smaller windows: every button keeps its words and the clip's name stays visible.",
+  },
+  {
     version: "0.1.208",
     title: "Tips you can't miss, and lighter playback in Studio",
     tag: "improved",
