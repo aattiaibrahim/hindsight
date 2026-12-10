@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.210",
+    title: "Any shape, the whole picture",
+    tag: "new",
+    date: "2026-12-10T13:25:49Z",
+    notes: "Change a clip's shape and keep the whole picture: in Studio's Crop, pick a shape (now with 4:5 and 21:9 too), then Fit · blur or Fit · bars. Studio shows it as it will save.",
+  },
+  {
     version: "0.1.209",
     title: "Old folders that really go, and a tidier Studio bar",
     tag: "fixed",
