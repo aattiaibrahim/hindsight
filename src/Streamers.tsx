@@ -26,6 +26,12 @@ export const isSiege = (c: ClipFile | undefined | null) => {
   return k.includes("rainbowsix") || k === "r6" || k === "r6s" || k === "r6siege";
 };
 
+/** A League of Legends clip: its game comes from what Hindsight noted while League ran. */
+export const isLeague = (c: ClipFile | undefined | null) => {
+  const k = c ? c.folder.toLowerCase().replace(/[^a-z0-9]/g, "") : "";
+  return k === "leagueoflegends" || k === "lol";
+};
+
 /** A clip's time on the wall clock: it ends when it was saved. Without its length, the
  *  replay buffer's longest (2 minutes) is near enough to find its match. */
 export const clipSpan = (c: ClipFile, duration?: number): [number, number] => [c.modified - Math.round((duration && duration > 0 ? duration : 120) * 1000), c.modified];
@@ -71,6 +77,19 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
   const [code, setCode] = useState<{ code: string; url: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const polling = useRef(0);
+  // League needs nothing either: the games noted while it ran.
+  const [league, setLeague] = useState<number | null>(null);
+  useEffect(() => {
+    if (hidden) return;
+    let alive = true;
+    api
+      .leagueGames()
+      .then((n) => alive && setLeague(n))
+      .catch(() => alive && setLeague(0));
+    return () => {
+      alive = false;
+    };
+  }, [hidden]);
   // Siege needs no ID or key: just its replays on this PC.
   const [siege, setSiege] = useState<{ folder: string | null; matches: number } | null>(null);
   const lookForSiege = useCallback(() => {
@@ -167,7 +186,7 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
         <span>
           Find streamers in your matches
           <small>
-            Valorant and Rainbow Six Siege.
+            Valorant, Rainbow Six Siege and League of Legends.
             A clip shows everyone in its match by team (with Valorant's scores), and which of them were streaming, with a link to their
             broadcast at that moment. It looks after you close the game, never while you play.
           </small>
@@ -296,6 +315,27 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
           </button>
         )}
       </div>
+      <h3 className="streamer-game">League of Legends</h3>
+      <div className="setting" data-off={!s.streamers || undefined}>
+        <span>
+          League's own game data
+          <small>
+            While you play, Hindsight notes who is in your game from League's live data on this PC. Nothing goes online during the game;
+            Twitch is checked after you close League. Only games played while Hindsight is open (with this on) can show streamers.
+            No Riot ID or key needed.
+          </small>
+        </span>
+        {league ? (
+          <div className="src-tag ok with-icon" style={{ flex: "none", whiteSpace: "nowrap" }}>
+            <Icon name="check" size={12} />
+            {league} game{league === 1 ? "" : "s"} noted
+          </div>
+        ) : (
+          <span className="muted" style={{ flex: "none", fontSize: 12, whiteSpace: "nowrap" }}>
+            {league === null ? "" : "No games yet"}
+          </span>
+        )}
+      </div>
       <h3 className="streamer-game">Linked players{Object.keys(links).length ? ` (${Object.keys(links).length})` : ""}</h3>
       {Object.keys(links).length === 0 ? (
         <p className="muted" style={{ margin: 0, fontSize: 12 }}>
@@ -309,7 +349,7 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
             return (
               <div key={player} className="linked-player">
                 <span>
-                  {name} <span className="muted">· {game === "siege" ? "Siege" : "Valorant"} → twitch.tv/{login}</span>
+                  {name} <span className="muted">· {game === "siege" ? "Siege" : game === "league" ? "League" : "Valorant"} → twitch.tv/{login}</span>
                 </span>
                 <button className="btn small" onClick={() => unlink(player)}>
                   Remove
@@ -328,10 +368,11 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
   );
 }
 
-/** The editor's "In this match" panel for a Valorant or Siege clip. */
+/** The editor's "In this match" panel for a Valorant, Siege or League clip. */
 export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | undefined; duration: number; settings: Settings | null }) {
   const siege = isSiege(clip);
-  const on = !!settings?.streamers && (isValorant(clip) || siege) && duration > 0;
+  const league = isLeague(clip);
+  const on = !!settings?.streamers && (isValorant(clip) || siege || league) && duration > 0;
   const [state, setState] = useState<{ found?: StreamersFound | null; err?: string; busy?: boolean }>({});
   const [again, setAgain] = useState(0);
   // The lobby's agent / operator icons (letters until they're here, or if they can't be had).
@@ -342,15 +383,16 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
     if (!agentsKey) return;
     let alive = true;
     api
-      .agentIcons(siege ? "siege" : "valorant", agentsKey.split("|"))
+      .agentIcons(siege ? "siege" : league ? "league" : "valorant", agentsKey.split("|"))
       .then((m) => alive && setIcons((was) => ({ ...was, ...m })))
       .catch(() => {});
     return () => {
       alive = false;
     };
-  }, [agentsKey, siege]);
-  // A name opens the player's tracker page (Valorant needs the tag to find them).
-  const canTrack = (l: LobbyPlayer) => !!l.name.trim() && (siege || !!l.tag.trim());
+  }, [agentsKey, siege, league]);
+  // A name opens the player's tracker page (Valorant needs the tag to find them). League's
+  // live data doesn't say the region a stats site needs, so its names stay plain.
+  const canTrack = (l: LobbyPlayer) => !league && !!l.name.trim() && (siege || !!l.tag.trim());
   const openTracker = (l: LobbyPlayer) => {
     if (canTrack(l)) openUrl(trackerUrl(l, siege)).catch(() => {});
   };
@@ -380,10 +422,10 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
     // What's known first (no waiting), then a look-up for what isn't.
     setState({ busy: true });
     api
-      .streamersForClip(a, b, false, siege)
+      .streamersForClip(a, b, false, siege, league)
       .then((f) => alive && f && setState({ found: f, busy: true }))
       .catch(() => {})
-      .then(() => api.streamersForClip(a, b, true, siege))
+      .then(() => api.streamersForClip(a, b, true, siege, league))
       .then((f) => alive && setState({ found: f }))
       .catch((e) => alive && setState((s) => ({ found: s.found, err: errText(e) })));
     return () => {
@@ -398,7 +440,11 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
       {state.busy && !f && <small className="muted">Looking up the match…</small>}
       {!state.busy && f === null && !state.err && (
         <small className="muted">
-          {siege ? "No saved Siege replay covers this clip. Siege keeps only your recent matches' replays, so older clips can't be checked." : "No match found for this clip."}
+          {siege
+            ? "No saved Siege replay covers this clip. Siege keeps only your recent matches' replays, so older clips can't be checked."
+            : league
+              ? "Hindsight didn't see this game: League only says who's in a game while it runs, so games played before this was on (or while Hindsight was closed) can't be checked."
+              : "No match found for this clip."}
         </small>
       )}
       {state.err && !f?.streamers.length && <small className="muted">{state.err}</small>}
@@ -410,6 +456,7 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
                 <span>{label}</span>
                 {side === "ally" && f.score && <span>{f.score[0] > f.score[1] ? "Won" : f.score[0] < f.score[1] ? "Lost" : "Draw"}</span>}
                 {side === "enemy" && f.score && <span>{f.score[1] > f.score[0] ? "Won" : f.score[1] < f.score[0] ? "Lost" : "Draw"}</span>}
+                {league && players.some((l) => l.kda) && <span>{players.reduce((n, l) => n + (l.kda?.[0] ?? 0), 0)} kills</span>}
               </div>
               {players.map((l) => {
                 const p = f.streamers.find((x) => x.player === l.player);
@@ -466,8 +513,8 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
           ) : (
             <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
               <small className="muted" style={{ flex: 1 }}>
-                {f.streamers.length ? `${f.streamers.length} streaming.` : "Nobody was found streaming."} Click a name for their stats on{" "}
-                {siege ? "R6 Tracker" : "tracker.gg"}.
+                {f.streamers.length ? `${f.streamers.length} streaming.` : "Nobody was found streaming."}
+                {league ? "" : ` Click a name for their stats on ${siege ? "R6 Tracker" : "tracker.gg"}.`}
                 {state.busy ? " Checking…" : ""}
               </small>
               {f.unfound.length > 0 && !linking && (
@@ -515,7 +562,7 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
   );
 }
 
-/** For the clip lists: streamer names per Valorant and Siege clip, from what's already known, after
+/** For the clip lists: streamer names per Valorant, Siege and League clip, from what's already known, after
  *  looking up the last three days' clips (once per list, never while a game is running). */
 export function useStreamerBadges(clips: ClipFile[] | null, on: boolean) {
   const [badges, setBadges] = useState<Record<string, string[]>>({});
@@ -525,11 +572,13 @@ export function useStreamerBadges(clips: ClipFile[] | null, on: boolean) {
     let alive = true;
     const vals = clips.filter(isValorant).slice(0, 3000);
     const sieges = clips.filter(isSiege).slice(0, 3000);
+    const leagues = clips.filter(isLeague).slice(0, 3000);
     const load = () =>
       api
         .streamerBadges(
           vals.map((c) => [c.path, ...clipSpan(c)] as [string, number, number]),
           sieges.map((c) => [c.path, ...clipSpan(c)] as [string, number, number]),
+          leagues.map((c) => [c.path, ...clipSpan(c)] as [string, number, number]),
         )
         .then((b) => alive && setBadges(b))
         .catch(() => {});
@@ -539,11 +588,13 @@ export function useStreamerBadges(clips: ClipFile[] | null, on: boolean) {
       const since = Date.now() - 3 * 86_400_000;
       const recent = vals.filter((c) => c.modified >= since).slice(0, 60);
       const recentSiege = sieges.filter((c) => c.modified >= since).slice(0, 60);
-      if (recent.length || recentSiege.length)
+      const recentLeague = leagues.filter((c) => c.modified >= since).slice(0, 60);
+      if (recent.length || recentSiege.length || recentLeague.length)
         api
           .streamersRefresh(
             recent.map((c) => clipSpan(c)),
             recentSiege.map((c) => clipSpan(c)),
+            recentLeague.map((c) => clipSpan(c)),
           )
           .catch(() => {})
           .then(load);

@@ -3,7 +3,8 @@
 //!
 //! Valorant: valorant-api.com's agent list (no key; unofficial, not made by Riot) names each
 //! agent's icon. Siege: the r6operators icon set (MIT, not made by Ubisoft) on jsDelivr, one
-//! SVG per operator, named by its plain-letters name ("jager", "tubarao").
+//! SVG per operator, named by its plain-letters name ("jager", "tubarao"). League: Riot's
+//! Data Dragon (public, no key) lists each champion's square icon for the latest patch.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ use serde_json::Value;
 
 const VALORANT_AGENTS: &str = "https://valorant-api.com/v1/agents?isPlayableCharacter=true";
 const SIEGE_ICONS: &str = "https://cdn.jsdelivr.net/npm/r6operators@2.12.0/dist/icons/";
+const DDRAGON: &str = "https://ddragon.leagueoflegends.com";
 /// An agent missing from the list (a new one) asks for it again after this long; an icon
 /// that couldn't be had is tried again after this long too.
 const RETRY: Duration = Duration::from_secs(24 * 3600);
@@ -114,13 +116,60 @@ fn valorant_list(dir: &Path, wanted: &[String], network: bool) -> BTreeMap<Strin
     }
 }
 
-/// Icons for these agents (Valorant) or operators (Siege): name → file. Missing ones are
+/// League's champions as plain name → icon address (Data Dragon, latest patch), kept as
+/// that list in league/champions.json.
+fn league_list(dir: &Path, wanted: &[String], network: bool) -> BTreeMap<String, String> {
+    let file = dir.join("league").join("champions.json");
+    let have: BTreeMap<String, String> = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let missing = wanted.iter().any(|w| !have.contains_key(&plain(w)));
+    if !network || !missing || fresh(&file) {
+        return have;
+    }
+    let got = (|| -> Option<BTreeMap<String, String>> {
+        let versions: Value = serde_json::from_slice(&get(&format!("{DDRAGON}/api/versions.json")).ok()?).ok()?;
+        let v = versions.get(0)?.as_str()?;
+        if v.is_empty() || !v.chars().all(|c| c.is_ascii_digit() || c == '.') {
+            return None;
+        }
+        let list: Value = serde_json::from_slice(&get(&format!("{DDRAGON}/cdn/{v}/data/en_US/champion.json")).ok()?).ok()?;
+        let out: BTreeMap<String, String> = list["data"]
+            .as_object()?
+            .values()
+            .filter_map(|c| {
+                let id = c["id"].as_str()?;
+                let name = plain(c["name"].as_str()?);
+                (!id.is_empty() && !name.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric())).then(|| (name, format!("{DDRAGON}/cdn/{v}/img/champion/{id}.png")))
+            })
+            .collect();
+        (!out.is_empty()).then_some(out)
+    })();
+    match got {
+        Some(list) => {
+            keep(&file, &serde_json::to_vec(&list).unwrap_or_default());
+            list
+        }
+        None => {
+            // Not again for a day: touch what's there (or note that it failed).
+            keep(&file, &std::fs::read(&file).unwrap_or_else(|_| b"{}".to_vec()));
+            have
+        }
+    }
+}
+
+/// Icons for these agents (Valorant), champions (League) or operators (Siege): name → file. Missing ones are
 /// downloaded with `network`; one that can't be had is tried again a day later.
 pub fn icons(dir: &Path, game: &str, names: &[String], network: bool) -> BTreeMap<String, PathBuf> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let siege = game == "siege";
-    let sub = dir.join(if siege { "siege" } else { "valorant" });
-    let list = if siege { BTreeMap::new() } else { valorant_list(dir, names, network) };
+    let league = game == "league";
+    let sub = dir.join(if siege { "siege" } else if league { "league" } else { "valorant" });
+    let list = if siege {
+        BTreeMap::new()
+    } else if league {
+        league_list(dir, names, network)
+    } else {
+        valorant_list(dir, names, network)
+    };
     let mut out = BTreeMap::new();
     for name in names {
         let id = plain(name);
@@ -186,6 +235,9 @@ mod tests {
         let dir = std::env::temp_dir().join("hindsight-agent-icons-live");
         let _ = std::fs::remove_dir_all(&dir);
         let v = icons(&dir, "valorant", &["Jett".into(), "KAY/O".into(), "Clove".into()], true);
+        let l = icons(&dir, "league", &["Wukong".into(), "Kai'Sa".into(), "Nunu & Willump".into(), "Ahri".into()], true);
+        println!("{l:?}");
+        assert_eq!(l.len(), 4);
         let s = icons(&dir, "siege", &["Jäger".into(), "Tubarão".into(), "Thermite".into(), "Sledge".into()], true);
         println!("{v:?}\n{s:?}");
         assert_eq!(v.len(), 3);

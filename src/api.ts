@@ -931,25 +931,31 @@ export const api = {
   discordWindow: (studio: boolean | null) => invoke<void>("discord_window", { studio }),
   /** This build can show a Discord status. */
   discordPresenceAvailable: () => invoke<boolean>("discord_presence_available"),
-  /** `siege`: a Rainbow Six Siege clip, its match from Siege's replays on this PC. */
-  streamersForClip: (startMs: number, endMs: number, network: boolean, siege = false) => invoke<StreamersFound | null>("streamers_for_clip", { startMs, endMs, network, siege }),
-  /** Streamers already known per clip [path, start, end] (Valorant, then Siege): no network. */
-  streamerBadges: (clips: [string, number, number][], siegeClips: [string, number, number][] = []) => invoke<Record<string, string[]>>("streamer_badges", { clips, siegeClips }),
+  /** `siege`: a Rainbow Six Siege clip, its match from Siege's replays on this PC.
+   *  `league`: a League of Legends clip, its game from what was noted while League ran. */
+  streamersForClip: (startMs: number, endMs: number, network: boolean, siege = false, league = false) =>
+    invoke<StreamersFound | null>("streamers_for_clip", { startMs, endMs, network, siege, league }),
+  /** Streamers already known per clip [path, start, end] (Valorant, Siege, League): no network. */
+  streamerBadges: (clips: [string, number, number][], siegeClips: [string, number, number][] = [], leagueClips: [string, number, number][] = []) =>
+    invoke<Record<string, string[]>>("streamer_badges", { clips, siegeClips, leagueClips }),
   /** Look up recent clips' matches [start, end] (for the badges). */
-  streamersRefresh: (clips: [number, number][], siegeClips: [number, number][] = []) => invoke<void>("streamers_refresh", { clips, siegeClips }),
+  streamersRefresh: (clips: [number, number][], siegeClips: [number, number][] = [], leagueClips: [number, number][] = []) =>
+    invoke<void>("streamers_refresh", { clips, siegeClips, leagueClips }),
   /** Link a player to their Twitch channel ("" removes it); remembered for every clip. */
   streamerLink: (player: string, login: string) => invoke<void>("streamer_link", { player, login }),
   /** "Not them": a guessed channel isn't shown for that player again. */
   streamerDismiss: (player: string, login: string) => invoke<void>("streamer_dismiss", { player, login }),
   /** The players you linked: player key → Twitch channel. */
   streamerLinks: () => invoke<Record<string, string>>("streamer_links"),
-  /** Agent (Valorant) or operator (Siege) icons, name → image address; downloaded once. */
-  agentIcons: (game: "valorant" | "siege", names: string[]) =>
+  /** Agent (Valorant), operator (Siege) or champion (League) icons, name → image address; downloaded once. */
+  agentIcons: (game: "valorant" | "siege" | "league", names: string[]) =>
     invoke<Record<string, string>>("agent_icons", { game, names }).then((m) =>
       Object.fromEntries(Object.entries(m).map(([k, p]) => [k, p.startsWith("data:") ? p : convertFileSrc(p)])),
     ),
   /** Where Siege's match replays are, and how many matches are saved there. */
   siegeReplays: () => invoke<{ folder: string | null; matches: number }>("siege_replays"),
+  /** How many League games were noted while League ran. */
+  leagueGames: () => invoke<number>("league_games"),
   twitchSignIn: () => invoke<{ code: string; url: string; interval: number }>("twitch_sign_in"),
   twitchSignInPoll: () => invoke<"pending" | "done">("twitch_sign_in_poll"),
   syncNasNow: () => invoke<void>("sync_nas_now"),

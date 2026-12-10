@@ -19,6 +19,7 @@ export function installDevMock() {
     ["VALORANT", "1v3 clutch", 0.2, 48],
     ["Overwatch 2", "5 kill streak", 0.3, 92],
     ["Rainbow Six Siege", "Scoped clutch", 0.4, 22],
+    ["League of Legends", "Baron steal", 0.45, 35],
     ["Marvel Rivals", "Team-up ult", 1.1, 75],
     ["Hunt Showdown", "Bayou extract", 1.2, 40],
     ["Payday The Heist", "Clean heist", 2.2, 18],
@@ -464,6 +465,25 @@ let mockAiEpoch = 0;
       ),
     streamers_for_clip: async (a) => {
       await new Promise((r) => setTimeout(r, a.network ? 700 : 50));
+      if (a.league) {
+        const p = (name: string, tag: string, agent: string, ally: boolean, kda: number[], me = false) => ({ player: `league:${name.toLowerCase()}#${tag.toLowerCase()}`, name, tag, agent, ally, me, kda });
+        const lobby = [
+          p("You", "EUW", "Jinx", true, [8, 2, 6], true),
+          p("Thebausffs", "EUW", "Olaf", true, [3, 9, 2]),
+          p("rift walker", "123", "Thresh", true, [1, 3, 14]),
+          p("Mid Diff", "EUW", "Orianna", true, [6, 1, 9]),
+          p("toplane", "EUW", "Darius", true, [3, 4, 2]),
+          p("Caedrel", "EUW", "Ahri", false, [5, 4, 3]),
+          p("xX gank Xx", "EUW", "Lee Sin", false, [4, 6, 4]),
+          p("Kai'Sa main", "EUW", "Kai'Sa", false, [3, 5, 2]),
+          p("shield bot", "EUW", "Lulu", false, [0, 4, 7]),
+          p("Wukong OTP", "EUW", "Wukong", false, [2, 3, 1]),
+        ];
+        const hit = (l: (typeof lobby)[number], login: string, killAt: number | null, youKilled: boolean) => ({ name: l.name, agent: l.agent, ally: l.ally, login, display: login === "caedrel" ? "Caedrel" : "ThebausffsTV", vod: "https://www.twitch.tv/videos/3?t=1h12m40s", killAt, youKilled, how: login === "caedrel" ? "same" : "likely", player: l.player });
+        const streamers = [hit(lobby[5], "caedrel", 12, true), hit(lobby[1], "thebausffs", null, false)].filter((s) => !mockDismissed.has(`${s.player}|${s.login}`));
+        const unfound = lobby.filter((l) => !l.me && !streamers.some((s) => s.player === l.player)).map((l) => ({ player: l.player, name: l.name, agent: l.agent, ally: l.ally }));
+        return { matchId: "league:1", map: "Summoner's Rift", others: unfound.length, twitchNeeded: !secrets.twitch_tokens, streamers: secrets.twitch_tokens ? streamers : [], unfound, lobby, score: null };
+      }
       if (!secrets.twitch_tokens && !a.siege)
         return {
           matchId: "m1",
@@ -539,6 +559,7 @@ let mockAiEpoch = 0;
       await new Promise((r) => setTimeout(r, 300));
       return { folder: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Tom Clancy's Rainbow Six Siege\\MatchReplay", matches: 2 };
     },
+    league_games: async () => 12,
     streamers_refresh: async () => {
       await new Promise((r) => setTimeout(r, 300));
       return null;

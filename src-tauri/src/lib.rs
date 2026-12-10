@@ -84,6 +84,7 @@ mod naming;
 mod settings;
 mod streamers;
 mod siege_replay;
+mod league_live;
 mod agent_icons;
 mod startup;
 mod stream;
@@ -1742,9 +1743,18 @@ fn streamer_who(app: &AppHandle) -> Result<streamers::Who, String> {
 
 /// The streamers in a clip's match (the clip ran from `start_ms` to `end_ms`). With
 /// `network`, what isn't known yet is looked up, unless a game is running.
-/// A Siege clip (`siege`) finds its match in Siege's replays on this PC instead.
+/// A Siege clip (`siege`) finds its match in Siege's replays on this PC instead, and a
+/// League clip (`league`) in the games noted while League ran.
 #[tauri::command]
-async fn streamers_for_clip(app: AppHandle, start_ms: i64, end_ms: i64, network: bool, siege: Option<bool>) -> Result<Option<streamers::Found>, String> {
+async fn streamers_for_clip(app: AppHandle, start_ms: i64, end_ms: i64, network: bool, siege: Option<bool>, league: Option<bool>) -> Result<Option<streamers::Found>, String> {
+    if league == Some(true) {
+        if !settings_of(&app).streamers {
+            return Err("Streamers is off (Settings → Streamers).".into());
+        }
+        let dir = data_file(&app, "")?;
+        let secrets_file = data_file(&app, "secrets.json")?;
+        return blocking(move || streamers::league_for_clip(&dir, &secrets_file, start_ms, end_ms, network)).await;
+    }
     if siege == Some(true) {
         if !settings_of(&app).streamers {
             return Err("Streamers is off (Settings → Streamers).".into());
@@ -1768,14 +1778,23 @@ async fn streamers_for_clip(app: AppHandle, start_ms: i64, end_ms: i64, network:
 
 /// For clip cards: the streamers known per clip (path, start, end). No network.
 #[tauri::command]
-async fn streamer_badges(app: AppHandle, clips: Vec<(String, i64, i64)>, siege_clips: Option<Vec<(String, i64, i64)>>) -> Result<std::collections::BTreeMap<String, Vec<String>>, String> {
+async fn streamer_badges(
+    app: AppHandle,
+    clips: Vec<(String, i64, i64)>,
+    siege_clips: Option<Vec<(String, i64, i64)>>,
+    league_clips: Option<Vec<(String, i64, i64)>>,
+) -> Result<std::collections::BTreeMap<String, Vec<String>>, String> {
     let who = streamer_who(&app).ok();
     let siege_clips = siege_clips.filter(|c| !c.is_empty() && settings_of(&app).streamers).unwrap_or_default();
+    let league_clips = league_clips.filter(|c| !c.is_empty() && settings_of(&app).streamers).unwrap_or_default();
     let dir = data_file(&app, "")?;
     blocking(move || {
         let mut out = who.map(|w| streamers::badges(&dir, &w, &clips)).unwrap_or_default();
         if !siege_clips.is_empty() {
             out.extend(streamers::siege_badges(&dir, &siege_replay::saved(&siege_replay::replay_dirs()), &siege_clips));
+        }
+        if !league_clips.is_empty() {
+            out.extend(streamers::league_badges(&dir, &league_clips));
         }
         Ok(out)
     })
@@ -1784,9 +1803,10 @@ async fn streamer_badges(app: AppHandle, clips: Vec<(String, i64, i64)>, siege_c
 
 /// Check recent clips (start, end) for streamers, for the clip lists' badges.
 #[tauri::command]
-async fn streamers_refresh(app: AppHandle, clips: Vec<(i64, i64)>, siege_clips: Option<Vec<(i64, i64)>>) -> Result<(), String> {
+async fn streamers_refresh(app: AppHandle, clips: Vec<(i64, i64)>, siege_clips: Option<Vec<(i64, i64)>>, league_clips: Option<Vec<(i64, i64)>>) -> Result<(), String> {
     let who = streamer_who(&app).ok();
     let siege_clips = siege_clips.filter(|c| !c.is_empty() && settings_of(&app).streamers).unwrap_or_default();
+    let league_clips = league_clips.filter(|c| !c.is_empty() && settings_of(&app).streamers).unwrap_or_default();
     let dir = data_file(&app, "")?;
     let secrets_file = data_file(&app, "secrets.json")?;
     blocking(move || {
@@ -1795,7 +1815,8 @@ async fn streamers_refresh(app: AppHandle, clips: Vec<(i64, i64)>, siege_clips: 
             None => Ok(()),
         };
         let siege = if siege_clips.is_empty() { Ok(()) } else { streamers::siege_refresh(&dir, &secrets_file, &siege_replay::saved(&siege_replay::replay_dirs()), &siege_clips) };
-        valorant.and(siege)
+        let league = if league_clips.is_empty() { Ok(()) } else { streamers::league_refresh(&dir, &secrets_file, &league_clips) };
+        valorant.and(siege).and(league)
     })
     .await
 }
@@ -1839,6 +1860,13 @@ async fn streamer_links(app: AppHandle) -> Result<std::collections::BTreeMap<Str
 struct SiegeReplays {
     folder: Option<String>,
     matches: usize,
+}
+
+/// Settings → Streamers: how many League games were noted while League ran.
+#[tauri::command]
+async fn league_games(app: AppHandle) -> Result<usize, String> {
+    let dir = data_file(&app, "")?;
+    blocking(move || Ok(league_live::saved(&dir).len())).await
 }
 
 #[tauri::command]
@@ -3697,6 +3725,23 @@ pub fn run() {
                 }
             });
 
+            // League of Legends: who's in the game is only on this PC while it runs, so note
+            // it every few seconds then (league_live), for finding streamers afterwards.
+            let h = handle.clone();
+            thread::spawn(move || {
+                let client = league_live::client().ok();
+                loop {
+                    thread::sleep(league_live::EVERY);
+                    let Some(client) = &client else { return };
+                    if !settings_of(&h).streamers || games::running_game().as_deref() != Some("League of Legends") {
+                        continue;
+                    }
+                    if let (Some(body), Ok(dir)) = (league_live::fetch(client), data_file(&h, "")) {
+                        let _ = league_live::note(&dir, &body, chrono::Utc::now().timestamp_millis());
+                    }
+                }
+            });
+
             // Launched by a command (e.g. Stream Deck) while not running: start
             // quietly in the tray. There's nothing buffered yet to save.
             let by_command = std::env::args().any(|a| a.starts_with("--") && a != "--minimized" && !a.starts_with("--startup-retry="));
@@ -3858,6 +3903,7 @@ get_settings,
             streamers_refresh,
             twitch_sign_in,
             siege_replays,
+            league_games,
             streamer_link,
             agent_icons,
             streamer_dismiss,

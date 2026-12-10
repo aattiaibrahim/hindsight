@@ -22,7 +22,7 @@ pub const TWITCH_CLIENT_ID: &str = "4qou362aan7i3e6rl7s35s8shnd6ub";
 
 const HENRIK: &str = "https://api.henrikdev.xyz";
 /// A match's own clock against the clips': how far either side a clip may fall.
-const SLACK_MS: i64 = 90_000;
+pub(crate) const SLACK_MS: i64 = 90_000;
 /// How long a Twitch "no such channel" / channel answer is kept.
 const USER_TTL_MS: i64 = 7 * 24 * 3600 * 1000;
 /// A broadcast list is asked again after this long while a match is recent (a
@@ -331,9 +331,16 @@ pub fn twitch_login(name: &str) -> Option<String> {
     (l.len() >= 4 && l.len() <= 25 && !l.starts_with('_') && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).then_some(l)
 }
 
-/// The game a match is from, for player keys: Siege's come from its replays.
+/// The game a match is from, for player keys: Siege's come from its replays, League's
+/// from its live game data (league_live).
 pub fn game_of(m: &Match) -> &'static str {
-    if m.id.starts_with("siege:") { "siege" } else { "valorant" }
+    if m.id.starts_with("siege:") {
+        "siege"
+    } else if m.id.starts_with("league:") {
+        "league"
+    } else {
+        "valorant"
+    }
 }
 
 pub fn player_key(game: &str, p: &Player) -> String {
@@ -417,6 +424,7 @@ fn plays(category: &str, game: &str) -> bool {
     let c = norm(category);
     match game {
         "siege" => c.contains("rainbowsix"),
+        "league" => c == "leagueoflegends",
         _ => c == "valorant",
     }
 }
@@ -1026,6 +1034,84 @@ pub fn siege_badges(dir: &Path, replays: &[crate::siege_replay::Saved], clips: &
         let got = rounds.entry(file.to_path_buf()).or_insert_with(|| crate::siege_replay::read_header(file).map(|r| crate::siege_replay::as_match(saved, &r)));
         let Some((m, me)) = got else { continue };
         let f = found(m, me, *start, *end, &known(&c, &links));
+        if !f.streamers.is_empty() {
+            out.insert(path.clone(), f.streamers.into_iter().map(|s| s.display).collect());
+        }
+    }
+    out
+}
+
+/// The streamers in a League clip's game, from the games noted while League ran (see
+/// league_live). With `network` (and no game running) it asks Twitch about players not
+/// checked yet. None: no noted game covers the clip.
+pub fn league_for_clip(dir: &Path, secrets: &Path, start_ms: i64, end_ms: i64, network: bool) -> Result<Option<Found>, String> {
+    let games = crate::league_live::saved(dir);
+    let Some(g) = crate::league_live::game_for(&games, start_ms, end_ms) else { return Ok(None) };
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let path = cache_file(dir);
+    let mut c = load_shared(&path);
+    let links = load_links(dir);
+    let mut err = None;
+    if network && !crate::games::game_running() {
+        err = check_twitch(&mut c, &g.m, &g.me, secrets, start_ms, &links).err();
+        save(&path, &c);
+    }
+    let mut f = found(&g.m, &g.me, start_ms, end_ms, &known(&c, &links));
+    f.twitch_needed = !signed_in(secrets) || TWITCH_CLIENT_ID.is_empty();
+    if let Some(e) = err
+        && f.streamers.is_empty()
+    {
+        return Err(e);
+    }
+    Ok(Some(f))
+}
+
+/// League clips (start, end) checked on Twitch, a game once, for the clip lists' badges.
+pub fn league_refresh(dir: &Path, secrets: &Path, clips: &[(i64, i64)]) -> Result<(), String> {
+    if crate::games::game_running() || clips.is_empty() {
+        return Ok(());
+    }
+    let games = crate::league_live::saved(dir);
+    let mut todo: Vec<(&crate::league_live::Saved, i64)> = Vec::new();
+    for (a, b) in clips {
+        let Some(g) = crate::league_live::game_for(&games, *a, *b) else { continue };
+        if !todo.iter().any(|(t, _)| t.m.id == g.m.id) {
+            todo.push((g, *a));
+        }
+    }
+    if todo.is_empty() {
+        return Ok(());
+    }
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let path = cache_file(dir);
+    let mut c = load_shared(&path);
+    let links = load_links(dir);
+    let mut r = Ok(());
+    for (g, start) in &todo {
+        r = check_twitch(&mut c, &g.m, &g.me, secrets, *start, &links);
+        if r.is_err() {
+            break;
+        }
+    }
+    save(&path, &c);
+    r
+}
+
+/// For clip cards: the streamers' names per League clip, from what's already known (no network).
+pub fn league_badges(dir: &Path, clips: &[(String, i64, i64)]) -> BTreeMap<String, Vec<String>> {
+    let games = crate::league_live::saved(dir);
+    let mut out = BTreeMap::new();
+    if games.is_empty() {
+        return out;
+    }
+    let c = {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        load_shared(&cache_file(dir))
+    };
+    let links = load_links(dir);
+    for (path, start, end) in clips {
+        let Some(g) = crate::league_live::game_for(&games, *start, *end) else { continue };
+        let f = found(&g.m, &g.me, *start, *end, &known(&c, &links));
         if !f.streamers.is_empty() {
             out.insert(path.clone(), f.streamers.into_iter().map(|s| s.display).collect());
         }
