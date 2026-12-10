@@ -28,6 +28,8 @@ sha2 = "0.10"
 png = "0.18"
 cpal = "0.15"
 tauri-plugin-updater = "2"
+# Already part of the updater: lets its installer go in Hindsight's updates folder.
+tempfile = "3"
 # Uploads (Catbox / Litterbox / Discord / Streamable). Same reqwest + rustls the updater already uses.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "multipart", "blocking", "json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }

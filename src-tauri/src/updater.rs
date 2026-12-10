@@ -8,6 +8,10 @@
 //!     immediately unless a recording or game is running.
 //!   * Otherwise it downloads in the background and installs when you click
 //!     "Restart to update" or the next time Hindsight quits.
+//! - A downloaded update is kept (signature checked again before use) in Hindsight's
+//!   own "updates" folder next to Hindsight.exe, and its installer runs from there,
+//!   not from Windows' temp folder: a failed or put-off install doesn't download it
+//!   again, and one security exception for Hindsight's folder covers updates too.
 //! - Test updates (Settings): the test feed is checked first. Every release is
 //!   published there first (a GitHub pre-release, which "latest" ignores), and
 //!   only becomes the public update once it's promoted (scripts/promote.ps1).
@@ -81,6 +85,53 @@ pub fn ready_is_blocked(app: &AppHandle) -> bool {
     ready.is_some() && ready == blocked_version(app)
 }
 
+/// Hindsight's own folder for updates: "updates" next to Hindsight.exe (one place for a
+/// security exception to cover the app, its tools and its updates), or in its app data
+/// if it can't write there (installed for everyone, in Program Files).
+fn updates_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
+    let usable = |d: std::path::PathBuf| -> Option<std::path::PathBuf> {
+        std::fs::create_dir_all(&d).ok()?;
+        let probe = d.join(".write-test");
+        std::fs::write(&probe, b"").ok()?;
+        let _ = std::fs::remove_file(&probe);
+        Some(d)
+    };
+    std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|p| p.join("updates")))
+        .and_then(usable)
+        .or_else(|| app.path().app_local_data_dir().ok().map(|d| d.join("updates")).and_then(usable))
+}
+
+/// The kept download of `version`.
+fn saved_update(dir: &std::path::Path, version: &str) -> std::path::PathBuf {
+    dir.join(format!("Hindsight-{version}.update"))
+}
+
+/// Is version `a` newer than `b`? ("0.1.210" > "0.1.99"; anything after a "-" is ignored.)
+fn newer(a: &str, b: &str) -> bool {
+    let parts = |v: &str| -> Vec<u64> { v.split('-').next().unwrap_or("").split('.').map(|p| p.parse().unwrap_or(0)).collect() };
+    parts(a) > parts(b)
+}
+
+/// At launch: clear out what's done with, meaning downloads for this version or older,
+/// and installer folders from updates that already ran. A file still in use (the
+/// installer that just reopened Hindsight) stays until next time.
+fn tidy_updates(app: &AppHandle) {
+    let Some(dir) = updates_dir(app) else { return };
+    let now = app.package_info().version.to_string();
+    let Ok(entries) = std::fs::read_dir(&dir) else { return };
+    for e in entries.flatten() {
+        let path = e.path();
+        let name = e.file_name().to_string_lossy().to_string();
+        let keep = name.strip_prefix("Hindsight-").and_then(|r| r.strip_suffix(".update")).is_some_and(|v| newer(v, &now));
+        if keep {
+            continue;
+        }
+        let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+    }
+}
+
 /// The test feed: the manifest of the newest test release (scripts/release.ps1 -Test).
 const TEST_FEED: &str = "https://github.com/aattiaibrahim/hindsight/releases/download/test-channel/latest.json";
 
@@ -112,6 +163,15 @@ mod tests {
         assert!(refused("This program is blocked by group policy. (os error 1260)"));
         assert!(!refused("the system is out of memory or resources"));
         assert!(!refused("signature verification failed"));
+    }
+
+    #[test]
+    fn versions_compare_as_numbers() {
+        assert!(newer("0.1.210", "0.1.99"));
+        assert!(newer("0.2.0", "0.1.999"));
+        assert!(!newer("0.1.210", "0.1.210"));
+        assert!(!newer("0.1.209", "0.1.210"));
+        assert!(newer("1.0.0-beta", "0.9.9"));
     }
 }
 
@@ -183,8 +243,34 @@ pub async fn check(app: &AppHandle, download: bool) -> Result<Option<String>, St
                     });
                 }
             };
-            // download() also checks the signature and fails on a mismatch.
-            let bytes = update.download(progress, || {}).await.map_err(|e| e.to_string())?;
+            // Already downloaded (an install that didn't go through, or one put off until
+            // Hindsight closed): use it, if its signature still checks out.
+            let saved = updates_dir(app).map(|d| saved_update(&d, &version));
+            let kept = saved.as_ref().and_then(|p| std::fs::read(p).ok()).filter(|b| update.verify(b).is_ok());
+            let bytes = match kept {
+                Some(b) => {
+                    crate::log!("[rewind] update {version} was already downloaded: using that copy");
+                    let n = b.len() as u64;
+                    set(app, |s| {
+                        s.downloaded = n;
+                        s.total = Some(n);
+                    });
+                    b
+                }
+                None => {
+                    // download() also checks the signature and fails on a mismatch.
+                    let b = update.download(progress, || {}).await.map_err(|e| e.to_string())?;
+                    // Kept for next time; written aside, then renamed, so a cut-off write
+                    // is never taken for a whole one (its signature would fail anyway).
+                    if let Some(p) = &saved {
+                        let part = p.with_extension("part");
+                        if std::fs::write(&part, &b).is_ok() && std::fs::rename(&part, p).is_err() {
+                            let _ = std::fs::remove_file(&part);
+                        }
+                    }
+                    b
+                }
+            };
             *app.state::<Updates>().ready.lock().unwrap_or_else(|e| e.into_inner()) = Some((update, bytes));
             let blocked = blocked_version(app).as_deref() == Some(version.as_str());
             set(app, |s| {
@@ -234,6 +320,11 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
     if let Some(f) = attempt_file(app) {
         let _ = std::fs::write(f, &version);
     }
+    // The installer is written to Hindsight's updates folder (not Windows' temp folder)
+    // and runs from there. Set once; Hindsight closes when the installer starts.
+    if let Some(d) = updates_dir(app) {
+        let _ = tempfile::env::override_temp_dir(&d);
+    }
     let r = update.install(bytes).map_err(|e| e.to_string());
     // Only a failure gets here (a started installer ends Hindsight). Hindsight keeps
     // running, so it records again: it stopped for the installer and, before, stayed
@@ -262,6 +353,7 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
 /// Background loop: check after launch, then every 6 hours.
 pub fn start(app: AppHandle) {
     check_last_attempt(&app);
+    tidy_updates(&app);
     tauri::async_runtime::spawn(async move {
         tokio_sleep(Duration::from_secs(8)).await;
         let mut first = true;

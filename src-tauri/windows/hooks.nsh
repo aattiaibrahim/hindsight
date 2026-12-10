@@ -34,3 +34,8 @@
   nsExec::Exec `"$SYSDIR\ie4uinit.exe" -show`
   Pop $0
 !macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  ; Downloaded updates are kept in an "updates" folder here: remove it with the app.
+  RMDir /r "$INSTDIR\updates"
+!macroend

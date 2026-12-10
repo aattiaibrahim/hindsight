@@ -3355,6 +3355,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "tempfile",
  "trash",
  "windows 0.61.3",
  "windows-core 0.61.2",
