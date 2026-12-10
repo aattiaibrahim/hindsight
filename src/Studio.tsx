@@ -175,6 +175,43 @@ function Tip({ place, onDone, children }: { place: "below" | "above" | "picture"
   );
 }
 
+/**
+ * Run `tick` once for each frame the playing video shows, or on every screen refresh
+ * where the player can't say. Not every refresh when it can: on a 240 or 540 Hz screen
+ * that's 4 to 9 times the work of a 60 fps clip, and each one makes the page draw a frame.
+ * The video is looked up again each time, and a check every quarter second carries on
+ * where no frame comes (a stall, or a new clip swapped the player). Returns a stop function.
+ */
+function everyVideoFrame(video: () => HTMLVideoElement | null, tick: () => void): () => void {
+  let stopped = false;
+  let raf = 0;
+  let frame: { v: HTMLVideoElement; id: number } | null = null;
+  let watchdog = 0;
+  const run = () => {
+    if (stopped) return;
+    window.clearTimeout(watchdog);
+    if (frame) frame.v.cancelVideoFrameCallback(frame.id);
+    frame = null;
+    tick();
+    next();
+  };
+  const next = () => {
+    if (stopped) return;
+    const v = video();
+    if (v && typeof v.requestVideoFrameCallback === "function") {
+      frame = { v, id: v.requestVideoFrameCallback(run) };
+      watchdog = window.setTimeout(run, 250);
+    } else raf = requestAnimationFrame(run);
+  };
+  next();
+  return () => {
+    stopped = true;
+    cancelAnimationFrame(raf);
+    window.clearTimeout(watchdog);
+    if (frame) frame.v.cancelVideoFrameCallback(frame.id);
+  };
+}
+
 /** Three small bars for how loud a track is around `time` (its waveform, 0–255). */
 function TrackMeter({ wave, time }: { wave?: Waveform; time: number }) {
   const at = (dt: number) => {
@@ -185,7 +222,9 @@ function TrackMeter({ wave, time }: { wave?: Waveform; time: number }) {
   return (
     <span className="track-meter" aria-hidden="true">
       {[-0.2, 0, 0.2].map((dt) => (
-        <i key={dt} style={{ height: `${Math.max(12, Math.round(at(dt) * 100))}%` }} />
+        // Scaled, not resized: a change of height lays out the page on every frame of its
+        // transition, several times a second while a clip plays.
+        <i key={dt} style={{ transform: `scaleY(${Math.max(2 / 12, Math.round(at(dt) * 100) / 100)})` }} />
       ))}
     </span>
   );
@@ -468,13 +507,7 @@ export function Studio({
   // Muted stretches start and stop on the frame while playing, not at the next time update.
   useEffect(() => {
     if (!playing || !audioEdits.some((e) => e.mutes.length)) return;
-    let raf = 0;
-    const tick = () => {
-      applyVolumes.current();
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return everyVideoFrame(() => video.current, () => applyVolumes.current());
   }, [playing, audioEdits]);
   // Mirror play / pause / seek / speed from the video onto the extra tracks,
   // and nudge them back if they drift more than ~60 ms.
@@ -1189,7 +1222,6 @@ export function Studio({
   const rampPlay = useRef({ on: false, pieces: [] as [number, number][], fast: [] as number[], style: "cut" as JoinStyle });
   useEffect(() => {
     if (!playing) return;
-    let raf = 0;
     let lastRate = 0;
     // In a sped-through part: when it got there and how far in, so where it should be is
     // worked out from the clock (smooth even if frames come late).
@@ -1243,11 +1275,10 @@ export function Studio({
           }
         }
       }
-      raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
+    const stop = everyVideoFrame(() => video.current, tick);
     return () => {
-      cancelAnimationFrame(raf);
+      stop();
       const v = video.current;
       if (v && lastRate && !press.current?.held) {
         v.playbackRate = speedRef.current;

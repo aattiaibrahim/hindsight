@@ -2379,7 +2379,7 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .audio-bar-track { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .audio-bar-track.muted { color: var(--muted); text-decoration: line-through; }
 .track-meter { display: inline-flex; align-items: flex-end; gap: 1.5px; width: 12px; height: 12px; }
-.track-meter i { display: block; flex: 1; min-height: 2px; border-radius: 1px; background: #4fc39a; transition: height 0.12s linear; }
+.track-meter i { display: block; flex: 1; height: 100%; border-radius: 1px; background: #4fc39a; transform-origin: bottom; transition: transform 0.12s linear; }
 .audio-bar-track.muted .track-meter i { background: var(--muted); }
 .audio-bar-hint { margin-left: auto; flex: none; color: var(--muted); font-weight: 400; }
 
