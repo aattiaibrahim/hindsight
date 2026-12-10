@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.201",
+    title: "Make a Short, and smooth scrolling in big libraries",
+    tag: "new",
+    date: "2026-12-10T00:14:02Z",
+    notes: "Make a Short in Studio: a vertical 9:16 copy for YouTube Shorts, TikTok and Reels, saved next to the clip. Crop it (drag to move the frame), fit the whole picture over a blurred fill, or put your facecam on top of the game, from your trim or the whole clip, with an optional title at the top. Scrolling the library is much smoother, even with thousands of clips and when dragging the scrollbar.",
+  },
+  {
     version: "0.1.200",
     title: "True black keeps its outline while you scroll",
     tag: "fixed",
