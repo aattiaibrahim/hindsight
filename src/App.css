@@ -1744,6 +1744,10 @@ p.small { font-size: 12px; margin: 0; }
 .crop-h.w::after { top: -26px; bottom: -26px; left: 0; width: 3px; }
 .crop-h.n:hover::after, .crop-h.s:hover::after, .crop-h.e:hover::after, .crop-h.w:hover::after { opacity: 1; }
 .crop-size { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); font-size: 12px; padding: 3px 10px; border-radius: 999px; background: rgba(0,0,0,.72); color: #fff; pointer-events: none; white-space: nowrap; }
+.crop-sep { flex: none; width: 1px; height: 18px; margin: 0 4px; background: rgba(255, 255, 255, 0.14); }
+.fit-size { z-index: 3; }
+.fit-blur-bg { position: absolute; left: -8%; top: -8%; width: 116%; height: 116%; filter: blur(14px) brightness(0.78); pointer-events: none; }
+.video-wrap.fit-blur video { position: relative; }
 .transport-pill.crop-tools .btn.pill.on { background: var(--raised); box-shadow: inset 0 0 0 1px var(--accent); }
 .btn.pill.on { box-shadow: inset 0 0 0 1px var(--accent); }
 .transport-pill .btn.primary.crop-done { height: 32px; padding: 0 14px; background: var(--primary); color: var(--on-primary); }

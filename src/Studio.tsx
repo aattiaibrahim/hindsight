@@ -47,7 +47,7 @@ import { StudioNas } from "./NasProgress";
 import { Slider } from "./Slider";
 import { closeTagMenu, menuPoint, openTagMenu, useTags } from "./tags";
 import "./keys.css";
-import { Crop, CROP_PRESETS, CropBox, cropPixels, fitRatio, isWhole, WHOLE } from "./CropBox";
+import { Crop, CROP_PRESETS, CropBox, cropPixels, fitFrame, fitRatio, isWhole, WHOLE } from "./CropBox";
 
 /** A save in progress: which clip it is for (it carries on if you open another one). */
 type Job = { id: number; for: string | null; label: string; pct?: number } | null;
@@ -219,6 +219,29 @@ function Tip({ place, title, onDone, children }: { place: "below" | "above" | "p
  * The video is looked up again each time, and a check every quarter second carries on
  * where no frame comes (a stall, or a new clip swapped the player). Returns a stop function.
  */
+/** The blurred fill behind a fitted picture: the frame drawn tiny (and blurred and darkened
+ * by CSS), kept up with the video. Drawing 48 pixels a frame costs next to nothing. */
+function FitBlur({ video, ratio }: { video: React.RefObject<HTMLVideoElement | null>; ratio: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(
+    () =>
+      everyVideoFrame(
+        () => video.current,
+        () => {
+          const v = video.current, c = canvas.current;
+          if (!v || !c || v.readyState < 2 || !v.videoWidth || !v.videoHeight) return;
+          const g = c.getContext("2d");
+          if (!g) return;
+          const s = Math.max(c.width / v.videoWidth, c.height / v.videoHeight);
+          const [dw, dh] = [v.videoWidth * s, v.videoHeight * s];
+          g.drawImage(v, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
+        },
+      ),
+    [video],
+  );
+  return <canvas ref={canvas} className="fit-blur-bg" width={48} height={Math.max(8, Math.round(48 / ratio))} aria-hidden="true" />;
+}
+
 function everyVideoFrame(video: () => HTMLVideoElement | null, tick: () => void): () => void {
   let stopped = false;
   let raf = 0;
@@ -796,6 +819,7 @@ export function Studio({
     setAudioEdits(was?.edits ?? []);
     setWaves(null);
     setCrop(was?.crop ?? null);
+    if (was?.crop?.fit) setCropRatio(was.crop.fit.ratio);
     setCropping(false);
     // Kept through a retry of the same clip (the player reloads once on a load hiccup).
     if (was && path) resume.current = { path, time: was.time, playing: was.playing };
@@ -1480,15 +1504,24 @@ export function Studio({
     setQuietOut([]);
   };
   cutKeys.current = { split: splitAt, toggle: toggleCut, undo: undoCut };
-  const cropped = !isWhole(crop);
+  // A new shape that is the clip's own shape changes nothing.
+  const cropped = !isWhole(crop) && !(crop?.fit && Math.abs(crop.fit.ratio - (ar || 16 / 9)) < 0.01);
   const cropForSave = cropped ? crop! : undefined;
+  const fitMode = crop?.fit ? (crop.fit.blur ? "blur" : "bars") : "crop";
   const pickRatio = (r: number | null) => {
     setCropRatio(r);
-    setCrop(r ? fitRatio(r, ar || 16 / 9) : (crop ?? WHOLE));
+    // Fitting keeps fitting in the new shape; Free goes back to a plain crop.
+    if (r && crop?.fit) setCrop({ ...WHOLE, fit: { ratio: r, blur: crop.fit.blur } });
+    else setCrop(r ? fitRatio(r, ar || 16 / 9) : crop?.fit ? WHOLE : (crop ?? WHOLE));
   };
+  const pickFit = (mode: "crop" | "blur" | "bars") => {
+    if (mode === "crop") setCrop(cropRatio ? fitRatio(cropRatio, ar || 16 / 9) : WHOLE);
+    else if (cropRatio) setCrop({ ...WHOLE, fit: { ratio: cropRatio, blur: mode === "blur" } });
+  };
+  const fitName = crop?.fit ? (CROP_PRESETS.find(([, r]) => r && Math.abs(r - crop.fit!.ratio) < 1e-6)?.[0] ?? "") : "";
   const cropLabel = () => {
     if (!crop || !info?.width || !info?.height) return undefined;
-    const [w, h] = cropPixels(crop, info.width, info.height);
+    const [w, h] = crop.fit ? fitFrame(crop.fit.ratio, info.width, info.height) : cropPixels(crop, info.width, info.height);
     return `${w} × ${h}`;
   };
   const hasPreviewAudio = !!tracks && (tracks.extra.length > 0 || (info?.audioTracks ?? 0) > 0);
@@ -1634,8 +1667,9 @@ export function Studio({
           <div className="video-box">
           <div
             ref={wrap}
-            style={{ "--ar": ar } as React.CSSProperties}
-            className={`video-wrap ${fullscreen ? "fs" : ""} ${(hover && active) || !playing ? "ui" : ""} ${fullscreen && playing && !active ? "idle" : ""}`}
+            // A new shape shows as it will save: the box takes that shape, the picture inside.
+            style={{ "--ar": crop?.fit && !playError ? crop.fit.ratio : ar } as React.CSSProperties}
+            className={`video-wrap ${crop?.fit?.blur && !playError ? "fit-blur" : ""} ${fullscreen ? "fs" : ""} ${(hover && active) || !playing ? "ui" : ""} ${fullscreen && playing && !active ? "idle" : ""}`}
             onPointerMove={() => {
               setHover(true);
               poke();
@@ -1655,6 +1689,7 @@ export function Studio({
                 <span>Click to show it</span>
               </button>
             )}
+            {crop?.fit?.blur && !playError && <FitBlur video={video} ratio={crop.fit.ratio} />}
             <video
               key={`${path}#${reload}`}
               ref={video}
@@ -1736,7 +1771,8 @@ export function Studio({
                 Picture coming · {copyPct ?? 0}%
               </div>
             )}
-            {(cropping || cropped) && !fullscreen && !playError && (
+            {cropping && crop?.fit && !playError && <span className="crop-size fit-size mono">{cropLabel()}</span>}
+            {(cropping || cropped) && !crop?.fit && !fullscreen && !playError && (
               <CropBox value={crop ?? WHOLE} onChange={setCrop} ratio={cropRatio} videoAr={ar || 16 / 9} editing={cropping} label={cropping ? cropLabel() : undefined} />
             )}
             {!playError && !cropping && (
@@ -1947,6 +1983,25 @@ export function Studio({
                     {name}
                   </button>
                 ))}
+                <span className="crop-sep" aria-hidden="true" />
+                {(
+                  [
+                    ["crop", "Crop", "Cut the picture to the shape"],
+                    ["blur", "Fit · blur", "Keep the whole picture, over a blurred copy of it"],
+                    ["bars", "Fit · bars", "Keep the whole picture, with black bars"],
+                  ] as const
+                ).map(([m, name, hint]) => (
+                  <button
+                    key={m}
+                    className={`btn pill ${fitMode === m ? "on" : ""}`}
+                    aria-pressed={fitMode === m}
+                    disabled={m !== "crop" && !cropRatio}
+                    title={m !== "crop" && !cropRatio ? "Pick a shape first, like 9:16" : hint}
+                    onClick={() => pickFit(m)}
+                  >
+                    {name}
+                  </button>
+                ))}
                 <button className="round icon" aria-label="Reset crop" title="Keep the whole picture" onClick={() => { setCrop(null); setCropRatio(null); }}>
                   {Icon.reset}
                 </button>
@@ -1958,7 +2013,7 @@ export function Studio({
               <span className="transport-pill">
               <button
                 className={`btn pill ${cropped ? "on" : ""}`}
-                aria-label={cropped ? "Cropped" : "Crop"}
+                aria-label={cropped ? (crop?.fit ? `Fit ${fitName}` : "Cropped") : "Crop"}
                 title={cropped ? "Change the crop. Save trim, Export H.264 and Compress use it." : "Crop the picture, for example to 9:16 for TikTok or Shorts (C)"}
                 disabled={!!playError}
                 onClick={() => {
@@ -1968,7 +2023,7 @@ export function Studio({
                 }}
               >
                 <CropIcon size={15} strokeWidth={2} aria-hidden="true" />
-                <span className="pill-label always">{cropped ? "Cropped" : "Crop"} <kbd className="key-hint">C</kbd></span>
+                <span className="pill-label always">{cropped ? (crop?.fit ? `Fit ${fitName}` : "Cropped") : "Crop"} <kbd className="key-hint">C</kbd></span>
               </button>
               <span className="pill-divider" aria-hidden="true" />
               <button

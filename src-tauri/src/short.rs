@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn camera_box_stays_in_the_picture() {
-        let c = Crop { x: 0.8, y: 0.7, w: 0.25, h: 0.25 };
+        let c = Crop { x: 0.8, y: 0.7, w: 0.25, h: 0.25, fit: None };
         let (cw, ch, l, t) = cam_box(1920, 1080, &c);
         assert_eq!((cw, ch), (480, 270));
         assert!(l + cw <= 1920 && t + ch <= 1080, "{l} {t}");
@@ -144,7 +144,7 @@ mod tests {
         let fit = graph(1920, 1080, 144.0, &opts("fit", 0.5, None), true);
         assert!(fit.contains("[sb]scale=1080:608:"), "{fit}");
         assert!(fit.contains("gblur") && fit.contains("[1:v]overlay=x=(W-w)/2:y=150,fps=60,format=yuv420p[v]"), "{fit}");
-        let cam = graph(1920, 1080, 30.0, &opts("cam", 0.5, Some(Crop { x: 0.75, y: 0.0, w: 0.25, h: 0.25 })), true);
+        let cam = graph(1920, 1080, 30.0, &opts("cam", 0.5, Some(Crop { x: 0.75, y: 0.0, w: 0.25, h: 0.25, fit: None })), true);
         assert!(cam.contains("[sa]crop=480:270:1440:0,scale=1080:608:") && cam.contains("vstack=inputs=2[base]"), "{cam}");
         // The game fills the 1312 pixels under the camera.
         assert!(cam.contains("scale=1080:1312:"), "{cam}");
@@ -210,7 +210,7 @@ mod real {
         std::fs::remove_file(&png).unwrap();
         let path = src.to_string_lossy().into_owned();
         let whole = ShortFrom { pieces: None, fast: &[], quiet: &[], shape: None };
-        let cam = Some(crate::library::Crop { x: 0.75, y: 0.0, w: 0.25, h: 0.25 });
+        let cam = Some(crate::library::Crop { x: 0.75, y: 0.0, w: 0.25, h: 0.25, fit: None });
         for (layout, cam) in [("crop", None), ("fit", None), ("cam", cam)] {
             let o = Opts { layout: layout.into(), x: 0.3, cam };
             let out = make_short(&path, &whole, &Default::default(), &o, Some(&title)).unwrap();

@@ -1669,12 +1669,51 @@ pub struct Crop {
     pub y: f64,
     pub w: f64,
     pub h: f64,
+    /// Keep the whole picture in a new shape instead of cutting it (x, y, w and h
+    /// are then ignored).
+    #[serde(default)]
+    pub fit: Option<Fit>,
+}
+
+/// A new shape for the whole picture: `ratio` is width / height in pixels, and the
+/// space around the picture is a blurred copy of it, or black.
+#[derive(serde::Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Fit {
+    pub ratio: f64,
+    #[serde(default)]
+    pub blur: bool,
+}
+
+/// The frame for a `ratio` that holds a `w` × `h` picture at full size, then shrunk
+/// so its long side is no longer than the clip's (a 9:16 frame for a 1920 × 1080 clip
+/// is 1080 × 1920, not 1920 × 3414), in even pixels.
+pub fn fit_frame(ratio: f64, w: i64, h: i64) -> (i64, i64) {
+    let even = |v: f64| ((v.round() as i64) / 2 * 2).max(2);
+    let (w, h) = (w.max(2) as f64, h.max(2) as f64);
+    let r = ratio.clamp(0.2, 5.0);
+    let (fw, fh) = if r < w / h { (w, w / r) } else { (h * r, h) };
+    let s = (w.max(h) / fw.max(fh)).min(1.0);
+    (even(fw * s), even(fh * s))
+}
+
+/// The picture's size inside the frame: as big as fits, keeping its shape.
+fn fit_inside(fw: i64, fh: i64, w: i64, h: i64) -> (i64, i64) {
+    let even = |v: f64| ((v.round() as i64) / 2 * 2).max(2);
+    let (w, h) = (w.max(2) as f64, h.max(2) as f64);
+    if w / h >= fw as f64 / fh as f64 {
+        (fw, even(fw as f64 * h / w).min(fh))
+    } else {
+        (even(fh as f64 * w / h).min(fw), fh)
+    }
 }
 
 impl Crop {
     /// ffmpeg's crop filter for a `width` Ã— `height` video, in even pixels
     /// (encoders need even sizes), kept inside the frame.
     pub fn filter(&self, width: i64, height: i64) -> String {
+        if let Some(fit) = self.fit {
+            return fit.filter(width, height);
+        }
         let even = |v: f64| ((v.round() as i64) / 2 * 2).max(2);
         let w = even((self.w.clamp(0.02, 1.0) * width as f64).min(width as f64));
         let h = even((self.h.clamp(0.02, 1.0) * height as f64).min(height as f64));
@@ -1683,9 +1722,30 @@ impl Crop {
         format!("crop={w}:{h}:{x}:{y}")
     }
 
-    /// The whole frame (or near enough): nothing to crop.
+    /// The whole frame (or near enough): nothing to crop. A new shape is never whole.
     pub fn is_whole(&self) -> bool {
-        self.x <= 0.002 && self.y <= 0.002 && self.w >= 0.998 && self.h >= 0.998
+        self.fit.is_none() && self.x <= 0.002 && self.y <= 0.002 && self.w >= 0.998 && self.h >= 0.998
+    }
+}
+
+impl Fit {
+    /// The whole picture in the new frame, over a blurred copy of itself (small,
+    /// softened and a little darker, then scaled up, as Make a Short does) or black.
+    /// One input and one output, so it works after -vf and inside -filter_complex.
+    pub fn filter(&self, width: i64, height: i64) -> String {
+        let (fw, fh) = fit_frame(self.ratio, width, height);
+        let (pw, ph) = fit_inside(fw, fh, width, height);
+        if !self.blur {
+            return format!("scale={pw}:{ph}:flags=lanczos,setsar=1,pad={fw}:{fh}:(ow-iw)/2:(oh-ih)/2:color=black");
+        }
+        let even = |v: i64| (v / 2 * 2).max(2);
+        let (bw, bh) = (even(fw / 4), even(fh / 4));
+        format!(
+            "split=2[fitbg][fitfg];\
+             [fitbg]scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},gblur=sigma=10,colorchannelmixer=rr=0.78:gg=0.78:bb=0.78,scale={fw}:{fh},setsar=1[fitb];\
+             [fitfg]scale={pw}:{ph}:flags=lanczos,setsar=1[fitf];\
+             [fitb][fitf]overlay=(W-w)/2:(H-h)/2"
+        )
     }
 }
 
@@ -2781,11 +2841,59 @@ mod tests {
 
     #[test]
     fn crop_is_even_and_inside_the_frame() {
-        let c = Crop { x: 0.3, y: 0.0, w: 0.3164, h: 1.0 };
+        let c = Crop { x: 0.3, y: 0.0, w: 0.3164, h: 1.0, fit: None };
         assert_eq!(c.filter(1920, 1080), "crop=606:1080:576:0");
         // Off the edge: pulled back inside.
-        assert_eq!(Crop { x: 0.9, y: 0.9, w: 0.5, h: 0.5 }.filter(1920, 1080), "crop=960:540:960:540");
-        assert!(Crop { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }.is_whole());
+        assert_eq!(Crop { x: 0.9, y: 0.9, w: 0.5, h: 0.5, fit: None }.filter(1920, 1080), "crop=960:540:960:540");
+        assert!(Crop { x: 0.0, y: 0.0, w: 1.0, h: 1.0, fit: None }.is_whole());
+    }
+
+    #[test]
+    fn a_new_shape_keeps_the_whole_picture_in_an_even_frame() {
+        // 9:16 from 1080p: the clip's long side, the picture across the middle.
+        assert_eq!(fit_frame(9.0 / 16.0, 1920, 1080), (1080, 1920));
+        assert_eq!(fit_inside(1080, 1920, 1920, 1080), (1080, 608));
+        // Square and 4:5 keep the picture at full width.
+        assert_eq!(fit_frame(1.0, 1920, 1080), (1920, 1920));
+        assert_eq!(fit_frame(4.0 / 5.0, 1920, 1080), (1536, 1920));
+        // Ultrawide: bars at the sides, never wider than the clip.
+        assert_eq!(fit_frame(21.0 / 9.0, 1920, 1080), (1920, 822));
+        assert_eq!(fit_inside(1920, 822, 1920, 1080), (1460, 822));
+        let bars = Crop { x: 0.0, y: 0.0, w: 1.0, h: 1.0, fit: Some(Fit { ratio: 1.0, blur: false }) };
+        assert!(!bars.is_whole());
+        assert_eq!(bars.filter(1920, 1080), "scale=1920:1080:flags=lanczos,setsar=1,pad=1920:1920:(ow-iw)/2:(oh-ih)/2:color=black");
+        let blur = Crop { fit: Some(Fit { ratio: 9.0 / 16.0, blur: true }), ..bars };
+        let g = blur.filter(1920, 1080);
+        assert!(g.starts_with("split=2[fitbg][fitfg];") && g.contains("gblur") && g.contains("scale=1080:1920,setsar=1[fitb]") && g.ends_with("overlay=(W-w)/2:(H-h)/2"), "{g}");
+        // What Studio sends.
+        let c: Crop = serde_json::from_str(r#"{"x":0,"y":0,"w":1,"h":1,"fit":{"ratio":0.5625,"blur":true}}"#).unwrap();
+        assert_eq!(c.fit, Some(Fit { ratio: 0.5625, blur: true }));
+        let old: Crop = serde_json::from_str(r#"{"x":0.25,"y":0,"w":0.5,"h":1}"#).unwrap();
+        assert_eq!(old.fit, None);
+    }
+
+    #[test]
+    fn fitted_saves_have_the_new_shape_and_the_audio() {
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        let d = tmp("fit");
+        let src = rewind_like(&d, "f.mkv", "hevc_nvenc");
+        let whole = Crop { x: 0.0, y: 0.0, w: 1.0, h: 1.0, fit: None };
+        // Blurred 9:16 through the trim, black-bar square through Export H.264 and Compress.
+        let tall = trim_cropped(&src, 1.0, 4.0, &AudioEdit::default(), Crop { fit: Some(Fit { ratio: 9.0 / 16.0, blur: true }), ..whole }).unwrap();
+        let p = probe(&tall).unwrap();
+        assert_eq!((p.width, p.height), (720, 1280));
+        assert!((p.duration - 3.0).abs() < 0.1, "{}", p.duration);
+        assert_eq!(p.audio_tracks, 2);
+        let square = Some(Crop { fit: Some(Fit { ratio: 1.0, blur: false }), ..whole });
+        let h264 = export_h264(&src, &AudioEdit::default(), square).unwrap();
+        assert_eq!((probe(&h264).unwrap().width, probe(&h264).unwrap().height), (1280, 1280));
+        let small = compress(&src, 8, &AudioEdit::default(), square).unwrap();
+        let q = probe(&small).unwrap();
+        assert_eq!(q.width, q.height, "{}x{}", q.width, q.height);
+        let _ = fs::remove_dir_all(d);
     }
 
     #[test]
@@ -2796,7 +2904,7 @@ mod tests {
         }
         let d = tmp("crop");
         let src = rewind_like(&d, "c.mkv", "hevc_nvenc");
-        let out = trim_cropped(&src, 1.0, 4.0, &AudioEdit::default(), Crop { x: 0.25, y: 0.0, w: 0.5, h: 1.0 }).unwrap();
+        let out = trim_cropped(&src, 1.0, 4.0, &AudioEdit::default(), Crop { x: 0.25, y: 0.0, w: 0.5, h: 1.0, fit: None }).unwrap();
         let p = probe(&out).unwrap();
         assert_eq!((p.width, p.height), (640, 720));
         assert!((p.duration - 3.0).abs() < 0.1, "{}", p.duration);

@@ -1,11 +1,13 @@
 import { useRef, useState } from "react";
 
-/** Part of the picture to keep, as fractions of the frame (0..1). */
-export type Crop = { x: number; y: number; w: number; h: number };
+/** Part of the picture to keep, as fractions of the frame (0..1). With `fit`, the whole
+ * picture is kept in a new shape instead (`ratio` is width / height), over a blurred
+ * copy of itself or black bars, and x, y, w and h are ignored. */
+export type Crop = { x: number; y: number; w: number; h: number; fit?: { ratio: number; blur: boolean } };
 
 export const WHOLE: Crop = { x: 0, y: 0, w: 1, h: 1 };
 
-export const isWhole = (c: Crop | null) => !c || (c.x <= 0.002 && c.y <= 0.002 && c.w >= 0.998 && c.h >= 0.998);
+export const isWhole = (c: Crop | null) => !c || (!c.fit && c.x <= 0.002 && c.y <= 0.002 && c.w >= 0.998 && c.h >= 0.998);
 
 /** Shapes people crop to; `null` is free. */
 export const CROP_PRESETS: [string, number | null, string][] = [
@@ -13,8 +15,21 @@ export const CROP_PRESETS: [string, number | null, string][] = [
   ["16:9", 16 / 9, "Widescreen, YouTube"],
   ["9:16", 9 / 16, "TikTok, Shorts, Reels"],
   ["1:1", 1, "Square"],
+  ["4:5", 4 / 5, "Instagram, portrait"],
   ["4:3", 4 / 3, "Classic"],
+  ["21:9", 21 / 9, "Ultrawide, cinema"],
 ];
+
+/** The saved size of a new shape (as the app makes it): holds the whole picture, its
+ * long side no longer than the clip's, in even pixels. */
+export function fitFrame(ratio: number, width: number, height: number) {
+  const even = (v: number) => Math.max(2, Math.floor(Math.round(v) / 2) * 2);
+  const w = Math.max(2, width), h = Math.max(2, height);
+  const r = Math.min(5, Math.max(0.2, ratio));
+  const [fw, fh] = r < w / h ? [w, w / r] : [h * r, h];
+  const s = Math.min(1, Math.max(w, h) / Math.max(fw, fh));
+  return [even(fw * s), even(fh * s)];
+}
 
 const MIN = 0.05;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
