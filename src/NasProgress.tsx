@@ -143,7 +143,7 @@ export function StudioNas({ clip }: { clip?: ClipFile }) {
   return (
     <span className={`studio-nas ${status}`} title={NAS_TIP[status]}>
       <NasBadge status={status} />
-      {text}
+      <span className="studio-nas-text">{text}</span>
     </span>
   );
 }

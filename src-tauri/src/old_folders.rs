@@ -186,8 +186,29 @@ pub fn remove(path: &str, linked: &[String], keep: &[PathBuf], logs: &Path, nas:
         for e in &files {
             crate::library::recycle_check(e)?;
         }
-        trash::delete(p).map_err(|e| format!("Couldn't move it to the Recycle Bin: {e}"))
+        trash::delete(p).map_err(|e| format!("Couldn't move it to the Recycle Bin: {e}"))?;
+        still_there(p)
     }
+}
+
+/// After a move to the Recycle Bin: is the folder really gone? Windows quietly skips
+/// files another app has open (Medal's settings or thumbnails while Medal runs) and
+/// still reports success, which would look like "it said moved, but nothing happened".
+fn still_there(p: &Path) -> Result<(), String> {
+    if !p.exists() {
+        return Ok(());
+    }
+    let left = walk_files(p);
+    let folder = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
+    Err(match left.first() {
+        Some(f) => {
+            let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let n = left.len();
+            let what = if n == 1 { "1 file in it is".to_string() } else { format!("{n} files in it are") };
+            format!("Moved what it could to the Recycle Bin, but {what} still open in another app (like “{name}”), so the {folder} folder is still there. Close {folder} if it's running, then try again.")
+        }
+        None => format!("Windows left the empty {folder} folder behind. Try again, or delete it in File Explorer."),
+    })
 }
 
 /// Remove `dir` and the empty folders inside it, deepest first. Only empty folders
@@ -225,6 +246,26 @@ fn walk_files(dir: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_that_is_still_there_after_the_recycle_bin_says_why() {
+        let base = std::env::temp_dir().join(format!("hs-still-there-{}", std::process::id()));
+        let dir = base.join("Medal");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(dir.join("thumbs")).unwrap();
+        // Gone: fine.
+        assert!(still_there(&base.join("Gone")).is_ok());
+        // Only an empty folder left.
+        let e = still_there(&dir).unwrap_err();
+        assert!(e.contains("empty Medal folder"), "{e}");
+        // A file left (as when Medal still has it open).
+        fs::write(dir.join("thumbs").join("settings.json"), b"{}").unwrap();
+        let e = still_there(&dir).unwrap_err();
+        assert!(e.contains("1 file in it is still open") && e.contains("settings.json") && e.contains("Close Medal"), "{e}");
+        fs::write(dir.join("cache.db"), b"x").unwrap();
+        assert!(still_there(&dir).unwrap_err().contains("2 files in it are"));
+        let _ = fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn an_empty_folder_is_removed_without_the_recycle_bin() {

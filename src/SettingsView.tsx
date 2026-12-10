@@ -1313,7 +1313,7 @@ export function SettingsView({
               Saved clip format
               <small>MKV survives crashes. Remux any file to MP4 when you want it.</small>
             </span>
-            <span className="muted" style={{ fontSize: 12 }}>
+            <span className="muted" style={{ fontSize: 12, flex: "none" }}>
               MKV
             </span>
           </div>
@@ -1342,7 +1342,7 @@ export function SettingsView({
           <div className="setting">
             <span>
               Videos opened from other folders
-              <small>{s.externalFiles.length} file(s) shown under “Imported”</small>
+              <small>{s.externalFiles.length === 1 ? "1 file" : `${s.externalFiles.length} files`} shown under “Imported”</small>
             </span>
             <button
               className="btn small"
