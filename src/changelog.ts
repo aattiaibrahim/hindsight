@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.207",
+    title: "A round badge in your Discord status",
+    tag: "improved",
+    date: "2026-12-10T11:32:33Z",
+    notes: "The Hindsight badge in the corner of your Discord status is round now, instead of a boxy square.",
+  },
+  {
     version: "0.1.206",
     title: "Hotkeys that play nice, any replay length",
     tag: "new",
