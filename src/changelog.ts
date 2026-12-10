@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.205",
+    title: "Game logos in your Discord status",
+    tag: "fixed",
+    date: "2026-12-10T03:46:52Z",
+    notes: "Your Discord status now shows the game's own logo for games that aren't on Steam, like League of Legends and VALORANT, using the icon Discord itself has for them.",
+  },
+  {
     version: "0.1.204",
     title: "A new Discord status while you play",
     tag: "new",
