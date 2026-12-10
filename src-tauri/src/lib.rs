@@ -3393,6 +3393,17 @@ mod upload_wait_tests {
 
 #[cfg(test)]
 mod tests {
+    use std::str::FromStr;
+
+    /// Every key Settings lets you pick on its own (BARE_KEY in SettingsView.tsx) is one
+    /// the hotkey library understands, as Settings writes it.
+    #[test]
+    fn single_key_hotkeys_are_understood() {
+        for k in ["Home", "End", "Insert", "PageUp", "PageDown", "Pause", "ScrollLock", "PrintScreen", "F8", "F13", "Ctrl+Home", "Alt+Shift+PageDown"] {
+            assert!(tauri_plugin_global_shortcut::Shortcut::from_str(k).is_ok(), "{k}");
+        }
+    }
+
     #[test]
     fn marks_go_with_the_clip_that_covers_them() {
         use std::time::{Duration, Instant};

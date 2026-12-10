@@ -26,14 +26,19 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
   );
 }
 
+/** Keys that work as a hotkey on their own. */
+const BARE_KEY = /^(F\d+|Home|End|Insert|PageUp|PageDown|Pause|ScrollLock|PrintScreen)$/;
+
 function hotkeyFrom(e: React.KeyboardEvent): string | null {
   if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return null;
   let key = e.code;
   if (key.startsWith("Key")) key = key.slice(3);
   else if (key.startsWith("Digit")) key = key.slice(5);
   const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super"].filter(Boolean);
-  // A bare letter would fire while typing; require a modifier unless it's an F-key.
-  if (!mods.length && !/^F\d+$/.test(key)) return null;
+  // A bare letter would fire while typing; require a modifier unless it's a key you
+  // don't type with: an F-key, or one of the navigation keys above the arrows (Home is a
+  // common clip key). Not Delete or Backspace: you'd lose them everywhere else.
+  if (!mods.length && !BARE_KEY.test(key)) return null;
   return [...mods, key].join("+");
 }
 
