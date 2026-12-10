@@ -85,6 +85,8 @@ pub struct Settings {
     pub riot_id: String,
     /// Your Valorant region for HenrikDev: "na" | "eu" | "ap" | "kr" | "br" | "latam"
     pub riot_region: String,
+    /// Your League of Legends region, for players' op.gg pages: "" (not set) or op.gg's code ("euw", "na"…)
+    pub league_region: String,
     /// Show what you're clipping as your Discord status (Settings → Sharing): on unless turned off
     pub discord_presence: bool,
     /// The sidebar's (and Settings') icons, in every theme: "plain" (no colour, like the
@@ -304,6 +306,7 @@ impl Default for Settings {
             streamers: false,
             riot_id: String::new(),
             riot_region: "na".into(),
+            league_region: String::new(),
             discord_presence: true,
             icon_style: "plain".into(),
             save_sound: true,
@@ -473,6 +476,9 @@ impl Settings {
         }
         if !["na", "eu", "ap", "kr", "br", "latam"].contains(&self.riot_region.as_str()) {
             self.riot_region = d.riot_region.clone();
+        }
+        if !self.league_region.is_empty() && !["na", "euw", "eune", "kr", "jp", "br", "lan", "las", "oce", "tr", "ru", "me", "sg", "tw", "vn"].contains(&self.league_region.as_str()) {
+            self.league_region = d.league_region.clone();
         }
         if !["tiny", "small", "medium", "large", "huge"].contains(&self.clip_size.as_str()) {
             self.clip_size = d.clip_size.clone();

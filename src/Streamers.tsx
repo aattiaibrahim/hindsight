@@ -17,6 +17,25 @@ const REGIONS: [RiotRegion, string][] = [
   ["latam", "Latin America"],
 ];
 
+/** League of Legends regions, by op.gg's codes. */
+const LEAGUE_REGIONS: [string, string][] = [
+  ["na", "North America"],
+  ["euw", "Europe West"],
+  ["eune", "Europe Nordic & East"],
+  ["kr", "Korea"],
+  ["jp", "Japan"],
+  ["br", "Brazil"],
+  ["lan", "Latin America North"],
+  ["las", "Latin America South"],
+  ["oce", "Oceania"],
+  ["tr", "Türkiye"],
+  ["ru", "Russia"],
+  ["me", "Middle East"],
+  ["sg", "Southeast Asia"],
+  ["tw", "Taiwan"],
+  ["vn", "Vietnam"],
+];
+
 /** A Valorant clip (its game folder): its match comes from HenrikDev. */
 export const isValorant = (c: ClipFile | undefined | null) => !!c && c.folder.toLowerCase().replace(/[^a-z]/g, "") === "valorant";
 /** A Rainbow Six Siege clip ("Tom Clancy's Rainbow Six Siege", "Rainbow Six Siege", "R6"…):
@@ -50,10 +69,11 @@ function lobbyGroups(f: StreamersFound): [string, LobbyPlayer[], "ally" | "enemy
   ).filter(([, xs]) => xs.length);
 }
 
-/** A player's page on Tracker Network: Valorant's by Riot ID (Name#TAG), Siege's by
- *  Ubisoft name. */
-export function trackerUrl(l: { name: string; tag: string }, siege: boolean) {
+/** A player's stats page: Valorant's on tracker.gg by Riot ID (Name#TAG), Siege's on R6
+ *  Tracker by Ubisoft name, League's on op.gg by region and Riot ID. */
+export function trackerUrl(l: { name: string; tag: string }, siege: boolean, leagueRegion = "") {
   const name = encodeURIComponent(l.name.trim());
+  if (leagueRegion) return `https://op.gg/lol/summoners/${leagueRegion}/${name}-${encodeURIComponent(l.tag.trim())}`;
   return siege
     ? `https://r6.tracker.network/r6siege/profile/ubi/${name}/overview`
     : `https://tracker.gg/valorant/profile/riot/${name}%23${encodeURIComponent(l.tag.trim())}/overview`;
@@ -336,6 +356,20 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
           </span>
         )}
       </div>
+      <div className="setting" data-off={!s.streamers || undefined}>
+        <span>
+          Your League region
+          <small>So a player's name in a clip opens their op.gg page.</small>
+        </span>
+        <Select className="select" value={s.leagueRegion ?? ""} onChange={(e) => set({ leagueRegion: e.target.value })} aria-label="League region">
+          <option value="">Not set</option>
+          {LEAGUE_REGIONS.map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </Select>
+      </div>
       <h3 className="streamer-game">Linked players{Object.keys(links).length ? ` (${Object.keys(links).length})` : ""}</h3>
       {Object.keys(links).length === 0 ? (
         <p className="muted" style={{ margin: 0, fontSize: 12 }}>
@@ -390,11 +424,13 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
       alive = false;
     };
   }, [agentsKey, siege, league]);
-  // A name opens the player's tracker page (Valorant needs the tag to find them). League's
-  // live data doesn't say the region a stats site needs, so its names stay plain.
-  const canTrack = (l: LobbyPlayer) => !league && !!l.name.trim() && (siege || !!l.tag.trim());
+  // A name opens the player's stats page (Valorant and League need the tag to find them;
+  // League also needs your region, set in Settings, as its live data doesn't say).
+  const leagueRegion = league ? (settings?.leagueRegion ?? "") : "";
+  const site = siege ? "R6 Tracker" : league ? "op.gg" : "tracker.gg";
+  const canTrack = (l: LobbyPlayer) => !!l.name.trim() && (siege || !!l.tag.trim()) && (!league || !!leagueRegion);
   const openTracker = (l: LobbyPlayer) => {
-    if (canTrack(l)) openUrl(trackerUrl(l, siege)).catch(() => {});
+    if (canTrack(l)) openUrl(trackerUrl(l, siege, leagueRegion)).catch(() => {});
   };
   const [linking, setLinking] = useState<Record<string, string> | null>(null);
   const [linkErr, setLinkErr] = useState("");
@@ -470,7 +506,7 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
                         {canTrack(l) ? (
                           <button
                             className="lobby-name"
-                            title={`${l.me ? "Your" : `${l.name}'s`} stats on ${siege ? "R6 Tracker" : "tracker.gg"}`}
+                            title={`${l.me ? "Your" : `${l.name}'s`} stats on ${site}`}
                             onClick={() => openTracker(l)}
                           >
                             {l.me ? "You" : l.name}
@@ -514,7 +550,7 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
             <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
               <small className="muted" style={{ flex: 1 }}>
                 {f.streamers.length ? `${f.streamers.length} streaming.` : "Nobody was found streaming."}
-                {league ? "" : ` Click a name for their stats on ${siege ? "R6 Tracker" : "tracker.gg"}.`}
+                {league && !leagueRegion ? " Set your League region in Settings → Streamers to open players' op.gg pages." : ` Click a name for their stats on ${site}.`}
                 {state.busy ? " Checking…" : ""}
               </small>
               {f.unfound.length > 0 && !linking && (

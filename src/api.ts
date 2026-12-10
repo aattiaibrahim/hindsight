@@ -200,6 +200,8 @@ export type Settings = {
   /** Your Riot ID, "Name#TAG" */
   riotId?: string;
   riotRegion?: RiotRegion;
+  /** League of Legends region, for players' op.gg pages ("" = not set). */
+  leagueRegion?: string;
   /** Sidebar icons: no colour (default), each page's colour, on coloured tiles, or the accent */
   iconStyle?: "plain" | "color" | "tiles" | "accent";
 };
