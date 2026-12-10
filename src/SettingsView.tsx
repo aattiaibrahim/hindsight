@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Icon, IconName } from "./icons";
 import { moving } from "./activity";
 import { StreamerSettings } from "./Streamers";
-import { Accent, api, bufferEstimateMb, CLIP_SIZES, clipSizeOf, errText, fmtDb, GpuEncoders, Monitor, monitorLabel, Settings, Theme } from "./api";
+import { Accent, api, bufferEstimateMb, CLIP_SIZES, clipSizeOf, errText, fmtDb, fmtReplayLength, GpuEncoders, Monitor, monitorLabel, Settings, Theme } from "./api";
 import { ConfirmDialog } from "./ConfirmUpdate";
 import { LibrarySettings } from "./LibrarySettings";
 import { SharingSettings } from "./Share";
@@ -42,6 +42,77 @@ function hotkeyFrom(e: React.KeyboardEvent): string | null {
   // common clip key). Not Delete or Backspace: you'd lose them everywhere else.
   if (!mods.length && !BARE_KEY.test(key)) return "refused";
   return [...mods, key].join("+");
+}
+
+const REPLAY_CHOICES = [15, 30, 60, 120, 180, 300, 600, 1200];
+/** What Hindsight can keep: 5 seconds to 30 minutes. */
+const REPLAY_MIN = 5;
+const REPLAY_MAX = 1800;
+
+/** The replay length: the usual choices, or Custom… with minutes and seconds (taken
+ *  when you leave the boxes or press Enter, not on every keystroke). */
+function ReplayLength({ value, onPick }: { value: number; onPick: (sec: number) => void }) {
+  const [custom, setCustom] = useState(!REPLAY_CHOICES.includes(value));
+  const [min, setMin] = useState(String(Math.floor(value / 60)));
+  const [sec, setSec] = useState(String(value % 60));
+  useEffect(() => {
+    setMin(String(Math.floor(value / 60)));
+    setSec(String(value % 60));
+    if (!REPLAY_CHOICES.includes(value)) setCustom(true);
+  }, [value]);
+  const commit = () => {
+    const total = (parseInt(min, 10) || 0) * 60 + (parseInt(sec, 10) || 0);
+    const v = Math.min(REPLAY_MAX, Math.max(REPLAY_MIN, total));
+    setMin(String(Math.floor(v / 60)));
+    setSec(String(v % 60));
+    if (v !== value) onPick(v);
+  };
+  const box = (label: string, v: string, setV: (v: string) => void, max: number) => (
+    <input
+      className="text-input replay-box"
+      type="number"
+      inputMode="numeric"
+      min={0}
+      max={max}
+      aria-label={label}
+      value={v}
+      onChange={(e) => setV(e.target.value.replace(/\D/g, "").slice(0, 4))}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+    />
+  );
+  return (
+    <div className="setting">
+      <span>
+        Replay length
+        <small>How far back a saved clip reaches{custom ? `: ${fmtReplayLength(REPLAY_MIN)} to ${fmtReplayLength(REPLAY_MAX)}` : ""}</small>
+      </span>
+      <span className="replay-length">
+        <Select
+          className="select"
+          aria-label="Replay length"
+          value={custom ? "custom" : value}
+          onChange={(e) => {
+            if (e.target.value === "custom") return setCustom(true);
+            setCustom(false);
+            onPick(Number(e.target.value));
+          }}
+        >
+          {REPLAY_CHOICES.map((v) => (
+            <option key={v} value={v}>
+              {v < 60 ? `${v} seconds` : `${v / 60} min`}
+            </option>
+          ))}
+          <option value="custom">Custom…</option>
+        </Select>
+        {custom && (
+          <span className="replay-custom">
+            {box("Minutes", min, setMin, 30)} min {box("Seconds", sec, setSec, 59)} s
+          </span>
+        )}
+      </span>
+    </div>
+  );
 }
 
 // Preview colours for each theme card (bg, panel, line), and an editor theme's own accent.
@@ -420,7 +491,7 @@ export function SettingsView({
       {text}
     </button>
   );
-  const replayLen = s.bufferSeconds < 60 ? `${s.bufferSeconds} seconds` : `${s.bufferSeconds / 60} minute${s.bufferSeconds === 60 ? "" : "s"}`;
+  const replayLen = fmtReplayLength(s.bufferSeconds);
   const screenName =
     s.monitorMode === "cursor"
       ? "the screen your mouse is on"
@@ -924,19 +995,7 @@ export function SettingsView({
               That's a lot of memory for one buffer. Consider a shorter replay, or turn RAM off for very long buffers.
             </div>
           )}
-          <label className="setting">
-            <span>
-              Replay length
-              <small>How far back a saved clip reaches</small>
-            </span>
-            <Select className="select" value={s.bufferSeconds} onChange={(e) => set({ bufferSeconds: Number(e.target.value) })}>
-              {[15, 30, 60, 120, 180, 300, 600, 1200].map((v) => (
-                <option key={v} value={v}>
-                  {v < 60 ? `${v} seconds` : `${v / 60} min`}
-                </option>
-              ))}
-            </Select>
-          </label>
+          <ReplayLength value={s.bufferSeconds} onPick={(v) => set({ bufferSeconds: v })} />
         </section>
 
         <section className="group" hidden={!shown("stream")}>

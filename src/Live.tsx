@@ -5,7 +5,7 @@ import { PreviewPaused } from "./PreviewPaused";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, CaptureWindowId, errText, Settings, Status, StreamPlatform, StreamStatus, StreamTest } from "./api";
+import { api, CaptureWindowId, errText, fmtReplayLength, Settings, Status, StreamPlatform, StreamStatus, StreamTest } from "./api";
 import { Icon, IconName } from "./icons";
 import { Select } from "./Select";
 import "./Live.css";
@@ -656,7 +656,7 @@ export function LivePage({
               icon="replay"
               color="#2f86e6"
               label="Replay buffer"
-              sub={s.bufferEnabled ? `Save the last ${Math.round(s.bufferSeconds / 60)} min · ${s.hotkey || "no hotkey"}` : "Paused"}
+              sub={s.bufferEnabled ? `Save the last ${fmtReplayLength(s.bufferSeconds)} · ${s.hotkey || "no hotkey"}` : "Paused"}
               checked={s.bufferEnabled}
               onChange={(v) => update({ bufferEnabled: v }).catch((e) => onToast(errText(e), true))}
             />

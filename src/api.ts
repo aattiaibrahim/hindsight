@@ -1011,6 +1011,14 @@ export type SimilarFolders = {
 
 export const VIDEO_EXTENSIONS = ["mkv", "mp4", "mov", "webm", "m4v", "avi", "ts", "flv"];
 
+/** A replay length in words: "30 seconds", "2 minutes", "1 min 30 s". */
+export function fmtReplayLength(sec: number) {
+  if (sec < 60) return `${sec} seconds`;
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return s ? `${m} min ${s} s` : `${m} minute${m === 1 ? "" : "s"}`;
+}
+
 export function fmtDuration(sec: number) {
   if (!isFinite(sec) || sec < 0) sec = 0;
   const m = Math.floor(sec / 60);

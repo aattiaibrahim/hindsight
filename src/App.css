@@ -428,6 +428,9 @@ input[type="range"].track { width: auto; }
 .setting small.hotkey-test.ok { color: #2ee59d; }
 .setting > span.hotkey-field { flex: none; flex-direction: row; align-items: center; gap: 8px; }
 .hotkey-field .text-input { width: 140px; }
+.setting > span.replay-length { flex: none; flex-direction: row; align-items: center; gap: 10px; }
+.replay-custom { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.replay-custom .replay-box { width: 52px; text-align: center; padding-left: 4px; padding-right: 4px; }
 /* The text wraps; the control beside it (button, dropdown, switch) keeps its full size. */
 .setting > span { flex: 1 1 auto; }
 .setting > .btn, .setting > button, .setting > .select, .setting > .dd, .setting > .switch, .setting > input, .setting > .seg { flex: none; }
