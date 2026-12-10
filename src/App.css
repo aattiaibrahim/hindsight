@@ -2450,26 +2450,31 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .tl-preview span { padding: 0 4px 1px; }
 .tl-hover { position: absolute; top: 0; bottom: 0; width: 1px; margin-left: -0.5px; background: rgba(255, 255, 255, 0.55); pointer-events: none; z-index: 3; }
 
-/* One-time tips: a small accent bubble pointing at a feature, with "Got it". */
+/* One-time tips: a dark card with an accent edge, pointing at a feature, with "Got it";
+   a ring glows around what it points at (both animated from Studio.tsx's Tip). */
 .tip-anchor { position: relative; display: inline-flex; }
 .tip-anchor.block { display: block; }
 .tip {
-  position: absolute; z-index: 30; width: 250px; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
-  border-radius: 10px; background: var(--accent); color: #fff; font-size: 12.5px; line-height: 1.4; text-align: left;
-  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4); animation: tip-in 0.2s ease-out;
+  position: absolute; z-index: 30; width: 270px; display: flex; flex-direction: column; gap: 10px; padding: 12px;
+  border-radius: 12px; background: #1b1b1b; border: 1px solid var(--accent); color: #e8e8e8; font-size: 12.5px; line-height: 1.45; text-align: left;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
 }
-.tip b { font-weight: 600; }
-.tip::after { content: ""; position: absolute; width: 10px; height: 10px; background: var(--accent); transform: rotate(45deg); }
-.tip-below { top: calc(100% + 10px); right: 0; }
-.tip-below::after { top: -5px; right: 34px; }
-.tip-above { bottom: calc(100% + 10px); left: 10px; }
-.tip-above::after { bottom: -5px; left: 26px; }
+.tip-main { display: flex; gap: 10px; align-items: flex-start; }
+.tip-icon { flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.tip-title { font-size: 13px; font-weight: 600; color: #fff; margin-bottom: 2px; }
+.tip-body { color: #bdbdbd; }
+.tip kbd { display: inline-block; padding: 0 5px; border: 1px solid #555; border-bottom-width: 2px; border-radius: 4px; font: 600 11px var(--font-mono, monospace); color: #fff; }
+.tip::after { content: ""; position: absolute; width: 10px; height: 10px; background: #1b1b1b; border: 1px solid var(--accent); transform: rotate(45deg); }
+.tip-below { top: calc(100% + 12px); right: 0; }
+.tip-below::after { top: -6px; right: 34px; border-right: 0; border-bottom: 0; }
+.tip-above { bottom: calc(100% + 12px); left: 10px; }
+.tip-above::after { bottom: -6px; left: 26px; border-left: 0; border-top: 0; }
 .tip-picture { top: 14px; left: 50%; transform: translateX(-50%); }
 .tip-picture::after { display: none; }
-.tip-ok { align-self: flex-end; border: 0; border-radius: 999px; padding: 3px 12px; background: rgba(255, 255, 255, 0.92); color: #111; font-size: 12px; font-weight: 600; cursor: pointer; }
-.tip-ok:hover { background: #fff; }
-@keyframes tip-in { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .tip { animation: none; } }
+.tip-ring { position: absolute; inset: -3px; border-radius: 999px; pointer-events: none; z-index: 29; }
+.tip-anchor.block > .tip-ring { border-radius: 10px; }
+.tip-ok { align-self: flex-end; border: 0; border-radius: 999px; padding: 5px 14px; background: var(--accent); color: var(--on-accent, #001a2b); font-size: 12px; font-weight: 600; cursor: pointer; }
+.tip-ok:hover { filter: brightness(1.1); }
 
 /* Settings → other recorders' folders: an "empty" tag, and a red Delete. */
 .folder-row .folder-name { display: flex; align-items: center; gap: 8px; color: var(--text); }

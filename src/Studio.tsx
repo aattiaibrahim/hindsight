@@ -29,6 +29,7 @@ import {
   EyeOff,
   Tag as TagIcon,
   Smartphone,
+  Sparkles,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc } from "./api";
@@ -163,15 +164,51 @@ const SPEEDS = [0.25, 0.5, 1, 2, 4];
 let lastSpeed = 1;
 
 /** The speeds as a fixed row of buttons: always in the same place, one click each. */
-/** A one-time tip pointing at a feature, with "Got it". */
-function Tip({ place, onDone, children }: { place: "below" | "above" | "picture"; onDone: () => void; children: React.ReactNode }) {
+/**
+ * A one-time tip pointing at a feature: a dark card with an icon, a title and "Got it",
+ * and (except over the picture) a ring that glows around what it points at. The motion
+ * uses the Web Animations API, which the "reduce motion" CSS doesn't switch off: a tip
+ * nobody notices is no use.
+ */
+function Tip({ place, title, onDone, children }: { place: "below" | "above" | "picture"; title: string; onDone: () => void; children: React.ReactNode }) {
+  const card = useRef<HTMLDivElement>(null);
+  const ring = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const shift = place === "above" ? 6 : -6;
+    const center = place === "picture" ? "translateX(-50%) " : "";
+    const all = [
+      card.current?.animate(
+        [{ opacity: 0, transform: `${center}translateY(${shift}px)` }, { opacity: 1, transform: `${center}translateY(0)` }],
+        { duration: 220, easing: "ease-out", fill: "both" },
+      ),
+      ring.current?.animate(
+        [
+          { boxShadow: "0 0 0 2px var(--accent), 0 0 4px 0 color-mix(in srgb, var(--accent) 55%, transparent)" },
+          { boxShadow: "0 0 0 2px var(--accent), 0 0 16px 4px color-mix(in srgb, var(--accent) 55%, transparent)" },
+        ],
+        { duration: 1000, direction: "alternate", iterations: Infinity, easing: "ease-in-out" },
+      ),
+    ];
+    return () => all.forEach((a) => a?.cancel());
+  }, [place]);
   return (
-    <div className={`tip tip-${place}`} role="status" onPointerDown={(e) => e.stopPropagation()}>
-      <span>{children}</span>
-      <button className="tip-ok" onClick={onDone}>
-        Got it
-      </button>
-    </div>
+    <>
+      {place !== "picture" && <span ref={ring} className="tip-ring" aria-hidden="true" />}
+      <div ref={card} className={`tip tip-${place}`} role="status" onPointerDown={(e) => e.stopPropagation()}>
+        <div className="tip-main">
+          <span className="tip-icon" aria-hidden="true">
+            <Sparkles size={15} strokeWidth={2} />
+          </span>
+          <div>
+            <div className="tip-title">{title}</div>
+            <div className="tip-body">{children}</div>
+          </div>
+        </div>
+        <button className="tip-ok" onClick={onDone}>
+          Got it
+        </button>
+      </div>
+    </>
   );
 }
 
@@ -1529,8 +1566,8 @@ export function Studio({
         {/* One button both ways, with its key, so nobody has to know about T. */}
         <span className="tip-anchor">
         {tip === "tools" && (
-          <Tip place="below" onDone={() => markTip("tools")}>
-            <b>Export, share and the file's details</b> are in More tools. Press T anytime.
+          <Tip place="below" title="Export, share and details" onDone={() => markTip("tools")}>
+            They're all in More tools. Press <kbd>T</kbd> anytime.
           </Tip>
         )}
         <button className="btn" onClick={toggleTheater} aria-expanded={!theater} title={theater ? "Show the editing tools again (T)" : "Hide the editing tools for a bigger video (T)"}>
@@ -1829,8 +1866,8 @@ export function Studio({
               </div>
             )}
             {tip === "hold" && (
-              <Tip place="picture" onDone={() => markTip("hold")}>
-                <b>Hold down on the picture</b> to play at 2× for a moment. Let go to go back.
+              <Tip place="picture" title="Hold to fast-forward" onDone={() => markTip("hold")}>
+                Hold down on the picture to play at 2× for a moment. Let go to go back.
               </Tip>
             )}
             {volFlash != null && (
@@ -2113,8 +2150,8 @@ export function Studio({
                 (Settings → Sound decides whether they start open). */}
             <div className="tip-anchor block">
             {tip === "audio" && (
-              <Tip place="above" onDone={() => markTip("audio")}>
-                <b>Game, mic and Discord</b> each have their own track. Open them to mute parts or change a volume.
+              <Tip place="above" title="Each sound on its own track" onDone={() => markTip("audio")}>
+                Game, mic and Discord each have their own track. Open them to mute parts or change a volume.
               </Tip>
             )}
             <button
