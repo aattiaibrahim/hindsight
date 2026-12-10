@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.204",
+    title: "A new Discord status while you play",
+    tag: "new",
+    date: "2026-12-10T03:00:47Z",
+    notes: "Your Discord status, like the big clipping apps: while you play it reads \"Rocket League with Hindsight\", with the game's logo big and Hindsight's in the corner, your clips this session, and a \"Watch my last clip\" button for the newest clip you shared.",
+  },
+  {
     version: "0.1.203",
     title: "League players open on op.gg",
     tag: "new",
