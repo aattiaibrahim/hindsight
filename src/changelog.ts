@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.202",
+    title: "Streamers in League of Legends",
+    tag: "new",
+    date: "2026-12-10T00:49:57Z",
+    notes: "Streamers now works in League of Legends. While you play, Hindsight notes who is in your game from League's own data on this PC; a League clip then shows both teams with champions and K/D/A, and who was streaming, with a link to their broadcast at that moment. No Riot ID or key needed. Turn it on in Settings → Streamers.",
+  },
+  {
     version: "0.1.201",
     title: "Make a Short, and smooth scrolling in big libraries",
     tag: "new",
