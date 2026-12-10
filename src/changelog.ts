@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.203",
+    title: "League players open on op.gg",
+    tag: "new",
+    date: "2026-12-10T01:17:56Z",
+    notes: "League of Legends: set your region in Settings → Streamers, and the player names in a League clip's details open their op.gg page.",
+  },
+  {
     version: "0.1.202",
     title: "Streamers in League of Legends",
     tag: "new",
