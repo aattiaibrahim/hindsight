@@ -2049,7 +2049,7 @@ mod tests {
 
     #[test]
     fn unreachable_nas_is_an_error_not_a_crash() {
-        let local = tmp("e-local");
+        let local = tmp("unreachable-local");
         let mut synced = HashSet::new();
         let mut verified = HashSet::new();
         assert!(sync_once(&local, Path::new(r"Z:\no\such\nas"), &mut synced, &mut verified, &mut Vec::new(), false, Duration::ZERO, |_| {}, &|| false).is_err());
