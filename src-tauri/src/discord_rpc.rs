@@ -235,6 +235,7 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, online_logos: impl Fn(
                         && online_logos()
                     {
                         logo_tried = Some(Instant::now());
+                        crate::game_icons::discord_games_refresh(true);
                         let _ = crate::game_icons::icon(&g, true);
                         s.3 = crate::game_icons::icon_url(&g);
                     }
@@ -243,6 +244,8 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, online_logos: impl Fn(
                 }
                 None => {
                     session = None;
+                    // Discord's game icons, for games with no logo on the web (once a month).
+                    crate::game_icons::discord_games_refresh(online_logos());
                     match *WINDOW.lock().unwrap_or_else(|e| e.into_inner()) {
                         Some((true, since)) => Shown::Studio { since },
                         Some((false, since)) => Shown::Browsing { since },

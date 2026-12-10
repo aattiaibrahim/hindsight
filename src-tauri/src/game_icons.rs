@@ -524,6 +524,83 @@ fn download_jpeg(url: &str, out: &Path) -> Result<(), String> {
 }
 
 const SITE_EXTS: [&str; 4] = ["png", "jpg", "ico", "webp"];
+
+/// Discord's public list of the games it recognizes (no sign-in), with each one's icon.
+/// For the Discord status: a game with no logo on the web otherwise (League, VALORANT…
+/// aren't on Steam) still gets its picture, the same one Discord shows for it.
+const DISCORD_GAMES: &str = "https://discord.com/api/v9/applications/detectable";
+/// The list is about 13 MB; nothing bigger is taken.
+const DISCORD_GAMES_MAX: usize = 64 << 20;
+/// How long the kept list (game key → icon address) is used before it's fetched again.
+const DISCORD_GAMES_DAYS: u64 = 30;
+
+fn discord_games_file(dir: &Path) -> PathBuf {
+    dir.join("discord-games.json")
+}
+
+/// Discord's game list as game key → icon address (names and their other names).
+fn discord_games_parse(body: &[u8]) -> HashMap<String, String> {
+    let list: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    let mut out = HashMap::new();
+    for g in list.as_array().into_iter().flatten() {
+        let (Some(id), Some(hash)) = (g["id"].as_str(), g["icon_hash"].as_str()) else { continue };
+        if !id.chars().all(|c| c.is_ascii_digit()) || hash.is_empty() || !hash.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            continue;
+        }
+        let url = format!("https://cdn.discordapp.com/app-icons/{id}/{hash}.png?size=256");
+        let names = std::iter::once(&g["name"]).chain(g["aliases"].as_array().into_iter().flatten());
+        for n in names.filter_map(|n| n.as_str()) {
+            let key = game_key(n);
+            if !key.is_empty() {
+                out.entry(key).or_insert_with(|| url.clone());
+            }
+        }
+    }
+    out
+}
+
+/// Fetch Discord's game list if it isn't here or is a month old. Never while a game is in
+/// front, and a failure isn't tried again for a day.
+pub fn discord_games_refresh(online: bool) {
+    let Some(dir) = DIR.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+    let file = discord_games_file(&dir);
+    let miss = dir.join("discord-games.none");
+    if !online || crate::games::playing_now() || tried_recently(&file, DISCORD_GAMES_DAYS * 86_400) || tried_recently(&miss, 86_400) {
+        return;
+    }
+    let got = (|| -> Result<HashMap<String, String>, String> {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let client = reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(90)).user_agent("Hindsight").build().map_err(|e| e.to_string())?;
+        let r = client.get(DISCORD_GAMES).send().and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
+        if r.content_length().is_some_and(|n| n as usize > DISCORD_GAMES_MAX) {
+            return Err("too big".into());
+        }
+        let body = r.bytes().map_err(|e| e.to_string())?;
+        if body.len() > DISCORD_GAMES_MAX {
+            return Err("too big".into());
+        }
+        let map = discord_games_parse(&body);
+        if map.is_empty() { Err("no games in it".into()) } else { Ok(map) }
+    })();
+    match got.and_then(|m| serde_json::to_vec(&m).map_err(|e| e.to_string())) {
+        Ok(json) => {
+            let tmp = file.with_extension("part");
+            if fs::write(&tmp, json).is_ok() && fs::rename(&tmp, &file).is_ok() {
+                let _ = fs::remove_file(&miss);
+            }
+        }
+        Err(e) => {
+            crate::log!("Discord's game list: {e}");
+            let _ = fs::write(&miss, b"");
+        }
+    }
+}
+
+/// The icon Discord shows for a game, from the kept list.
+fn discord_icon(dir: &Path, key: &str) -> Option<String> {
+    let map: HashMap<String, String> = fs::read(discord_games_file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok())?;
+    map.get(key).cloned()
+}
 /// Wikimedia asks automated clients to name themselves and where to find them.
 const WIKI_AGENT: &str = "Hindsight/0.1 (https://github.com/aattiaibrahim/hindsight)";
 
@@ -810,7 +887,11 @@ fn icon_url_in(dir: &Path, game: &str) -> Option<String> {
         return Some(u);
     }
     let site = SITE_EXTS.iter().any(|e| dir.join(format!("{key}.site.{e}")).exists());
-    site.then(|| fs::read_to_string(dir.join(format!("{key}.site.url"))).ok().and_then(ok)).flatten()
+    if let Some(u) = site.then(|| fs::read_to_string(dir.join(format!("{key}.site.url"))).ok().and_then(ok)).flatten() {
+        return Some(u);
+    }
+    // None of its own on the web (only its program's icon): the one Discord has for it.
+    discord_icon(dir, &key)
 }
 
 pub fn icon(game: &str, online: bool) -> Option<PathBuf> {
@@ -986,7 +1067,32 @@ mod tests {
         fs::write(dir.join("lethalcompany.steam2.url"), "http://x/a.jpg").unwrap();
         assert_eq!(icon_url_in(&dir, "Lethal Company"), None);
         assert_eq!(icon_url_in(&dir, "Nothing Here"), None);
+        // No logo of its own on the web: the icon Discord has for it (League isn't on Steam).
+        let lol = "https://cdn.discordapp.com/app-icons/1402418696126992445/7c99428541032ac02ec6981d88b78fb7.png?size=256";
+        let apex = "https://cdn.discordapp.com/app-icons/2/b.png?size=256";
+        fs::write(discord_games_file(&dir), serde_json::to_vec(&HashMap::from([("leagueoflegends", lol), ("apexlegends", apex), ("valorant", apex)])).unwrap()).unwrap();
+        assert_eq!(icon_url_in(&dir, "League of Legends").as_deref(), Some(lol));
+        assert_eq!(icon_url_in(&dir, "Apex Legends").as_deref(), Some(steam), "Steam's still comes first");
+        assert_eq!(icon_url_in(&dir, "VALORANT"), None, "a logo you picked still means none");
+        assert_eq!(icon_url_in(&dir, "Nothing Here"), None);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn discords_game_list_by_name_and_other_names() {
+        let body = serde_json::json!([
+            {"id": "1402418696126992445", "name": "League of Legends", "icon_hash": "7c99428541032ac02ec6981d88b78fb7", "aliases": ["League of Legends (TW)"]},
+            {"id": "356876590342340608", "name": "Rainbow Six Siege", "icon_hash": "abc", "aliases": ["Tom Clancy's Rainbow Six Siege"]},
+            {"id": "5", "name": "No Icon"},
+            {"id": "../6", "name": "Bad Id", "icon_hash": "x"},
+            {"id": "7", "name": "Bad Hash", "icon_hash": "a/b"}
+        ]);
+        let m = discord_games_parse(body.to_string().as_bytes());
+        assert_eq!(m.get("leagueoflegends").map(String::as_str), Some("https://cdn.discordapp.com/app-icons/1402418696126992445/7c99428541032ac02ec6981d88b78fb7.png?size=256"));
+        assert_eq!(m.get(&game_key("League of Legends (TW)")), m.get("leagueoflegends"));
+        assert_eq!(m.get(&game_key("Tom Clancy's Rainbow Six Siege")).map(String::as_str), Some("https://cdn.discordapp.com/app-icons/356876590342340608/abc.png?size=256"));
+        assert_eq!(m.len(), 4, "games with no icon, or an odd id or icon, are left out: {m:?}");
+        assert!(discord_games_parse(b"not json").is_empty());
     }
 
     #[test]
