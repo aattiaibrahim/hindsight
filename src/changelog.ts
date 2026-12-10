@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.208",
+    title: "Tips you can't miss, and lighter playback in Studio",
+    tag: "improved",
+    date: "2026-12-10T12:37:51Z",
+    notes: "Studio's tips are easier to notice: a dark card with a title, and a glowing ring around the button it points at. Playing a clip in Studio uses much less of your PC on high refresh rate screens.",
+  },
+  {
     version: "0.1.207",
     title: "A round badge in your Discord status",
     tag: "improved",
