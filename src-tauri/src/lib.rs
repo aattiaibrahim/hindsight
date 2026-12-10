@@ -20,6 +20,7 @@ mod session_end;
 mod session_end;
 mod prepare;
 mod game_icons;
+mod hotkey_check;
 mod duplicates;
 mod trim_match;
 mod lookalike;
@@ -294,6 +295,7 @@ fn hotkey_problem(key: &str, e: impl std::fmt::Display) -> String {
 /// recordings are on. Problems are kept for Settings to show under each hotkey.
 fn apply_hotkeys(app: &AppHandle, s: &Settings) {
     let gs = app.global_shortcut();
+    hotkey_check::hotkeys_changing();
     let _ = gs.unregister_all();
     let mut p = HotkeyProblems::default();
     if !s.hotkey.is_empty() {
@@ -3491,6 +3493,10 @@ pub fn run() {
                     if event.state() != ShortcutState::Pressed {
                         return;
                     }
+                    // The hotkey test is listening, or a key handed on came back.
+                    if hotkey_check::swallow(shortcut) {
+                        return;
+                    }
                     let s = settings_of(app);
                     if !s.mark_hotkey.is_empty() && Shortcut::from_str(&s.mark_hotkey).ok().as_ref() == Some(shortcut) {
                         mark_now(app);
@@ -3501,6 +3507,8 @@ pub fn run() {
                     } else {
                         in_background(app, |a| save_now(a, None).map(|_| ()));
                     }
+                    // A key on its own (Home, F8…) still reaches the app you're in.
+                    hotkey_check::hand_on(app, *shortcut);
                 })
                 .build(),
         )
@@ -3855,6 +3863,8 @@ get_settings,
             save_clip,
             toggle_recording,
             hotkey_problems,
+            hotkey_check::hotkey_clashes,
+            hotkey_check::hotkey_test,
             list_clips,
             probe_file,
             known_lengths,

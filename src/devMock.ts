@@ -293,6 +293,10 @@ let mockAiEpoch = 0;
     known_trim_matches: () => (new URLSearchParams(location.search).has("trimmed") && clips.length > 1 ? { [clips[0].path]: clips[1].path } : {}),
     match_trims: () => ({}),
     system_accent: () => "#4cc2ff",
+    hotkey_clashes: (a) =>
+      String(a.key).toLowerCase() === "alt+f10" ? ["Alt+F10 is also the NVIDIA overlay's “save Instant Replay” hotkey by default, and the NVIDIA overlay is running: both may react."] : [],
+    hotkey_test: (a) =>
+      new Promise((r) => setTimeout(() => r(a.key === "F8" ? { result: "caught", apps: ["Medal"] } : { result: "works", apps: [] }), 1500)),
     hotkey_problems: () => ({ save: new URLSearchParams(location.search).has("taken") ? "Alt+F10 is already used by another app (often NVIDIA's overlay, Medal or another recorder). Pick a different one, or turn it off in that app." : null, record: null }),
     media_base: () => "", // no media server in the browser preview
     old_folders: () => [{ path: "C:\\Medal", label: "Medal", moved: 42, files: 3, bytes: 18_400_000 }],

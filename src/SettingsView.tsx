@@ -29,6 +29,8 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
 /** Keys that work as a hotkey on their own. */
 const BARE_KEY = /^(F\d+|Home|End|Insert|PageUp|PageDown|Pause|ScrollLock|PrintScreen)$/;
 
+/** The hotkey pressed, null while only modifiers are down, or "refused": a key you type
+ *  with, pressed on its own. */
 function hotkeyFrom(e: React.KeyboardEvent): string | null {
   if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return null;
   let key = e.code;
@@ -38,7 +40,7 @@ function hotkeyFrom(e: React.KeyboardEvent): string | null {
   // A bare letter would fire while typing; require a modifier unless it's a key you
   // don't type with: an F-key, or one of the navigation keys above the arrows (Home is a
   // common clip key). Not Delete or Backspace: you'd lose them everywhere else.
-  if (!mods.length && !BARE_KEY.test(key)) return null;
+  if (!mods.length && !BARE_KEY.test(key)) return "refused";
   return [...mods, key].join("+");
 }
 
@@ -102,15 +104,71 @@ function HotkeyInput({
   problem?: string | null;
 }) {
   const [listening, setListening] = useState(false);
+  const [refused, setRefused] = useState(false);
+  const [clashes, setClashes] = useState<string[]>([]);
+  const [test, setTest] = useState<{ key: string; state: "listening" | "works" | "caught" | "none" | "off" | "busy" | "error"; apps?: string[] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    setTest(null);
+    if (!value) return setClashes([]);
+    api.hotkeyClashes(value).then((c) => live && setClashes(c)).catch(() => live && setClashes([]));
+    return () => {
+      live = false;
+    };
+  }, [value]);
+  const runTest = () => {
+    const key = value;
+    setTest({ key, state: "listening" });
+    api
+      .hotkeyTest(key)
+      .then((r) => setTest((t) => (t?.key === key ? { key, state: r.result, apps: r.apps } : t)))
+      .catch(() => setTest((t) => (t?.key === key ? { key, state: "error" } : t)));
+  };
+  const testLine = (() => {
+    if (!test || test.key !== value || listening) return null;
+    const k = test.key;
+    switch (test.state) {
+      case "listening":
+        return <small className="hotkey-test">Press {k} now…</small>;
+      case "works":
+        return <small className="hotkey-test ok">✓ Works: Hindsight got {k}.</small>;
+      case "caught":
+        return (
+          <small className="hotkey-test err-text">
+            ✕ You pressed {k}, but another app caught it before Hindsight.
+            {test.apps?.length ? ` Running now: ${test.apps.join(", ")}.` : ""}
+          </small>
+        );
+      case "none":
+        return <small className="hotkey-test">Didn't see {k} pressed within 10 seconds.</small>;
+      case "off":
+        return <small className="hotkey-test">This hotkey isn't on right now.</small>;
+      case "busy":
+        return <small className="hotkey-test">Another hotkey test is running. Try again in a few seconds.</small>;
+      default:
+        return <small className="hotkey-test err-text">Couldn't test it.</small>;
+    }
+  })();
   return (
     <div className="setting">
       <span>
         {label}
         {hint && <small>{hint}</small>}
         <small>{listening ? "Press the keys now… (Esc to cancel)" : value ? "Click, then press a combo" : "No hotkey: click to set one"}</small>
+        {listening && refused && <small className="hotkey-refused">Add Ctrl, Alt or Shift: a letter alone would fire while you type.</small>}
         {problem && value && !listening &&<small className="err-text hotkey-problem">{problem}</small>}
+        {!problem && value && !listening && clashes.map((c) => (
+          <small key={c} className="hotkey-clash">⚠ {c}</small>
+        ))}
+        {!problem && value && !listening && !value.includes("+") && <small>{value} also keeps working in other apps.</small>}
+        {!problem && testLine}
       </span>
       <span className="hotkey-field">
+      {value && !listening && !problem && (
+        <button className="btn small" onClick={runTest} disabled={test?.state === "listening"} title="Press your hotkey to check it reaches Hindsight">
+          Test
+        </button>
+      )}
       {value && !listening && (
         <button className="btn small" onClick={() => onPick("")} title="Use no hotkey for this">
           No hotkey
@@ -121,13 +179,17 @@ function HotkeyInput({
         aria-label={label}
         readOnly
         value={listening ? "…" : value || "None"}
-        onFocus={() => setListening(true)}
+        onFocus={() => {
+          setListening(true);
+          setRefused(false);
+        }}
         onBlur={() => setListening(false)}
         onKeyDown={(e) => {
           e.preventDefault();
           if (e.key === "Escape") return (e.target as HTMLInputElement).blur();
           const hk = hotkeyFrom(e);
-          if (hk) {
+          setRefused(hk === "refused");
+          if (hk && hk !== "refused") {
             onPick(hk);
             (e.target as HTMLInputElement).blur();
           }

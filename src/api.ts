@@ -751,6 +751,10 @@ export const api = {
   saveClip: (seconds?: number) => invoke<string>("save_clip", { seconds: seconds ?? null }),
   toggleRecording: () => invoke<string | null>("toggle_recording"),
   /** Why a hotkey couldn't be used (another app has it), per hotkey; null = fine */
+  /** Running apps known to use the same hotkey by default, one line each. */
+  hotkeyClashes: (key: string) => invoke<string[]>("hotkey_clashes", { key }),
+  /** Listens up to 10 s for the hotkey: works, caught (another app got it first), none (not pressed), off, busy. */
+  hotkeyTest: (key: string) => invoke<{ result: "works" | "caught" | "none" | "off" | "busy"; apps: string[] }>("hotkey_test", { key }),
   hotkeyProblems: () => invoke<{ save: string | null; record: string | null; stream: string | null; mark?: string | null }>("hotkey_problems"),
   streamStatus: () => invoke<StreamStatus>("stream_status"),
   /** Go live with the saved setup (fails with a reason: not set up, no key…). */
