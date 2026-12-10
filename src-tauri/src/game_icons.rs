@@ -606,8 +606,22 @@ const WIKI_AGENT: &str = "Hindsight/0.1 (https://github.com/aattiaibrahim/hindsi
 
 /// A game's official website, from Wikidata (Wikipedia's free database): the video
 /// games named like the folder, and the "official website" of the one whose name
-/// (or another name it goes by) is the same game. Only the game's name is sent.
+/// (or another name it goes by) is the same game. Not a video game (Apple Music, an
+/// app clipped full screen): an app or online service with exactly that name (six
+/// letters or more) and an official website.
+/// Only the name is sent.
 fn wikidata_sites(game: &str) -> Result<Vec<String>, String> {
+    match wikidata_search(game, "haswbstatement:P31=Q7889", false) {
+        Ok(sites) => Ok(sites),
+        // A short name ("aim") could be anything: apps only for longer ones.
+        Err(e) if game_key(game).len() >= 6 => wikidata_search(game, "haswbstatement:P856", true).map_err(|_| e),
+        Err(e) => Err(e),
+    }
+}
+
+/// The official website of the first item found by `filter` and the name that is the
+/// same game (`exact`: the very same name, no edition or number added).
+fn wikidata_search(game: &str, filter: &str, exact: bool) -> Result<Vec<String>, String> {
     let key = game_key(game);
     let _ = rustls::crypto::ring::default_provider().install_default();
     let client = reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(15)).user_agent(WIKI_AGENT).build().map_err(|e| e.to_string())?;
@@ -619,7 +633,7 @@ fn wikidata_sites(game: &str) -> Result<Vec<String>, String> {
     // for "Escape From Tarkov Arena", which a plain name search doesn't.
     let found = get(format!(
         "https://www.wikidata.org/w/api.php?action=query&list=search&srsearch={}&srlimit=6&format=json",
-        enc(&format!("haswbstatement:P31=Q7889 {game}"))
+        enc(&format!("{filter} {game}"))
     ))?;
     let ids: Vec<String> = found["query"]["search"].as_array().into_iter().flatten().filter_map(|h| h["title"].as_str().map(str::to_string)).collect();
     if ids.is_empty() {
@@ -638,7 +652,13 @@ fn wikidata_sites(game: &str) -> Result<Vec<String>, String> {
                 .flatten()
                 .collect::<Vec<_>>()
         });
-        if !names.into_iter().any(|n| same_game(&key, n)) {
+        if !names.into_iter().any(|n| if exact { game_key(n) == key } else { same_game(&key, n) }) {
+            continue;
+        }
+        // Not a game: only an app or online service by that name, not a company, a
+        // project or a place that happens to share it ("Render", "BenQ").
+        let kinds: Vec<&str> = item["claims"]["P31"].as_array().into_iter().flatten().filter_map(|c| c["mainsnak"]["datavalue"]["value"]["id"].as_str()).collect();
+        if exact && !kinds.iter().any(|k| SOFTWARE.contains(k)) {
             continue;
         }
         let sites: Vec<String> = item["claims"]["P856"]
@@ -655,6 +675,11 @@ fn wikidata_sites(game: &str) -> Result<Vec<String>, String> {
     }
     Err("no official website on Wikidata".into())
 }
+
+/// Wikidata kinds that are apps and online services: software, application software,
+/// computer program, mobile app, web application, web service, service on the Internet,
+/// digital distribution platform, music and video streaming services.
+const SOFTWARE: [&str; 10] = ["Q7397", "Q166142", "Q40056", "Q620615", "Q189210", "Q193424", "Q1668024", "Q19307174", "Q15590336", "Q59152282"];
 
 /// The value of `name="…"` (or '…') in an HTML tag, lowercase name.
 fn attr(tag: &str, name: &str) -> Option<String> {
@@ -1175,7 +1200,7 @@ mod tests {
         // REWIND_ICON_GAMES="A|B" looks up only those.
         if let Ok(only) = std::env::var("REWIND_ICON_GAMES") {
             for g in only.split('|') {
-                println!("{g}: {:?} -> {:?}", find_program(g), icon(g, true));
+                println!("{g}: {:?} -> {:?} (Discord: {:?})", find_program(g), icon(g, true), icon_url(g));
             }
             return;
         }
