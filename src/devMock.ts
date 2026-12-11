@@ -624,10 +624,10 @@ let mockAiEpoch = 0;
       const step = () => {
         const c = mockMedal.clips.find((x) => x.id === ids[i]);
         if (mockMedal.stop || i >= ids.length) {
-          send({ done: i, total: ids.length, current: "", imported: i, failed: [], finished: true, stopped: mockMedal.stop });
+          send({ done: i, total: ids.length, current: "", imported: i, failed: [], finished: true, stopped: mockMedal.stop, doneIds: ids.slice(0, i) });
           return;
         }
-        send({ done: i, total: ids.length, current: c?.title || c?.game || "", imported: i, failed: [], finished: false, stopped: false });
+        send({ done: i, total: ids.length, current: c?.title || c?.game || "", imported: i, failed: [], finished: false, stopped: false, doneIds: ids.slice(0, i) });
         setTimeout(() => {
           mockMedal.have.add(ids[i]);
           i++;

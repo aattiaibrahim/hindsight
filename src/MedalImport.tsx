@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, errText, fmtDuration, MedalAccount, MedalClip, MedalProgress } from "./api";
 import { GameIcon } from "./GameIcon";
+import { Icon } from "./icons";
+import { Select } from "./Select";
 
 const PRIVACY = ["Public", "Unlisted", "Private"];
 const privacyOf = (p: number) => PRIVACY[Math.min(p, 2)];
@@ -170,7 +172,7 @@ function MedalPicker({ account, progress, onClose }: { account: MedalAccount; pr
   const [err, setErr] = useState<string | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [game, setGame] = useState("");
-  const [which, setWhich] = useState<"all" | "hidden">("all");
+  const [which, setWhich] = useState<"all" | "hidden" | "new">("all");
   const started = useRef(false);
 
   const load = () => {
@@ -185,18 +187,23 @@ function MedalPicker({ account, progress, onClose }: { account: MedalAccount; pr
       .catch((e) => setErr(errText(e)));
   };
   useEffect(load, []);
-  // When an import finishes, list again so the new clips show as already imported.
+  // When an import finishes, list again (also when the picker was closed and opened again
+  // meanwhile), so every clip shows as it is now.
   useEffect(() => {
-    if (progress?.finished && started.current) {
+    if (progress?.finished && (started.current || clips)) {
       started.current = false;
       load();
     }
-  }, [progress?.finished]);
+  }, [progress?.finished]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const games = useMemo(() => [...new Set((clips ?? []).map((c) => c.game))].sort((a, b) => a.localeCompare(b)), [clips]);
+  // While an import runs, clips are marked as in your library the moment each one lands.
+  const doneIds = useMemo(() => new Set(progress?.doneIds ?? []), [progress?.doneIds]);
+  const clipsNow = useMemo(() => (clips ? clips.map((c) => (!c.have && doneIds.has(c.id) ? { ...c, have: true } : c)) : null), [clips, doneIds]);
+
+  const games = useMemo(() => [...new Set((clipsNow ?? []).map((c) => c.game))].sort((a, b) => a.localeCompare(b)), [clipsNow]);
   const shown = useMemo(
-    () => (clips ?? []).filter((c) => (!game || c.game === game) && (which === "all" || c.privacy > 0)),
-    [clips, game, which],
+    () => (clipsNow ?? []).filter((c) => (!game || c.game === game) && (which === "all" || (which === "hidden" ? c.privacy > 0 : !c.have))),
+    [clipsNow, game, which],
   );
   const pickable = shown.filter((c) => !c.have);
   const allPicked = pickable.length > 0 && pickable.every((c) => picked.has(c.id));
@@ -216,10 +223,10 @@ function MedalPicker({ account, progress, onClose }: { account: MedalAccount; pr
       }
       return n;
     });
-  const chosen = (clips ?? []).filter((c) => picked.has(c.id) && !c.have);
+  const chosen = (clipsNow ?? []).filter((c) => picked.has(c.id) && !c.have);
   const seconds = chosen.reduce((t, c) => t + c.seconds, 0);
   const busy = !!progress && !progress.finished;
-  const have = (clips ?? []).filter((c) => c.have).length;
+  const have = (clipsNow ?? []).filter((c) => c.have).length;
 
   const start = async () => {
     setErr(null);
@@ -236,28 +243,60 @@ function MedalPicker({ account, progress, onClose }: { account: MedalAccount; pr
   return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal medal-modal" role="dialog" aria-modal="true" aria-label="Your clips on Medal" onClick={(e) => e.stopPropagation()}>
-        <h2>Your clips on Medal</h2>
-        <p className="muted" style={{ margin: 0 }}>
-          {clips
-            ? `${clips.length} clip${clips.length === 1 ? "" : "s"} of ${account.name}'s on Medal${have ? `, ${have} already in your library` : ""}. Picked clips go into your clips folder, filed by game, one at a time.`
-            : `Reading ${account.name}'s clips on Medal…`}
-        </p>
+        <div className="medal-head">
+          <h2>Your clips on Medal</h2>
+          <span className="muted">
+            {clipsNow
+              ? `${clipsNow.length} clip${clipsNow.length === 1 ? "" : "s"} · ${have} in your library`
+              : `Reading ${account.name}'s clips…`}
+          </span>
+        </div>
+        {busy ? (
+          <div className="medal-progress">
+            <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap", gap: 12 }}>
+              <span className="medal-now">
+                Importing {Math.min(progress.done + 1, progress.total)} of {progress.total}
+                {progress.current ? ` · ${progress.current}` : ""}
+              </span>
+              <span className="muted">{progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%</span>
+            </div>
+            <div className="medal-bar">
+              <div style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} />
+            </div>
+          </div>
+        ) : progress?.finished ? (
+          <small className={progress.failed.length ? "err-text" : "muted"}>
+            {progress.stopped ? "Stopped. " : ""}
+            {`Imported ${progress.imported} clip${progress.imported === 1 ? "" : "s"}.`}
+            {clipsNow && have === clipsNow.length ? " All your Medal clips are in your library." : ""}
+            {progress.failed.length ? ` ${progress.failed.length} couldn't be imported: ${progress.failed.map(([t, e]) => (t ? `${t}: ${e}` : e)).join("; ")}` : ""}
+          </small>
+        ) : (
+          <small className="muted">Picked clips go into your clips folder, filed by game, one at a time.</small>
+        )}
         {clips && clips.length > 0 && (
-          <div className="row" style={{ gap: 8 }}>
-            <select value={game} onChange={(e) => setGame(e.target.value)} aria-label="Game">
+          <div className="medal-filters">
+            <Select value={game} onChange={(e) => setGame(e.target.value)} aria-label="Game" icon={(v) => (v ? <GameIcon name={v} size={14} /> : null)}>
               <option value="">All games</option>
               {games.map((g) => (
                 <option key={g} value={g}>
                   {g}
                 </option>
               ))}
-            </select>
-            <select value={which} onChange={(e) => setWhich(e.target.value as "all" | "hidden")} aria-label="Which clips">
-              <option value="all">Public, unlisted and private</option>
-              <option value="hidden">Unlisted and private only</option>
-            </select>
+            </Select>
+            {(
+              [
+                ["all", "Everything"],
+                ["hidden", "Unlisted and private"],
+                ["new", "Not imported yet"],
+              ] as const
+            ).map(([v, label]) => (
+              <button key={v} className={`chip${which === v ? " on" : ""}`} aria-pressed={which === v} onClick={() => setWhich(v)}>
+                {label}
+              </button>
+            ))}
             <span style={{ flex: 1 }} />
-            <button className="btn small" onClick={pickAll} disabled={!pickable.length || busy}>
+            <button className="chip" onClick={pickAll} disabled={!pickable.length || busy}>
               {allPicked ? "Untick all" : "Tick all"}
             </button>
           </div>
@@ -266,15 +305,18 @@ function MedalPicker({ account, progress, onClose }: { account: MedalAccount; pr
         <div className="medal-list">
           {clips && !shown.length && <p className="muted">No clips here.</p>}
           {shown.map((c) => (
-            <label key={c.id} className={`medal-row${c.have ? " have" : ""}`}>
-              <input type="checkbox" checked={c.have || picked.has(c.id)} disabled={c.have || busy} onChange={() => toggle(c.id)} />
+            <label key={c.id} className={`medal-row${c.have ? " have" : picked.has(c.id) ? " on" : ""}`}>
+              <input className="medal-box" type="checkbox" checked={c.have || picked.has(c.id)} disabled={c.have || busy} onChange={() => toggle(c.id)} />
+              <span className="medal-check" aria-hidden="true">
+                {(c.have || picked.has(c.id)) && <Icon name="check" size={13} />}
+              </span>
               <span className="medal-thumb">{c.thumb ? <img src={c.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" /> : null}</span>
               <span className="medal-text">
                 <span className="medal-title">{c.title || c.game}</span>
                 <small className="muted">
                   <GameIcon name={c.game} size={12} /> {c.game} · {when(c.created)}
                   {c.height ? ` · ${c.height}p` : ""}
-                  {c.have ? " · already in your library" : ""}
+                  {c.have ? " · in your library" : ""}
                 </small>
               </span>
               <span className={`medal-privacy p${Math.min(c.privacy, 2)}`}>{privacyOf(c.privacy)}</span>
@@ -282,27 +324,6 @@ function MedalPicker({ account, progress, onClose }: { account: MedalAccount; pr
             </label>
           ))}
         </div>
-        {busy ? (
-          <div className="medal-progress">
-            <div className="row" style={{ justifyContent: "space-between" }}>
-              <span>
-                Importing {Math.min(progress.done + 1, progress.total)} of {progress.total}
-              </span>
-              <small className="muted">{progress.current}</small>
-            </div>
-            <div className="medal-bar">
-              <div style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} />
-            </div>
-          </div>
-        ) : (
-          progress?.finished && (
-            <small className={progress.failed.length ? "err-text" : "muted"}>
-              {progress.stopped ? "Stopped. " : ""}
-              {`Imported ${progress.imported} clip${progress.imported === 1 ? "" : "s"}.`}
-              {progress.failed.length ? ` ${progress.failed.length} couldn't be imported: ${progress.failed.map(([t, e]) => (t ? `${t}: ${e}` : e)).join("; ")}` : ""}
-            </small>
-          )
-        )}
         <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
           {busy ? (
             <button className="btn" onClick={() => api.medalStop()}>

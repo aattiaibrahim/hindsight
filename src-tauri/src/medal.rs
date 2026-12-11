@@ -59,6 +59,9 @@ pub struct Progress {
     pub failed: Vec<(String, String)>,
     pub finished: bool,
     pub stopped: bool,
+    /// Medal ids now in your library (imported this run, or found already there), so the
+    /// picker can mark them as it goes.
+    pub done_ids: Vec<String>,
 }
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -451,6 +454,7 @@ pub fn import(job: Job, mut progress: impl FnMut(&Progress), mut added: impl FnM
         progress(&p);
         if job.data.as_os_str().len() > 0 && imported(&job.data).contains_key(&clip.id) {
             p.done += 1;
+            p.done_ids.push(clip.id.clone());
             continue;
         }
         let to = destination(&job.clips_dir, &job.folder_names, &job.template, &job.pc, clip);
@@ -476,6 +480,7 @@ pub fn import(job: Job, mut progress: impl FnMut(&Progress), mut added: impl FnM
                 }
                 remember(&job.data, &clip.id, &to);
                 p.imported += 1;
+                p.done_ids.push(clip.id.clone());
                 added(&to, title_of(clip));
             }
             Err(e) if e == "stopped" => {

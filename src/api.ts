@@ -45,6 +45,8 @@ export type MedalProgress = {
   failed: [string, string][];
   finished: boolean;
   stopped: boolean;
+  /** Medal ids in your library so far this run (imported, or already there). */
+  doneIds?: string[];
 };
 export type Encoder = "auto" | "av1" | "hevc" | "h264";
 /** A recorder's folder with no clips left in it (they all moved into Hindsight). */
