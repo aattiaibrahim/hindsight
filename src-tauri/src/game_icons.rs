@@ -1038,7 +1038,9 @@ pub fn icon(game: &str, online: bool) -> Option<PathBuf> {
             }
             return Some(p);
         }
-        let miss = dir.join(format!("{key}.site2-none"));
+        // "site3": asked again once apps (Apple Music) could be found too (0.1.211); a miss
+        // from before that would otherwise have waited out its week.
+        let miss = dir.join(format!("{key}.site3-none"));
         if !crate::games::playing_now() && !tried_recently(&miss, 7 * 86_400) {
             let title = crate::games::tidy_program_name(game).unwrap_or_else(|| game.to_string());
             match wikidata_sites(&title).and_then(|sites| icon_from_sites(&sites, &dir, &key)) {
