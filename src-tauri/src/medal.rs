@@ -118,9 +118,14 @@ fn percent_decode(s: &str) -> String {
 }
 
 /// The account id inside Medal's "medal-auth" cookie (base64 JSON with a userId).
+/// Medal gives every visitor a guest one before they sign in (registeredUser false):
+/// that's not an account with clips, so it counts as not signed in.
 pub fn user_of_auth(cookie_value: &str) -> Option<String> {
     let raw = percent_decode(cookie_value.trim().trim_matches('"'));
     let json: Value = serde_json::from_slice(&b64(&raw)?).ok()?;
+    if json.get("registeredUser").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
     let id = match json.get("userId")? {
         Value::String(s) => s.trim().to_string(),
         Value::Number(n) => n.to_string(),
@@ -456,12 +461,15 @@ mod tests {
 
     #[test]
     fn reads_the_account_from_medals_cookie() {
-        assert_eq!(user_of_auth(&auth(r#"{"userId":"178182818","key":"x"}"#)).as_deref(), Some("178182818"));
-        assert_eq!(user_of_auth(&auth(r#"{"userId":42}"#)).as_deref(), Some("42"));
-        assert_eq!(user_of_auth(&auth(r#"{"key":"x"}"#)), None);
-        assert_eq!(user_of_auth(&auth(r#"{"userId":"../x"}"#)), None);
+        assert_eq!(user_of_auth(&auth(r#"{"userId":"178182818","key":"x","registeredUser":true}"#)).as_deref(), Some("178182818"));
+        assert_eq!(user_of_auth(&auth(r#"{"userId":42,"registeredUser":true}"#)).as_deref(), Some("42"));
+        // The guest sign-in Medal gives every visitor before they log in.
+        assert_eq!(user_of_auth(&auth(r#"{"userId":"1109714153","registeredUser":false}"#)), None);
+        assert_eq!(user_of_auth(&auth(r#"{"userId":"7"}"#)), None);
+        assert_eq!(user_of_auth(&auth(r#"{"key":"x","registeredUser":true}"#)), None);
+        assert_eq!(user_of_auth(&auth(r#"{"userId":"../x","registeredUser":true}"#)), None);
         assert_eq!(user_of_auth("not base64 !"), None);
-        let (header, user) = session(&[("a".into(), "1".into()), ("medal-auth".into(), auth(r#"{"userId":"7"}"#))]);
+        let (header, user) = session(&[("a".into(), "1".into()), ("medal-auth".into(), auth(r#"{"userId":"7","registeredUser":true}"#))]);
         assert!(header.starts_with("a=1; medal-auth="));
         assert_eq!(user.as_deref(), Some("7"));
     }
