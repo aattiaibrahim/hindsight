@@ -1942,13 +1942,16 @@ async fn medal_sign_in(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
     let url = medal::SIGN_IN_URL.parse::<tauri::Url>().map_err(|e| e.to_string())?;
-    tauri::WebviewWindowBuilder::new(&app, "medal", tauri::WebviewUrl::External(url))
+    let mut b = tauri::WebviewWindowBuilder::new(&app, "medal", tauri::WebviewUrl::External(url))
         .title("Sign in to Medal")
         .inner_size(520.0, 780.0)
         .center()
-        .on_navigation(|u| u.scheme() == "https")
-        .build()
-        .map_err(|e| e.to_string())?;
+        .on_navigation(|u| u.scheme() == "https");
+    // The same flags as the main window, or WebView2 won't open it (see BROWSER_ARGS).
+    if let Some(Some(args)) = BROWSER_ARGS.get() {
+        b = b.additional_browser_args(args);
+    }
+    b.build().map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -3571,6 +3574,11 @@ mod tests {
 /// WebView2 follows that switch and otherwise jumps a whole notch in one frame. Not
 /// when Animations is Off in Settings. Read at start, so a change there takes a
 /// restart. Both windows share one WebView2, so they get the same flags.
+/// The flags the windows were started with. Any window opened later (Medal sign-in)
+/// must use the very same ones: WebView2 refuses a second window on the same web
+/// profile with different flags ("The group or resource is not in the correct state").
+static BROWSER_ARGS: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
 fn smooth_scrolling(context: &mut tauri::Context<tauri::Wry>) {
     let file = std::env::var_os("APPDATA").map(|d| Path::new(&d).join(&context.config().identifier).join("settings.json"));
     // Read loosely (not settings::load, which backs up a file it can't parse).
@@ -3582,10 +3590,12 @@ fn smooth_scrolling(context: &mut tauri::Context<tauri::Wry>) {
         a => a == "off",
     });
     if off {
+        let _ = BROWSER_ARGS.set(None);
         return;
     }
     // Giving any flags drops Tauri's own (wry's defaults), so they come along.
     let args = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --enable-smooth-scrolling";
+    let _ = BROWSER_ARGS.set(Some(args.to_string()));
     for w in &mut context.config_mut().app.windows {
         w.additional_browser_args = Some(args.to_string());
     }
