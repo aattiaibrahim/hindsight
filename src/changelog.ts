@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.211",
+    title: "Updates that download once, and logos for apps",
+    tag: "improved",
+    date: "2026-12-11T00:44:52Z",
+    notes: "Updates download once: a downloaded update is kept in Hindsight's own updates folder and reused, and its installer runs from there instead of Windows' temp folder. Apps clipped full screen, like Apple Music, get their own logo, on Discord too.",
+  },
+  {
     version: "0.1.210",
     title: "Any shape, the whole picture",
     tag: "new",
