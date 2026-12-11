@@ -155,6 +155,8 @@ export type Settings = {
   tags: Tag[];
   /** Each clip's tag ids, by file name in lower case */
   clipTags: Record<string, string[]>;
+  /** Each clip's title (shown instead of its file name; the file isn't changed), by file name in lower case */
+  clipTitles: Record<string, string>;
   /** Game logos from Steam (only the game's name is sent) */
   onlineGameLogos: boolean;
   startMinimized: boolean;
@@ -994,6 +996,10 @@ export const api = {
   medalClips: () => invoke<MedalClip[]>("medal_clips"),
   medalImport: (ids: string[]) => invoke<null>("medal_import", { ids }),
   medalStop: () => invoke<null>("medal_stop"),
+  /** The clips an import cut short (Hindsight closed or crashed) still had to do */
+  medalPending: () => invoke<string[]>("medal_pending"),
+  /** Forget that import, and the half-downloaded clip it left */
+  medalClearPending: () => invoke<null>("medal_clear_pending"),
   syncNasNow: () => invoke<void>("sync_nas_now"),
   /** Let the game finder look through one of your own folders */
   findGameInFolder: (folder: string) => invoke<void>("find_game_in_folder", { folder }),

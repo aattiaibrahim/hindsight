@@ -29,6 +29,8 @@ import { useSmoothPct } from "./smoothPct";
 const fadeIn = (e: React.SyntheticEvent<HTMLImageElement>) => e.currentTarget.classList.add("in");
 import { AudioLines, Check, Minus, Pause, Play, Plus, Twitch, Eye, EyeOff, FolderOpen, Share2, Tag as TagIcon, Trash2 } from "lucide-react";
 import { menuPoint, openTagMenu, tagIdsOf, useTags } from "./tags";
+import { ClipName } from "./ClipName";
+import { titleOf, useTitles } from "./titles";
 
 /** Where each list (all clips, damaged clips) was scrolled to, kept while you're in Studio (the page itself unmounts). */
 const memories: Record<string, { scroll: number; folder: string; query: string; filters?: Filters }> = {};
@@ -131,7 +133,7 @@ function ClipRow({
     <button ref={rowRef} className={`clip-row ${selected ? "selected" : ""} ${act ? `act-${act}` : ""}`} onClick={onClick} title={clip.path} data-path={clip.path}>
       <div className={`clip-row-thumb ${loading ? "loading" : ""}`}>{thumb && <img src={thumb} alt="" decoding="async" className="fade" onLoad={fadeIn} />}</div>
       <div className="clip-row-main">
-        <div className="card-title">{clip.name}</div>
+        <ClipName clip={clip} />
         <div className="card-meta">
           {clip.folder} · {time}
           {damage && (damage.state === "damaged" || damage.state === "unreadable") && <span className="src-tag bad with-icon"><Icon name="warn" size={12} />Damaged</span>}
@@ -472,7 +474,7 @@ function ClipCard({
         )}
         {live && (
           <div className="card-over">
-            <div className="card-title">{clip.name}</div>
+            <ClipName clip={clip} />
             <div className="card-meta">
               {clip.folder} · {time} · {fmtSize(clip.size)}
               {info && ` · ${codecLabel(info.codec)} ${containerLabel(clip.path)}`}
@@ -804,6 +806,7 @@ function LibraryView({
   const activeFilters = (filters.where ? 1 : 0) + filters.sources.length + (filters.from || filters.to ? 1 : 0) + (filters.minMb ? 1 : 0) + (filters.tags?.length ?? 0);
   // Tags: a chip each over the list; clips with any of the picked tags are shown.
   const tagState = useTags();
+  const titleState = useTitles();
   // How many clips have each tag: counted when the clips or tags change (it walks the
   // whole library, so not on every redraw while you scroll).
   // (useTags() hands back a new object each redraw, so this goes by its version.)
@@ -875,7 +878,7 @@ function LibraryView({
   const merged = useMemo(() => {
     const q = query.trim().toLowerCase();
     const keep = (c: ClipFile) => {
-      if (q && !`${c.name} ${c.folder} ${c.source}`.toLowerCase().includes(q)) return false;
+      if (q && !`${titleOf(c.path)} ${c.name} ${c.folder} ${c.source}`.toLowerCase().includes(q)) return false;
       if (filters.where === "pc" && c.location === "nas") return false;
       if (filters.where === "nas" && !(c.onNas || c.location === "nas")) return false;
       if (filters.sources.length && !filters.sources.includes(sourceOf(c))) return false;
@@ -919,7 +922,7 @@ function LibraryView({
     out.push(...loose.slice(i));
     return { list: out, dayOf };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownClips, query, filters, sort, tagState.version, audioSaves, parentOf]);
+  }, [shownClips, query, filters, sort, tagState.version, titleState.version, audioSaves, parentOf]);
   const matching = merged.list;
 
   const groups = useMemo(() => {

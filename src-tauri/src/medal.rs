@@ -8,7 +8,7 @@
 //! Medal adds that only to copies made with its Download button). Downloads go one
 //! at a time with a pause between them, so Medal's servers aren't hammered.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -268,6 +268,47 @@ fn remember(data: &Path, id: &str, path: &Path) {
     }
 }
 
+/// An import that was cut short (Hindsight closed or crashed): the clips still to do,
+/// and the half-downloaded file of the one it was on. Gone once an import ends.
+#[derive(Serialize, Deserialize, Default)]
+struct Pending {
+    ids: Vec<String>,
+    part: Option<String>,
+}
+
+fn pending_file(data: &Path) -> PathBuf {
+    data.join("medal-pending.json")
+}
+
+fn read_pending(data: &Path) -> Pending {
+    std::fs::read(pending_file(data)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn write_pending(data: &Path, p: &Pending) {
+    if let Ok(b) = serde_json::to_vec(p) {
+        let tmp = pending_file(data).with_extension("json.tmp");
+        if std::fs::write(&tmp, b).is_ok() {
+            let _ = std::fs::rename(&tmp, pending_file(data));
+        }
+    }
+}
+
+/// The clips an import that was cut short still had to do.
+pub fn pending(data: &Path) -> Vec<String> {
+    if RUNNING.load(Ordering::SeqCst) {
+        return Vec::new();
+    }
+    read_pending(data).ids
+}
+
+/// Forgets an import that was cut short, and deletes the half-downloaded clip it left.
+pub fn clear_pending(data: &Path) {
+    if let Some(part) = read_pending(data).part {
+        let _ = std::fs::remove_file(part);
+    }
+    let _ = std::fs::remove_file(pending_file(data));
+}
+
 /// Marks clips already imported and still there.
 pub fn mark_have(clips: &mut [Clip], data: &Path) {
     let m = imported(data);
@@ -278,19 +319,18 @@ pub fn mark_have(clips: &mut [Clip], data: &Path) {
 
 // ---------- where a clip goes ----------
 
-/// A title worth keeping in the name: not empty, not just the game's name, not "Untitled".
-fn useful_title(title: &str, game: &str) -> Option<String> {
-    let t = crate::consolidate::safe_name(title);
-    let k = crate::consolidate::game_key(&t);
-    if title.trim().is_empty() || k.is_empty() || k == crate::consolidate::game_key(game) || k.starts_with("untitled") {
+/// A clip's Medal title worth keeping as its Hindsight title: not empty, not just the
+/// game's name, not "Untitled". Kept as Medal has it (up to 100 characters).
+pub fn title_of(clip: &Clip) -> Option<String> {
+    let t = clip.title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let k = crate::consolidate::game_key(&crate::consolidate::safe_name(&t));
+    if k.is_empty() || k == crate::consolidate::game_key(&clip.game) || k.starts_with("untitled") {
         return None;
     }
-    let mut t: String = t.chars().take(60).collect();
-    t = t.trim_end_matches(['.', ' ']).to_string();
-    (!t.is_empty()).then_some(t)
+    Some(t.chars().take(100).collect::<String>().trim_end().to_string())
 }
 
-/// Clips folder/<game folder>/<name from your template>[ - title].mp4, like a clip
+/// Clips folder/<game folder>/<name from your template>.mp4, like a clip
 /// Hindsight saved at the time it was recorded. Reuses a game folder spelled
 /// differently ("VALORANT" and "Valorant" share one).
 pub fn destination(clips_dir: &Path, folder_names: &BTreeMap<String, String>, template: &str, pc: &str, clip: &Clip) -> PathBuf {
@@ -300,10 +340,7 @@ pub fn destination(clips_dir: &Path, folder_names: &BTreeMap<String, String>, te
     });
     let folder = crate::consolidate::safe_name(&folder.unwrap_or_else(|| clip.game.clone()));
     let when = chrono::DateTime::from_timestamp_millis(clip.created).map(|t| t.with_timezone(&chrono::Local)).unwrap_or_else(chrono::Local::now);
-    let mut stem = crate::naming::file_stem(template, &folder, false, when, pc);
-    if let Some(t) = useful_title(&clip.title, &clip.game) {
-        stem = format!("{stem} - {t}");
-    }
+    let stem = crate::naming::file_stem(template, &folder, false, when, pc);
     let dir = clips_dir.join(&folder);
     let mut p = dir.join(format!("{stem}.mp4"));
     let mut n = 2;
@@ -374,8 +411,9 @@ pub struct Job<'a> {
 }
 
 /// Imports the clips one at a time. `progress` is called before and after each;
-/// `added` with each new file.
-pub fn import(job: Job, mut progress: impl FnMut(&Progress), mut added: impl FnMut(&Path)) -> Progress {
+/// `added` with each new file and its title. What's left is kept in medal-pending.json
+/// while it runs, so an import cut short by a crash can be resumed.
+pub fn import(job: Job, mut progress: impl FnMut(&Progress), mut added: impl FnMut(&Path, Option<String>)) -> Progress {
     let mut p = Progress { total: job.clips.len(), ..Default::default() };
     if RUNNING.swap(true, Ordering::SeqCst) {
         p.failed.push(("".into(), "An import from Medal is already running.".into()));
@@ -392,6 +430,15 @@ pub fn import(job: Job, mut progress: impl FnMut(&Progress), mut added: impl FnM
             return p;
         }
     };
+    let keep = !job.data.as_os_str().is_empty();
+    let mut pend = Pending::default();
+    if keep {
+        // A clip half-downloaded when an earlier import was cut short.
+        clear_pending(&job.data);
+        let have = imported(&job.data);
+        pend.ids = job.clips.iter().filter(|c| !have.get(&c.id).is_some_and(|x| Path::new(x).exists())).map(|c| c.id.clone()).collect();
+        write_pending(&job.data, &pend);
+    }
     let mut fresh: Option<Vec<Clip>> = None;
     for clip in &job.clips {
         if STOP.load(Ordering::SeqCst) {
@@ -405,6 +452,10 @@ pub fn import(job: Job, mut progress: impl FnMut(&Progress), mut added: impl FnM
             continue;
         }
         let to = destination(&job.clips_dir, &job.folder_names, &job.template, &job.pc, clip);
+        if keep {
+            pend.part = Some(to.with_extension("mp4.part").to_string_lossy().into_owned());
+            write_pending(&job.data, &pend);
+        }
         let mut r = download(&c, &clip.url, &to);
         // Medal's links run out after a while: list again once and retry with a fresh one.
         if r.as_ref().is_err_and(|e| e.starts_with("Medal answered")) {
@@ -423,7 +474,7 @@ pub fn import(job: Job, mut progress: impl FnMut(&Progress), mut added: impl FnM
                 }
                 remember(&job.data, &clip.id, &to);
                 p.imported += 1;
-                added(&to);
+                added(&to, title_of(clip));
             }
             Err(e) if e == "stopped" => {
                 p.stopped = true;
@@ -431,10 +482,19 @@ pub fn import(job: Job, mut progress: impl FnMut(&Progress), mut added: impl FnM
             }
             Err(e) => p.failed.push((p.current.clone(), e)),
         }
+        if keep {
+            pend.ids.retain(|x| *x != clip.id);
+            pend.part = None;
+            write_pending(&job.data, &pend);
+        }
         p.done += 1;
         progress(&p);
         // A gentle pace: one clip, then a short pause.
         std::thread::sleep(Duration::from_millis(800));
+    }
+    // Finished or stopped on purpose: nothing to resume.
+    if keep {
+        clear_pending(&job.data);
     }
     p.finished = true;
     progress(&p);
@@ -513,12 +573,31 @@ mod tests {
             url: String::new(),
         };
         let p = destination(&dir, &BTreeMap::new(), "{game} {date} {time}", "", &c);
-        assert_eq!(p, dir.join("VALORANT").join("VALORANT 2024-03-05 14-05-33 - how did i pull this off Clove ULT.mp4"));
-        c.title = "Valorant".into();
-        let p = destination(&dir, &BTreeMap::new(), "{game} {date} {time}", "", &c);
-        assert!(p.ends_with("VALORANT 2024-03-05 14-05-33.mp4"), "{}", p.display());
+        // The title isn't in the name: it's the clip's Hindsight title instead.
+        assert_eq!(p, dir.join("VALORANT").join("VALORANT 2024-03-05 14-05-33.mp4"));
+        assert_eq!(title_of(&c).as_deref(), Some("how did i pull this off | Clove ULT"));
+        c.title = "  Valorant ".into();
+        assert_eq!(title_of(&c), None);
+        c.title = "Untitled clip".into();
+        assert_eq!(title_of(&c), None);
         std::fs::write(&p, b"x").unwrap();
         assert!(destination(&dir, &BTreeMap::new(), "{game} {date} {time}", "", &c).ends_with("VALORANT 2024-03-05 14-05-33 (2).mp4"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_import_cut_short_can_be_resumed() {
+        let dir = std::env::temp_dir().join(format!("hs-medal-pend-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // What a crash leaves: two clips to do, and a half-downloaded file.
+        let part = dir.join("Valorant 2024-03-05 14-05-33.mp4.part");
+        std::fs::write(&part, b"half").unwrap();
+        write_pending(&dir, &Pending { ids: vec!["a".into(), "b".into()], part: Some(part.to_string_lossy().into_owned()) });
+        assert_eq!(pending(&dir), vec!["a".to_string(), "b".to_string()]);
+        clear_pending(&dir);
+        assert!(pending(&dir).is_empty());
+        assert!(!part.exists(), "the half-downloaded file goes");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -544,7 +623,13 @@ mod tests {
         let relist = || list(&cookie, &user);
         let job = Job { clips: vec![pick.clone()], clips_dir: dir.join("clips"), folder_names: BTreeMap::new(), template: crate::naming::DEFAULT_TEMPLATE.into(), pc: String::new(), data: dir.clone(), relist: &relist };
         let mut files = vec![];
-        let out = import(job, |_| {}, |p| files.push(p.to_path_buf()));
+        let mut titles = vec![];
+        let out = import(job, |_| {}, |p, t| {
+            files.push(p.to_path_buf());
+            titles.push(t);
+        });
+        println!("title: {:?}", titles[0]);
+        assert!(!dir.join("medal-pending.json").exists());
         println!("imported {} failed {:?}", out.imported, out.failed);
         assert_eq!(out.imported, 1);
         let f = &files[0];

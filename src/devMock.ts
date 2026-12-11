@@ -107,6 +107,8 @@ export function installDevMock() {
     saveSound: true, fileNameTemplate: "{game} {date} {time}", fileNamePc: false, nasDir: "\\\\nas\\clips", nasLibraryId: "mock", nasServer: "", nasRemoveLocal: false, nasSyncWhileGaming: false, linkedFolders: [] as string[], benchmarkMode: false, uploadHost: "catbox", litterboxTime: "72h", autoUpload: false, postLinkToDiscord: false, catboxShrink: true, catboxFallback: false, clipSize: "medium", streamableEmail: "", discordWebhookName: "", confirmUploads: true, healthCheck: true, prepareThumbnails: true, gameDetect: true, detectDismissed: [] as string[], notGameFolders: [] as string[],
     folderNames: {} as Record<string, string>, similarDismissed: [] as string[], cleanupKept: {} as Record<string, number>, // ?tags: a few tags on the first clips (for screenshots).
     tags: (new URLSearchParams(location.search).has("tags") ? [{ id: "aim", name: "Aim", color: "#e24b4a" }, { id: "funny", name: "Funny moments", color: "#ef9f27" }, { id: "clutch", name: "Clutch", color: "#7f77dd" }] : []) as { id: string; name: string; color: string }[],
+    // ?titles: titles on the first clips (for screenshots).
+    clipTitles: (new URLSearchParams(location.search).has("titles") ? Object.fromEntries(clips.slice(0, 3).map((c, i) => [(c.path.split(/[\\/]/).pop() ?? "").toLowerCase(), ["reigning hell", "nice shots with kydae", "1v4 clutch on Bind"][i]])) : {}) as Record<string, string>,
     clipTags: (new URLSearchParams(location.search).has("tags") ? Object.fromEntries(clips.slice(0, 5).map((c, i) => [(c.path.split(/[\\/]/).pop() ?? "").toLowerCase(), [["aim"], ["funny"], ["aim", "clutch"], [], ["clutch"]][i]])) : {}) as Record<string, string[]>,
     // Live: ?live (on air for 1:24:07), ?reconnecting, ?streamReady (set up, not live). Otherwise the first Go live opens the setup.
     streamPlatform: "twitch", streamServer: "", streamCodec: "h264", streamHeight: 1080, streamFps: 60, streamBitrate: 6000, streamHotkey: "Alt+F8",
@@ -154,6 +156,7 @@ export function installDevMock() {
   const mockMedal = {
     signedIn: false,
     stop: false,
+    pendingCleared: false,
     have: new Set<string>(["m5"]),
     clips: [
       ["m1", "how did i pull this off | Clove ULT", "Valorant", 42, 0],
@@ -613,6 +616,8 @@ let mockAiEpoch = 0;
       const send = (payload: unknown) => (listeners.get("medal-import") ?? []).forEach((id) => callbacks.get(id)?.({ event: "medal-import", id: 0, payload }));
       let i = 0;
       mockMedal.stop = false;
+      // Like the real import: once it runs, nothing is left to resume.
+      mockMedal.pendingCleared = true;
       const step = () => {
         const c = mockMedal.clips.find((x) => x.id === ids[i]);
         if (mockMedal.stop || i >= ids.length) {
@@ -632,6 +637,12 @@ let mockAiEpoch = 0;
     },
     medal_stop: () => {
       mockMedal.stop = true;
+      return null;
+    },
+    // ?medalPending: an import that was cut short, with 3 clips to go.
+    medal_pending: () => (new URLSearchParams(location.search).has("medalPending") && !mockMedal.pendingCleared ? ["m1", "m2", "m3"] : []),
+    medal_clear_pending: () => {
+      mockMedal.pendingCleared = true;
       return null;
     },
     discord_presence_available: () => true,

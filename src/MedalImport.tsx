@@ -23,6 +23,16 @@ export function MedalSetting() {
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [progress, setProgress] = useState<MedalProgress | null>(null);
+  // An import cut short (Hindsight closed or crashed): the clips it still had to do.
+  const [pending, setPending] = useState<string[]>([]);
+  const finished = !!progress?.finished;
+
+  useEffect(() => {
+    api
+      .medalPending()
+      .then(setPending)
+      .catch(() => setPending([]));
+  }, [finished]);
 
   useEffect(() => {
     api
@@ -77,7 +87,22 @@ export function MedalSetting() {
     }
   };
 
+  const resume = async () => {
+    setErr(null);
+    try {
+      await api.medalImport(pending);
+      setPending([]);
+    } catch (e) {
+      setErr(errText(e));
+    }
+  };
+  const forget = async () => {
+    await api.medalClearPending().catch(() => {});
+    setPending([]);
+  };
+
   const busy = !!progress && !progress.finished;
+  const left = pending.length;
   return (
     <div className="setting">
       <span>
@@ -96,6 +121,24 @@ export function MedalSetting() {
           <small>
             {progress.imported ? `Imported ${progress.imported} clip${progress.imported === 1 ? "" : "s"} from Medal.` : "No clips were imported."}
             {progress.failed.length ? ` ${progress.failed.length} couldn't be: ${progress.failed[0][1]}` : ""}
+          </small>
+        )}
+        {left > 0 && !busy && (
+          <small>
+            An import from Medal was cut short with {left} clip{left === 1 ? "" : "s"} to go.{" "}
+            {account ? (
+              <>
+                <button className="link" onClick={resume}>
+                  Resume it
+                </button>{" "}
+                ·{" "}
+              </>
+            ) : (
+              "Sign in to Medal to resume it, or "
+            )}
+            <button className="link" onClick={forget}>
+              {account ? "Forget it" : "forget it"}
+            </button>
           </small>
         )}
         {waiting && <small>Waiting for you to sign in to Medal in the window that opened…</small>}

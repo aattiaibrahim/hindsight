@@ -185,6 +185,9 @@ pub struct Settings {
     pub tags: Vec<Tag>,
     /// Each clip's tags (tag ids), by file name in lower case like `spoilers`
     pub clip_tags: std::collections::BTreeMap<String, Vec<String>>,
+    /// Each clip's title (shown instead of its file name; the file itself is never
+    /// changed), by file name in lower case like `clip_tags`
+    pub clip_titles: std::collections::BTreeMap<String, String>,
     /// Live: "twitch" | "youtube" | "kick" | "custom" (the key itself is a secret, secrets.rs)
     pub stream_platform: String,
     /// The server for Kick ("Stream URL") and Custom RTMP; Twitch and YouTube use their own
@@ -353,6 +356,7 @@ impl Default for Settings {
             spoilers: Vec::new(),
             tags: Vec::new(),
             clip_tags: std::collections::BTreeMap::new(),
+            clip_titles: std::collections::BTreeMap::new(),
             live_enabled: false,
             pause_preview_in_game: true,
             cfa_allowed: Vec::new(),

@@ -10,6 +10,7 @@ import { api, ClipFile, errText, forDesktop, GameSuggestion, logUi } from "./api
 import { finished, leave, started, stay, useJobs } from "./activity";
 import { bufferClusters } from "./trimRules";
 import { setTagActions, setTagState, tagKey } from "./tags";
+import { setTitleSaver, setTitleState } from "./titles";
 import { TagMenu } from "./TagMenu";
 import { Intro } from "./Intro";
 import { KeptView } from "./Kept";
@@ -690,6 +691,17 @@ export default function App() {
   useEffect(() => setMarked(settings?.spoilers ?? []), [settings?.spoilers]);
   // Tags: read everywhere from tags.ts, saved here (Settings is App's).
   useEffect(() => setTagState(settings?.tags, settings?.clipTags), [settings?.tags, settings?.clipTags]);
+  useEffect(() => setTitleState(settings?.clipTitles), [settings?.clipTitles]);
+  useEffect(() => {
+    if (!settings) return;
+    setTitleSaver((path, title) => {
+      const next = { ...(settings.clipTitles ?? {}) };
+      const t = title.replace(/\s+/g, " ").trim();
+      if (t) next[tagKey(path)] = t;
+      else delete next[tagKey(path)];
+      update({ clipTitles: next });
+    });
+  }, [settings, update]);
   useEffect(() => {
     if (!settings) return;
     const withTag = (clipTags: Record<string, string[]>, paths: string[], id: string, on: boolean) => {

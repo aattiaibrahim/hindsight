@@ -294,6 +294,7 @@ h1 { margin: 0; font-family: var(--display); font-size: 28px; font-weight: 600; 
 .card-actions > span[data-tip]:hover::after, .card-actions > span[data-tip]:focus-visible::after { opacity: 1; }
 .card-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-meta { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-file { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
 .empty {
   border: 1px dashed var(--line-2); border-radius: 14px; padding: 48px 24px; text-align: center;
   display: flex; flex-direction: column; gap: 10px; align-items: center; color: var(--muted);
@@ -1002,6 +1003,7 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 }
 .card-over .card-title { color: #fff !important; font-size: 12.5px; }
 .card-over .card-meta { color: rgba(255, 255, 255, 0.75); font-size: 11px; }
+.card-over .card-file { color: rgba(255, 255, 255, 0.6); font-size: 10.5px; padding-right: 30px; }
 .card-tags { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 4px; flex-wrap: wrap; max-width: 70%; transition: opacity var(--fast); }
 .lib .card:hover .card-tags { opacity: 0; }
 /* The game's logo, bottom left (the tags move over to make room). */
@@ -2075,6 +2077,17 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .clip-title.editing { display: inline-flex; align-items: center; gap: 6px; min-width: 0; width: 100%; }
 .clip-title-input { flex: 1; min-width: 120px; font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--accent); border-radius: 8px; padding: 3px 8px; outline: none; }
 .clip-title-ext { flex: none; color: var(--muted); font-size: 0.8em; }
+/* A title (kept by Hindsight) with the real file name small beside it, which renames the file. */
+/* A text button inside a setting's small print (Resume it · Forget it). */
+.setting small button.link { background: none; border: 0; padding: 0; color: var(--accent-ink); font: inherit; cursor: pointer; }
+.setting small button.link:hover { text-decoration: underline; }
+.clip-title-wrap { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; }
+.clip-title-wrap > .clip-title { flex: 0 1 auto; min-width: 70px; }
+.clip-title-file { flex: 0 1000 auto; min-width: 0; max-width: 45%; padding: 3px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-family: var(--sans, inherit); font-size: 12px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.clip-title-file:hover:not(:disabled) { color: var(--text); background: var(--raised); }
+.clip-title-file:disabled { cursor: default; }
+.clip-title-file.hint { opacity: 0; }
+.clip-title-wrap:hover .clip-title-file.hint, .clip-title-file.hint:focus-visible { opacity: 1; }
 .file-example { color: var(--text-2) !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-example b { font-weight: 600; color: var(--text); }
 

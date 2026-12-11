@@ -2042,7 +2042,21 @@ async fn medal_import(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
             data,
             relist: &relist,
         };
-        let out = medal::import(job, |p| { let _ = app.emit("medal-import", p.clone()); }, |_| { let _ = app.emit("clips-changed", ()); });
+        let out = medal::import(
+            job,
+            |p| {
+                let _ = app.emit("medal-import", p.clone());
+            },
+            |file, title| {
+                // Medal's title becomes the clip's title in Hindsight; the file keeps its name.
+                if let Some(t) = title {
+                    let mut s = settings_of(&app);
+                    s.clip_titles.insert(settings::spoiler_key(&file.to_string_lossy()), t);
+                    let _ = set_settings(app.clone(), s);
+                }
+                let _ = app.emit("clips-changed", ());
+            },
+        );
         crate::log!("[medal] imported {} of {} clips, {} failed{}", out.imported, out.total, out.failed.len(), if out.stopped { ", stopped" } else { "" });
     });
     Ok(())
@@ -2051,6 +2065,19 @@ async fn medal_import(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
 #[tauri::command]
 fn medal_stop() {
     medal::stop();
+}
+
+/// The clips an import cut short (Hindsight closed or crashed) still had to do.
+#[tauri::command]
+fn medal_pending(app: AppHandle) -> Result<Vec<String>, String> {
+    Ok(medal::pending(&app.path().app_data_dir().map_err(|e| e.to_string())?))
+}
+
+/// Forgets an import that was cut short, and the half-downloaded clip it left.
+#[tauri::command]
+fn medal_clear_pending(app: AppHandle) -> Result<(), String> {
+    medal::clear_pending(&app.path().app_data_dir().map_err(|e| e.to_string())?);
+    Ok(())
 }
 
 // ---------- Clip health ----------
@@ -2883,6 +2910,10 @@ async fn rename_clip(app: AppHandle, path: String, name: String) -> Result<Strin
             if old != new {
                 if let Some(t) = s.clip_tags.remove(&old) {
                     s.clip_tags.insert(new.clone(), t);
+                    changed = true;
+                }
+                if let Some(t) = s.clip_titles.remove(&old) {
+                    s.clip_titles.insert(new.clone(), t);
                     changed = true;
                 }
             }
@@ -4092,6 +4123,8 @@ get_settings,
             medal_clips,
             medal_import,
             medal_stop,
+            medal_pending,
+            medal_clear_pending,
             discord_window,
             discord_presence_available,
             stream_status,
