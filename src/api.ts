@@ -287,6 +287,9 @@ export type Status = {
   engine: "native" | "ffmpeg";
 };
 
+/** Where anyone can download Hindsight (the same installer the updates use). */
+export const DOWNLOAD_PAGE = "https://aattiaibrahim.github.io/hindsight/";
+
 export type UpdateState = {
   current: string;
   stage: "idle" | "checking" | "available" | "downloading" | "ready" | "up-to-date" | "error" | "";
@@ -939,6 +942,8 @@ export const api = {
   /** The installed version's release notes and date, from GitHub. */
   checkForUpdates: () => invoke<string | null>("check_for_updates"),
   installUpdate: () => invoke<void>("install_update"),
+  /** The blocked update's installer, shown selected in Explorer to run by hand */
+  showUpdateInstaller: () => invoke<void>("show_update_installer"),
   /** Any save running in the window: an update waits until it's done. */
   holdUpdates: (on: boolean) => invoke<void>("hold_updates", { on }),
   getNasState: () => invoke<NasState>("get_nas_state"),

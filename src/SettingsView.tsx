@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Icon, IconName } from "./icons";
 import { moving } from "./activity";
 import { StreamerSettings } from "./Streamers";
-import { Accent, api, bufferEstimateMb, CLIP_SIZES, clipSizeOf, errText, estimateMbps, fmtDb, fmtReplayLength, GpuEncoders, Monitor, monitorLabel, Settings, Theme } from "./api";
+import { Accent, api, bufferEstimateMb, CLIP_SIZES, clipSizeOf, DOWNLOAD_PAGE, errText, estimateMbps, fmtDb, fmtReplayLength, GpuEncoders, Monitor, monitorLabel, Settings, Theme } from "./api";
 import { ConfirmDialog } from "./ConfirmUpdate";
 import { LibrarySettings } from "./LibrarySettings";
 import { SharingSettings } from "./Share";
@@ -408,6 +408,7 @@ export function SettingsView({
   const [enc, setEnc] = useState<GpuEncoders | null>(null);
   const upd = useUpdate();
   const [checking, setChecking] = useState(false);
+  const [installerErr, setInstallerErr] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>(() => {
     try {
       const t = localStorage.getItem("rewind.settingsTab") as TabId | null;
@@ -871,8 +872,30 @@ export function SettingsView({
               ) : (
                 <small>{updateLine}</small>
               )}
+              {upd?.blocked && (
+                <small>
+                  Or run it yourself: Run the installer opens its folder, so you can double-click it and see what Windows says. The download page has the same installer.
+                </small>
+              )}
+              {installerErr && <small className="err-text">{installerErr}</small>}
             </span>
             <span className="row" style={{ flexWrap: "nowrap", flexShrink: 0 }}>
+              {upd?.blocked && (
+                <>
+                  <button
+                    className="btn small"
+                    onClick={() => {
+                      setInstallerErr(null);
+                      api.showUpdateInstaller().catch((e) => setInstallerErr(errText(e)));
+                    }}
+                  >
+                    Run the installer
+                  </button>
+                  <button className="btn small" onClick={() => void openUrl(DOWNLOAD_PAGE).catch(() => {})}>
+                    Download page
+                  </button>
+                </>
+              )}
               {(upd?.stage === "ready" || upd?.stage === "available") && (
                 <button className="btn small primary" disabled={installing} onClick={onInstall}>
                   {installing ? "Updating…" : "Restart to update"}

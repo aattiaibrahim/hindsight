@@ -241,6 +241,8 @@ let mockAiEpoch = 0;
     get_update_state: () =>
       new URLSearchParams(location.search).has("updating")
         ? (mockUpdateDownload(), { current: pkg.version, stage: "downloading", version: "9.9.9", notes: null, error: null, downloaded: 0, total: 38_400_000 })
+        : new URLSearchParams(location.search).has("updateBlocked")
+        ? { current: pkg.version, stage: "error", version: "9.9.9", notes: null, blocked: true, error: "The update didn't install: Windows stopped its installer. Smart App Control (or another security setting) stops apps that aren't code-signed. In Windows Security, open App & browser control > Smart App Control settings; if it's On, turn it Off, then update again." }
         : pendingUpdate
         ? { current: "0.1.12", stage: "ready", version: "0.1.13", notes: "Sample release notes.", error: null }
         : { current: pkg.version, stage: "up-to-date", version: null, notes: null, error: null },
@@ -737,6 +739,10 @@ let mockAiEpoch = 0;
     take_intro: () => new URLSearchParams(location.search).has("intro"),
     install_update: () => {
       throw "Preview mode: nothing to install.";
+    },
+    show_update_installer: () => {
+      (window as unknown as { __shownInstaller?: number }).__shownInstaller = ((window as unknown as { __shownInstaller?: number }).__shownInstaller ?? 0) + 1;
+      return null;
     },
     list_clips: () => clips.map((c) => ({ ...c })), // fresh objects, like the real app
     // Two screens like a common setup: the main one, and a bigger one to its right.

@@ -3481,6 +3481,14 @@ async fn check_for_updates(app: AppHandle) -> Result<Option<String>, String> {
     updater::check(&app, auto).await
 }
 
+/// The blocked update's installer, shown selected in Explorer to run by hand.
+#[tauri::command]
+fn show_update_installer(app: AppHandle) -> Result<(), String> {
+    let exe = updater::installer_copy(&app)?;
+    crate::log!("[rewind] showing the update's installer to run by hand: {}", exe.display());
+    reveal_file(exe.to_string_lossy().into_owned())
+}
+
 /// Download (if needed) and install now. Hindsight restarts on the new version.
 #[tauri::command]
 async fn install_update(app: AppHandle) -> Result<(), String> {
@@ -4094,6 +4102,7 @@ get_settings,
             get_update_state,
             check_for_updates,
             install_update,
+            show_update_installer,
             hold_updates,
             get_nas_state,
             sync_nas_now,

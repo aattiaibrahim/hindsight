@@ -6,7 +6,7 @@ import { useHealth } from "./Health";
 import type { UploadHost, UploadProgress } from "./api";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
-import { api, ClipFile, errText, forDesktop, GameSuggestion, logUi } from "./api";
+import { api, ClipFile, DOWNLOAD_PAGE, errText, forDesktop, GameSuggestion, logUi } from "./api";
 import { finished, leave, started, stay, useJobs } from "./activity";
 import { bufferClusters } from "./trimRules";
 import { setTagActions, setTagState, tagKey } from "./tags";
@@ -457,7 +457,12 @@ export default function App() {
       detail:
         "Smart App Control (or another Windows security setting) stops apps that aren't code-signed. In Windows Security, open App & browser control > Smart App Control settings; if it's On, turn it Off, then try again. Hindsight keeps recording meanwhile.",
       tone: "warn",
-      actions: [{ label: "Try again", run: () => requestInstall(), primary: true }],
+      actions: [
+        { label: "Try again", run: () => requestInstall(), primary: true },
+        // From Explorer, Windows shows its own message, and a way past it where it has one.
+        { label: "Run the installer myself", run: () => void api.showUpdateInstaller().catch((e) => toast(errText(e), true)) },
+        { label: "Download page", run: () => void openUrl(DOWNLOAD_PAGE).catch(() => {}) },
+      ],
     });
   if (similar.length)
     notices.push({

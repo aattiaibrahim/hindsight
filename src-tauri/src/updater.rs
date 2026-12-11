@@ -108,6 +108,22 @@ fn saved_update(dir: &std::path::Path, version: &str) -> std::path::PathBuf {
     dir.join(format!("Hindsight-{version}.update"))
 }
 
+/// The blocked update's installer, as an .exe in the updates folder, to run by hand from
+/// Explorer: Windows then shows its own message (and a way past it where there is one),
+/// and it also covers an administrator prompt that was turned down. The download is the
+/// signed installer itself; the copy goes at the next launch like other leftovers.
+pub fn installer_copy(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    let version = blocked_version(app).ok_or("There's no blocked update to install.")?;
+    let dir = updates_dir(app).ok_or("Hindsight's updates folder isn't available.")?;
+    let saved = saved_update(&dir, &version);
+    if !saved.exists() {
+        return Err("The update's download isn't here anymore. Get the installer from the download page instead.".into());
+    }
+    let to = dir.join(format!("Hindsight {version} installer.exe"));
+    std::fs::copy(&saved, &to).map_err(|e| e.to_string())?;
+    Ok(to)
+}
+
 /// Is version `a` newer than `b`? ("0.1.210" > "0.1.99"; anything after a "-" is ignored.)
 fn newer(a: &str, b: &str) -> bool {
     let parts = |v: &str| -> Vec<u64> { v.split('-').next().unwrap_or("").split('.').map(|p| p.parse().unwrap_or(0)).collect() };
