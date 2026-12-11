@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.217",
+    title: "A calmer Library & NAS",
+    tag: "improved",
+    date: "2026-12-11T23:55:24Z",
+    notes: "A calmer Library & NAS in Settings: three small groups, one line per setting, and More for the details. Background jobs now say what they're doing instead of Starting…. The Medal picker updates live as clips arrive, with bold ticks and filters (including Not imported yet). Free up space retries quietly when a clip is still open.",
+  },
+  {
     version: "0.1.216",
     title: "Medal imports and the NAS",
     tag: "fixed",
