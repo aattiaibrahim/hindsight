@@ -1045,6 +1045,40 @@ fn same_contents(local: &Path, nas: &Path) -> Result<bool, String> {
 
 /// Freed-up local copies go to the Recycle Bin (tests delete outright), only
 /// when they can really land there (see `library::recycle_check`).
+/// Clips whose PC copy couldn't go to the Recycle Bin on the last try: a second miss is reported.
+static RECYCLE_MISSED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+/// Free up space: the PC copy to the Recycle Bin, trying a few times. Windows won't move a
+/// file another program has open, and a clip that just arrived (a Medal import) is often
+/// still being read for its thumbnail and length. A clip that still can't go is tried
+/// again on the next sync, and only reported if it misses twice in a row.
+fn recycle_synced(p: &Path, rel: &str, errors: &mut Vec<String>) -> bool {
+    let mut last = String::new();
+    for attempt in 0..4 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(if cfg!(test) { 1 } else { 1500 }));
+        }
+        match recycle(p) {
+            Ok(()) => {
+                if let Some(set) = RECYCLE_MISSED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                    set.remove(rel);
+                }
+                return true;
+            }
+            Err(e) => last = e,
+        }
+    }
+    let mut missed = RECYCLE_MISSED.lock().unwrap_or_else(|e| e.into_inner());
+    let set = missed.get_or_insert_with(HashSet::new);
+    if set.contains(rel) {
+        errors.push(format!("{rel}: its copy here couldn't go to the Recycle Bin, so it's kept for now (another program may have it open). Hindsight tries again on the next sync. ({last})"));
+    } else {
+        set.insert(rel.to_string());
+        crate::log!("[nas] {rel}: couldn't move the local copy to the Recycle Bin yet, trying again next sync ({last})");
+    }
+    false
+}
+
 fn recycle(p: &Path) -> Result<(), String> {
     #[cfg(test)]
     return fs::remove_file(p).map_err(|e| e.to_string());
@@ -1187,9 +1221,8 @@ pub fn sync_once(
             if stop() {
                 continue;
             }
-            match recycle(&src) {
-                Ok(()) => pass.removed.push(rel.clone()),
-                Err(e) => pass.errors.push(format!("{rel}: couldn't move the local copy to the Recycle Bin ({e})")),
+            if recycle_synced(&src, &rel, &mut pass.errors) {
+                pass.removed.push(rel.clone());
             }
             free_done += 1;
             on_copy(Step { file: Some(&rel), checking: false, done_bytes, total_bytes, done_files, total_files, free_done, free_total, freeing: true });
@@ -1233,9 +1266,8 @@ pub fn sync_once(
                 synced.insert(key.clone());
                 verified.insert(key);
                 if remove_local {
-                    match recycle(&src) {
-                        Ok(()) => pass.removed.push(rel.clone()),
-                        Err(e) => pass.errors.push(format!("{rel}: couldn't move the local copy to the Recycle Bin ({e})")),
+                    if recycle_synced(&src, &rel, &mut pass.errors) {
+                        pass.removed.push(rel.clone());
                     }
                 }
                 pass.copied.push(rel);
@@ -2140,3 +2172,31 @@ mod live_scan_nas {
         println!("listed {} NAS clips in {listed:?}; one metadata call each ({n}) took {statted:?}", files.len());
     }
 }
+
+#[cfg(test)]
+mod recycle_tests {
+    use super::*;
+
+    #[test]
+    fn a_recycle_miss_is_reported_only_the_second_time() {
+        let dir = std::env::temp_dir().join(format!("hs-nas-recycle-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // A file that can't be removed (it isn't there): stands in for one another program has open.
+        let gone = dir.join("gone.mp4");
+        let mut errors = Vec::new();
+        assert!(!recycle_synced(&gone, "Game/gone.mp4", &mut errors));
+        assert!(errors.is_empty(), "the first miss is only logged: {errors:?}");
+        assert!(!recycle_synced(&gone, "Game/gone.mp4", &mut errors));
+        assert_eq!(errors.len(), 1, "a second miss in a row is reported");
+        // One that goes clears its earlier miss.
+        let ok = dir.join("ok.mp4");
+        fs::write(&ok, b"x").unwrap();
+        assert!(!recycle_synced(&dir.join("ok2.mp4"), "Game/ok.mp4", &mut errors));
+        assert!(recycle_synced(&ok, "Game/ok.mp4", &mut errors));
+        assert!(!ok.exists());
+        assert_eq!(errors.len(), 1);
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
