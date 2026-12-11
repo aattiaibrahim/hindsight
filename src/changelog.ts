@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.215",
+    title: "Clip titles",
+    tag: "new",
+    date: "2026-12-11T22:25:49Z",
+    notes: "Give clips a title without renaming the file: click the name in Studio. Cards show the title first, and search finds it. Medal imports bring Medal's titles along, and an import cut short can be resumed from Settings. If Windows blocks an update, you can now run the installer yourself or get it from the download page. Apps like Apple Music get their logo on Discord.",
+  },
+  {
     version: "0.1.214",
     title: "Medal sign-in waits for you",
     tag: "fixed",
