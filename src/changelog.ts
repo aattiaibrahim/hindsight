@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.213",
+    title: "Medal sign-in opens",
+    tag: "fixed",
+    date: "2026-12-11T12:02:07Z",
+    notes: "Sign in to Medal opens again: it showed a WebView2 error instead of Medal's sign-in page.",
+  },
+  {
     version: "0.1.212",
     title: "Your clips from Medal",
     tag: "new",
