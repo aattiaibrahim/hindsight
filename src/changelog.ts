@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.212",
+    title: "Your clips from Medal",
+    tag: "new",
+    date: "2026-12-11T11:49:00Z",
+    notes: "Bring your own clips in from Medal: in Settings, Where clips go, sign in to Medal on its own page and pick clips, unlisted and private ones too. They download one at a time without Medal's watermark, filed by game and dated when you recorded them. Thanks to Char on the About page.",
+  },
+  {
     version: "0.1.211",
     title: "Updates that download once, and logos for apps",
     tag: "improved",
