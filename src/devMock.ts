@@ -331,7 +331,8 @@ let mockAiEpoch = 0;
     old_folders: () => [{ path: "C:\\Medal", label: "Medal", moved: 42, files: 3, bytes: 18_400_000 }],
     remove_old_folder: () => null,
     set_game_logo: () => null,
-    detect_status: () => ({ installed: true, downloading: null, lookedAt: 51, toLookAt: 53, error: null }),
+    // ?startup: the background jobs before their first round; ?nothingToSort: no unsorted clips.
+    detect_status: () => ({ installed: true, downloading: null, lookedAt: 0, toLookAt: new URLSearchParams(location.search).has("nothingToSort") ? 0 : 53, error: null, started: !new URLSearchParams(location.search).has("startup"), waiting: false, ...(new URLSearchParams(location.search).has("nothingToSort") ? {} : { lookedAt: 51 }) }),
     game_suggestions: () =>
       clips.filter((c) => c.folder === "Hunt Showdown").slice(0, 5).map((c, i) => {
         const game = ["VALORANT", "Counter-Strike 2", "Rainbow Six Siege", "Apex Legends", "VALORANT"][i];
@@ -434,7 +435,7 @@ let mockAiEpoch = 0;
     },
     upload_history: () => uploads,
     clip_health: (a) => Object.fromEntries((a.paths as string[]).filter((p) => p.includes("Bayou")).map((p) => [p, { state: "damaged", damaged: [[0, 70]], best: [70, 180.2], duration: 180.2 }])),
-    health_progress: () => ({ checked: 31, total: 49, damaged: 1, paused: false, running: true }),
+    health_progress: () => ({ started: !new URLSearchParams(location.search).has("startup"), checked: 31, total: 49, onNas: 12, damaged: 1, paused: false, running: true }),
     rescue_clip: (a) => (a.path as string).replace(/\.(\w+)$/, " (rescued).$1"),
     heal_clip: async (a) => (await new Promise((r) => setTimeout(r, 900)), a.path as string),
     // A save that takes a few seconds, to try leaving the clip while it runs.

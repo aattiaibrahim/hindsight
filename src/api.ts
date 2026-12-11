@@ -50,7 +50,8 @@ export type Encoder = "auto" | "av1" | "hevc" | "h264";
 /** A recorder's folder with no clips left in it (they all moved into Hindsight). */
 export type OldFolder = { path: string; label: string; moved: number; files: number; bytes: number };
 /** The picture check's state. */
-export type DetectStatus = { installed: boolean; downloading: number | null; lookedAt: number; toLookAt: number; error: string | null };
+/** started: false until its first round (it waits after launch); waiting: holding off while you play or record. */
+export type DetectStatus = { installed: boolean; downloading: number | null; lookedAt: number; toLookAt: number; error: string | null; started: boolean; waiting: boolean };
 /** A clip in an unsorted folder and the game it looks like. */
 /** `sure`: ticked in the review. Otherwise a close call, with its likeliest games in `choices` (best first). */
 /** Checking a game's folder for clips of other games. lookedAt: clips with a fingerprint, of clips. */
@@ -449,7 +450,8 @@ export type Health = {
   best: [number, number] | null;
   duration: number;
 };
-export type HealthProgress = { checked: number; total: number; damaged: number; paused: boolean; running: boolean };
+/** started: false until its first round. total/checked: clips on this PC; onNas: clips only on the NAS (not checked). */
+export type HealthProgress = { started: boolean; checked: number; total: number; onNas: number; damaged: number; paused: boolean; running: boolean };
 
 export type UploadHost = "catbox" | "litterbox" | "discord" | "streamable";
 export const UPLOAD_HOSTS: { id: UploadHost; label: string; hint: string }[] = [

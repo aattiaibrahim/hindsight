@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 import { api, ClipFile, errText, fmtTime, Health, HealthProgress } from "./api";
 import { Icon } from "./icons";
+import { More } from "./More";
 
 /** Health results for the clips on screen (only ones already checked). */
 export function useHealth(clips: ClipFile[] | null) {
@@ -91,10 +92,12 @@ export function HealthNotice({
 /** How far the background check has got, as one plain line. */
 function statusText(p: HealthProgress | null, on = true) {
   if (!on) return "Off.";
-  if (!p || !p.total) return "Starting…";
+  if (!p || !p.started) return "Starts a minute after Hindsight opens.";
+  const nas = p.onNas ? ` Clips only on the NAS (${p.onNas}) aren't checked.` : "";
+  if (!p.total) return p.onNas ? `Your clips are all on the NAS, and only clips on this PC are checked.` : "No clips to check yet.";
   if (p.checked >= p.total)
-    return `All ${p.total} clips checked${p.damaged ? `, ${p.damaged} damaged (marked in your library)` : ", none damaged"}.`;
-  return `${p.checked} of ${p.total} checked${p.damaged ? `, ${p.damaged} damaged so far` : ""}${p.paused ? " · paused while you play" : ""}.`;
+    return `All ${p.total} clip${p.total === 1 ? "" : "s"} on this PC checked${p.damaged ? `, ${p.damaged} damaged (marked in your library)` : ", none damaged"}.${nas}`;
+  return `${p.checked} of ${p.total} checked${p.damaged ? `, ${p.damaged} damaged so far` : ""}${p.paused ? ". Waiting until you're not gaming or recording" : ""}.${nas}`;
 }
 
 function useHealthProgress() {
@@ -137,11 +140,11 @@ export function HealthSetting({
     <label className="setting">
       <span>
         Check clips for damage
-        <small>
-          Finds clips that won't play properly and offers to heal them (keep only the good part). Runs only while no game is in front, on
-          the graphics card's video decoder, one clip at a time, and stops the moment a game starts.
-        </small>
-        <small>{status}</small>
+        <More short="Finds clips that won't play properly and offers to heal them.">
+          Heal keeps only the good part. It runs only while no game is in front, on the graphics card's video decoder, one clip at a
+          time, and stops the moment a game starts. Clips only on the NAS aren't checked, since that would read them over the network.
+        </More>
+        <small className="setting-status">{status}</small>
       </span>
       <Toggle label="Check clips for damage" checked={on} onChange={set} />
     </label>

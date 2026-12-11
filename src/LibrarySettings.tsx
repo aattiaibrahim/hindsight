@@ -7,6 +7,7 @@ import { ConfirmDialog } from "./ConfirmUpdate";
 import { NasProgress, useNasState } from "./NasProgress";
 import { NotGameFolders, useDetectStatus } from "./GameSort";
 import { HealthSetting } from "./Health";
+import { More } from "./More";
 import { NasSetup } from "./NasSetup";
 import { NasConnect, takeNasSignInRequest } from "./NasConnect";
 import { OldFolderDialog } from "./OldFolder";
@@ -221,17 +222,18 @@ export function LibrarySettings({
   return (
     <section className="group" hidden={hidden}>
       <h2>Library &amp; NAS</h2>
+      <div className="setting-group">
+      <h3>Your NAS</h3>
       <div className="setting">
         <span>
           NAS folder
           <small style={{ wordBreak: "break-all" }}>{s.nasDir || "Not set"}</small>
-          <small>
-            Clips save to this PC first (instant, works offline), then copy to the NAS in the background into the same game
-            folders, only once you've closed your game so it never costs frames. Every copy is read back from the NAS and
-            checked byte for byte before it counts. Several PCs can share one NAS: file names
-            include each PC's name.
-          </small>
-          <small className={nas && s.nasDir && !nas.reachable && nas.enabled ? "err-text" : ""}>{nasLine(s, nas)}</small>
+          <More short="Clips save on this PC first, then copy to the NAS.">
+            Saving here first is instant and works offline. The copy goes into the same game folders, in the background. Every copy
+            is read back from the NAS and checked byte for byte before it counts. Several PCs can share one NAS: file names include
+            each PC's name.
+          </More>
+          <small className={`setting-status${nas && s.nasDir && !nas.reachable && nas.enabled ? " err-text" : ""}`}>{nasLine(s, nas)}</small>
           <NasProgress n={nas} />
         </span>
         <div className="row" style={{ flexWrap: "nowrap", flexShrink: 0 }}>
@@ -289,9 +291,7 @@ export function LibrarySettings({
         <label className="setting">
           <span>
             Free up space on this PC
-            <small>
-              Once a clip's NAS copy is checked identical to it, the copy here goes to the Recycle Bin. Off keeps both.
-            </small>
+            <small>Once the NAS copy checks out, the copy here goes to the Recycle Bin. Off keeps both.</small>
           </span>
           <Toggle label="Remove local copy" checked={s.nasRemoveLocal} onChange={(v) => set({ nasRemoveLocal: v })} />
         </label>
@@ -300,10 +300,10 @@ export function LibrarySettings({
         <label className="setting">
           <span>
             Sync while you play
-            <small>
-              Off: copying to the NAS waits until your game is closed, so it never costs FPS or network. On: it carries on while you play
-              (it still waits while a clip is being saved).
-            </small>
+            <More short="Off waits until your game is closed, so copying never costs frames.">
+              Off also keeps the network free while you play. On, copying carries on during your game, but it still waits while a clip
+              is being saved.
+            </More>
           </span>
           <Toggle label="Sync while you play" checked={s.nasSyncWhileGaming} onChange={(v) => set({ nasSyncWhileGaming: v })} />
         </label>
@@ -324,16 +324,21 @@ export function LibrarySettings({
         </div>
       )}
 
+      </div>
+
+      <div className="setting-group">
+      <h3>Behind the scenes</h3>
+      <HealthSetting on={s.healthCheck} set={(v) => set({ healthCheck: v })} Toggle={Toggle} />
       <DetectSetting s={s} set={set} Toggle={Toggle} />
       {s.gameDetect && <NotGameSetting count={s.notGameFolders?.length ?? 0} />}
 
       <label className="setting">
         <span>
           Prepare thumbnails ahead of time
-          <small>
-            Makes every clip's thumbnail and length in the background, so the library opens instantly even with clips on a
-            slow hard drive. They're kept on this PC's app folder. Runs only while no game is running.
-          </small>
+          <More short="Makes thumbnails in the background, so the library opens instantly.">
+            It also notes each clip's length, which helps most with clips on a slow hard drive. They're kept in this PC's app folder,
+            and it runs only while no game is running.
+          </More>
         </span>
         <Toggle label="Prepare thumbnails ahead of time" checked={s.prepareThumbnails} onChange={(v) => set({ prepareThumbnails: v })} />
       </label>
@@ -341,16 +346,20 @@ export function LibrarySettings({
       <label className="setting">
         <span>
           Online game logos
-          <small>
-            Shows each game's official icon from Steam. Only the game's folder name is sent to Steam's store search, once per
-            game, never while you're playing. Games that aren't on Steam (and everything, with this off) use the icon of the
-            game's own program on this PC.
-          </small>
+          <More short="Shows each game's official icon, from Steam or the game's website.">
+            Only the game's folder name is sent: to Steam's store search, and for games that aren't on Steam, to Wikidata to find the
+            game's website. Once per game, never while you're playing. With the Discord status on, Discord's public list of game
+            icons is also downloaded once a month. With this off, games use the icon of their own program on this PC.
+          </More>
         </span>
         <Toggle label="Online game logos" checked={s.onlineGameLogos} onChange={(v) => set({ onlineGameLogos: v })} />
       </label>
 
-      <HealthSetting on={s.healthCheck} set={(v) => set({ healthCheck: v })} Toggle={Toggle} />
+      </div>
+
+      <div className="setting-group">
+      <h3>Bring in clips</h3>
+      <MedalSetting />
       {/* Other apps' clip folders, each listed once (found recorders, folders you added,
           and folders found on your drives). The switch shows a folder's clips in your
           library where they are; Move into Hindsight moves them into its game folders (it
@@ -358,10 +367,10 @@ export function LibrarySettings({
       <div className="setting">
         <span>
           Clips from other recorders
-          <small>
-            Switch a folder on to see its clips in your library. They stay where they are. Move into Hindsight moves them
-            into Hindsight's own game folders instead, so everything is in one place (Undo puts them back).
-          </small>
+          <More short="Show another app's clips in your library, or move them into Hindsight.">
+            Switched on, a folder's clips show in your library and stay where they are. Move into Hindsight moves them into
+            Hindsight's own game folders instead, so everything is in one place (Undo puts them back).
+          </More>
         </span>
         <span className="row" style={{ flexWrap: "nowrap", flexShrink: 0 }}>
           {s.linkedFolders.length > 1 && (
@@ -511,7 +520,7 @@ export function LibrarySettings({
           </span>
         </div>
       )}
-      <MedalSetting />
+      </div>
     </section>
   );
 }
@@ -584,17 +593,20 @@ function DetectSetting({
       ? "Needs a one-time download first."
       : st.toLookAt
         ? `Looked at ${st.lookedAt} of ${st.toLookAt} clips${st.lookedAt < st.toLookAt ? " (only while you're not gaming)" : ""}.`
-        : "Starting…";
+        : !st.started
+          ? "Starts a minute after Hindsight opens."
+          : st.waiting
+            ? "Waiting until you're not gaming or recording."
+            : "No unsorted clips to look at.";
   return (
     <div className="setting">
       <span>
         Find the game in unsorted clips
-        <small>
-          For clips in folders that don't say which game they're from (OBS, Desktop, Imports, other recorders), Hindsight looks at a
-          few frames and compares them with your sorted clips, on this PC and the NAS. Matches appear in Cleanup (and Notifications) for you to
-          check, and nothing moves until you approve it. The matching runs on this PC while you're not gaming. Needs a one-time
-          download of an image model (about 106 MB).
-        </small>
+        <More short="Suggests the game for clips in folders like OBS or Desktop. Nothing moves until you approve it.">
+          Hindsight looks at a few frames of each unsorted clip and compares them with your sorted clips, on this PC and the NAS.
+          Matches appear in Cleanup (and Notifications) for you to check. The matching runs on this PC while you're not gaming.
+          It needs a one-time download of an image model (about 106 MB).
+        </More>
         {dl ? (
           <span className="dl-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={dlPct ?? 0} aria-label="Download">
             <span className={`dl-bar ${dl.stage !== "downloading" ? "full" : ""} ${dl.stage === "checking" || dl.stage === "installing" ? "working" : ""}`}>
@@ -603,7 +615,7 @@ function DetectSetting({
             <small>{stepText}</small>
           </span>
         ) : (
-          <small>{status}</small>
+          <small className="setting-status">{status}</small>
         )}
         {err && <small className="err-text">{err}</small>}
       </span>

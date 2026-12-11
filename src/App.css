@@ -423,6 +423,15 @@ input[type="range"].track { width: auto; }
 .setting:first-of-type { border-top: 0; }
 .setting > span { font-size: 13px; color: var(--text-2); display: flex; flex-direction: column; gap: 2px; }
 .setting small { font-size: 11px; color: var(--muted); }
+/* Library & NAS: small titled groups, one-line descriptions with More for the rest. */
+.setting-group { display: flex; flex-direction: column; }
+.setting-group + .setting-group { margin-top: 14px; }
+.setting-group h3 { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.setting small .more-toggle { background: none; border: 0; padding: 0; color: var(--accent-ink); font: inherit; cursor: pointer; }
+.setting small .more-toggle:hover { text-decoration: underline; }
+.setting small.more { display: block; line-height: 1.45; }
+.setting small.more[hidden] { display: none; }
+.setting small.setting-status:not(.err-text) { color: var(--text-2); }
 .setting small.hotkey-problem { display: block; margin-top: 4px; color: var(--danger); }
 .setting small.hotkey-clash, .setting small.hotkey-refused { display: block; margin-top: 4px; color: #ffb547; }
 .setting small.hotkey-test { display: block; margin-top: 4px; }

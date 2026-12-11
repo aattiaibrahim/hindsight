@@ -330,8 +330,13 @@ pub fn forget(file: &Path, path: &str) {
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
+    /// False until the first round (it waits after launch): "starting", not "no clips".
+    pub started: bool,
+    /// Clips on this PC (the ones checked) and how many of them are done.
     pub checked: usize,
     pub total: usize,
+    /// Clips only on the NAS: not checked (reading them would go over the network).
+    pub on_nas: usize,
     pub damaged: usize,
     /// Waiting because a game is in front, or a recording is running
     pub paused: bool,
@@ -365,7 +370,10 @@ pub fn start(
             let damaged = done.values().filter(|h| is_bad(&h.state)).count();
             let todo: Vec<&String> = all.iter().filter(|p| !done.contains_key(*p) && !p.starts_with(r"\\")).collect();
             let paused = busy();
-            *PROGRESS.lock().unwrap_or_else(|e| e.into_inner()) = Some(Progress { checked: all.len() - todo.len(), total: all.len(), damaged, paused, running: !todo.is_empty() });
+            let on_nas = all.iter().filter(|p| p.starts_with(r"\\")).count();
+            let local = all.len() - on_nas;
+            *PROGRESS.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some(Progress { started: true, checked: local - todo.len(), total: local, on_nas, damaged, paused, running: !todo.is_empty() });
             let Some(next) = todo.first().map(|s| s.to_string()) else {
                 std::thread::sleep(Duration::from_secs(60));
                 continue;

@@ -248,6 +248,10 @@ pub struct Status {
     pub looked_at: usize,
     pub to_look_at: usize,
     pub error: Option<String>,
+    /// False until the first round (it waits after launch).
+    pub started: bool,
+    /// Holding off while a game runs, a clip saves or a recording is on.
+    pub waiting: bool,
 }
 static STATUS: Mutex<Option<Status>> = Mutex::new(None);
 
@@ -405,6 +409,13 @@ pub fn start(
             let mut unreadable = std::collections::HashSet::new();
             loop {
                 if !enabled() || !installed() || busy() {
+                    if enabled() && installed() {
+                        let mut st = STATUS.lock().unwrap_or_else(|e| e.into_inner());
+                        let mut now = st.clone().unwrap_or_default();
+                        now.started = true;
+                        now.waiting = true;
+                        *st = Some(now);
+                    }
                     flush();
                     std::thread::sleep(Duration::from_secs(20));
                     continue;
@@ -413,7 +424,7 @@ pub fn start(
                 let all = to_look_at(&library, &also, &skip);
                 let todo: Vec<_> = all.iter().copied().filter(|c| !unreadable.contains(&c.path) && cached(c).is_none()).collect();
                 let looked = all.len() - todo.len();
-                *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = Some(Status { looked_at: looked, to_look_at: all.len(), ..Default::default() });
+                *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = Some(Status { looked_at: looked, to_look_at: all.len(), started: true, ..Default::default() });
                 if todo.is_empty() {
                     flush();
                     std::thread::sleep(Duration::from_secs(120));
