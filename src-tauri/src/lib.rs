@@ -59,6 +59,7 @@ mod folder_merge;
 mod games;
 mod health;
 mod library;
+mod medal;
 mod monitors;
 mod media_server;
 mod nas;
@@ -1918,6 +1919,135 @@ async fn twitch_sign_in() -> Result<streamers::SignIn, String> {
 async fn twitch_sign_in_poll(app: AppHandle) -> Result<String, String> {
     let f = data_file(&app, "secrets.json")?;
     blocking(move || streamers::sign_in_poll(&f).map(String::from)).await
+}
+
+// ---------- Medal ----------
+
+/// medal.tv's cookies from Hindsight's own web profile, which its Medal sign-in
+/// window shares. Read off the main thread: on Windows reading cookies on it deadlocks.
+fn medal_cookies(app: &AppHandle) -> Result<Vec<(String, String)>, String> {
+    let w = app.get_webview_window("main").ok_or("Hindsight's window isn't ready yet")?;
+    let url = medal::SITE.parse::<tauri::Url>().map_err(|e| e.to_string())?;
+    let cookies = w.cookies_for_url(url).map_err(|e| e.to_string())?;
+    Ok(cookies.into_iter().map(|c| (c.name().to_string(), c.value().to_string())).collect())
+}
+
+/// Opens Medal's own sign-in page in a Hindsight window. It has no access to
+/// Hindsight (it isn't in any capability); only its cookies are read afterwards.
+#[tauri::command]
+async fn medal_sign_in(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("medal") {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let url = medal::SIGN_IN_URL.parse::<tauri::Url>().map_err(|e| e.to_string())?;
+    tauri::WebviewWindowBuilder::new(&app, "medal", tauri::WebviewUrl::External(url))
+        .title("Sign in to Medal")
+        .inner_size(520.0, 780.0)
+        .center()
+        .on_navigation(|u| u.scheme() == "https")
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// The Medal account Hindsight is signed in to, if any. Closes the sign-in window
+/// once you're in.
+#[tauri::command]
+async fn medal_account(app: AppHandle) -> Result<Option<medal::Account>, String> {
+    let a = app.clone();
+    let got = blocking(move || {
+        let (cookie, user) = medal::session(&medal_cookies(&a)?);
+        match user {
+            None => Ok(None),
+            Some(u) => medal::account(&cookie, &u).map(Some),
+        }
+    })
+    .await?;
+    if got.is_some() {
+        if let Some(w) = app.get_webview_window("medal") {
+            let _ = w.close();
+        }
+    }
+    Ok(got)
+}
+
+/// Signs Hindsight out of Medal: removes medal.tv's cookies from its web profile.
+#[tauri::command]
+async fn medal_sign_out(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("medal") {
+        let _ = w.close();
+    }
+    let a = app.clone();
+    blocking(move || {
+        let w = a.get_webview_window("main").ok_or("Hindsight's window isn't ready yet")?;
+        let url = medal::SITE.parse::<tauri::Url>().map_err(|e| e.to_string())?;
+        for c in w.cookies_for_url(url).map_err(|e| e.to_string())? {
+            w.delete_cookie(c).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Your clips on Medal, newest first, each marked if it's already been imported.
+#[tauri::command]
+async fn medal_clips(app: AppHandle) -> Result<Vec<medal::Clip>, String> {
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let a = app.clone();
+    blocking(move || {
+        let (cookie, user) = medal::session(&medal_cookies(&a)?);
+        let user = user.ok_or("Sign in to Medal first.")?;
+        let mut clips = medal::list(&cookie, &user)?;
+        medal::mark_have(&mut clips, &data);
+        Ok(clips)
+    })
+    .await
+}
+
+/// Imports these of your Medal clips into the clips folder, one at a time, in the
+/// background. Progress comes as "medal-import" events.
+#[tauri::command]
+async fn medal_import(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
+    if medal::running() {
+        return Err("An import from Medal is already running.".into());
+    }
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let s = settings_of(&app);
+    let a = app.clone();
+    let (cookie, user) = blocking(move || Ok(medal::session(&medal_cookies(&a)?))).await?;
+    let user = user.ok_or("Sign in to Medal first.")?;
+    std::thread::spawn(move || {
+        let relist = || medal::list(&cookie, &user);
+        let all = match relist() {
+            Ok(all) => all,
+            Err(e) => {
+                let _ = app.emit("medal-import", medal::Progress { failed: vec![(String::new(), e)], finished: true, ..Default::default() });
+                return;
+            }
+        };
+        // Only ids that are really yours on Medal, in the order you see them.
+        let clips: Vec<medal::Clip> = all.into_iter().filter(|c| ids.contains(&c.id)).collect();
+        let pc = nas::pc_suffix().trim_start_matches(" - ").to_string();
+        let job = medal::Job {
+            clips,
+            clips_dir: PathBuf::from(&s.clips_dir),
+            folder_names: s.folder_names.clone(),
+            template: s.file_name_template.clone(),
+            pc,
+            data,
+            relist: &relist,
+        };
+        let out = medal::import(job, |p| { let _ = app.emit("medal-import", p.clone()); }, |_| { let _ = app.emit("clips-changed", ()); });
+        crate::log!("[medal] imported {} of {} clips, {} failed{}", out.imported, out.total, out.failed.len(), if out.stopped { ", stopped" } else { "" });
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn medal_stop() {
+    medal::stop();
 }
 
 // ---------- Clip health ----------
@@ -3946,6 +4076,12 @@ get_settings,
             streamer_dismiss,
             streamer_links,
             twitch_sign_in_poll,
+            medal_sign_in,
+            medal_account,
+            medal_sign_out,
+            medal_clips,
+            medal_import,
+            medal_stop,
             discord_window,
             discord_presence_available,
             stream_status,

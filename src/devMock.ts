@@ -151,6 +151,30 @@ export function installDevMock() {
   const pendingUpdate = new URLSearchParams(location.search).has("update");
   if (pendingUpdate) Object.assign(status, { recording: true, recordingSeconds: 151, game: "VALORANT" });
   const listeners = new Map<string, number[]>();
+  const mockMedal = {
+    signedIn: false,
+    stop: false,
+    have: new Set<string>(["m5"]),
+    clips: [
+      ["m1", "how did i pull this off | Clove ULT", "Valorant", 42, 0],
+      ["m2", "reigning hell", "Overwatch 2", 11.35, 1],
+      ["m3", "nice shots with kydae", "Valorant", 58, 1],
+      ["m4", "oh oh oh damn shetshay", "Rainbow Six Siege", 24, 2],
+      ["m5", "snipe + power ammo", "Destiny 2", 31, 0],
+      ["m6", "", "Counter-Strike 2", 19, 1],
+    ].map(([id, title, game, seconds, privacy], i) => ({
+      id: id as string,
+      title: title as string,
+      game: game as string,
+      created: Date.now() - (i + 1) * 86400000 * 37,
+      seconds: seconds as number,
+      privacy: privacy as number,
+      width: 1920,
+      height: 1080,
+      thumb: "",
+      have: false,
+    })),
+  };
   const callbacks = new Map<number, (e: unknown) => void>();
   let nextCb = 1;
   // Screenshot helpers (preview only): ?demo=studio opens the first clip,
@@ -570,6 +594,46 @@ let mockAiEpoch = 0;
     },
     twitch_sign_in: () => ({ code: "ABCD-1234", url: "https://www.twitch.tv/activate", interval: 2 }),
     discord_window: () => null,
+    medal_sign_in: () => {
+      setTimeout(() => (mockMedal.signedIn = true), 3000);
+      return null;
+    },
+    medal_account: () => (mockMedal.signedIn ? { userId: "178182818", name: "shetshay" } : null),
+    medal_sign_out: () => {
+      mockMedal.signedIn = false;
+      return null;
+    },
+    medal_clips: async () => {
+      await new Promise((r) => setTimeout(r, 500));
+      if (!mockMedal.signedIn) throw "Sign in to Medal first.";
+      return mockMedal.clips.map((c) => ({ ...c, have: mockMedal.have.has(c.id) }));
+    },
+    medal_import: (a: Record<string, unknown>) => {
+      const ids = a.ids as string[];
+      const send = (payload: unknown) => (listeners.get("medal-import") ?? []).forEach((id) => callbacks.get(id)?.({ event: "medal-import", id: 0, payload }));
+      let i = 0;
+      mockMedal.stop = false;
+      const step = () => {
+        const c = mockMedal.clips.find((x) => x.id === ids[i]);
+        if (mockMedal.stop || i >= ids.length) {
+          send({ done: i, total: ids.length, current: "", imported: i, failed: [], finished: true, stopped: mockMedal.stop });
+          return;
+        }
+        send({ done: i, total: ids.length, current: c?.title || c?.game || "", imported: i, failed: [], finished: false, stopped: false });
+        setTimeout(() => {
+          mockMedal.have.add(ids[i]);
+          i++;
+          emit("clips-changed");
+          step();
+        }, 900);
+      };
+      step();
+      return null;
+    },
+    medal_stop: () => {
+      mockMedal.stop = true;
+      return null;
+    },
     discord_presence_available: () => true,
     twitch_sign_in_poll: () => {
       secrets.twitch_tokens = true;

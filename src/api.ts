@@ -22,6 +22,30 @@ if (typeof window !== "undefined") {
 
 /** A tag you can put on clips and filter by. */
 export type Tag = { id: string; name: string; color: string };
+/** The Medal account Hindsight is signed in to. */
+export type MedalAccount = { userId: string; name: string };
+/** One of your clips on medal.tv. privacy: 0 public, 1 unlisted, 2+ private. */
+export type MedalClip = {
+  id: string;
+  title: string;
+  game: string;
+  created: number;
+  seconds: number;
+  privacy: number;
+  width: number;
+  height: number;
+  thumb: string;
+  have: boolean;
+};
+export type MedalProgress = {
+  done: number;
+  total: number;
+  current: string;
+  imported: number;
+  failed: [string, string][];
+  finished: boolean;
+  stopped: boolean;
+};
 export type Encoder = "auto" | "av1" | "hevc" | "h264";
 /** A recorder's folder with no clips left in it (they all moved into Hindsight). */
 export type OldFolder = { path: string; label: string; moved: number; files: number; bytes: number };
@@ -964,6 +988,12 @@ export const api = {
   leagueGames: () => invoke<number>("league_games"),
   twitchSignIn: () => invoke<{ code: string; url: string; interval: number }>("twitch_sign_in"),
   twitchSignInPoll: () => invoke<"pending" | "done">("twitch_sign_in_poll"),
+  medalSignIn: () => invoke<null>("medal_sign_in"),
+  medalAccount: () => invoke<MedalAccount | null>("medal_account"),
+  medalSignOut: () => invoke<null>("medal_sign_out"),
+  medalClips: () => invoke<MedalClip[]>("medal_clips"),
+  medalImport: (ids: string[]) => invoke<null>("medal_import", { ids }),
+  medalStop: () => invoke<null>("medal_stop"),
   syncNasNow: () => invoke<void>("sync_nas_now"),
   /** Let the game finder look through one of your own folders */
   findGameInFolder: (folder: string) => invoke<void>("find_game_in_folder", { folder }),

@@ -10,6 +10,7 @@ import { HealthSetting } from "./Health";
 import { NasSetup } from "./NasSetup";
 import { NasConnect, takeNasSignInRequest } from "./NasConnect";
 import { OldFolderDialog } from "./OldFolder";
+import { MedalSetting } from "./MedalImport";
 
 type MoveJob = {
   folders: string[];
@@ -510,6 +511,7 @@ export function LibrarySettings({
           </span>
         </div>
       )}
+      <MedalSetting />
     </section>
   );
 }
