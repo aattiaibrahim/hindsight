@@ -47,6 +47,10 @@ function Close-Hindsight {
             if ($capture.recording) {
                 throw "Stop recording before the startup check."
             }
+            # Closing Hindsight would cut a Medal import off halfway.
+            if ($capture.importing) {
+                throw "Hindsight is importing clips from Medal: wait for it to finish (or stop it) before the startup check."
+            }
             if ($capture.game -and $env:HINDSIGHT_RELEASE_DURING_GAME -ne "1") {
                 throw "Close the active game before the startup check (or set HINDSIGHT_RELEASE_DURING_GAME=1 to close Hindsight mid-game for it)."
             }

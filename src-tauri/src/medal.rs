@@ -309,11 +309,13 @@ pub fn clear_pending(data: &Path) {
     let _ = std::fs::remove_file(pending_file(data));
 }
 
-/// Marks clips already imported and still there.
+/// Marks clips already imported. Imported means imported, wherever the file is now:
+/// "Free up space" moves clips to the NAS, and a clip can be renamed or moved, so its
+/// first path isn't looked for (that offered 468 clips already on the NAS again).
 pub fn mark_have(clips: &mut [Clip], data: &Path) {
     let m = imported(data);
     for c in clips {
-        c.have = m.get(&c.id).is_some_and(|p| Path::new(p).exists());
+        c.have = m.contains_key(&c.id);
     }
 }
 
@@ -436,7 +438,7 @@ pub fn import(job: Job, mut progress: impl FnMut(&Progress), mut added: impl FnM
         // A clip half-downloaded when an earlier import was cut short.
         clear_pending(&job.data);
         let have = imported(&job.data);
-        pend.ids = job.clips.iter().filter(|c| !have.get(&c.id).is_some_and(|x| Path::new(x).exists())).map(|c| c.id.clone()).collect();
+        pend.ids = job.clips.iter().filter(|c| !have.contains_key(&c.id)).map(|c| c.id.clone()).collect();
         write_pending(&job.data, &pend);
     }
     let mut fresh: Option<Vec<Clip>> = None;
@@ -447,7 +449,7 @@ pub fn import(job: Job, mut progress: impl FnMut(&Progress), mut added: impl FnM
         }
         p.current = if clip.title.is_empty() { clip.game.clone() } else { clip.title.clone() };
         progress(&p);
-        if job.data.as_os_str().len() > 0 && imported(&job.data).get(&clip.id).is_some_and(|x| Path::new(x).exists()) {
+        if job.data.as_os_str().len() > 0 && imported(&job.data).contains_key(&clip.id) {
             p.done += 1;
             continue;
         }
@@ -582,6 +584,21 @@ mod tests {
         assert_eq!(title_of(&c), None);
         std::fs::write(&p, b"x").unwrap();
         assert!(destination(&dir, &BTreeMap::new(), "{game} {date} {time}", "", &c).ends_with("VALORANT 2024-03-05 14-05-33 (2).mp4"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_clip_moved_to_the_nas_still_counts_as_imported() {
+        let dir = std::env::temp_dir().join(format!("hs-medal-have-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Imported to a path that's gone since (moved to the NAS, renamed...).
+        remember(&dir, "a", &dir.join("gone").join("clip.mp4"));
+        let clip = |id: &str| Clip { id: id.into(), title: String::new(), game: "Valorant".into(), created: 0, seconds: 1.0, privacy: 0, width: 0, height: 0, thumb: String::new(), have: false, url: String::new() };
+        let mut clips = vec![clip("a"), clip("b")];
+        mark_have(&mut clips, &dir);
+        assert!(clips[0].have, "not offered again");
+        assert!(!clips[1].have);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

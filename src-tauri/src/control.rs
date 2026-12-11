@@ -131,6 +131,8 @@ fn status_json(app: &AppHandle) -> String {
     serde_json::json!({
         "aiProcesses":ai_processes,
         "running": st.running,
+        // An import from Medal is downloading (the release script waits for it).
+        "importing": crate::medal::running(),
         "bufferOn": st.running && st.enabled,
         "recording": st.recording,
         "recordingSeconds": st.recording_seconds,
