@@ -154,3 +154,17 @@
   };
   setInterval(next, 2400);
 })();
+
+// Copy buttons next to commands (the Windows Security fix in the FAQ).
+(function () {
+  Array.prototype.forEach.call(document.querySelectorAll("[data-copy]"), function (b) {
+    b.addEventListener("click", function () {
+      var el = document.getElementById(b.getAttribute("data-copy"));
+      if (!el || !navigator.clipboard) return;
+      navigator.clipboard.writeText(el.textContent).then(function () {
+        b.textContent = "Copied";
+        setTimeout(function () { b.textContent = "Copy"; }, 1800);
+      });
+    });
+  });
+})();
