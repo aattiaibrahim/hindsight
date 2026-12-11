@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.214",
+    title: "Medal sign-in waits for you",
+    tag: "fixed",
+    date: "2026-12-11T21:21:22Z",
+    notes: "Sign in to Medal waits for you to actually log in: it took Medal's temporary guest account for yours and failed with a 400 error. If it shows you signed out after updating, sign in once more.",
+  },
+  {
     version: "0.1.213",
     title: "Medal sign-in opens",
     tag: "fixed",
