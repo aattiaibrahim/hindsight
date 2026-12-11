@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.216",
+    title: "Medal imports and the NAS",
+    tag: "fixed",
+    date: "2026-12-11T22:41:36Z",
+    notes: "Medal clips you already imported stay marked as imported after Free up space moves them to your NAS, so they aren't offered (or downloaded) again.",
+  },
+  {
     version: "0.1.215",
     title: "Clip titles",
     tag: "new",
