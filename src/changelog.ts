@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.218",
+    title: "Simpler clip names in Studio",
+    tag: "improved",
+    date: "2026-12-12T00:04:44Z",
+    notes: "Studio's header shows just the clip's name: click it to name the clip. The file itself isn't renamed from there anymore.",
+  },
+  {
     version: "0.1.217",
     title: "A calmer Library & NAS",
     tag: "improved",
