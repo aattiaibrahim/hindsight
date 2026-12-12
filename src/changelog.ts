@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.222",
+    title: "Names under your clips",
+    tag: "improved",
+    date: "2026-12-12T12:32:16Z",
+    notes: "Clips are easier to read. The name, time and size now sit under each picture instead of over it. Point at a clip and its buttons show in one solid row across the top, with a clear label for the one you are on. Tiny clips still show the name only when you point at them.",
+  },
+  {
     version: "0.1.221",
     title: "On this day deals its clips",
     tag: "improved",
