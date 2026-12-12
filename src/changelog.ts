@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.220",
+    title: "Compare copies side by side",
+    tag: "improved",
+    date: "2026-12-12T06:07:28Z",
+    notes: "Cleanup shows duplicates and already trimmed clips side by side, with pictures, length, resolution and size, so you can see which copy to keep. For trims, a bar shows which part of the original you kept. Keep both on duplicates is now remembered. Kept clips moved from the sidebar to the bottom of Cleanup.",
+  },
+  {
     version: "0.1.219",
     title: "The yellow screen outline",
     tag: "fixed",
@@ -371,7 +378,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-12-03T07:06:36Z",
     features: [
       { icon: "tag", color: "#e24b4a", title: "Tags", text: "Tag clips like Aim or Funny moments, each with a colour, and show only those.", go: "clips", button: "Try it" },
-      { icon: "kept", color: "#6b7a90", title: "Kept", text: "Every clip you kept whole or kept in Cleanup, in one place.", go: "kept", button: "Open Kept" },
+      { icon: "kept", color: "#6b7a90", title: "Kept", text: "Every clip you kept whole or kept in Cleanup, in one place.", go: "cleanup", button: "Open Cleanup" },
       { icon: "trim", color: "#e08e1a", title: "Smarter To trim", text: "Finds untrimmed saves from other recorders, like 85-second ones.", go: "totrim", button: "See To trim" },
     ],
     notes: "Tags: tag clips (Aim, Good shot, Funny moments…) with a colour each, from a clip's tag button, several selected clips, or Studio (G). Tagged clips show coloured dots, and the tag chips over each list show only those clips. New Kept page (under Notifications): every clip you kept whole or kept in Cleanup, with a way to send it back. Running the cleanup check no longer brings kept clips back.",
