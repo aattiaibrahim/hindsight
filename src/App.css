@@ -1410,17 +1410,35 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .dupe-chev { color: var(--muted); transition: transform 0.15s var(--ease); flex: none; }
 .dupe-chev.open { transform: rotate(90deg); }
 .dupe-size { margin-left: auto; white-space: nowrap; }
-.dupe-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 80px auto; gap: 12px; align-items: center; padding: 7px 14px 7px 40px; border-top: 1px solid var(--line); font-size: 13px; }
-.dupe-row.off { opacity: 0.55; }
-.dupe-row .dupe-size { text-align: right; }
-.dupe-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dupe-row-name button.link { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
-.dupe-row-name button.link:hover { color: var(--accent); text-decoration: underline; }
-.dupe-tags { display: flex; gap: 4px; }
-.dupe-tag { all: unset; cursor: pointer; padding: 2px 9px; border-radius: 999px; font-size: 12px; color: var(--muted); border: 1px solid var(--line-2); }
-.dupe-tag.on { color: var(--accent); border-color: var(--accent); }
-.dupe-tag.gone { text-decoration: line-through; }
-.dupe-tag:focus-visible { outline: 2px solid var(--accent); }
+/* Two copies of a clip side by side: pictures, what's different, and which one stays. */
+.pair { padding: 12px 14px; border-top: 1px solid var(--line); min-height: 118px; }
+.dupe-groups > .pair:first-child { border-top: 0; }
+.pair-copies { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pair-copy { display: flex; min-width: 0; border-radius: 10px; overflow: hidden; border: 2px solid var(--line-2); background: color-mix(in srgb, var(--text) 3%, transparent); }
+.pair-copy.on { border-color: var(--accent); }
+.pair-thumb { all: unset; box-sizing: border-box; cursor: pointer; position: relative; flex: none; width: 44%; max-width: 176px; aspect-ratio: 16 / 9; align-self: center; margin: 8px 0 8px 8px; border-radius: 7px; overflow: hidden; background: var(--panel); }
+.pair-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pair-play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; background: rgb(0 0 0 / 0.45); opacity: 0; transition: opacity var(--fast) var(--ease); }
+.pair-thumb:hover .pair-play, .pair-thumb:focus-visible .pair-play { opacity: 1; }
+.pair-len { position: absolute; right: 4px; bottom: 4px; padding: 1px 5px; border-radius: 4px; background: rgb(0 0 0 / 0.75); color: #fff; font-size: 11px; font-variant-numeric: tabular-nums; }
+.pair-facts { all: unset; box-sizing: border-box; flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 8px 10px; font-size: 13px; }
+button.pair-facts { cursor: pointer; }
+button.pair-facts:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.pair-thumb:focus-visible, button.pair-facts:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pair-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pair-top small, .pair-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pair-badge { flex: none; padding: 1px 8px; border-radius: 999px; font-size: 11px; }
+.pair-badge.stays { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.pair-badge.goes { background: color-mix(in srgb, #ff6b6b 16%, transparent); color: color-mix(in srgb, #ff6b6b 80%, var(--text)); }
+.pair-better { color: var(--ok, #3fb950); font-weight: 600; }
+.pair-foot { display: flex; align-items: center; gap: 12px; margin-top: 8px; font-size: 12.5px; }
+.pair-foot > :first-child { flex: 1; min-width: 0; }
+.pair-frees { white-space: nowrap; }
+.pair-cut-bar { position: relative; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text) 12%, transparent); margin-bottom: 4px; }
+.pair-cut-bar i { position: absolute; top: 0; bottom: 0; min-width: 4px; border-radius: 3px; background: var(--accent); }
+@media (max-width: 760px) { .pair-copies { grid-template-columns: minmax(0, 1fr); } }
+.kept-fold { margin-top: 14px; }
+.kept-fold .dupe-groups { max-width: none; }
 .dupe-review { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; background: var(--raised); max-width: 900px; }
 .dupe-review-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .dupe-review-head .row { gap: 6px; }
@@ -2565,8 +2583,6 @@ button.clip-title { flex-shrink: 0.2; min-width: 110px; }
 @media (max-width: 760px) { .host-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* Kept: a quiet sidebar item under Notifications (full strength when open or pointed at). */
-.nav .nav-item.nav-faint:not(.on) { opacity: 0.5; transition: opacity var(--fast) var(--ease); }
-.nav .nav-item.nav-faint:not(.on):hover, .nav .nav-item.nav-faint:focus-visible { opacity: 1; }
 
 /* Tags: coloured dots on the picture (top right; the card's buttons take that place on hover). */
 .tag-dots { position: absolute; right: 9px; top: 9px; z-index: 2; display: flex; gap: 4px; padding: 3px; border-radius: 99px; background: rgba(14, 16, 20, 0.55); transition: opacity var(--fast); }

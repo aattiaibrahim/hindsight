@@ -13,7 +13,6 @@ import { setTagActions, setTagState, tagKey } from "./tags";
 import { setTitleSaver, setTitleState } from "./titles";
 import { TagMenu } from "./TagMenu";
 import { Intro } from "./Intro";
-import { KeptView } from "./Kept";
 import { StatusBar } from "./StatusBar";
 import { LivePage, StreamSetupDialog, useStreamStatus } from "./Live";
 import { Icon, IconName } from "./icons";
@@ -33,7 +32,7 @@ import { Library } from "./Library";
 import logo from "./logo.svg";
 import { SlidingPill } from "./SlidingPill";
 import { flashClip } from "./flash";
-import { dupeKey, lastDupes, liveSets, lookForDupes, useDupesVersion } from "./dupes";
+import { dupeKey, lastDupes, liveSets, lookForDupes, useDupesVersion, keptTogether } from "./dupes";
 
 // The big pages load when first opened, so the window comes up sooner. They're
 // fetched in the background a moment after start, so opening one doesn't wait.
@@ -55,7 +54,7 @@ function usePreloadPages() {
   }, []);
 }
 
-type View = "clips" | "totrim" | "damaged" | "cleanup" | "montage" | "live" | "notifications" | "kept" | "studio" | "performance" | "settings";
+type View = "clips" | "totrim" | "damaged" | "cleanup" | "montage" | "live" | "notifications" | "studio" | "performance" | "settings";
 /** The clip lists (Studio goes back to whichever you came from). */
 // Where a clip is (this PC, the NAS) shows on its card, so there's no separate list for each.
 type ListView = "clips" | "totrim" | "damaged";
@@ -680,12 +679,14 @@ export default function App() {
   const cleanupCounts = useMemo(() => {
     const kept = settings?.cleanupKept ?? {};
     const known = lastDupes();
+    const both = keptTogether(settings?.dupesKept);
+    const here = new Set(clips?.map((c) => c.path));
     return {
-      dupes: known && clips ? liveSets(known.sets, clips).length : 0,
+      dupes: known && clips ? liveSets(known.sets, clips).filter((s) => !both(s.paths.filter((p) => here.has(p)))).length : 0,
       trimmed: alreadyTrimmed.filter((p) => kept[p.original.path] !== p.original.size).length,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clips, alreadyTrimmed, settings?.cleanupKept, dupesVersion]);
+  }, [clips, alreadyTrimmed, settings?.cleanupKept, settings?.dupesKept, dupesVersion]);
   // Cleanup stays loaded once opened, so coming back from Studio finds it as you left it.
   const [cleanupOpened, setCleanupOpened] = useState(false);
   useEffect(() => {
@@ -831,7 +832,6 @@ export default function App() {
     ["montage", "Montage"],
     ...(liveOn ? ([["live", "Live"]] as [View, string][]) : []),
     ["notifications", "Notifications"],
-    ["kept", "Kept"],
     ...(settings?.benchmarkMode ? ([["performance", "Performance"]] as [View, string][]) : []),
     ["settings", "Settings"],
   ];
@@ -844,7 +844,6 @@ export default function App() {
     montage: "#a356cc",
     live: "#f2542d",
     notifications: "#d9568f",
-    kept: "#6b7a90",
     performance: "#1f9fb0",
     settings: "#6b7a90",
   };
@@ -923,7 +922,7 @@ export default function App() {
         {nav.map(([id, label, sub]) => (
           <button
             key={id}
-            className={`nav-item ${sub ? "nav-sub" : ""} ${navOn(id) ? "on" : ""} ${id === "settings" ? "nav-bottom" : ""} ${id === "kept" ? "nav-faint" : ""}`}
+            className={`nav-item ${sub ? "nav-sub" : ""} ${navOn(id) ? "on" : ""} ${id === "settings" ? "nav-bottom" : ""}`}
             onClick={() => {
               logUi(`navigation: section clicked: ${id}`);
               if (id === view && isList(id)) window.dispatchEvent(new Event("rewind-top"));
@@ -1030,7 +1029,6 @@ export default function App() {
           />
         )}
         {view === "notifications" && <NotificationsPage state={noticeState} whatsNew={whatsNew} clips={clips} log={activityLog} onOpen={openInStudio} />}
-        {view === "kept" && settings && <KeptView clips={clips} settings={settings} update={update} onOpen={openInStudio} onToast={toast} />}
         {view === "studio" && (
           <Studio
             path={studioPath}

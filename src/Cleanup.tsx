@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { dupeKey, lastDupes, lookForDupes } from "./dupes";
+import { dupeKey, keptTogether, lastDupes, lookForDupes } from "./dupes";
+import { ClipPair } from "./ClipPair";
+import { KeptSection } from "./Kept";
 import { api, ClipFile, errText, fmtSize, Settings, DupeSet, GameSuggestion, forDesktop } from "./api";
 import { GameIcon } from "./GameIcon";
 import { ConfirmDialog } from "./ConfirmUpdate";
@@ -8,6 +10,7 @@ import { Icon } from "./icons";
 import { ProgressBar, useCountProgress, useEditProgress } from "./Progress";
 
 const LIMIT = 40;
+const NONE: string[][] = [];
 
 function when(ms: number) {
   return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -69,7 +72,7 @@ function Row({
       </div>
       <div className="clean-size">{fmtSize(clip.size)}</div>
       <div className="row" style={{ flexWrap: "nowrap" }}>
-        <button className="btn small" disabled={!!busy} onClick={run("Keeping…", onKeep)} title="Hide it from Cleanup (it's listed under Kept)">
+        <button className="btn small" disabled={!!busy} onClick={run("Keeping…", onKeep)} title="Hide it from Cleanup (it's under Kept clips at the bottom)">
           Keep
         </button>
         {clip.onNas ? (
@@ -184,14 +187,16 @@ function DupeThumb({ clip }: { clip: ClipFile }) {
 }
 
 /** The same clip saved more than once. A summary with one button removes every
- *  extra copy (the better one of each is kept); each group opens to change which
- *  copy is kept, and "Review one by one" walks through them side by side. Nothing
+ *  extra copy (the better one of each is kept); each group opens to compare the
+ *  copies by their pictures and change which one is kept, and "Review one by one" walks through them side by side. Nothing
  *  is removed until that one button is pressed (and confirmed). */
 function Duplicates({
   clips,
   onDelete,
   onChanged,
   onOpen,
+  dupesKept,
+  onKeepBoth,
   run = 0,
   active = true,
 }: {
@@ -199,6 +204,9 @@ function Duplicates({
   onDelete: (paths: string[]) => Promise<boolean>;
   onChanged: () => void;
   onOpen: (path: string) => void;
+  /** Sets you keep every copy of: they're under Kept clips instead */
+  dupesKept: string[][];
+  onKeepBoth: (paths: string[]) => void;
   run?: number;
   /** Cleanup is on screen (it stays loaded behind other pages, and only searches when shown) */
   active?: boolean;
@@ -213,10 +221,10 @@ function Duplicates({
   const [waiting, setWaiting] = useState(false);
   const progress = useCountProgress("dupes-progress", sets === null && !waiting);
   const [keep, setKeep] = useState<Record<string, string>>({});
-  const [both, setBoth] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<Set<DupeSet["kind"]>>(new Set());
   const [review, setReview] = useState<number | null>(null);
   const byPath = useMemo(() => new Map(clips.map((c) => [c.path, c])), [clips]);
+  const together = useMemo(() => keptTogether(dupesKept), [dupesKept]);
   const lastRun = useRef(run);
   useEffect(() => {
     if (!active) return;
@@ -269,14 +277,20 @@ function Duplicates({
   }
   const found: Dupe[] = sets
     .map((s) => ({ id: [...s.paths].sort().join("\n"), kind: s.kind, clips: s.paths.map((p) => byPath.get(p)).filter((c): c is ClipFile => !!c) }))
-    .filter((s) => s.clips.length > 1);
+    .filter((s) => s.clips.length > 1 && !together(s.clips.map((c) => c.path)));
   if (!found.length) return null;
   const kept = (d: Dupe) => keep[d.id] ?? bestCopy(d.clips, d.kind).path;
   const extras = (d: Dupe) => d.clips.filter((c) => c.path !== kept(d));
+  // The suggested copy on the left, and it stays there when another is picked.
+  const suggestedFirst = (d: Dupe) => {
+    const best = bestCopy(d.clips, d.kind);
+    return [best, ...d.clips.filter((c) => c !== best)];
+  };
   const freed = (d: Dupe) => extras(d).reduce((n, c) => n + c.size, 0);
-  const todo = found.filter((d) => !both.has(d.id));
-  const gone = todo.flatMap((d) => extras(d).map((c) => c.path));
-  const total = todo.reduce((n, d) => n + freed(d), 0);
+  const gone = found.flatMap((d) => extras(d).map((c) => c.path));
+  const total = found.reduce((n, d) => n + freed(d), 0);
+  const keepAll = (d: Dupe) => onKeepBoth(d.clips.map((c) => c.path));
+  const keepAllLabel = (d: Dupe) => (d.clips.length > 2 ? "Keep all" : "Keep both");
   const toggle = <T,>(s: Set<T>, v: T) => {
     const n = new Set(s);
     if (n.has(v)) n.delete(v);
@@ -296,7 +310,6 @@ function Duplicates({
         </div>
         <p className="muted">
           The better copy of each is kept. The others go to the Recycle Bin, or the NAS app's Trash for 30 days if they're on the NAS.
-          {both.size > 0 && ` You're keeping both copies of ${both.size} ${both.size === 1 ? "clip" : "clips"}.`}
         </p>
       </div>
       <div className="row dupe-actions">
@@ -330,26 +343,11 @@ function Duplicates({
               <button className="btn small" disabled={i === 0} onClick={() => setReview(i - 1)}>
                 Back
               </button>
-              <button
-                className="btn small"
-                onClick={() => {
-                  setBoth((s) => toggle(s, d.id));
-                  next();
-                }}
-              >
-                {both.has(d.id) ? "Don't keep both" : "Keep both"}
+              {/* It leaves the list, so the next one takes its place. */}
+              <button className="btn small" onClick={() => keepAll(d)}>
+                {keepAllLabel(d)}
               </button>
-              <button
-                className="btn small primary"
-                onClick={() => {
-                  setBoth((s) => {
-                    const n = new Set(s);
-                    n.delete(d.id);
-                    return n;
-                  });
-                  next();
-                }}
-              >
+              <button className="btn small primary" onClick={next}>
                 Keep {copyLabel(byPath.get(chosen) ?? d.clips[0], d)}
               </button>
               <button className="btn small" onClick={() => setReview(null)}>
@@ -362,12 +360,12 @@ function Duplicates({
           </button>
           <div className="dupe-cards">
             {d.clips.map((c) => {
-              const on = c.path === chosen && !both.has(d.id);
+              const on = c.path === chosen;
               return (
                 <button key={c.path} className={`dupe-card ${on ? "on" : ""}`} onClick={() => setKeep((k) => ({ ...k, [d.id]: c.path }))}>
                   <DupeThumb clip={c} />
                   <span className="dupe-card-label">
-                    {copyLabel(c, d)} <small className={on ? "accent" : "muted"}>{both.has(d.id) ? "keep" : c.path === chosen ? "keep" : "remove"}</small>
+                    {copyLabel(c, d)} <small className={on ? "accent" : "muted"}>{on ? "keep" : "remove"}</small>
                   </span>
                   <small className="muted">
                     {fmtSize(c.size)} · {when(c.modified)} · {placeOf(c)}
@@ -393,7 +391,7 @@ function Duplicates({
           const items = found.filter((d) => d.kind === g.kind);
           if (!items.length) return null;
           const isOpen = open.has(g.kind);
-          const size = items.filter((d) => !both.has(d.id)).reduce((n, d) => n + freed(d), 0);
+          const size = items.reduce((n, d) => n + freed(d), 0);
           return (
             <div key={g.kind} className="dupe-group">
               <button className="dupe-group-head" aria-expanded={isOpen} onClick={() => setOpen((s) => toggle(s, g.kind))}>
@@ -405,35 +403,22 @@ function Duplicates({
                 <span className="dupe-size">{fmtSize(size)}</span>
               </button>
               {isOpen &&
-                items.map((d) => {
-                  const chosen = kept(d);
-                  const off = both.has(d.id);
-                  return (
-                    <div key={d.id} className={`dupe-row ${off ? "off" : ""}`} data-path={chosen}>
-                      <span className="dupe-row-name">
-                        <button className="link" title={"Open in Studio: " + chosen} onClick={() => onOpen(chosen)}>
-                          {d.clips[0].name}
-                        </button>
-                      </span>
-                      <span className="dupe-tags">
-                        {d.clips.map((c) => (
-                          <button
-                            key={c.path}
-                            className={`dupe-tag ${!off && c.path === chosen ? "on" : ""} ${!off && c.path !== chosen ? "gone" : ""}`}
-                            title={`${off ? "Kept" : c.path === chosen ? "Kept" : "Removed"}: ${c.path}. Click to keep this one.`}
-                            onClick={() => setKeep((k) => ({ ...k, [d.id]: c.path }))}
-                          >
-                            {copyLabel(c, d)}
-                          </button>
-                        ))}
-                      </span>
-                      <span className="muted dupe-size">{off ? "kept both" : fmtSize(freed(d))}</span>
-                      <button className="btn small" onClick={() => setBoth((s) => toggle(s, d.id))}>
-                        {off ? "Remove extra" : "Keep both"}
-                      </button>
-                    </div>
-                  );
-                })}
+                items.map((d) => (
+                  <ClipPair
+                    key={d.id}
+                    clips={suggestedFirst(d)}
+                    keep={kept(d)}
+                    label={(c) => copyLabel(c, d)}
+                    sizes={d.kind === "lookalike"}
+                    onPick={(p) => setKeep((k) => ({ ...k, [d.id]: p }))}
+                    onOpen={onOpen}
+                  >
+                    <span className="muted pair-frees">frees {fmtSize(freed(d))}</span>
+                    <button className="btn small" onClick={() => keepAll(d)} title="Not offered again (it's under Kept clips at the bottom)">
+                      {keepAllLabel(d)}
+                    </button>
+                  </ClipPair>
+                ))}
             </div>
           );
         })}
@@ -494,21 +479,12 @@ function AlreadyTrimmed({
       {open && (
         <div className="dupe-groups">
           {list.map((p) => (
-            <div key={p.original.path} className="dupe-row">
-              <span className="dupe-row-name" title={p.original.path}>
-                <button className="link" data-path={p.original.path} onClick={() => onOpen(p.original.path)}>
-                  {p.original.name}
-                </button>
-                <span className="muted"> → trimmed into </span>
-                <button className="link" data-path={p.into.path} title={p.into.path} onClick={() => onOpen(p.into.path)}>
-                  {p.into.name}
-                </button>
-              </span>
-              <span className="muted dupe-size">{fmtSize(p.original.size)}</span>
-              <button className="btn small" onClick={() => onKeep(p.original)} title="Keep the full-length original too (it's listed under Kept)">
-                Keep it
+            <ClipPair key={p.original.path} clips={[p.into, p.original]} keep={p.into.path} trim label={(c) => (c === p.into ? "Your trim" : "Full length")} onOpen={onOpen}>
+              <span className="muted pair-frees">frees {fmtSize(p.original.size)}</span>
+              <button className="btn small" onClick={() => onKeep(p.original)} title="Keep the full-length original too (it's under Kept clips at the bottom)">
+                Keep both
               </button>
-            </div>
+            </ClipPair>
           ))}
         </div>
       )}
@@ -586,19 +562,28 @@ export function Cleanup({
   update: (p: Partial<Settings>) => void;
   onOpen: (path: string) => void;
   onDelete: (paths: string[]) => Promise<boolean>;
-  onToast: (t: string, err?: boolean) => void;
+  onToast: (t: string, err?: boolean, sub?: string, action?: { label: string; run: () => void }) => void;
   onChanged: () => void;
 }) {
   const kept = settings.cleanupKept ?? {};
   const all = clips ?? [];
   const total = all.reduce((n, c) => n + c.size, 0);
-  const keptCount = all.filter((c) => kept[c.path] === c.size).length;
   const biggest = useMemo(
     () => [...(clips ?? [])].filter((c) => kept[c.path] !== c.size).sort((a, b) => b.size - a.size).slice(0, LIMIT),
     [clips, kept],
   );
   const shown = biggest.reduce((n, c) => n + c.size, 0);
   const here = all.filter((c) => c.location !== "nas").reduce((n, c) => n + c.size, 0);
+  // Undo works on the list as it is by then, not as it was when the toast came up.
+  const now = useRef(settings);
+  now.current = settings;
+  const keepBoth = (paths: string[]) => {
+    update({ dupesKept: [...(settings.dupesKept ?? []), paths] });
+    onToast(paths.length > 2 ? "Keeping all copies" : "Keeping both copies", false, "They're under Kept clips, at the bottom of Cleanup.", {
+      label: "Undo",
+      run: () => update({ dupesKept: (now.current.dupesKept ?? []).filter((s) => s.join("\n") !== paths.join("\n")) }),
+    });
+  };
   // "Run cleanup check" also looks for duplicates again.
   const [checkRun, setCheckRun] = useState(0);
   // Where you'd scrolled to, put back when you come back (from Studio, say).
@@ -622,7 +607,7 @@ export function Cleanup({
         <button
           className="btn primary"
           onClick={() => setCheckRun((n) => n + 1)}
-          title="Look for duplicates again (clips you kept stay kept: they're under Kept)"
+          title="Look for duplicates again (clips you kept stay kept: they're under Kept clips at the bottom)"
         >
           Run cleanup check
         </button>
@@ -635,8 +620,7 @@ export function Cleanup({
           : "Nothing left to look at: every big clip has been kept or cleaned up. "}
         Delete sends a clip to the Recycle Bin (never for clips that are only on the NAS), Shrink re-encodes it to about 40%
         of the size after asking, Remove from this PC frees a clip that's safely on the NAS, and Keep hides it from Cleanup for good
-        (it's listed under Kept, where you can send it back). Nothing is deleted if it couldn't really go to the Recycle Bin.
-        {keptCount > 0 && ` ${keptCount} kept.`}
+        (it's under Kept clips at the bottom, where you can send it back). Nothing is deleted if it couldn't really go to the Recycle Bin.
       </p>
       {onSortReview && <GameSorting list={sortList} onReview={onSortReview} />}
       <AlreadyTrimmed
@@ -647,7 +631,7 @@ export function Cleanup({
         onDelete={onDelete}
         onChanged={onChanged}
       />
-      <Duplicates clips={all} onDelete={onDelete} onChanged={onChanged} onOpen={onOpen} run={checkRun} active={active} />
+      <Duplicates clips={all} onDelete={onDelete} onChanged={onChanged} onOpen={onOpen} dupesKept={settings.dupesKept ?? NONE} onKeepBoth={keepBoth} run={checkRun} active={active} />
       {biggest.length > 0 && <h2 style={{ marginBottom: 0 }}>Biggest clips</h2>}
       <div className="clean-list">
         {biggest.map((c) => (
@@ -675,6 +659,7 @@ export function Cleanup({
           />
         ))}
       </div>
+      <KeptSection clips={clips} settings={settings} update={update} onOpen={onOpen} onToast={onToast} />
     </div>
   );
 }

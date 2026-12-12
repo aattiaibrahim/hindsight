@@ -105,7 +105,7 @@ export function installDevMock() {
     keepOriginalAfterRemux: true, replaceOriginalOnEdit: true, detailedLog: true, cameraEnabled: false, cameraId: "", cameraName: "", cameraX: 0.76, cameraY: 0.71, cameraSize: 0.22, cameraMirror: false, cameraBorder: false, cameraFill: false, cameraBackground: "off", externalFiles: [], desktopAudio: true, discordTrack: true,
     micEnabled: true, micMono: true, micDevice: "", micGainDb: 0, theme: "tinted", accent: "winblue", keepWhole: [], spoilers: new URLSearchParams(location.search).has("spoiler") ? clips.slice(0, 2).map((c) => (c.path.split(/[\\/]/).pop() ?? "").toLowerCase()) : [], reduceMotion: false, sidebar: "names",
     saveSound: true, fileNameTemplate: "{game} {date} {time}", fileNamePc: false, nasDir: "\\\\nas\\clips", nasLibraryId: "mock", nasServer: "", nasRemoveLocal: false, nasSyncWhileGaming: false, linkedFolders: [] as string[], benchmarkMode: false, uploadHost: "catbox", litterboxTime: "72h", autoUpload: false, postLinkToDiscord: false, catboxShrink: true, catboxFallback: false, clipSize: "medium", streamableEmail: "", discordWebhookName: "", confirmUploads: true, healthCheck: true, prepareThumbnails: true, gameDetect: true, detectDismissed: [] as string[], notGameFolders: [] as string[],
-    folderNames: {} as Record<string, string>, similarDismissed: [] as string[], cleanupKept: {} as Record<string, number>, // ?tags: a few tags on the first clips (for screenshots).
+    folderNames: {} as Record<string, string>, similarDismissed: [] as string[], cleanupKept: {} as Record<string, number>, dupesKept: [] as string[][], // ?tags: a few tags on the first clips (for screenshots).
     tags: (new URLSearchParams(location.search).has("tags") ? [{ id: "aim", name: "Aim", color: "#e24b4a" }, { id: "funny", name: "Funny moments", color: "#ef9f27" }, { id: "clutch", name: "Clutch", color: "#7f77dd" }] : []) as { id: string; name: string; color: string }[],
     // ?titles: titles on the first clips (for screenshots).
     clipTitles: (new URLSearchParams(location.search).has("titles") ? Object.fromEntries(clips.slice(0, 3).map((c, i) => [(c.path.split(/[\\/]/).pop() ?? "").toLowerCase(), ["reigning hell", "nice shots with kydae", "1v4 clutch on Bind"][i]])) : {}) as Record<string, string>,
@@ -321,6 +321,7 @@ let mockAiEpoch = 0;
     // ?trimmed: the first clip was already trimmed into the second (To trim and Cleanup).
     known_trim_matches: () => (new URLSearchParams(location.search).has("trimmed") && clips.length > 1 ? { [clips[0].path]: clips[1].path } : {}),
     match_trims: () => ({}),
+    trim_start: () => 12,
     system_accent: () => "#4cc2ff",
     hotkey_clashes: (a) =>
       String(a.key).toLowerCase() === "alt+f10" ? ["Alt+F10 is also the NVIDIA overlay's “save Instant Replay” hotkey by default, and the NVIDIA overlay is running: both may react."] : [],
@@ -826,7 +827,7 @@ let mockAiEpoch = 0;
     probe_file: (a) =>
       String(a.path).includes("21-14-09")
         ? { duration: 67, codec: "", width: 0, height: 0, fps: 0, audioTracks: 1, container: "mov,mp4" }
-        : { duration: 45, codec: new URLSearchParams(location.search).has("hevc") ? "hevc" : "av1", width: 1920, height: 1080, fps: 60, audioTracks: medal ? 3 : 2, container: "matroska" },
+        : { duration: new URLSearchParams(location.search).has("trimmed") && a.path === clips[0].path ? 90 : 45, codec: new URLSearchParams(location.search).has("hevc") ? "hevc" : "av1", ...(new URLSearchParams(location.search).has("remux") && a.path === clips[8]?.path ? { width: 1280, height: 720 } : { width: 1920, height: 1080 }), fps: 60, audioTracks: medal ? 3 : 2, container: "matroska" },
     // Thumbnails matched to each game (frames picked from real clips for the README screenshots).
     thumbnail: (a) => {
       const p = a.path as string;

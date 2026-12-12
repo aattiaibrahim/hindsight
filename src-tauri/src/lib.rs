@@ -2548,6 +2548,17 @@ fn known_trim_matches(app: AppHandle) -> std::collections::HashMap<String, Strin
     data_file(&app, "trim-matches.json").map(|f| trim_match::known(&f)).unwrap_or_default()
 }
 
+/// Where a trim starts in its full-length original (seconds), for Cleanup's bar; None
+/// when it can't be told. Reads both files the first time, so not while a game runs.
+#[tauri::command]
+async fn trim_start(app: AppHandle, original: String, into: String) -> Result<Option<f64>, String> {
+    let file = data_file(&app, "trim-starts.json")?;
+    blocking(move || {
+        Ok(trim_match::start_of(&file, &original, &into, &games::game_running))
+    })
+    .await
+}
+
 static MATCHING_TRIMS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Which To trim clips were already trimmed into one of their candidates (a shorter
@@ -2895,6 +2906,10 @@ async fn rename_clip(app: AppHandle, path: String, name: String) -> Result<Strin
         }
         if let Some(size) = s.cleanup_kept.remove(from) {
             s.cleanup_kept.insert(to.clone(), size);
+            changed = true;
+        }
+        for p in s.dupes_kept.iter_mut().flatten().filter(|p| p.eq_ignore_ascii_case(from)) {
+            *p = to.clone();
             changed = true;
         }
     }
@@ -4086,6 +4101,7 @@ get_settings,
             cancel_montage,
             edited_clips,
             known_trim_matches,
+            trim_start,
             match_trims,
             system_accent,
             compress_clip,

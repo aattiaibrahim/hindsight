@@ -119,6 +119,8 @@ pub struct Settings {
     pub similar_dismissed: Vec<String>,
     /// Cleanup: clips the user chose to keep (path → size then): hidden from Cleanup, listed under Kept
     pub cleanup_kept: std::collections::BTreeMap<String, u64>,
+    /// Cleanup: duplicates the user keeps both copies of (each set's paths): not offered again
+    pub dupes_kept: Vec<Vec<String>>,
     /// Show the Performance page (benchmark against other recorders)
     pub benchmark_mode: bool,
     /// Where Upload sends clips: "catbox" | "litterbox" | "discord" | "streamable"
@@ -324,6 +326,7 @@ impl Default for Settings {
             folder_names: std::collections::BTreeMap::new(),
             similar_dismissed: Vec::new(),
             cleanup_kept: std::collections::BTreeMap::new(),
+            dupes_kept: Vec::new(),
             benchmark_mode: false,
             upload_host: "catbox".into(),
             litterbox_time: "72h".into(),

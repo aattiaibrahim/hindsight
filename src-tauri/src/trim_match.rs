@@ -95,7 +95,12 @@ fn spread(a: &[u8]) -> f64 {
 
 /// Was `cut` (RATE frames a second) cut out of `original` (its keyframes)?
 pub(crate) fn cut_from(original: &Prints, cut: &Prints) -> bool {
-    let Some(len) = cut.last().map(|(t, _)| t - cut[0].0 + 1.0 / RATE) else { return false };
+    cut_start(original, cut).is_some()
+}
+
+/// Where `cut` starts in `original`, in seconds; None when it wasn't cut from it.
+fn cut_start(original: &Prints, cut: &Prints) -> Option<f64> {
+    let len = cut.last().map(|(t, _)| t - cut[0].0 + 1.0 / RATE)?;
     // Each telling keyframe's best match in the cut, as an offset (where the cut starts in the original).
     let offsets: Vec<f64> = original
         .iter()
@@ -110,11 +115,46 @@ pub(crate) fn cut_from(original: &Prints, cut: &Prints) -> bool {
         .iter()
         .map(|o| (*o, offsets.iter().filter(|x| (*x - o).abs() <= 0.5).count()))
         .max_by_key(|(_, n)| *n);
-    let Some((start, hits)) = best else { return false };
+    let (start, hits) = best?;
     // Telling keyframes the cut spans: a good share of them have to match there (fast
     // motion between a keyframe and the cut's nearest frame makes some miss).
     let spanned = original.iter().filter(|(t, f)| *t >= start - 0.3 && *t <= start + len + 0.3 && spread(f) >= FLAT).count();
-    hits >= 3 && hits * 3 >= spanned
+    (hits >= 3 && hits * 3 >= spanned).then(|| start.max(0.0))
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+struct Start {
+    /// Both files' sizes: a changed file is read again.
+    sizes: (u64, u64),
+    start: Option<f64>,
+}
+
+/// Where a trim starts in its full-length original, for Cleanup's bar. Reads both files
+/// the first time and keeps the answer in `file` (its own, so it can't get in the way of
+/// `check`, which rewrites the matches as it goes). One pair at a time; nothing is read
+/// once `stop` says so (a game started while this one waited its turn).
+pub fn start_of(file: &Path, original: &str, into: &str, stop: &dyn Fn() -> bool) -> Option<f64> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let sizes = (stamp(original)?.0, stamp(into)?.0);
+    let key = format!("{}\n{}", original.to_lowercase(), into.to_lowercase());
+    let mut known: HashMap<String, Start> = std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    if let Some(s) = known.get(&key).filter(|s| s.sizes == sizes) {
+        return s.start;
+    }
+    if stop() {
+        return None;
+    }
+    // Unreadable (the NAS is away, say): nothing is kept, so it's tried again next time.
+    let start = cut_start(&prints(original, true)?, &prints(into, false)?);
+    known.insert(key, Start { sizes, start });
+    if let Ok(t) = serde_json::to_string(&known) {
+        let tmp = file.with_extension("tmp");
+        if std::fs::write(&tmp, t).is_ok() {
+            let _ = std::fs::rename(&tmp, file);
+        }
+    }
+    start
 }
 
 fn load(file: &Path) -> HashMap<String, Entry> {
@@ -216,6 +256,12 @@ mod tests {
     }
 
     #[test]
+    fn a_cut_says_where_it_starts() {
+        let at = cut_start(&original(180), &cut(126, 20)).unwrap();
+        assert!((at - 126.0).abs() <= 1.0, "started at {at}");
+    }
+
+    #[test]
     fn a_cut_from_another_clip_doesnt() {
         let other: Prints = (0..160).map(|k| (k as f64 / 8.0, frame(1000 + k))).collect();
         assert!(!cut_from(&original(180), &other));
@@ -239,6 +285,21 @@ mod tests {
 
 #[cfg(test)]
 mod real {
+    /// A real pair: HINDSIGHT_TRIM_ORIGINAL and HINDSIGHT_TRIM_CUT. Prints where the cut starts.
+    #[test]
+    #[ignore]
+    fn start_of_a_real_trim() {
+        let (Ok(o), Ok(c)) = (std::env::var("HINDSIGHT_TRIM_ORIGINAL"), std::env::var("HINDSIGHT_TRIM_CUT")) else { return };
+        crate::ffmpeg::init(None);
+        let cache = std::env::temp_dir().join("trim-starts-test.json");
+        let _ = std::fs::remove_file(&cache);
+        for _ in 0..2 {
+            let t = std::time::Instant::now();
+            eprintln!("starts at {:?} in {:?}", super::start_of(&cache, &o, &c, &|| false), t.elapsed());
+        }
+        let _ = std::fs::remove_file(&cache);
+    }
+
     /// Real clips: HINDSIGHT_TRIM_CANDIDATES = a JSON file of candidates. Prints the matches.
     #[test]
     #[ignore]

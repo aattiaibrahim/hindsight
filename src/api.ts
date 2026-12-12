@@ -129,6 +129,8 @@ export type Settings = {
   similarDismissed: string[];
   /** Cleanup: path → size when kept; hidden until the next cleanup check */
   cleanupKept: Record<string, number>;
+  /** Duplicates you keep both copies of: each set's paths */
+  dupesKept: string[][];
   benchmarkMode: boolean;
   uploadHost: UploadHost;
   litterboxTime: "1h" | "12h" | "24h" | "72h";
@@ -916,6 +918,8 @@ export const api = {
   editedClips: () => invoke<string[]>("edited_clips"),
   /** Originals already found trimmed into another file: original path → the cut's path. */
   knownTrimMatches: () => invoke<Record<string, string>>("known_trim_matches"),
+  /** Where a trim starts in its original, in seconds (null: can't tell, or not now: a game is running). */
+  trimStart: (original: string, into: string) => invoke<number | null>("trim_start", { original, into }),
   /** Check which originals were cut into one of their candidates (reads them; "game" / "busy": try later). */
   matchTrims: (list: { original: string; edits: string[] }[]) => invoke<Record<string, string>>("match_trims", { list }),
   /** Windows' accent colour ("#rrggbb"), for "Follow Windows" */
