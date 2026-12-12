@@ -2095,6 +2095,8 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 .clip-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: text; text-align: left; }
 .clip-title:hover:not(:disabled) { background: var(--raised); border-color: var(--line-2); }
 .clip-title:disabled { cursor: default; }
+/* A narrow window squeezes the buttons beside it first, so a few words of the name always show. */
+button.clip-title { flex-shrink: 0.2; min-width: 110px; }
 .clip-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .clip-title-pen { flex: none; opacity: 0; color: var(--text-2); transition: opacity var(--fast) var(--ease); }
 .clip-title:hover:not(:disabled) .clip-title-pen, .clip-title:focus-visible .clip-title-pen { opacity: 1; }
@@ -2105,13 +2107,6 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 /* A text button inside a setting's small print (Resume it · Forget it). */
 .setting small button.link { background: none; border: 0; padding: 0; color: var(--accent-ink); font: inherit; cursor: pointer; }
 .setting small button.link:hover { text-decoration: underline; }
-.clip-title-wrap { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; }
-.clip-title-wrap > .clip-title { flex: 0 1 auto; min-width: 70px; }
-.clip-title-file { flex: 0 1000 auto; min-width: 0; max-width: 45%; padding: 3px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-family: var(--sans, inherit); font-size: 12px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-.clip-title-file:hover:not(:disabled) { color: var(--text); background: var(--raised); }
-.clip-title-file:disabled { cursor: default; }
-.clip-title-file.hint { opacity: 0; }
-.clip-title-wrap:hover .clip-title-file.hint, .clip-title-file.hint:focus-visible { opacity: 1; }
 .file-example { color: var(--text-2) !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-example b { font-weight: 600; color: var(--text); }
 

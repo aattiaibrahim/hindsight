@@ -1550,7 +1550,7 @@ export function Studio({
           {backLabel}
         </button>
         <div className="studio-title" style={{ flex: 1 }}>
-          <ClipTitle path={path} disabled={busy} onRenamed={(to) => onOpen(to)} onError={(m) => setResult({ text: m, err: true })} />
+          <ClipTitle path={path} disabled={busy} />
         </div>
         {smooth?.for === path && !smooth.picture && (smooth.pct != null || smooth.copy || smooth.err) && (
           <span
