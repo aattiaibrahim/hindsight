@@ -1366,12 +1366,11 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .memory-games > * { position: relative; }
 .memory-card:hover .memory-games { transform: translate(2px, 2px); }
 .memory-more { font-size: 11px; font-weight: 600; color: #fff; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; }
+/* Opens by dealing the day's clips out of the card's stack (OnThisDay.tsx), over the cards. */
 .memory-panel {
-  display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 14px;
+  position: relative; z-index: 1; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 14px;
   background: color-mix(in srgb, var(--text) 4%, var(--panel)); border: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
-  animation: memory-open 0.22s var(--ease);
 }
-@keyframes memory-open { from { opacity: 0; transform: translateY(-6px); } }
 .memory-panel-head { display: flex; align-items: center; gap: 10px; }
 .memory-panel-head strong { font-size: 14px; }
 .small-x { width: 28px; height: 28px; }
@@ -1379,7 +1378,7 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .memory-clip .card-title { color: var(--text); }
 .memory-clip .card-meta { display: flex; align-items: center; gap: 6px; }
 .memory-clip .card-meta > span { overflow: hidden; text-overflow: ellipsis; }
-:root[data-motion="reduce"] .memory-card, :root[data-motion="reduce"] .memory-pic img, :root[data-motion="reduce"] .memory-panel { transition: none; animation: none; }
+:root[data-motion="reduce"] .memory-card, :root[data-motion="reduce"] .memory-pic img { transition: none; animation: none; }
 
 /* Cleanup: duplicates */
 .dupes { display: flex; flex-direction: column; gap: 10px; }
