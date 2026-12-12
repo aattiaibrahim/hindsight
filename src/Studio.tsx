@@ -1090,6 +1090,8 @@ export function Studio({
     const id = window.setTimeout(() => setSlice(null), 1500);
     return () => clearTimeout(id);
   }, [slice]);
+  // The part the menu is held on while the mouse is over it (`of`: how many parts there were).
+  const [menuHold, setMenuHold] = useState<{ i: number; of: number } | null>(null);
   // A part just cut out or sped up: it squeezes on the timeline (see PartFx).
   const [partFx, setPartFx] = useState<PartFxInfo | null>(null);
   useEffect(() => {
@@ -1413,7 +1415,10 @@ export function Studio({
       : null;
   rampPlay.current = { on: joining, pieces: keptPieces, fast: keptFast, style: ramping ? joinStyle : "cut" };
   quietAt.current = joining ? keptPieces.filter((_, k) => keptQuiet[k]) : [];
-  const currentPart = parts[partIndexAt(time)];
+  // The part the menu and Delete act on: the one the playhead is in. While the mouse is on
+  // the menu it stays on that part, so playing into the next one can't swap it under a click.
+  const activePart = () => (menuHold && menuHold.of === parts.length ? menuHold.i : partIndexAt(time));
+  const currentPart = parts[activePart()];
   cutRef.current = parts.filter((p) => p.cut);
   const remember = () => {
     cutHistory.current.push([splits, cutOut, fastOut, speedPick, quietOut]);
@@ -1438,7 +1443,7 @@ export function Studio({
   const pickSpeed = (x: number) => {
     if (!splits.length) return;
     remember();
-    const i = partIndexAt(time);
+    const i = activePart();
     if (!fastOut.includes(i)) setFastOut([...fastOut, i]);
     setCutOut(cutOut.filter((c) => c !== i));
     setSpeedPick({ ...speedPick, [i]: x });
@@ -1456,14 +1461,14 @@ export function Studio({
   const toggleQuiet = () => {
     if (!splits.length) return;
     remember();
-    const i = partIndexAt(time);
+    const i = activePart();
     setQuietOut(quietOut.includes(i) ? quietOut.filter((x) => x !== i) : [...quietOut, i]);
   };
   // Speed through the part the playhead is in (or back to normal); it can't be cut out too.
   const toggleFast = () => {
     if (!splits.length) return;
     remember();
-    const i = partIndexAt(time);
+    const i = activePart();
     setFastOut(fastOut.includes(i) ? fastOut.filter((x) => x !== i) : [...fastOut, i]);
     setCutOut(cutOut.filter((x) => x !== i));
     if (!fastOut.includes(i) && parts[i]) showFast(parts[i], autoSpeed(parts[i].e - parts[i].s));
@@ -1475,7 +1480,7 @@ export function Studio({
   const toggleCut = () => {
     if (!splits.length) return;
     remember();
-    const i = partIndexAt(time);
+    const i = activePart();
     setCutOut(cutOut.includes(i) ? cutOut.filter((x) => x !== i) : [...cutOut, i]);
     setFastOut(fastOut.filter((x) => x !== i));
     const p = parts[i];
@@ -2146,7 +2151,7 @@ export function Studio({
                 <Scissors size={12} strokeWidth={2.4} aria-hidden="true" />
               </button>
             )}
-            {parts.length > 1 && currentPart && !playing && !razor && (
+            {parts.length > 1 && currentPart && !razor && (
               <PartMenu
                 part={currentPart}
                 left={`clamp(150px, calc((${pct(currentPart.s)} + ${pct(currentPart.e)}) / 2), calc(100% - 150px))`}
@@ -2154,6 +2159,7 @@ export function Studio({
                 onFast={toggleFast}
                 onSpeed={pickSpeed}
                 onQuiet={toggleQuiet}
+                onHold={(on) => setMenuHold(on ? { i: currentPart.i, of: parts.length } : null)}
               />
             )}
           </div>
@@ -2504,18 +2510,24 @@ export function Studio({
 /** What to do with the part of the clip the playhead is in, just above it on the
  *  timeline: cut it out, speed through it (at a speed picked from its length, or
  *  yours), or keep it as it is. */
-function PartMenu({ part, left, onCut, onFast, onSpeed, onQuiet }: {
+function PartMenu({ part, left, onCut, onFast, onSpeed, onQuiet, onHold }: {
   part: { s: number; e: number; cut: boolean; fast: boolean; speed: number; quiet: boolean };
   left: string;
   onCut: () => void;
   onFast: () => void;
   onSpeed: (x: number) => void;
   onQuiet: () => void;
+  /** The mouse is over it (or left) */
+  onHold: (on: boolean) => void;
 }) {
+  // Gone while the mouse was on it (the split tool): let go of its part.
+  const hold = useRef(onHold);
+  hold.current = onHold;
+  useEffect(() => () => hold.current(false), []);
   const len = part.e - part.s;
   const th = through(len, part.speed);
   return (
-    <div className="part-menu" style={{ left }} role="group" aria-label="This part" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+    <div className="part-menu" style={{ left }} role="group" aria-label="This part" onPointerEnter={() => onHold(true)} onPointerLeave={() => onHold(false)} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
       {part.cut ? (
         <button className="btn pill" onClick={onCut} title="Keep this part after all (Delete)">
           <Undo2 size={14} strokeWidth={2} aria-hidden="true" />
