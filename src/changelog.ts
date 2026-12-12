@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.221",
+    title: "On this day deals its clips",
+    tag: "improved",
+    date: "2026-12-12T07:29:58Z",
+    notes: "On this day has a new opening: click a day and its clips fly out of the stack and land in their places. Closing sends them back. If you have animations turned off, it opens instantly.",
+  },
+  {
     version: "0.1.220",
     title: "Compare copies side by side",
     tag: "improved",
