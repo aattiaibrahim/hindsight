@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.219",
+    title: "The yellow screen outline",
+    tag: "fixed",
+    date: "2026-12-12T05:25:10Z",
+    notes: "Hindsight now asks Windows 11 for permission to capture without the yellow outline around your screen. If Windows says no, the reason shows up in Settings, About, Run diagnostics.",
+  },
+  {
     version: "0.1.218",
     title: "Simpler clip names in Studio",
     tag: "improved",
