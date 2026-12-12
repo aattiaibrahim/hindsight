@@ -2,13 +2,14 @@
 //! Each new frame is copied (GPU to GPU) into `latest`, stamped with the time
 //! it was captured on the shared high-precision clock.
 
-use std::sync::{Arc, Condvar, Mutex};
-use std::time::Instant;
+use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
+use std::time::{Duration, Instant};
 
 use windows::Foundation::TypedEventHandler;
-use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
+use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureAccess, GraphicsCaptureAccessKind, GraphicsCaptureItem, GraphicsCaptureSession};
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
+use windows::Security::Authorization::AppCapabilityAccess::AppCapabilityAccessStatus;
 use windows::Win32::Graphics::Direct3D11::{D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, ID3D11Texture2D};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
@@ -18,6 +19,26 @@ use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemIntero
 use windows::core::{Interface, Result, factory};
 
 use super::gpu::Gpu;
+
+/// Asks Windows (once per run) to let Hindsight capture without the yellow border:
+/// Windows 11 can ignore `SetIsBorderRequired(false)` from an app that never asked.
+/// On its own thread with a time limit, so a slow answer can't hold up the recorder.
+fn ask_borderless() {
+    static ASKED: OnceLock<()> = OnceLock::new();
+    ASKED.get_or_init(|| {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless).and_then(|op| op.get()));
+        });
+        match rx.recv_timeout(Duration::from_secs(3)) {
+            Ok(Ok(AppCapabilityAccessStatus::Allowed)) => {}
+            Ok(Ok(status)) => crate::log!("[rewind] Windows didn't allow capture without its yellow border (status {})", status.0),
+            // Windows 10 has no such permission (and always draws the border).
+            Ok(Err(e)) => crate::log!("[rewind] couldn't ask Windows for capture without its yellow border: {e}"),
+            Err(_) => crate::log!("[rewind] Windows didn't answer about capture without its yellow border"),
+        }
+    });
+}
 
 pub struct Latest {
     pub texture: ID3D11Texture2D,
@@ -89,7 +110,10 @@ impl Capture {
         }
         let _ = session.SetIsCursorCaptureEnabled(cursor);
         // No yellow "being captured" border (Windows 11).
-        let _ = session.SetIsBorderRequired(false);
+        ask_borderless();
+        if let Err(e) = session.SetIsBorderRequired(false) {
+            crate::log!("[rewind] Windows kept its yellow capture border: {e}");
+        }
 
         // The video processor needs its input to be render-target capable.
         let texture = gpu.texture(w, h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET)?;
@@ -119,6 +143,25 @@ impl Capture {
         }))?;
         session.StartCapture()?;
         Ok(Capture { _item: item, pool, session, latest, arrived })
+    }
+}
+
+#[cfg(test)]
+mod border_tests {
+    use super::*;
+
+    /// Asks the real Windows: run by hand (`--ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn windows_allows_capture_without_the_border() {
+        let status = GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless).and_then(|op| op.get());
+        println!("borderless access: {status:?}");
+        let name = crate::monitors::list().into_iter().find(|m| m.primary).expect("a screen").name;
+        let (adapter, hmon, adapter_name) = crate::native::gpu::find_output(&name).expect("output");
+        let gpu = Gpu::new(&adapter, adapter_name).unwrap();
+        let cap = Capture::start(&gpu, hmon, true).unwrap();
+        println!("border required: {:?}", cap.session.IsBorderRequired());
+        assert!(!cap.session.IsBorderRequired().unwrap());
     }
 }
 

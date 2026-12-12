@@ -70,6 +70,7 @@ features = [
   "Graphics_Capture",
   "Graphics_DirectX",
   "Graphics_DirectX_Direct3D11",
+  "Security_Authorization_AppCapabilityAccess",
   "Win32_Security",
   "Win32_Media_Audio",
   "Win32_Media_MediaFoundation",
