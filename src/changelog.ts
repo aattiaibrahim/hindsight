@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.223",
+    title: "Much lighter on your processor",
+    tag: "fixed",
+    date: "2026-12-13T03:37:02Z",
+    notes: "Hindsight is much lighter on your processor. The work it does in the background (thumbnails, checking clips, finding duplicates and trimmed clips) now runs one clip at a time, is held to about one processor core, and holds off while your PC is busy. With a big library it used to run several at once. In Studio, Cut out and Speed up now show while the video plays too. Longer pop-up messages wrap instead of being cut off.",
+  },
+  {
     version: "0.1.222",
     title: "Names under your clips",
     tag: "improved",
