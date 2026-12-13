@@ -97,6 +97,10 @@ pub fn smooth_copy(dir: &Path, path: &str, picture: bool, progress: impl Fn(f64)
             break;
         }
         drop(m);
+        // You opened a clip whose copy was being made ahead of time: full speed now.
+        if !crate::background::active() {
+            crate::background::hurry();
+        }
         std::thread::sleep(Duration::from_millis(400));
         if out.is_file() {
             return Ok(Some(out));

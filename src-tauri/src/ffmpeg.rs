@@ -15,8 +15,9 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HANDLE;
 #[cfg(windows)]
 use windows::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_CPU_RATE_CONTROL, JOB_OBJECT_CPU_RATE_CONTROL_ENABLE,
+    JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_CPU_RATE_CONTROL_INFORMATION,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectCpuRateControlInformation, JobObjectExtendedLimitInformation,
     SetInformationJobObject,
 };
 #[cfg(windows)]
@@ -27,9 +28,15 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Games always win CPU time over capture and exports.
 #[cfg(windows)]
 const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+/// Background work (background.rs) only gets time nothing else wants.
+#[cfg(windows)]
+const IDLE_PRIORITY_CLASS: u32 = 0x0000_0040;
 
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 static JOB: OnceLock<usize> = OnceLock::new();
+/// The job background ffmpegs are in as well: together they get `background_share`.
+#[cfg(windows)]
+static GENTLE_JOB: OnceLock<usize> = OnceLock::new();
 
 /// Use the copy bundled next to the app, or the one in vendor/ during development.
 pub fn init(resource_dir: Option<PathBuf>) {
@@ -84,7 +91,7 @@ pub fn cmd(name: &str) -> Command {
     }
     let mut c = Command::new(exe(name));
     #[cfg(windows)]
-    c.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+    c.creation_flags(CREATE_NO_WINDOW | if crate::background::active() { IDLE_PRIORITY_CLASS } else { BELOW_NORMAL_PRIORITY_CLASS });
     c
 }
 
@@ -204,8 +211,10 @@ fn progress_secs(file: &std::path::Path) -> Option<f64> {
     (us >= 0).then(|| us as f64 / 1_000_000.0)
 }
 
-/// Like `run`, but kill ffmpeg and fail if it takes longer than `limit`.
+/// Like `run`, but kill ffmpeg and fail if it takes longer than `limit` (background work,
+/// held to a share of the processor, gets four times as long).
 pub fn run_limited<S: AsRef<std::ffi::OsStr>>(name: &str, args: &[S], limit: Option<Duration>) -> Result<String, String> {
+    let limit = limit.map(|l| if crate::background::active() { l * 4 } else { l });
     let tracked = name == "ffmpeg" && PROGRESS.with(|p| p.borrow().is_some());
     // ffmpeg writes its progress to a small file (its stdout is sometimes the output).
     let progress_file = tracked.then(|| {
@@ -423,7 +432,45 @@ pub fn adopt(child: &Child) {
             );
         }
     }
+    if crate::background::active() {
+        let gentle = *GENTLE_JOB.get_or_init(|| unsafe { CreateJobObjectW(None, PCWSTR::null()).map(|j| j.0 as usize).unwrap_or(0) });
+        if gentle != 0 {
+            static FIRST: std::sync::Once = std::sync::Once::new();
+            FIRST.call_once(|| limit_background(true));
+            unsafe {
+                let _ = AssignProcessToJobObject(HANDLE(gentle as *mut c_void), HANDLE(child.as_raw_handle() as *mut c_void));
+            }
+        }
+    }
 }
+
+/// What all background ffmpegs together may use of the processor, in percent: about one core.
+pub fn background_share() -> u32 {
+    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) as u32;
+    (100 / cores).clamp(8, 25)
+}
+
+/// Hold background ffmpegs to `background_share`, or not (someone's waiting for one).
+#[cfg(windows)]
+pub fn limit_background(on: bool) {
+    let Some(&job) = GENTLE_JOB.get().filter(|j| **j != 0) else { return };
+    let mut info = JOBOBJECT_CPU_RATE_CONTROL_INFORMATION::default();
+    if on {
+        info.ControlFlags = JOB_OBJECT_CPU_RATE_CONTROL(JOB_OBJECT_CPU_RATE_CONTROL_ENABLE.0 | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP.0);
+        info.Anonymous.CpuRate = background_share() * 100; // in hundredths of a percent
+    }
+    unsafe {
+        let _ = SetInformationJobObject(
+            HANDLE(job as *mut c_void),
+            JobObjectCpuRateControlInformation,
+            &info as *const _ as *const c_void,
+            std::mem::size_of::<JOBOBJECT_CPU_RATE_CONTROL_INFORMATION>() as u32,
+        );
+    }
+}
+#[cfg(not(windows))]
+pub fn limit_background(_on: bool) {}
+
 #[cfg(not(windows))]
 /// Linux / macOS: ffmpeg is stopped with the app on a normal quit (dying with it
 /// on a crash, like Windows' job object, is phase 2).

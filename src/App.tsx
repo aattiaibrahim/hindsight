@@ -645,7 +645,7 @@ export default function App() {
         .catch((e) => {
           if (alive && (String(e) === "game" || String(e) === "busy")) t = window.setTimeout(run, 60_000);
         });
-    t = window.setTimeout(run, 8_000);
+    t = window.setTimeout(run, 90_000);
     return () => {
       alive = false;
       clearTimeout(t);
@@ -673,7 +673,7 @@ export default function App() {
       lookForDupes(key).catch((e) => {
         if (String(e) === "game") timer = window.setTimeout(look, 120_000);
       });
-    timer = window.setTimeout(look, 20_000);
+    timer = window.setTimeout(look, 60_000);
     return () => clearTimeout(timer);
   }, [clips]);
   const cleanupCounts = useMemo(() => {

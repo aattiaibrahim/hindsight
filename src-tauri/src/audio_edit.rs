@@ -34,22 +34,27 @@ pub fn waveforms(path: &str, tracks: u32, cache: &Path) -> Result<Vec<Waveform>,
     meta.modified().ok().hash(&mut h);
     let key = format!("{:016x}", h.finish());
     fs::create_dir_all(cache).map_err(|e| e.to_string())?;
-    // One decode per track, side by side.
+    let one = |path: &str, file: &Path, i: u32| -> Result<Waveform, String> {
+        if let Ok(b) = fs::read(file)
+            && b.len() > 8
+        {
+            return Ok(Waveform { step: f64::from_le_bytes(b[..8].try_into().unwrap()), levels: b[8..].to_vec() });
+        }
+        let w = decode(path, i)?;
+        let mut b = w.step.to_le_bytes().to_vec();
+        b.extend(&w.levels);
+        let _ = fs::write(file, b);
+        Ok(w)
+    };
+    let file = |i: u32| cache.join(format!("{key}_w{i}.bin"));
+    // Ahead of time: one after the other. You're waiting for them: one decode per track, side by side.
+    if crate::background::active() {
+        return (0..tracks).map(|i| one(path, &file(i), i)).collect();
+    }
     let jobs: Vec<_> = (0..tracks)
         .map(|i| {
-            let (path, file) = (path.to_string(), cache.join(format!("{key}_w{i}.bin")));
-            std::thread::spawn(move || -> Result<Waveform, String> {
-                if let Ok(b) = fs::read(&file) {
-                    if b.len() > 8 {
-                        return Ok(Waveform { step: f64::from_le_bytes(b[..8].try_into().unwrap()), levels: b[8..].to_vec() });
-                    }
-                }
-                let w = decode(&path, i)?;
-                let mut b = w.step.to_le_bytes().to_vec();
-                b.extend(&w.levels);
-                let _ = fs::write(&file, b);
-                Ok(w)
-            })
+            let (path, file) = (path.to_string(), file(i));
+            std::thread::spawn(move || one(&path, &file, i))
         })
         .collect();
     jobs.into_iter().map(|j| j.join().map_err(|_| "waveform step crashed".to_string())?).collect()

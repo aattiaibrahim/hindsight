@@ -71,7 +71,7 @@ pub fn frames(path: &str, duration: f64, count: usize) -> Vec<Vec<u8>> {
     for k in 0..count {
         let t = duration * (0.1 + 0.8 * (k as f64 + 0.5) / count as f64);
         let mut c = crate::ffmpeg::cmd("ffmpeg");
-        c.args(["-hide_banner", "-loglevel", "error", "-ss", &format!("{t:.2}"), "-i"]).arg(path).args([
+        c.args(["-hide_banner", "-loglevel", "error", "-threads", "2", "-ss", &format!("{t:.2}"), "-i"]).arg(path).args([
             "-frames:v",
             "1",
             "-vf",
@@ -404,7 +404,8 @@ pub fn start(
     std::thread::Builder::new()
         .name("rewind-detect".into())
         .spawn(move || {
-            std::thread::sleep(Duration::from_secs(30));
+            std::thread::sleep(Duration::from_secs(90));
+            let stop = || !enabled() || busy();
             // Files that are there but can't be read: not tried again every round.
             let mut unreadable = std::collections::HashSet::new();
             loop {
@@ -436,7 +437,8 @@ pub fn start(
                     if !enabled() || busy() {
                         break;
                     }
-                    if print_of(c).is_none() {
+                    let Some(print) = crate::background::run(&stop, || print_of(c)) else { break };
+                    if print.is_none() {
                         if Path::new(&c.path).is_file() {
                             unreadable.insert(c.path.clone());
                         } else if c.location == "nas" {
@@ -449,7 +451,6 @@ pub fn start(
                         flush();
                         changed();
                     }
-                    std::thread::sleep(Duration::from_millis(100));
                 }
                 flush();
                 changed();

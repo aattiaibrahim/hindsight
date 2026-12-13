@@ -54,24 +54,30 @@ fn stamp(path: &str) -> Option<(u64, i64)> {
 /// isn't decoded), or RATE a second. Decoded on the graphics card where it can
 /// (several times faster: some recorders put a keyframe every 0.4 s), else on the CPU.
 fn prints(path: &str, keyframes: bool) -> Option<Prints> {
-    if cfg!(windows)
-        && let Some(p) = prints_with(path, keyframes, true)
-    {
-        return Some(p);
-    }
-    prints_with(path, keyframes, false)
+    // The graphics card gives normal video as nv12 and 10-bit (HDR) as p010le, and only
+    // its own one can be copied back; the wrong one fails at the first picture.
+    let gpu = if cfg!(windows) { ["nv12", "p010le"].as_slice() } else { &[] };
+    gpu.iter().find_map(|f| prints_with(path, keyframes, Some(f))).or_else(|| prints_with(path, keyframes, None))
 }
 
-fn prints_with(path: &str, keyframes: bool, gpu: bool) -> Option<Prints> {
+fn prints_with(path: &str, keyframes: bool, gpu: Option<&str>) -> Option<Prints> {
     let mut c = crate::ffmpeg::cmd("ffmpeg");
     c.args(["-hide_banner", "-nostats", "-loglevel", "info"]);
-    if gpu {
-        c.args(["-hwaccel", "d3d11va"]);
+    if gpu.is_some() {
+        // Pictures stay on the graphics card until the few that are looked at: copying all
+        // 60 a second back was most of the CPU this took.
+        c.args(["-hwaccel", "d3d11va", "-hwaccel_output_format", "d3d11"]);
+    } else {
+        c.args(["-threads", "2"]);
     }
     if keyframes {
         c.args(["-skip_frame", "nokey"]);
     }
-    let vf = format!("{}scale={W}:{H}:flags=area,format=gray,showinfo", if keyframes { String::new() } else { format!("fps={RATE},") });
+    let vf = format!(
+        "{}{}scale={W}:{H}:flags=area,format=gray,showinfo",
+        if keyframes { String::new() } else { format!("fps={RATE},") },
+        gpu.map(|f| format!("hwdownload,format={f},")).unwrap_or_default()
+    );
     c.arg("-i").arg(path).args(["-map", "0:v:0", "-an", "-sn", "-vf", &vf, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]);
     let o = c.output_tied().ok()?;
     let times: Vec<f64> = String::from_utf8_lossy(&o.stderr)
@@ -210,9 +216,19 @@ pub fn check(
             break;
         }
         let mut into = None;
-        if let Some(orig) = prints(&original, true) {
+        // Read as background work, a file per turn. Stopped halfway: from here next time.
+        let Some(orig) = crate::background::run(stop, || prints(&original, true)) else { break };
+        if let Some(orig) = orig {
+            // The cuts near this one in time are the ones the next originals ask for again.
+            if cuts.len() > 60 {
+                cuts.retain(|p, _| new.contains(p));
+            }
             for e in &new {
-                let cut = cuts.entry(e.clone()).or_insert_with(|| prints(e, false));
+                if !cuts.contains_key(e) {
+                    let Some(read) = crate::background::run(stop, || prints(e, false)) else { break };
+                    cuts.insert(e.clone(), read);
+                }
+                let cut = &cuts[e];
                 let Some(cut) = cut else { continue }; // unreadable: tried again next time
                 checked.push(e.to_lowercase());
                 if cut_from(&orig, cut) {
@@ -286,6 +302,35 @@ mod tests {
 #[cfg(test)]
 mod real {
     /// A real pair: HINDSIGHT_TRIM_ORIGINAL and HINDSIGHT_TRIM_CUT. Prints where the cut starts.
+    /// Normal and 10-bit video are both read on the graphics card, with the same pictures
+    /// as the processor gives.
+    #[cfg(windows)]
+    #[test]
+    fn reads_8_and_10_bit_on_the_graphics_card() {
+        use super::{diff, prints_with};
+        use crate::ffmpeg::OutputTied;
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        for format in ["nv12", "p010le"] {
+            let f = std::env::temp_dir().join(format!("hindsight-prints-{}-{format}.mp4", std::process::id()));
+            let o = crate::ffmpeg::cmd("ffmpeg")
+                .args(["-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=60", "-t", "3", "-c:v", "hevc_nvenc", "-pix_fmt", format])
+                .arg(&f)
+                .output_tied()
+                .unwrap();
+            assert!(o.status.success());
+            let path = f.to_string_lossy();
+            let card = prints_with(&path, false, Some(format));
+            let cpu = prints_with(&path, false, None);
+            let _ = std::fs::remove_file(&f);
+            let (card, cpu) = (card.expect("read on the card"), cpu.unwrap());
+            assert_eq!(card.len(), cpu.len());
+            assert!(card.iter().zip(&cpu).all(|((a, x), (b, y))| (a - b).abs() < 0.001 && diff(x, y) < 2.0), "{format}");
+        }
+    }
+
     #[test]
     #[ignore]
     fn start_of_a_real_trim() {

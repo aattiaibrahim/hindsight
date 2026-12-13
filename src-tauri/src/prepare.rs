@@ -107,6 +107,26 @@ pub fn flush() {
     }
 }
 
+/// Read the details of every clip not known yet, as background work (a few per turn).
+/// False if `stop` said so first.
+pub fn probe_all(paths: &[String], stop: &dyn Fn() -> bool) -> bool {
+    let todo: Vec<&String> = paths.iter().filter(|p| !known(p)).collect();
+    for some in todo.chunks(20) {
+        let read = crate::background::run(stop, || {
+            for p in some {
+                if stop() {
+                    break;
+                }
+                let _ = probe(p);
+            }
+        });
+        if read.is_none() {
+            return false;
+        }
+    }
+    !stop()
+}
+
 fn known(path: &str) -> bool {
     let st = stamp(Path::new(path));
     let twin = library::local_twin(path);
@@ -131,7 +151,11 @@ pub fn start(
     std::thread::Builder::new()
         .name("rewind-prepare".into())
         .spawn(move || {
-            std::thread::sleep(Duration::from_secs(20)); // let startup settle first
+            std::thread::sleep(Duration::from_secs(60)); // let startup settle first
+            let stop = || !enabled() || busy();
+            // Clips that can't give details or a picture (sound only, broken): not tried
+            // again until the file changes, or they'd be read over and over for good.
+            let mut failed: std::collections::HashSet<(String, Option<(u64, i64)>)> = Default::default();
             let mut audio_done: std::collections::HashSet<(String, Option<(u64, i64)>)> = Default::default();
             loop {
                 if !enabled() || busy() {
@@ -141,7 +165,7 @@ pub fn start(
                 }
                 // This PC's clips first, then the ones only on the NAS (slower to read,
                 // so they're ready before you open Synced clips instead of while you look).
-                let mut todo: Vec<String> = clips().into_iter().filter(|p| !known(p) || !library::thumbnail_exists(p, &thumbs)).collect();
+                let mut todo: Vec<String> = clips().into_iter().filter(|p| (!known(p) || !library::thumbnail_exists(p, &thumbs)) && !failed.contains(&(p.clone(), stamp(Path::new(p))))).collect();
                 todo.sort_by_key(|p| p.starts_with(r"\\"));
                 if todo.is_empty() {
                     flush();
@@ -162,13 +186,13 @@ pub fn start(
                         if audio_done.contains(&item) {
                             continue;
                         }
-                        audio(&item.0);
-                        audio_done.insert(item);
-                        std::thread::sleep(Duration::from_millis(150));
+                        if crate::background::run(&stop, || audio(&item.0)).is_some() {
+                            audio_done.insert(item);
+                        }
                     }
                     // Everything's ready: look for duplicates too, so Cleanup opens instantly.
                     let sized: Vec<(String, u64)> = clips().into_iter().filter(|p| !p.starts_with(r"\\")).filter_map(|p| fs::metadata(&p).ok().map(|m| (p, m.len()))).collect();
-                    let _ = crate::duplicates::find(&sized);
+                    let _ = crate::background::run(&stop, || crate::duplicates::find(&sized));
                     std::thread::sleep(Duration::from_secs(300));
                     continue;
                 }
@@ -176,10 +200,15 @@ pub fn start(
                     if !enabled() || busy() {
                         break;
                     }
-                    let _ = probe(&p);
-                    let _ = library::thumbnail(&p, &thumbs);
                     // Gentle on the drive: the library itself comes first.
-                    std::thread::sleep(Duration::from_millis(150));
+                    let st = stamp(Path::new(&p));
+                    let ok = crate::background::run(&stop, || {
+                        let details = probe(&p).is_ok();
+                        library::thumbnail(&p, &thumbs).is_ok() && details
+                    });
+                    if ok == Some(false) {
+                        failed.insert((p, st));
+                    }
                 }
                 flush();
             }

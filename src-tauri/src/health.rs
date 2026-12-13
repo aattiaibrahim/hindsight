@@ -58,7 +58,8 @@ fn stamp(p: &Path) -> Option<(u64, i64)> {
 fn decode_errors(path: &str, ss: f64, t: f64, gpu: bool) -> Result<usize, String> {
     let mut a = crate::ffmpeg::args(&["-hide_banner", "-v", "error"]);
     if gpu {
-        a.extend(crate::ffmpeg::args(&["-hwaccel", "d3d11va"]));
+        // The pictures stay on the graphics card: copying each back took more CPU than the rest.
+        a.extend(crate::ffmpeg::args(&["-hwaccel", "d3d11va", "-hwaccel_output_format", "d3d11"]));
     } else {
         a.extend(crate::ffmpeg::args(&["-threads", "2"]));
     }
@@ -125,8 +126,9 @@ pub fn check(path: &str, keep_going: &dyn Fn() -> bool) -> Option<Health> {
             Err(_) => None,
         }
     };
+    let stop = || !keep_going();
     // What every chunk prints just from opening the file.
-    let baseline = run(0.0, 0.05)?;
+    let baseline = crate::background::run(&stop, || run(0.0, 0.05))??;
     let mut chunks = Vec::new();
     let mut s = 0.0;
     while s < p.duration {
@@ -134,7 +136,7 @@ pub fn check(path: &str, keep_going: &dyn Fn() -> bool) -> Option<Health> {
             return None;
         }
         let t = CHUNK.min(p.duration - s);
-        chunks.push((s, s + t, run(s, t)?));
+        chunks.push((s, s + t, crate::background::run(&stop, || run(s, t))??));
         s += CHUNK;
     }
     let (damaged, best) = summarize(&chunks, baseline, p.duration);
@@ -358,23 +360,33 @@ pub fn start(
     changed: impl Fn() + Send + 'static,
 ) {
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(45)); // let startup settle first
+        std::thread::sleep(Duration::from_secs(120)); // let startup settle first
+        // The library is listed again every few minutes, not for every clip checked.
+        let mut listed: Option<(std::time::Instant, Vec<String>, BTreeMap<String, Health>)> = None;
+        // Clips that went away or couldn't be checked: not tried over and over.
+        let mut skipped: std::collections::HashSet<(String, Option<(u64, i64)>)> = Default::default();
         loop {
             if !enabled() {
                 *PROGRESS.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 std::thread::sleep(Duration::from_secs(30));
                 continue;
             }
-            let all = clips();
-            let done = results(&cache_file, &all);
+            if listed.as_ref().is_none_or(|(at, ..)| at.elapsed() > Duration::from_secs(300)) {
+                let all = clips();
+                let done = results(&cache_file, &all);
+                listed = Some((std::time::Instant::now(), all, done));
+            }
+            let Some((_, all, done)) = listed.as_mut() else { continue };
             let damaged = done.values().filter(|h| is_bad(&h.state)).count();
-            let todo: Vec<&String> = all.iter().filter(|p| !done.contains_key(*p) && !p.starts_with(r"\\")).collect();
+            let todo: Vec<&String> = all.iter().filter(|p| !done.contains_key(*p) && !p.starts_with(r"\\") && !skipped.contains(&((*p).clone(), stamp(Path::new(p))))).collect();
             let paused = busy();
             let on_nas = all.iter().filter(|p| p.starts_with(r"\\")).count();
             let local = all.len() - on_nas;
             *PROGRESS.lock().unwrap_or_else(|e| e.into_inner()) =
                 Some(Progress { started: true, checked: local - todo.len(), total: local, on_nas, damaged, paused, running: !todo.is_empty() });
             let Some(next) = todo.first().map(|s| s.to_string()) else {
+                // All checked: look for new ones in a minute.
+                listed = None;
                 std::thread::sleep(Duration::from_secs(60));
                 continue;
             };
@@ -388,11 +400,18 @@ pub fn start(
                 .map(|t| SystemTime::now().duration_since(t).unwrap_or_default() < Duration::from_secs(30))
                 .unwrap_or(true);
             if fresh {
+                listed = None;
                 std::thread::sleep(Duration::from_secs(20));
                 continue;
             }
-            if let Some(h) = check(&next, &|| !busy()) {
+            let st = stamp(Path::new(&next));
+            let checked = check(&next, &|| !busy());
+            if checked.is_none() && !busy() {
+                skipped.insert((next.clone(), st));
+            }
+            if let Some(h) = checked {
                 let bad = is_bad(&h.state);
+                done.insert(next.clone(), h.clone());
                 with_cache(&cache_file, |m| m.insert(next.clone(), h));
                 save_cache(&cache_file);
                 if bad {

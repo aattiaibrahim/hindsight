@@ -821,7 +821,8 @@ fn thumbnail_with_bars(path: &str, cache: &Path) -> Result<String, String> {
 /// One frame of the clip (1 s in, or the very start of a shorter one) as a JPEG.
 fn grab_frame(path: &str, out: &Path, scale: &str, quality: &str) -> Result<(), String> {
     for seek in ["1", "0"] {
-        let mut args = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-ss", seek, "-i"]);
+        // Two threads: one per core decoded a dozen more frames than the one wanted.
+        let mut args = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-threads", "2", "-ss", seek, "-i"]);
         args.push(path.into());
         args.extend(ffmpeg::args(&["-frames:v", "1", "-vf", scale, "-q:v", quality]));
         args.push(out.into());

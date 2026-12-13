@@ -18,6 +18,7 @@ mod session_end;
 #[cfg(not(windows))]
 #[path = "portable/session_end.rs"]
 mod session_end;
+mod background;
 mod prepare;
 mod game_icons;
 mod hotkey_check;
@@ -3078,6 +3079,11 @@ async fn find_duplicates(app: AppHandle) -> Result<Vec<DupeSet>, String> {
             (Ok(x), Ok(y)) => duplicates::same_streams((&x, size(a)), (&y, size(b))),
             _ => false,
         };
+        // The length of every clip on this PC is needed from here on: read gently first.
+        let paths: Vec<String> = list.iter().map(|(p, _)| p.clone()).collect();
+        if !prepare::probe_all(&paths, &games::game_running) {
+            return Err("game".into());
+        }
         let in_copies: std::collections::HashSet<&String> = copies.iter().flatten().collect();
         let remuxes: Vec<Vec<String>> = duplicates::remuxes(&named, same).into_iter().filter(|s| !s.iter().all(|p| in_copies.contains(p))).collect();
         // The same recording re-encoded smaller (an export next to its original):

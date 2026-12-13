@@ -58,7 +58,8 @@ fn frames_once(path: &str, times: &[f64]) -> Option<Vec<u8>> {
     let mut c = crate::ffmpeg::cmd("ffmpeg");
     c.args(["-hide_banner", "-nostats", "-loglevel", "error"]);
     for t in times {
-        c.args(["-ss", &format!("{t:.3}"), "-an", "-sn", "-i"]).arg(path);
+        // One thread each: with a decoder per moment, the usual one per core took 700 MB.
+        c.args(["-threads", "1", "-ss", &format!("{t:.3}"), "-an", "-sn", "-i"]).arg(path);
     }
     let one = |i: usize| format!("[{i}:v:0]scale={W}:{H}:flags=area,format=gray,setpts=PTS-STARTPTS[a{i}]");
     let graph = if times.len() == 1 {
@@ -204,11 +205,10 @@ pub fn find(
     let total = todo.len();
     progress(0, total);
     for (i, (p, len, (size, modified))) in todo.iter().enumerate() {
-        if stop() {
+        let Some(f) = crate::background::run(stop, || frames(p, &moments(*len)).unwrap_or_default()) else {
             save(file, &cache);
             return Vec::new();
-        }
-        let f = frames(p, &moments(*len)).unwrap_or_default();
+        };
         cache.insert(p.to_string(), Entry { size: *size, modified: *modified, frames: f.iter().map(|(t, b)| (*t, hex(b))).collect() });
         if (i + 1) % 10 == 0 {
             save(file, &cache);
