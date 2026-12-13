@@ -201,6 +201,14 @@ export type Settings = {
   pausePreviewInGame?: boolean;
   cfaAllowed?: string[];
   markHotkey?: string;
+  /** Auto clips: your League kills saved by themselves. Off by default. */
+  autoClips?: boolean;
+  autoMin?: "kill" | "double" | "triple" | "ace";
+  /** Seconds kept before the first kill */
+  autoLead?: number;
+  /** Days until one you didn't keep is deleted (0 = never) */
+  autoDays?: number;
+  autoSound?: boolean;
   /** Behind you: as it is, blurred, or removed (only you show) */
   cameraBackground: "off" | "blur" | "remove";
   externalFiles: string[];
@@ -795,6 +803,10 @@ export const api = {
   cfaStatus: () => invoke<CfaStatus>("cfa_status"),
   /** Allow Hindsight and ffmpeg through it: Windows asks for an admin OK. */
   allowCfa: () => invoke<CfaStatus>("allow_cfa"),
+  autoClips: () => invoke<AutoClip[]>("auto_clips"),
+  /** Moves it into your library; returns its new path. */
+  keepAutoClip: (path: string) => invoke<string>("keep_auto_clip", { path }),
+  deleteAutoClips: (paths: string[]) => invoke<DeleteResult>("delete_auto_clips", { paths }),
   saveClip: (seconds?: number) => invoke<string>("save_clip", { seconds: seconds ?? null }),
   toggleRecording: () => invoke<string | null>("toggle_recording"),
   /** Why a hotkey couldn't be used (another app has it), per hotkey; null = fine */
@@ -1082,6 +1094,19 @@ export function fmtReplayLength(sec: number) {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return s ? `${m} min ${s} s` : `${m} minute${m === 1 ? "" : "s"}`;
+}
+
+/** A clip saved by itself, waiting to be kept or deleted. */
+export interface AutoClip {
+  path: string;
+  title: string;
+  folder: string;
+  savedMs: number;
+  modified: number;
+  size: number;
+  seconds: number;
+  /** Where each kill is, seconds from the start */
+  kills: number[];
 }
 
 export function fmtDuration(sec: number) {

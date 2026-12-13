@@ -18,6 +18,7 @@ mod session_end;
 #[cfg(not(windows))]
 #[path = "portable/session_end.rs"]
 mod session_end;
+mod autoclip;
 mod background;
 mod prepare;
 mod game_icons;
@@ -130,15 +131,28 @@ fn settings_of(app: &AppHandle) -> Settings {
 /// ("Valorant 2026-11-22 14-05-33" by default). This PC's name is added only if
 /// that's ticked; a name that's taken (here or on the NAS) gets " (2)".
 fn output_path(s: &Settings, recording: bool) -> PathBuf {
-    let folder = games::clip_folder();
-    // A spelling picked when merging this game's folders wins, so they don't split again.
-    let folder = s.folder_names.get(&consolidate::game_key(&folder)).cloned().unwrap_or(folder);
+    let folder = merged_name(s, games::clip_folder());
+    let dir = PathBuf::from(&s.clips_dir).join(&folder);
+    free_name(s, &dir, &clip_stem(s, &folder, recording))
+}
+
+/// A spelling picked when merging this game's folders wins, so they don't split again.
+fn merged_name(s: &Settings, folder: String) -> String {
+    s.folder_names.get(&consolidate::game_key(&folder)).cloned().unwrap_or(folder)
+}
+
+/// A clip's name saved now, from the template in Settings.
+fn clip_stem(s: &Settings, folder: &str, recording: bool) -> String {
     let pc_name = nas::pc_suffix().trim_start_matches(" - ").to_string();
-    let mut stem = naming::file_stem(&s.file_name_template, &folder, recording, chrono::Local::now(), &pc_name);
+    let mut stem = naming::file_stem(&s.file_name_template, folder, recording, chrono::Local::now(), &pc_name);
     if s.file_name_pc && !s.file_name_template.contains("{pc}") {
         stem.push_str(&nas::pc_suffix());
     }
-    let dir = PathBuf::from(&s.clips_dir).join(&folder);
+    stem
+}
+
+/// `stem` in `dir`, with " (2)" if that's taken (here or on the NAS).
+fn free_name(s: &Settings, dir: &Path, stem: &str) -> PathBuf {
     let taken = |p: &PathBuf| p.exists() || nas::exists_on_nas(s, p);
     let mut p = dir.join(format!("{stem}.mkv"));
     let mut n = 2;
@@ -222,6 +236,182 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
         });
     }
     Ok(path)
+}
+
+// ---------- Auto clips (autoclip.rs) ----------
+
+/// Save a moment League reported, into the waiting folder. Same as the clip hotkey, but
+/// quiet: no toast, no upload, and not copied to the NAS until it's kept.
+fn save_moment(app: &AppHandle, m: &autoclip::Moment) -> Result<(), String> {
+    let s = settings_of(app);
+    let root = PathBuf::from(&s.clips_dir).join(autoclip::DIR);
+    let folder = merged_name(&s, "League of Legends".into());
+    let out = free_name(&s, &root, &clip_stem(&s, &folder, false));
+    let now = chrono::Utc::now().timestamp_millis();
+    app.state::<AppState>().engine.save_clip(m.seconds(now, s.auto_lead, s.buffer_seconds), &out).map_err(ffmpeg::explain_own_block)?;
+    if s.auto_sound {
+        sound::saved();
+    }
+    let entry = autoclip::Entry {
+        file: out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        title: m.title(),
+        folder,
+        saved_ms: now,
+        seconds: library::probe(&out.to_string_lossy()).map(|p| p.duration).unwrap_or(0.0),
+        from_end: m.kills.iter().map(|k| (now - k) as f64 / 1000.0).collect(),
+    };
+    crate::log!("[rewind] auto clip: {} ({:.0} s)", entry.title, entry.seconds);
+    if let Err(e) = autoclip::add(&data_file(app, "")?, &root, entry) {
+        crate::log!("[rewind] couldn't note the auto clip: {e}");
+    }
+    let _ = app.emit("auto-clips-changed", ());
+    Ok(())
+}
+
+/// League's live data while it runs: who's in the game, every 10 s, for finding streamers
+/// afterwards (league_live), and your kills, every second, for auto clips. Only what's
+/// turned on is asked for, and the answers come from this PC.
+fn follow_league(app: &AppHandle) {
+    let Ok(client) = league_live::client() else { return };
+    let mut w = autoclip::Watcher::default();
+    let mut noted: Option<Instant> = None;
+    // Auto clips saved this match, looks in a row with no answer, and whether a failed
+    // save was already reported this match.
+    let (mut saved, mut silent, mut told) = (0u32, 0u32, false);
+    loop {
+        let on = |f: fn(&Settings) -> bool| f(&app.state::<AppState>().settings.lock().unwrap_or_else(|e| e.into_inner()));
+        let (auto, streamers) = (on(|s| s.auto_clips), on(|s| s.streamers));
+        let playing = (auto || streamers) && games::running_game().as_deref() == Some("League of Legends");
+        if playing && streamers && noted.is_none_or(|t| t.elapsed() >= league_live::EVERY) {
+            noted = Some(Instant::now());
+            if let (Some(body), Ok(dir)) = (league_live::fetch(&client), data_file(app, "")) {
+                let _ = league_live::note(&dir, &body, chrono::Utc::now().timestamp_millis());
+            }
+        }
+        if playing && auto {
+            match league_live::events(&client) {
+                Some(ev) => {
+                    silent = 0;
+                    if w.has_news(&ev)
+                        && let Some(clock) = league_live::clock(&client)
+                    {
+                        let now = chrono::Utc::now().timestamp_millis();
+                        w.tick(clock);
+                        if w.me.is_none() {
+                            w.me = league_live::fetch(&client).as_ref().and_then(autoclip::Me::from);
+                        }
+                        w.feed(&ev, clock, now);
+                    }
+                }
+                None => silent = silent.saturating_add(1),
+            }
+        }
+        if let Some(m) = w.due(chrono::Utc::now().timestamp_millis())
+            && auto
+            && m.passes(&settings_of(app).auto_min)
+        {
+            match save_moment(app, &m) {
+                Ok(()) => saved += 1,
+                Err(e) => {
+                    crate::log!("[rewind] couldn't save an auto clip ({}): {e}", m.title());
+                    if !told {
+                        told = true;
+                        let _ = app.emit("clip-error", format!("An auto clip couldn't be saved: {e}"));
+                    }
+                }
+            }
+        }
+        // The match is over (League stops answering): say how many there are, once.
+        if !w.pending() && (!playing || silent >= 3) {
+            if saved > 0 {
+                let _ = app.emit("auto-clips-ready", saved);
+            }
+            (saved, told) = (0, false);
+        }
+        let busy = w.pending() || (playing && auto && silent < 3);
+        thread::sleep(if busy { Duration::from_secs(1) } else if playing && auto { Duration::from_secs(5) } else { league_live::EVERY });
+    }
+}
+
+/// Auto clips nobody kept go to the Recycle Bin after the days picked in Settings.
+/// Once an hour, and never while a game is open.
+fn tidy_auto_clips(app: &AppHandle) {
+    thread::sleep(Duration::from_secs(120));
+    loop {
+        let s = settings_of(app);
+        if s.auto_days > 0
+            && !games::game_running()
+            && let Ok(data) = data_file(app, "")
+        {
+            let old = autoclip::too_old(&autoclip::roots(&data, &s.clips_dir), s.auto_days, chrono::Utc::now().timestamp_millis());
+            let gone = old.iter().filter(|p| library::discard(p).map_err(|e| crate::log!("[rewind] couldn't delete an old auto clip: {e}")).is_ok()).count();
+            if gone > 0 {
+                crate::log!("[rewind] {gone} auto clip(s) not kept for {} days: moved to the Recycle Bin", s.auto_days);
+                let _ = app.emit("auto-clips-changed", ());
+            }
+        }
+        thread::sleep(Duration::from_secs(3600));
+    }
+}
+
+#[tauri::command]
+async fn auto_clips(app: AppHandle) -> Result<Vec<autoclip::AutoClip>, String> {
+    let (s, data) = (settings_of(&app), data_file(&app, "")?);
+    blocking(move || Ok(autoclip::list(&autoclip::roots(&data, &s.clips_dir)))).await
+}
+
+/// Keep an auto clip: it moves into its game's folder, like any other clip. Returns where.
+#[tauri::command]
+async fn keep_auto_clip(app: AppHandle, path: String) -> Result<String, String> {
+    let (s, data) = (settings_of(&app), data_file(&app, "")?);
+    let a = app.clone();
+    blocking(move || {
+        let c = autoclip::find(&autoclip::roots(&data, &s.clips_dir), &path).ok_or("That clip isn't waiting in Auto clips any more.")?;
+        let from = PathBuf::from(&c.path);
+        // The kills become marked moments, for Montage's Find highlights. The clip is fine without.
+        if !c.kills.is_empty() {
+            let dates = library::dates_of(&from);
+            let marks = c.kills.iter().map(|k| format!("{:.1}", c.seconds - k)).collect::<Vec<_>>().join(",");
+            match library::set_format_tag(&from, MARKS_TAG, &marks) {
+                Ok(()) => {
+                    if let Some(d) = dates {
+                        library::set_dates(&from, d);
+                    }
+                }
+                Err(e) => crate::log!("[rewind] couldn't mark the kills in an auto clip: {e}"),
+            }
+        }
+        let dir = PathBuf::from(&s.clips_dir).join(consolidate::safe_name(&merged_name(&s, c.folder)));
+        let dest = free_name(&s, &dir, &from.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+        autoclip::move_to(&from, &dest)?;
+        let _ = a.emit("auto-clips-changed", ());
+        let _ = a.emit("clips-changed", ());
+        if !s.nas_dir.is_empty() {
+            nas::clip_saved();
+        }
+        Ok(dest.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+/// Auto clips you don't want, to the Recycle Bin (Undo is `restore_clips`).
+#[tauri::command]
+async fn delete_auto_clips(app: AppHandle, paths: Vec<String>) -> Result<library::DeleteResult, String> {
+    let (s, data) = (settings_of(&app), data_file(&app, "")?);
+    let res = blocking(move || {
+        let roots = autoclip::roots(&data, &s.clips_dir);
+        let mut res = library::DeleteResult::default();
+        for p in paths {
+            match autoclip::find(&roots, &p).ok_or("That clip isn't waiting in Auto clips any more.".to_string()).and_then(|c| library::discard(Path::new(&c.path))) {
+                Ok(()) => res.deleted.push(p),
+                Err(e) => res.failed.push((p, e)),
+            }
+        }
+        Ok(res)
+    })
+    .await;
+    let _ = app.emit("auto-clips-changed", ());
+    res
 }
 
 /// Start or stop a recording. Returns the saved file when stopping.
@@ -3819,7 +4009,8 @@ pub fn run() {
                 let (h, clips, scratch) = (handle.clone(), PathBuf::from(&s.clips_dir), scratch_dir);
                 thread::spawn(move || {
                     for f in native::pipeline::recover_saves(&clips).into_iter().chain(engine::recover_recordings(&clips, &scratch)) {
-                        let _ = h.emit("clip-saved", &f);
+                        let auto = Path::new(&f).parent().and_then(|d| d.file_name()).is_some_and(|d| d == autoclip::DIR);
+                        let _ = if auto { h.emit("auto-clips-changed", ()) } else { h.emit("clip-saved", &f) };
                     }
                 });
             }
@@ -4026,22 +4217,14 @@ pub fn run() {
                 }
             });
 
-            // League of Legends: who's in the game is only on this PC while it runs, so note
-            // it every few seconds then (league_live), for finding streamers afterwards.
+            // League of Legends: who's in the game, and your kills for auto clips.
             let h = handle.clone();
             thread::spawn(move || {
-                let client = league_live::client().ok();
-                loop {
-                    thread::sleep(league_live::EVERY);
-                    let Some(client) = &client else { return };
-                    if !settings_of(&h).streamers || games::running_game().as_deref() != Some("League of Legends") {
-                        continue;
-                    }
-                    if let (Some(body), Ok(dir)) = (league_live::fetch(client), data_file(&h, "")) {
-                        let _ = league_live::note(&dir, &body, chrono::Utc::now().timestamp_millis());
-                    }
-                }
+                thread::sleep(league_live::EVERY);
+                follow_league(&h)
             });
+            let h = handle.clone();
+            thread::spawn(move || tidy_auto_clips(&h));
 
             // Launched by a command (e.g. Stream Deck) while not running: start
             // quietly in the tray. There's nothing buffered yet to save.
@@ -4130,6 +4313,9 @@ get_settings,
             list_monitors,
             list_audio_inputs,
             save_clip,
+            auto_clips,
+            keep_auto_clip,
+            delete_auto_clips,
             toggle_recording,
             hotkey_problems,
             hotkey_check::hotkey_clashes,

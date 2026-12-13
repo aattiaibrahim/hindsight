@@ -44,6 +44,7 @@ import {
   Video,
   Volume2,
   Wrench,
+  Zap,
   type LucideProps,
 } from "lucide-react";
 
@@ -51,6 +52,7 @@ export const Icons = {
   clips: Film,
   local: Laptop,
   synced: Server,
+  auto: Zap,
   totrim: Scissors,
   damaged: AlertTriangle,
   cleanup: Sparkles,

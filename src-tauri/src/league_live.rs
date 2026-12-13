@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-const URL: &str = "https://127.0.0.1:2999/liveclientdata/allgamedata";
+const URL: &str = "https://127.0.0.1:2999/liveclientdata/";
 /// How often to ask while League is running.
 pub const EVERY: Duration = Duration::from_secs(10);
 /// The most games kept.
@@ -57,7 +57,21 @@ pub fn client() -> Result<reqwest::blocking::Client, String> {
 
 /// League's live game data, or None when no game is running (only the client, or loading).
 pub fn fetch(c: &reqwest::blocking::Client) -> Option<Value> {
-    let r = c.get(URL).send().ok()?;
+    get(c, "allgamedata")
+}
+
+/// Only the match's events (kills, multikills, aces), for auto clips: far smaller.
+pub fn events(c: &reqwest::blocking::Client) -> Option<Value> {
+    get(c, "eventdata")
+}
+
+/// The game's own clock, in seconds.
+pub fn clock(c: &reqwest::blocking::Client) -> Option<f64> {
+    get(c, "gamestats")?["gameTime"].as_f64().filter(|t| t.is_finite() && *t >= 0.0)
+}
+
+fn get(c: &reqwest::blocking::Client, what: &str) -> Option<Value> {
+    let r = c.get(format!("{URL}{what}")).send().ok()?;
     if !r.status().is_success() {
         return None;
     }
@@ -70,7 +84,7 @@ fn text(v: &Value) -> String {
 
 /// A player's Riot ID as (name, tag): the game name and tag line, else "Name#TAG", else
 /// the old summoner name.
-fn riot_id(p: &Value) -> (String, String) {
+pub(crate) fn riot_id(p: &Value) -> (String, String) {
     let (name, tag) = (text(&p["riotIdGameName"]), text(&p["riotIdTagLine"]));
     if !name.is_empty() {
         return (name, tag);

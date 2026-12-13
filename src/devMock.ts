@@ -98,9 +98,21 @@ export function installDevMock() {
       }
     })());
   const secrets: Record<string, boolean> = {};
+  const withAutos = new URLSearchParams(location.search).has("auto");
+  let autos = (withAutos ? ([
+    ["Triple kill · Jinx", 0.02, 38, [10, 18, 26]],
+    ["Double kill · Jinx", 0.03, 27, [10, 16]],
+    ["Ace · Jinx", 0.04, 24, [10]],
+    ["Pentakill · Ahri", 6.4, 51, [10, 15, 20, 26, 40]],
+  ] as [string, number, number, number[]][]) : []).map(([title, ago, seconds, kills], i) => ({
+    path: `C:\\Users\\you\\Videos\\Hindsight\\.hindsight-auto\\League of Legends auto ${i + 1}.mkv`,
+    title, folder: "League of Legends", savedMs: now - ago * day, modified: now - ago * day, size: seconds * 1_700_000, seconds, kills,
+  }));
+  const autoBin: typeof autos = [];
   const mockLinks: Record<string, string> = {};
   const mockDismissed = new Set<string>();
   const settings = {
+    autoClips: withAutos, autoMin: "double", autoLead: 10, autoDays: 7, autoSound: false,
     clipsDir: "C:\\Users\\you\\Videos\\Hindsight", encoder: "auto", quality: 24, fps: 60, bufferSeconds: 120,
     bufferInRam: true, captureEngine: "native", monitorMode: "primary", fixedMonitor: "", fixedMonitorId: "", drawCursor: true, captureArea: new URLSearchParams(location.search).has("area") ? { x: 0, y: 0, w: 1, h: 0.952 } : null, hotkey: "Alt+F10",
     recordHotkey: "Alt+F9", recordingEnabled: true, bufferEnabled: true, launchOnStartup: false, autoUpdate: true, startMinimized: true,
@@ -761,6 +773,23 @@ let mockAiEpoch = 0;
       (window as unknown as { __shownInstaller?: number }).__shownInstaller = ((window as unknown as { __shownInstaller?: number }).__shownInstaller ?? 0) + 1;
       return null;
     },
+    // ?auto: auto clips on, with a few waiting.
+    auto_clips: () => autos.map((c) => ({ ...c })),
+    keep_auto_clip: (a) => {
+      const c = autos.find((x) => x.path === a.path);
+      if (!c) throw "That clip isn't waiting in Auto clips any more.";
+      autos = autos.filter((x) => x !== c);
+      const path = c.path.replace(".hindsight-auto", c.folder);
+      clips = [{ path, name: path.split("\\").pop()!.replace(".mkv", ""), folder: c.folder, size: c.size, modified: c.savedMs, external: false, location: "local", onNas: false, source: "" }, ...clips];
+      setTimeout(() => emit("clips-changed"));
+      return path;
+    },
+    delete_auto_clips: (a) => {
+      const paths = a.paths as string[];
+      autoBin.push(...autos.filter((c) => paths.includes(c.path)));
+      autos = autos.filter((c) => !paths.includes(c.path));
+      return { deleted: paths, failed: [] };
+    },
     list_clips: () => clips.map((c) => ({ ...c })), // fresh objects, like the real app
     // Two screens like a common setup: the main one, and a bigger one to its right.
     list_monitors: () => [
@@ -895,6 +924,7 @@ let mockAiEpoch = 0;
     },
     restore_clips: (a) => {
       const paths = a.paths as string[];
+      autos = [...autos, ...autoBin.filter((c) => paths.includes(c.path))].sort((x, y) => y.savedMs - x.savedMs);
       const back = bin.filter((c) => paths.includes(c.path));
       clips = [...clips, ...back].sort((x, y) => y.modified - x.modified);
       setTimeout(() => emit("clips-changed"));

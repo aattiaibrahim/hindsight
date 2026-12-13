@@ -16,6 +16,7 @@ import { Intro } from "./Intro";
 import { StatusBar } from "./StatusBar";
 import { LivePage, StreamSetupDialog, useStreamStatus } from "./Live";
 import { Icon, IconName } from "./icons";
+import { AutoClipsPage, useAutoClips } from "./AutoClips";
 import { Cleanup } from "./Cleanup";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { ConfirmUpdate, updateInterrupts } from "./ConfirmUpdate";
@@ -55,7 +56,7 @@ function usePreloadPages() {
   }, []);
 }
 
-type View = "clips" | "totrim" | "damaged" | "cleanup" | "montage" | "live" | "notifications" | "studio" | "performance" | "settings";
+type View = "clips" | "auto" | "totrim" | "damaged" | "cleanup" | "montage" | "live" | "notifications" | "studio" | "performance" | "settings";
 /** The clip lists (Studio goes back to whichever you came from). */
 // Where a clip is (this PC, the NAS) shows on its card, so there's no separate list for each.
 type ListView = "clips" | "totrim" | "damaged";
@@ -124,6 +125,7 @@ export default function App() {
   const stream = useStreamStatus();
   useAppearance(settings);
   const [clips, refresh] = useClips();
+  const [autoList, refreshAuto] = useAutoClips();
   // At launch the window stays hidden until your clips are on the page (then a moment to
   // draw them), so it never opens empty and fills in. A timer, not animation frames: a
   // hidden window gets none. lib.rs opens it anyway after 2 s.
@@ -326,6 +328,10 @@ export default function App() {
       toast("Clip saved", false, e.payload.split("\\").pop(), { label: "Trim", run: () => openInStudio(e.payload) }),
     );
     const b = listen<string>("clip-error", (e) => toast(e.payload, true));
+    // A League match just ended: how many auto clips it left.
+    const ac = listen<number>("auto-clips-ready", (e) =>
+      toast(`${e.payload} auto clip${e.payload === 1 ? "" : "s"} from your last match`, false, undefined, { label: "Look", run: () => setView("auto") }),
+    );
     // Live: back on air after a drop (drops and the end of a stream come as clip-error).
     const sn = listen<string>("stream-notice", (e) => toast(e.payload));
     // Go live pressed (Alt+F8) before streaming was set up: the setup opens.
@@ -368,7 +374,7 @@ export default function App() {
       }
     });
     return () => {
-      [a, b, c, d, u, sn, ss].forEach((p) => p.then((f) => f()));
+      [a, b, ac, c, d, u, sn, ss].forEach((p) => p.then((f) => f()));
     };
   }, [toast, openInStudio]);
 
@@ -848,6 +854,8 @@ export default function App() {
   /** [view, label, sub-item under Clips] */
   const nav: [View, string, boolean?][] = [
     ["clips", "Clips"],
+    // Only for those who use them (or still have some waiting).
+    ...(settings?.autoClips || autoList?.length ? ([["auto", "Auto clips"]] as [View, string][]) : []),
     ["totrim", "To trim"],
     ["damaged", "Damaged"],
     ["cleanup", "Cleanup"],
@@ -860,6 +868,7 @@ export default function App() {
   // Each section's tile colour in the sidebar (like Settings' own tiles).
   const navTile: Partial<Record<View, string>> = {
     clips: "#2f86e6",
+    auto: "#1f9fb0",
     totrim: "#e08e1a",
     damaged: "#d9534f",
     cleanup: "#2fa77d",
@@ -959,6 +968,11 @@ export default function App() {
             <span className="nav-label" role="tooltip">
               {label}
             </span>
+            {id === "auto" && !!autoList?.length && (
+              <span className="nav-badge quiet" title={`${autoList.length} auto clip${autoList.length === 1 ? "" : "s"} to keep or delete`}>
+                {autoList.length}
+              </span>
+            )}
             {id === "totrim" && !!trimClips?.length && (
               <span className="nav-badge quiet" title={`${trimClips.length} clip${trimClips.length === 1 ? "" : "s"} not trimmed yet`}>
                 {trimClips.length}
@@ -1038,6 +1052,16 @@ export default function App() {
           />
         )}
         <Suspense fallback={null}>
+        {view === "auto" && settings && (
+          <AutoClipsPage list={autoList} refresh={refreshAuto} settings={settings} update={update} onToast={toast} onOpen={openInStudio} onSettings={() => {
+              try {
+                localStorage.setItem("rewind.settingsTab", "recording"); // Capturing, where they're set up
+              } catch {
+                // Settings opens on its last tab
+              }
+              setView("settings");
+            }} />
+        )}
         {view === "montage" && <MontageView clips={clips} untrimmed={trimClips} onOpen={openInStudio} />}
         {view === "live" && settings && (
           <LivePage

@@ -2752,3 +2752,15 @@ button.clip-title { flex-shrink: 0.2; min-width: 110px; }
 .part-menu .btn.pill:disabled { opacity: 0.4; }
 .part-menu-label { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px 0 8px; font-size: 12.5px; color: var(--muted); }
 .part-menu-len { font-size: 11.5px; padding: 0 6px; }
+
+/* Auto clips: kills saved by themselves, waiting to be kept. */
+.auto-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.auto-head h1 { margin-right: auto; }
+.auto-lead { margin: -10px 0 0; font-size: 13px; }
+.auto-card { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.auto-thumb { position: relative; aspect-ratio: 16 / 9; border-radius: var(--r-md, 10px); overflow: hidden; background: var(--raised); }
+.auto-thumb .hover-preview { position: absolute; inset: 0; width: 100%; height: 100%; }
+.auto-len { position: absolute; right: 8px; bottom: 12px; padding: 2px 7px; border-radius: 6px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 11.5px; font-weight: 600; pointer-events: none; }
+.auto-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(0, 0, 0, 0.6); pointer-events: none; }
+.auto-bar i { position: absolute; top: 0; bottom: 0; width: 4px; background: var(--accent); }
+.auto-warn { margin: 4px 0 8px; display: flex; align-items: center; gap: 6px; }

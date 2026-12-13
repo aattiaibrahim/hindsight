@@ -218,6 +218,16 @@ pub struct Settings {
     /// Mark a moment mid-game for Montage's Find highlights ("" = off, the default:
     /// a global hotkey takes the keys from games).
     pub mark_hotkey: String,
+    /// Auto clips (autoclip.rs): your kills saved by themselves. Off by default.
+    pub auto_clips: bool,
+    /// What's worth a clip: "kill" | "double" (and up) | "triple" (and up) | "ace"
+    pub auto_min: String,
+    /// Seconds kept before the first kill: 5, 10 or 20
+    pub auto_lead: u32,
+    /// Days until one you didn't keep goes to the Recycle Bin: 3, 7, 30, or 0 = never
+    pub auto_days: u32,
+    /// Play the save sound for them too
+    pub auto_sound: bool,
 }
 
 /// A tag you can put on clips and filter by.
@@ -364,6 +374,11 @@ impl Default for Settings {
             pause_preview_in_game: true,
             cfa_allowed: Vec::new(),
             mark_hotkey: String::new(),
+            auto_clips: false,
+            auto_min: "double".into(),
+            auto_lead: 10,
+            auto_days: 7,
+            auto_sound: false,
             stream_platform: "twitch".into(),
             stream_server: String::new(),
             stream_codec: "h264".into(),
@@ -441,6 +456,15 @@ impl Settings {
             self.stream_fps = d.stream_fps;
         }
         self.stream_bitrate = self.stream_bitrate.clamp(1000, 50_000);
+        if !["kill", "double", "triple", "ace"].contains(&self.auto_min.as_str()) {
+            self.auto_min = d.auto_min.clone();
+        }
+        if ![5, 10, 20].contains(&self.auto_lead) {
+            self.auto_lead = d.auto_lead;
+        }
+        if ![0, 3, 7, 30].contains(&self.auto_days) {
+            self.auto_days = d.auto_days;
+        }
         self.external_files.dedup();
         self.nas_dir = self.nas_dir.trim().trim_end_matches(['\\', '/']).to_string();
         if self.nas_dir.is_empty() {

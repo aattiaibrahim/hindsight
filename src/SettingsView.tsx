@@ -17,6 +17,7 @@ import { useUpdate } from "./hooks";
 import { useSmoothPct } from "./smoothPct";
 import { SlidingPill } from "./SlidingPill";
 import { About } from "./About";
+import { AutoClipsSettings } from "./AutoClips";
 import { FileNameSetting } from "./FileNameSetting";
 import { StreamSetup } from "./Live";
 
@@ -1052,6 +1053,8 @@ export function SettingsView({
           )}
           <ReplayLength value={s.bufferSeconds} onPick={(v) => set({ bufferSeconds: v })} />
         </section>
+
+        <AutoClipsSettings s={s} set={set} hidden={!shown("recording")} />
 
         <section className="group" hidden={!shown("stream")}>
           <h2>Stream</h2>
