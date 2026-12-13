@@ -23,6 +23,13 @@ use windows::core::w;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static QUITTING: AtomicBool = AtomicBool::new(false);
+static NO_UPDATE: AtomicBool = AtomicBool::new(false);
+
+/// Asked to close without installing a waiting update: the release script closes Hindsight
+/// for a moment and opens it again, and an installer in between would get in the way.
+pub fn without_update() -> bool {
+    NO_UPDATE.load(Ordering::SeqCst)
+}
 
 /// Finish cleanly and exit (once, whichever message comes first).
 fn quit() {
@@ -52,8 +59,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             }
             LRESULT(0)
         }
-        // Restart Manager can also just ask the window to close.
+        // Restart Manager can also just ask the window to close. The release script does
+        // too (scripts/hindsight-app.ps1), with wparam 1.
         WM_CLOSE => {
+            NO_UPDATE.store(wparam.0 == 1, Ordering::SeqCst);
             quit();
             LRESULT(0)
         }

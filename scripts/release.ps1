@@ -35,36 +35,23 @@ $uninstall = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\U
     Where-Object { $_.DisplayName -eq "Hindsight" } | Select-Object -First 1
 if ($uninstall -and $uninstall.DisplayIcon) { $installedExe = $uninstall.DisplayIcon.Trim('"') }
 $reopen = $null
+. (Join-Path $PSScriptRoot "hindsight-app.ps1")
+# Closes it gently, or stops the release: never by force, never while a game is open.
 function Close-Hindsight {
-    $procs = @(Get-Process -Name Hindsight -ErrorAction SilentlyContinue)
-    if ($procs.Count) {
-        $captureJson = & curl.exe --silent --max-time 4 -H 'X-Rewind: 1' http://127.0.0.1:52371/status
-        if ($LASTEXITCODE -eq 0 -and $captureJson) {
-            $capture = $captureJson | ConvertFrom-Json
-            # A recording is never cut short. A game is, only when asked for this once
-            # (HINDSIGHT_RELEASE_DURING_GAME=1): Hindsight closes for the check mid-game,
-            # and its replay buffer starts over.
-            if ($capture.recording) {
-                throw "Stop recording before the startup check."
-            }
-            # Closing Hindsight would cut a Medal import off halfway.
-            if ($capture.importing) {
-                throw "Hindsight is importing clips from Medal: wait for it to finish (or stop it) before the startup check."
-            }
-            if ($capture.game -and $env:HINDSIGHT_RELEASE_DURING_GAME -ne "1") {
-                throw "Close the active game before the startup check (or set HINDSIGHT_RELEASE_DURING_GAME=1 to close Hindsight mid-game for it)."
-            }
-        }
-    }
-    foreach ($p in $procs) {
-        # Yours (or, from older releases, a test copy left running): reopen the installed one after.
-        if (-not $script:reopen) {
+    for ($round = 0; $round -lt 3; $round++) {
+        Assert-MayClose
+        $procs = @(Get-Process -Name Hindsight -ErrorAction SilentlyContinue)
+        if (-not $procs.Count) { return }
+        foreach ($p in $procs) {
+            # Yours (or, from older releases, a test copy left running): reopen the installed one after.
             $exe = if ($p.Path -and -not $p.Path.StartsWith($targetDir, [StringComparison]::OrdinalIgnoreCase)) { $p.Path } else { $installedExe }
-            if ($exe -and (Test-Path $exe)) { $script:reopen = @{ Exe = $exe; Window = ($p.MainWindowHandle -ne 0) } }
+            $window = $p.MainWindowHandle -ne 0
+            if (-not (Close-Gently $p)) { throw "Hindsight didn't close when asked, so it was left alone. Quit it from its tray icon and run the release again." }
+            if (-not $script:reopen -and $exe -and (Test-Path $exe)) { $script:reopen = @{ Exe = $exe; Window = $window } }
         }
-        Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-        $p.WaitForExit(10000) | Out-Null
+        if (-not $installedExe -or -not (Wait-ForUpdate (Split-Path $installedExe))) { return }
     }
+    throw "Hindsight keeps opening again. Quit it from its tray icon and run the release again."
 }
 function Open-Hindsight-Again {
     if (-not $script:reopen) { return }
@@ -89,6 +76,9 @@ if ($Push) {
     if (git status --porcelain) { throw "Commit the release changes before building with -Push." }
 }
 
+# Known now rather than after the build (which would also slow the game down).
+Assert-MayClose
+
 Write-Host "Building Hindsight $version (signed)..."
 $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content $KeyPath -Raw
 # The key has no password. Windows PowerShell can't hold an empty variable
@@ -104,10 +94,11 @@ Remove-Item Env:\TAURI_SIGNING_PRIVATE_KEY, Env:\TAURI_SIGNING_PRIVATE_KEY_PASSW
 # app, wait for its interface to trigger startup work, and fail closed if it
 # exits or reports a panic. Then it closes, and your own Hindsight opens again.
 Write-Host "Checking the built app starts and stays running (your Hindsight closes for this)..."
-Close-Hindsight
 $appExe = Join-Path $root "src-tauri\target\release\Hindsight.exe"
-$app = Start-Process -FilePath $appExe -WindowStyle Hidden -PassThru
+$app = $null
 try {
+Close-Hindsight
+$app = Start-Process -FilePath $appExe -WindowStyle Hidden -PassThru
 Start-Sleep -Seconds 15
 $app.Refresh()
 $startupLog = Join-Path $env:APPDATA "com.rewind.app\logs\startup.log"
@@ -124,7 +115,9 @@ if ($app.HasExited -or -not ($sessionLines | Where-Object { $_ -match ' ready$' 
 }
 Write-Host "Startup check passed."
 } finally {
-    if (-not $app.HasExited) {
+    if ($app -and -not (Close-Gently $app 30)) {
+        # Only ever the test copy, and only if it's stuck.
+        Write-Warning "The test copy didn't close when asked: ending it."
         Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
         $app.WaitForExit(10000) | Out-Null
     }

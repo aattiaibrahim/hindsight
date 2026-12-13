@@ -145,6 +145,8 @@ fn status_json(app: &AppHandle) -> String {
         "encoder": s.encoder,
         "fps": s.fps,
         "game": st.game,
+        // Also one you've tabbed out of (the release script never closes Hindsight then).
+        "gameRunning": crate::games::game_running(),
         "engine": st.engine,
         "restarts": st.restarts,
         "freezes": st.freezes,
