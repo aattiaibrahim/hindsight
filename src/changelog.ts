@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.226",
+    title: "Auto clips for League of Legends",
+    tag: "new",
+    date: "2026-12-13T15:23:45Z",
+    notes: "New: auto clips for League of Legends. Turn it on in Settings, Capturing, and Hindsight saves your kills by itself from your replay buffer. Kills close together become one clip, named for what happened, like Triple kill. They wait on the new Auto clips page: keep the good ones and they move to Clips, and the rest go to the Recycle Bin after 7 days. You choose what counts, from every kill to only aces and pentas. It is off until you turn it on, and League itself says when you got a kill, so nothing watches your screen.",
+  },
+  {
     version: "0.1.225",
     title: "No more yellow border",
     tag: "fixed",
