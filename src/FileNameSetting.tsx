@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, Settings } from "./api";
 import { Select } from "./Select";
+import { SettingLabel } from "./SettingLabel";
 
 /** The same presets as naming.rs (the template, and what it's called). */
 const PRESETS: [string, string][] = [
@@ -13,10 +14,29 @@ const PRESETS: [string, string][] = [
 const CUSTOM = "custom";
 const TOKENS = "{game} {date} {time} {date-us} {date-eu} {time12} {year} {month} {day} {hour} {minute} {second} {pc}";
 
+/** Settings → Storage, more options: this PC's name at the end of each file name. */
+export function FileNamePc({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void }) {
+  return (
+    <label className="setting">
+      <span>
+        <SettingLabel help={<>Adds this PC's name to the end (like " - GAMING-PC"). Only useful if several PCs save to the same NAS folder; without
+          it, a name that's already taken there gets " (2)".</>}>Add this PC's name</SettingLabel>
+      </span>
+      <input
+        type="checkbox"
+        className="switch"
+        aria-label="Add this PC's name"
+        checked={s.fileNamePc}
+        onChange={(e) => set({ fileNamePc: e.target.checked })}
+      />
+    </label>
+  );
+}
+
 /**
- * Settings → Recording: what new clips are called. A preset, or your own template,
+ * Settings → Storage: what new clips are called. A preset, or your own template,
  * with an example of the name a clip saved now would get. This PC's name is left
- * out unless you tick it.
+ * out unless you turn that on (FileNamePc).
  */
 export function FileNameSetting({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void }) {
   const isPreset = PRESETS.some(([t]) => t === s.fileNameTemplate);
@@ -47,11 +67,7 @@ export function FileNameSetting({ s, set }: { s: Settings; set: (p: Partial<Sett
     <>
       <div className="setting">
         <span>
-          File names
-          <small>
-            What new clips and recordings are called. Clips already saved keep their names (click a clip's name in Studio to
-            rename it).
-          </small>
+          <SettingLabel help="What new clips and recordings are called. Clips already saved keep their names (click a clip's name in Studio to rename it).">File names</SettingLabel>
           {example && (
             <small className="file-example" title={example}>
               Example: <b>{example}</b>
@@ -96,22 +112,6 @@ export function FileNameSetting({ s, set }: { s: Settings; set: (p: Partial<Sett
           <small className="muted">You can use {TOKENS}. Anything else is kept as you type it.</small>
         </div>
       )}
-      <label className="setting">
-        <span>
-          Add this PC's name
-          <small>
-            Adds this PC's name to the end (like " - GAMING-PC"). Only useful if several PCs save to the same NAS folder; without
-            it, a name that's already taken there gets " (2)".
-          </small>
-        </span>
-        <input
-          type="checkbox"
-          className="switch"
-          aria-label="Add this PC's name"
-          checked={s.fileNamePc}
-          onChange={(e) => set({ fileNamePc: e.target.checked })}
-        />
-      </label>
     </>
   );
 }

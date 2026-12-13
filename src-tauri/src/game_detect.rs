@@ -583,7 +583,7 @@ pub fn scan_folder(
     progress: impl Fn(usize, usize),
 ) -> Result<FolderCheck, String> {
     if !installed() {
-        return Err("Turn on Find the game in unsorted clips in Settings → Library first (it downloads the model once).".into());
+        return Err("Turn on Find the game in unsorted clips in Settings → Storage, under more options, first (it downloads the model once).".into());
     }
     let todo: Vec<&crate::library::ClipFile> = clips.iter().filter(|c| in_folder(c, folder) && cached(c).is_none()).collect();
     for (i, c) in todo.iter().enumerate() {

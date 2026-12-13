@@ -378,7 +378,7 @@ export function GameSortDialog({
         </h2>
         <p className="muted" style={{ margin: 0 }}>
           From what's on screen, compared with your sorted clips. Ticked clips move into that game's folder, on this PC and the NAS;
-          Undo in Settings → Library puts them back. Sure ones you untick won't be suggested again. Close calls you leave stay here for
+          Undo in Settings → Storage → Clips from other apps puts them back. Sure ones you untick won't be suggested again. Close calls you leave stay here for
           later.
         </p>
         <div className="sort-list">

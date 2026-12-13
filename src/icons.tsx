@@ -5,11 +5,13 @@
  */
 import {
   AlertTriangle,
+  ArrowLeft,
   Bell,
   Bookmark,
   Camera,
   Check,
   CircleDot,
+  CircleHelp,
   ClipboardPaste,
   Eye,
   EyeOff,
@@ -75,6 +77,8 @@ export const Icons = {
   link: Link2,
   check: Check,
   chevron: ChevronRight,
+  back: ArrowLeft,
+  help: CircleHelp,
   close: X,
   folder: FolderOpen,
   folders: Folders,

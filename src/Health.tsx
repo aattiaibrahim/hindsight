@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api, ClipFile, errText, fmtTime, Health, HealthProgress } from "./api";
 import { asked, startChecks, stopChecks, useChecks } from "./checks";
 import { Icon } from "./icons";
-import { More } from "./More";
+import { SettingLabel } from "./SettingLabel";
 
 /** Health results for the clips on screen (only ones already checked). */
 export function useHealth(clips: ClipFile[] | null) {
@@ -125,7 +125,7 @@ export function DamagedStatus({ count }: { count: number }) {
   );
 }
 
-/** Settings → Library: the background check's switch and progress. */
+/** Settings → Storage, more options: the background check's switch and progress. */
 export function HealthSetting({
   on,
   set,
@@ -140,27 +140,30 @@ export function HealthSetting({
   const checking = asked(checks);
   const status = statusText(p, on);
   return (
-    <label className="setting">
+    <div className="setting">
       <span>
-        Check clips for damage
-        <More short="Finds clips that won't play properly and offers to heal them.">
+        <SettingLabel
+          help={
+            <>
+              Finds clips that won't play properly and offers to heal them.{" "}
           Heal keeps only the good part. By itself it runs only after 5 minutes without you using the PC, one clip at a time, and
           stops when you're back or a game starts. Check now starts it right away, along with Cleanup's other checks (even with this off). Clips only on the NAS aren't checked, since that would read them over the network.
-        </More>
+            </>
+          }
+        >
+          Check clips for damage
+        </SettingLabel>
         <small className="setting-status">{status}</small>
       </span>
       <button
         type="button"
         className="btn small"
-        onClick={(e) => {
-          e.preventDefault(); // the row is the switch's label
-          (checking ? stopChecks() : startChecks()).catch(() => {});
-        }}
+        onClick={() => void (checking ? stopChecks() : startChecks()).catch(() => {})}
         title={checking ? "What's checked so far is kept" : "Check every clip now for damage, trims and duplicates"}
       >
         {checking ? "Stop" : "Check now"}
       </button>
       <Toggle label="Check clips for damage" checked={on} onChange={set} />
-    </label>
+    </div>
   );
 }

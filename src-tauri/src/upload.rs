@@ -363,13 +363,13 @@ pub fn send(host: Host, file: &Path, cfg: &Config, ep: &Endpoints, report: Box<d
             c.post(&ep.litterbox).multipart(Form::new().text("reqtype", "fileupload").text("time", t).part("fileToUpload", part)).send()
         }
         Host::Discord => {
-            let hook = cfg.discord_webhook.as_deref().filter(|h| valid_webhook(h) || h.starts_with("http://127.0.0.1")).ok_or("Add a Discord webhook in Settings → Sharing first.")?;
+            let hook = cfg.discord_webhook.as_deref().filter(|h| valid_webhook(h) || h.starts_with("http://127.0.0.1")).ok_or("Add a Discord webhook in Settings → Connections first.")?;
             let payload = serde_json::json!({ "content": cfg.message, "allowed_mentions": { "parse": [] } }).to_string();
             let url = format!("{hook}{}wait=true", if hook.contains('?') { "&" } else { "?" });
             c.post(url).multipart(Form::new().text("payload_json", payload).part("files[0]", part)).send()
         }
         Host::Streamable => {
-            let pw = cfg.streamable_password.as_deref().filter(|_| !cfg.streamable_email.is_empty()).ok_or("Add your Streamable email and password in Settings → Sharing first.")?;
+            let pw = cfg.streamable_password.as_deref().filter(|_| !cfg.streamable_email.is_empty()).ok_or("Add your Streamable email and password in Settings → Connections first.")?;
             c.post(&ep.streamable).basic_auth(&cfg.streamable_email, Some(pw)).multipart(Form::new().part("file", part)).send()
         }
     }

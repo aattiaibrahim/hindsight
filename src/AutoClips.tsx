@@ -4,6 +4,7 @@ import { api, AutoClip, errText, fmtDuration, fmtSize, Settings } from "./api";
 import { daysLeft } from "./autoClipDays";
 import { ClipPlayer, HoverPreview } from "./ClipPreview";
 import { Icon } from "./icons";
+import { SettingLabel } from "./SettingLabel";
 import { tagKey } from "./tags";
 
 /** The auto clips waiting to be kept or deleted, newest first (null until first read). */
@@ -187,15 +188,15 @@ function Choice<T extends string | number>({ label, value, options, onPick }: { 
   );
 }
 
-/** Settings → Capturing → Auto clips. */
+/** Settings → Recording → Auto clips. */
 export function AutoClipsSettings({ s, set, hidden }: { s: Settings; set: (p: Partial<Settings>) => void; hidden: boolean }) {
   return (
     <section className="group" hidden={hidden}>
       <h2>Auto clips</h2>
       <label className="setting">
         <span>
-          Save my kills by themselves
-          <small>League of Legends only for now. League itself tells Hindsight about your kills, and they're saved from your replay buffer to look through after the match.</small>
+          <SettingLabel help="League itself tells Hindsight about your kills, and they're saved from your replay buffer to look through after the match.">Save my kills by themselves</SettingLabel>
+          <small>League of Legends only for now.</small>
         </span>
         <input type="checkbox" className="switch" aria-label="Auto clips" checked={!!s.autoClips} onChange={(e) => set({ autoClips: e.target.checked })} />
       </label>
@@ -203,13 +204,12 @@ export function AutoClipsSettings({ s, set, hidden }: { s: Settings; set: (p: Pa
         <>
           {!s.bufferEnabled && (
             <p className="err-text auto-warn">
-              <Icon name="warn" size={14} /> Your replay buffer is off, so there's nothing to save them from. Turn on Replay buffer in Basics.
+              <Icon name="warn" size={14} /> Your replay buffer is off, so there's nothing to save them from. Turn on Replay buffer in Settings → Recording.
             </p>
           )}
           <div className="setting">
             <span>
-              What to save
-              <small>Kills close together are one clip. Aces count when you got at least one of the kills.</small>
+              <SettingLabel help={<>Kills close together are one clip. Aces count when you got at least one of the kills.</>}>What to save</SettingLabel>
             </span>
             <Choice
               label="What to save"
@@ -220,22 +220,19 @@ export function AutoClipsSettings({ s, set, hidden }: { s: Settings; set: (p: Pa
           </div>
           <div className="setting">
             <span>
-              Before the first kill
-              <small>A clip ends about 10 seconds after the last kill, and is never longer than your replay buffer.</small>
+              <SettingLabel help={<>A clip ends about 10 seconds after the last kill, and is never longer than your replay buffer.</>}>Before the first kill</SettingLabel>
             </span>
             <Choice label="Before the first kill" value={s.autoLead ?? 10} options={[[5, "5 s"], [10, "10 s"], [20, "20 s"]]} onPick={(autoLead) => set({ autoLead })} />
           </div>
           <div className="setting">
             <span>
-              Delete if not kept
-              <small>They go to the Recycle Bin. Until you keep one, it isn't copied to your NAS.</small>
+              <SettingLabel help={<>They go to the Recycle Bin. Until you keep one, it isn't copied to your NAS.</>}>Delete if not kept</SettingLabel>
             </span>
             <Choice label="Delete if not kept" value={s.autoDays ?? 7} options={[[3, "3 days"], [7, "7 days"], [30, "30 days"], [0, "Never"]]} onPick={(autoDays) => set({ autoDays })} />
           </div>
           <label className="setting">
             <span>
-              Play a sound when one is saved
-              <small>The same sound as your clip hotkey.</small>
+              <SettingLabel help={<>The same sound as your clip hotkey.</>}>Play a sound when one is saved</SettingLabel>
             </span>
             <input type="checkbox" className="switch" aria-label="Sound for auto clips" checked={!!s.autoSound} onChange={(e) => set({ autoSound: e.target.checked })} />
           </label>

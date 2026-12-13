@@ -1,6 +1,7 @@
 /** Streamers in your Valorant matches (streamers.rs): the setup in Settings → Streamers,
  *  the "In this match" panel in the editor, and the badge on clip cards. */
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { SettingLabel } from "./SettingLabel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ClipFile, errText, LobbyPlayer, RiotRegion, Settings, StreamerHit, StreamersFound } from "./api";
 import { Icon } from "./icons";
@@ -201,15 +202,15 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
   const riotOk = /^.+#.+$/.test(riot.trim());
   return (
     <section className="group" hidden={hidden}>
-      <h2>Streamers</h2>
+      <h2>Streamers in my matches</h2>
       <label className="setting">
         <span>
-          Find streamers in your matches
-          <small>
-            Valorant, Rainbow Six Siege and League of Legends.
+          <SettingLabel help={<>Valorant, Rainbow Six Siege and League of Legends.
             A clip shows everyone in its match by team (with Valorant's scores), and which of them were streaming, with a link to their
-            broadcast at that moment. It looks after you close the game, never while you play.
-          </small>
+            broadcast at that moment. It looks after you close the game, never while you play. It finds streamers whose game name is their Twitch
+            name, or close to it ("TTV" left out, or a similar channel streaming that game at that moment, marked Likely), with the broadcast
+            still saved (Twitch keeps them 7 to 60 days). Anyone else you can link by hand. Names hidden with Valorant's streamer mode stay
+            hidden.</>}>Find streamers in your matches</SettingLabel>
         </span>
         <Toggle label="Find streamers in your matches" checked={!!s.streamers} onChange={(v) => set({ streamers: v })} />
       </label>
@@ -260,8 +261,7 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
       <h3 className="streamer-game">Valorant</h3>
       <div className="setting" data-off={!s.streamers || undefined}>
         <span>
-          Your Riot ID
-          <small>As it shows in Valorant, with the tag: Name#TAG.</small>
+          <SettingLabel help={<>As it shows in Valorant, with the tag: Name#TAG.</>}>Your Riot ID</SettingLabel>
         </span>
         <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
           <input className="text-input" style={{ width: 180 }} placeholder="Name#TAG" value={riot} onChange={(e) => typeRiot(e.target.value)} onBlur={saveRiot} aria-label="Riot ID" />
@@ -276,11 +276,12 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
       </div>
       <div className="setting stack-setting">
         <span>
-          HenrikDev API key
-          <small>
-            Your matches come from HenrikDev's free Valorant API (unofficial, not made by Riot). Get a key: join HenrikDev's Discord,
-            then open the dashboard, choose <b>API Keys</b> and <b>Generate New Key</b>. It's stored encrypted on this PC.
-          </small>
+          <SettingLabel help="Your matches come from HenrikDev's free Valorant API (unofficial, not made by Riot). The key is stored encrypted on this PC.">HenrikDev API key</SettingLabel>
+          {!have.henrikKey && (
+            <small>
+              Get a key: join HenrikDev's Discord, then open the dashboard, choose <b>API Keys</b> and <b>Generate New Key</b>.
+            </small>
+          )}
         </span>
         {have.henrikKey ? (
           <div className="row" style={{ gap: 8 }}>
@@ -313,15 +314,23 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
       <h3 className="streamer-game">Rainbow Six Siege</h3>
       <div className="setting" data-off={!s.streamers || undefined}>
         <span>
-          Siege's match replays
+          <SettingLabel
+            help={
+              <>
+                Only the player list at the start of each replay is read, on this PC: nothing is sent anywhere. A clip can only be checked while
+                its match's replay is still here (Siege keeps your recent ones), so older clips show no streamers. Kill times ("you killed them
+                at 0:31") are Valorant only.{siege?.folder ? ` They're in ${siege.folder}.` : ""}
+              </>
+            }
+          >
+            Siege's match replays
+          </SettingLabel>
           <small>
             {siege === null
               ? "Looking for them…"
               : siege.matches > 0
-                ? `Found ${siege.matches} saved match${siege.matches === 1 ? "" : "es"} in ${siege.folder}. Only the player list at the start of each replay is read, on this PC: nothing is sent anywhere.`
-                  + " A clip can only be checked while its match's replay is still here (Siege keeps your recent ones), so older clips show no streamers."
-                  + " Kill times (\"you killed them at 0:31\") are Valorant only."
-                : "No replays found. Turn on Match Replay in Siege (Options → Gameplay), play a match, then check again. Only the player list at the start of each replay is read, on this PC."}
+                ? `Found ${siege.matches} saved match${siege.matches === 1 ? "" : "es"}.`
+                : "No replays found. Turn on Match Replay in Siege (Options → Gameplay), play a match, then check again."}
           </small>
         </span>
         {siege && siege.matches > 0 ? (
@@ -338,12 +347,9 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
       <h3 className="streamer-game">League of Legends</h3>
       <div className="setting" data-off={!s.streamers || undefined}>
         <span>
-          League's own game data
-          <small>
-            While you play, Hindsight notes who is in your game from League's live data on this PC. Nothing goes online during the game;
+          <SettingLabel help={<>While you play, Hindsight notes who is in your game from League's live data on this PC. Nothing goes online during the game;
             Twitch is checked after you close League. Only games played while Hindsight is open (with this on) can show streamers.
-            No Riot ID or key needed.
-          </small>
+            No Riot ID or key needed.</>}>League's own game data</SettingLabel>
         </span>
         {league ? (
           <div className="src-tag ok with-icon" style={{ flex: "none", whiteSpace: "nowrap" }}>
@@ -358,8 +364,7 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
       </div>
       <div className="setting" data-off={!s.streamers || undefined}>
         <span>
-          Your League region
-          <small>So a player's name in a clip opens their op.gg page.</small>
+          <SettingLabel help={<>So a player's name in a clip opens their op.gg page.</>}>Your League region</SettingLabel>
         </span>
         <Select className="select" value={s.leagueRegion ?? ""} onChange={(e) => set({ leagueRegion: e.target.value })} aria-label="League region">
           <option value="">Not set</option>
@@ -393,11 +398,6 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
           })}
         </div>
       )}
-      <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-        Finds streamers whose game name is their Twitch name, or close to it ("TTV" left out, or a similar channel streaming that game at
-        that moment, marked Likely), with the broadcast still saved (Twitch keeps them 7 to 60 days). Anyone else you can link by hand.
-        Names hidden with Valorant's streamer mode stay hidden.
-      </p>
     </section>
   );
 }
@@ -545,12 +545,12 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
             </div>
           ))}
           {f.twitchNeeded ? (
-            <small className="muted">Sign in to Twitch in Settings → Streamers to see who was streaming.</small>
+            <small className="muted">Sign in to Twitch in Settings → Connections → Streamers to see who was streaming.</small>
           ) : (
             <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
               <small className="muted" style={{ flex: 1 }}>
                 {f.streamers.length ? `${f.streamers.length} streaming.` : "Nobody was found streaming."}
-                {league && !leagueRegion ? " Set your League region in Settings → Streamers to open players' op.gg pages." : ` Click a name for their stats on ${site}.`}
+                {league && !leagueRegion ? " Set your League region in Settings → Connections → Streamers to open players' op.gg pages." : ` Click a name for their stats on ${site}.`}
                 {state.busy ? " Checking…" : ""}
               </small>
               {f.unfound.length > 0 && !linking && (

@@ -5,20 +5,21 @@ import { RecordingArea } from "./RecordingArea";
 import { CameraSettings } from "./CameraSettings";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Icon, IconName } from "./icons";
-import { moving } from "./activity";
+import { Icon } from "./icons";
 import { StreamerSettings } from "./Streamers";
 import { Accent, api, bufferEstimateMb, CLIP_SIZES, clipSizeOf, DOWNLOAD_PAGE, errText, estimateMbps, fmtDb, fmtReplayLength, GpuEncoders, Monitor, monitorLabel, Settings, Theme } from "./api";
 import { ConfirmDialog } from "./ConfirmUpdate";
-import { LibrarySettings } from "./LibrarySettings";
-import { SharingSettings } from "./Share";
+import { BehindTheScenes, LibrarySettings } from "./LibrarySettings";
+import { hostLabel, SharingSettings } from "./Share";
 import { Slider } from "./Slider";
 import { useUpdate } from "./hooks";
 import { useSmoothPct } from "./smoothPct";
 import { SlidingPill } from "./SlidingPill";
 import { About } from "./About";
 import { AutoClipsSettings } from "./AutoClips";
-import { FileNameSetting } from "./FileNameSetting";
+import { FileNamePc, FileNameSetting } from "./FileNameSetting";
+import { SettingLabel } from "./SettingLabel";
+import { isPage, lastPlace, onSettingsGoTo, PageId, PAGES, Place, rememberPlace, TABS } from "./settingsPages";
 import { StreamSetup } from "./Live";
 
 function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
@@ -45,48 +46,44 @@ function hotkeyFrom(e: React.KeyboardEvent): string | null {
   return [...mods, key].join("+");
 }
 
-const FPS_CHOICES: [number, string][] = [
-  [30, "Smaller files"],
-  [60, "Recommended"],
-  [120, "Very smooth"],
-  [144, "Smoothest"],
-];
+const FPS_CHOICES = [30, 60, 120, 144];
 
-/** The clip frame rate as four choices, each with roughly how big a minute of clip gets
- *  at your quality, and what a high one costs. */
+/** The clip frame rate, with what a high one costs. */
 function FrameRate({ s, onPick }: { s: Settings; onPick: (fps: number) => void }) {
   const perMin = (fps: number) => {
     const mb = (estimateMbps({ ...s, fps }) * 60) / 8;
-    return mb >= 1000 ? `~${(mb / 1000).toFixed(1)} GB/min` : `~${Math.round(mb / 10) * 10} MB/min`;
+    return mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.round(mb / 10) * 10} MB`;
   };
   const ratio = (fps: number) => (Math.pow(fps / 60, 0.75)).toFixed(1).replace(/\.0$/, "");
   return (
-    <div className="setting fps-setting">
+    <div className="setting">
       <span>
-        Frame rate
-        <small>How many pictures a second your clips record. This isn't your game's frame rate: your game keeps running at its own.</small>
+        <SettingLabel
+          help={
+            <>
+              How many pictures a second your clips record. This isn't your game's frame rate: your game keeps running at its own. A
+              minute of clip at your quality is roughly {FPS_CHOICES.map((fps) => `${perMin(fps)} at ${fps}`).join(", ")}.
+            </>
+          }
+        >
+          Frame rate
+        </SettingLabel>
+        {s.fps > 60 && (
+          <small className="fps-note">
+            About {ratio(s.fps)}× the file size of 60, and it can cost your game a few frames. Most players, YouTube and Discord show 60 at
+            most.
+          </small>
+        )}
+        {!FPS_CHOICES.includes(s.fps) && <small className="fps-note">Set to {s.fps} fps. Pick one to change it.</small>}
       </span>
-      <div className="fps-cards" role="radiogroup" aria-label="Frame rate">
-        {FPS_CHOICES.map(([fps, what]) => (
-          <button key={fps} type="button" role="radio" aria-checked={s.fps === fps} className={`fps-card${s.fps === fps ? " on" : ""}`} onClick={() => onPick(fps)}>
-            <b>{fps} fps</b>
-            <span>{what}</span>
-            <span className="fps-size">{perMin(fps)}</span>
-          </button>
-        ))}
-      </div>
-      {s.fps > 60 && (
-        <small className="fps-note">
-          About {ratio(s.fps)}× the file size of 60 fps, and more work for your graphics card, which can cost your game a few frames. Most video players,
-          YouTube and Discord show 60 at most, so it's only worth it if you'll watch or edit clips at {s.fps}.
-        </small>
-      )}
-      {!FPS_CHOICES.some(([f]) => f === s.fps) && <small className="fps-note">Set to {s.fps} fps. Pick one above to change it.</small>}
+      <Seg label="Frame rate" value={s.fps} options={FPS_CHOICES.map((f) => [f, String(f)] as const)} onPick={onPick} />
     </div>
   );
 }
 
-const REPLAY_CHOICES = [15, 30, 60, 120, 180, 300, 600, 1200];
+/** Minutes offered as buttons; any other length is under Custom. */
+const REPLAY_MINUTES = [1, 2, 5, 10];
+const usual = (sec: number) => REPLAY_MINUTES.includes(sec / 60);
 /** What Hindsight can keep: 5 seconds to 30 minutes. */
 const REPLAY_MIN = 5;
 const REPLAY_MAX = 1800;
@@ -94,13 +91,13 @@ const REPLAY_MAX = 1800;
 /** The replay length: the usual choices, or Custom… with minutes and seconds (taken
  *  when you leave the boxes or press Enter, not on every keystroke). */
 function ReplayLength({ value, onPick }: { value: number; onPick: (sec: number) => void }) {
-  const [custom, setCustom] = useState(!REPLAY_CHOICES.includes(value));
+  const [custom, setCustom] = useState(!usual(value));
   const [min, setMin] = useState(String(Math.floor(value / 60)));
   const [sec, setSec] = useState(String(value % 60));
   useEffect(() => {
     setMin(String(Math.floor(value / 60)));
     setSec(String(value % 60));
-    if (!REPLAY_CHOICES.includes(value)) setCustom(true);
+    if (!usual(value)) setCustom(true);
   }, [value]);
   const commit = () => {
     const total = (parseInt(min, 10) || 0) * 60 + (parseInt(sec, 10) || 0);
@@ -126,39 +123,36 @@ function ReplayLength({ value, onPick }: { value: number; onPick: (sec: number) 
   return (
     <div className="setting">
       <span>
-        Replay length
-        <small>How far back a saved clip reaches{custom ? `: ${fmtReplayLength(REPLAY_MIN)} to ${fmtReplayLength(REPLAY_MAX)}` : ""}</small>
+        <SettingLabel help={`The replay length: how far back a saved clip reaches. Custom goes from ${fmtReplayLength(REPLAY_MIN)} to ${fmtReplayLength(REPLAY_MAX)}.`}>
+          Keep the last
+        </SettingLabel>
       </span>
       <span className="replay-length">
-        <Select
-          className="select"
-          aria-label="Replay length"
-          value={custom ? "custom" : value}
-          onChange={(e) => {
-            if (e.target.value === "custom") return setCustom(true);
-            setCustom(false);
-            onPick(Number(e.target.value));
-          }}
-        >
-          {REPLAY_CHOICES.map((v) => (
-            <option key={v} value={v}>
-              {v < 60 ? `${v} seconds` : `${v / 60} min`}
-            </option>
-          ))}
-          <option value="custom">Custom…</option>
-        </Select>
         {custom && (
           <span className="replay-custom">
             {box("Minutes", min, setMin, 30)} min {box("Seconds", sec, setSec, 59)} s
           </span>
         )}
+        <Seg<number | "custom">
+          label="Replay length"
+          value={custom ? "custom" : value / 60}
+          options={[...REPLAY_MINUTES.map((m) => [m, `${m} min`] as const), ["custom", "Custom"] as const]}
+          onPick={(v) => {
+            if (v === "custom") return setCustom(true);
+            setCustom(false);
+            onPick(v * 60);
+          }}
+        />
       </span>
     </div>
   );
 }
 
-// Preview colours for each theme card (bg, panel, line), and an editor theme's own accent.
+// Preview colours for each theme card (bg, panel, line), and a theme's own accent.
 const THEMES: { id: Theme; label: string; c: [string, string, string]; accent?: string }[] = [
+  { id: "night", label: "Night", c: ["#131314", "#1c1c1e", "#37373b"], accent: "#6cb8ff" },
+  { id: "ink", label: "Ink", c: ["#0d1218", "#151c25", "#2f3b4a"], accent: "#5fd0c5" },
+  { id: "ember", label: "Ember", c: ["#151210", "#1f1b18", "#3f3731"], accent: "#ffac5e" },
   { id: "tinted", label: "Tinted", c: ["#000000", "#1a1d21", "#2a2e33"] },
   { id: "midnight", label: "Midnight", c: ["#000000", "#181818", "#2a2a2a"] },
   { id: "graphite", label: "Graphite", c: ["#0e0e0e", "#1f1f1f", "#313131"] },
@@ -174,8 +168,9 @@ const THEMES: { id: Theme; label: string; c: [string, string, string]; accent?: 
   { id: "solarized", label: "Solarized Dark", c: ["#00212b", "#073642", "#124d5c"], accent: "#268bd2" },
   { id: "gruvbox", label: "Gruvbox Dark", c: ["#1d2021", "#32302f", "#504945"], accent: "#fabd2f" },
 ];
-const HINDSIGHT_THEMES = THEMES.filter((t) => !t.accent);
-const EDITOR_THEMES = THEMES.filter((t) => t.accent);
+const MAIN_THEMES = THEMES.slice(0, 3);
+const OLDER_THEMES = THEMES.filter((t) => !t.accent);
+const EDITOR_THEMES = THEMES.slice(3).filter((t) => t.accent);
 
 const ACCENTS: { id: Accent; label: string; c: string }[] = [
   { id: "winblue", label: "Windows blue", c: "#4cc2ff" },
@@ -265,9 +260,28 @@ function HotkeyInput({
   return (
     <div className="setting">
       <span>
-        {label}
-        {hint && <small>{hint}</small>}
-        <small>{listening ? "Press the keys now… (Esc to cancel)" : value ? "Click, then press a combo" : "No hotkey: click to set one"}</small>
+        <SettingLabel
+          help={
+            <>
+              {hint ? `${hint} ` : ""}Click the box, then press the keys you want.
+              {value && !listening && (
+                <span className="row set-help-row">
+                  {!problem && (
+                    <button type="button" className="btn small" onClick={runTest} disabled={test?.state === "listening"} title="Press your hotkey to check it reaches Hindsight">
+                      Test it
+                    </button>
+                  )}
+                  <button type="button" className="btn small" onClick={() => onPick("")} title="Use no hotkey for this">
+                    No hotkey
+                  </button>
+                </span>
+              )}
+            </>
+          }
+        >
+          {label}
+        </SettingLabel>
+        {listening && <small>Press the keys now… (Esc to cancel)</small>}
         {listening && refused && <small className="hotkey-refused">Add Ctrl, Alt or Shift: a letter alone would fire while you type.</small>}
         {problem && value && !listening &&<small className="err-text hotkey-problem">{problem}</small>}
         {!problem && value && !listening && clashes.map((c) => (
@@ -277,16 +291,6 @@ function HotkeyInput({
         {!problem && testLine}
       </span>
       <span className="hotkey-field">
-      {value && !listening && !problem && (
-        <button className="btn small" onClick={runTest} disabled={test?.state === "listening"} title="Press your hotkey to check it reaches Hindsight">
-          Test
-        </button>
-      )}
-      {value && !listening && (
-        <button className="btn small" onClick={() => onPick("")} title="Use no hotkey for this">
-          No hotkey
-        </button>
-      )}
       <input
         className="text-input"
         aria-label={label}
@@ -336,22 +340,117 @@ const MONITOR_MODE_HINT: Record<Settings["monitorMode"], string> = {
     "Stays on the screen you pick below, whatever Win+P does. If that screen is unplugged it records the main display until it's back.",
 };
 
-/** Sections named for what you're doing (the ids stay the same, so saved and linked tabs
- *  still open), each with its icon on a coloured tile (the same colour in every theme). */
-const TABS = [
-  ["general", "Basics", "basics", "#6b7a90"],
-  ["recording", "Capturing", "capture", "#d9534f"],
-  ["audio", "Sound", "sound", "#e08e1a"],
-  ["library", "Where clips go", "folder", "#2f86e6"],
-  ["sharing", "Sharing", "share", "#2fa77d"],
-  ["stream", "Stream", "live", "#f2542d"],
-  ["streamers", "Streamers", "streamers", "#9146ff"],
-  ["appearance", "Look", "look", "#a356cc"],
-  ["integrations", "Stream Deck", "deck", "#d9568f"],
-  ["advanced", "Advanced", "advanced", "#6b7a90"],
-  ["about", "About", "about", "#6b7a90"],
-] as const satisfies readonly (readonly [string, string, IconName, string])[];
-type TabId = (typeof TABS)[number][0];
+/** One choice out of a few, side by side. */
+function Seg<T extends string | number>({ label, value, options, onPick }: { label: string; value: T; options: readonly (readonly [T, string])[]; onPick: (v: T) => void }) {
+  return (
+    <div className="seg" role="radiogroup" aria-label={label}>
+      {options.map(([v, text]) => (
+        <button key={v} type="button" role="radio" aria-checked={value === v} className={value === v ? "on" : ""} onClick={() => onPick(v)}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A setting that's on or off. `name` is what screen readers call the switch. */
+function Switch({
+  label,
+  name,
+  help,
+  checked,
+  onChange,
+}: {
+  label: string;
+  name?: string;
+  help?: React.ReactNode;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className="setting">
+      <span>
+        <SettingLabel help={help}>{label}</SettingLabel>
+      </span>
+      <Toggle label={name ?? label} checked={checked} onChange={onChange} />
+    </label>
+  );
+}
+
+/** A row that opens a page of its own, with how it's set now. */
+function PageRow({ to, value, go }: { to: PageId; value: string; go: (p: Place) => void }) {
+  return (
+    <button type="button" className="page-row" onClick={() => go(to)}>
+      <span>{PAGES[to].title}</span>
+      <span className="page-row-now">
+        {value}
+        <Icon name="chevron" size={15} />
+      </span>
+    </button>
+  );
+}
+
+/** Which tabs' extra options are open. Kept until Hindsight closes. */
+const extrasOpen = new Set<string>();
+
+/** The options most people never need, folded under the tab's main ones. */
+function MoreOptions({ id, searching, children }: { id: string; searching: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(extrasOpen.has(id));
+  const body = useRef<HTMLDivElement>(null);
+  const [count, setCount] = useState(0);
+  // What's in it changes with the settings above, so it's counted after each change.
+  useLayoutEffect(() => setCount(body.current?.querySelectorAll(".setting, .page-row").length ?? 0));
+  return (
+    <div className="more-options">
+      {!searching && (
+        <button
+          type="button"
+          className="more-options-btn"
+          aria-expanded={open}
+          onClick={() => {
+            if (open) extrasOpen.delete(id);
+            else extrasOpen.add(id);
+            setOpen(!open);
+          }}
+        >
+          <Icon name="chevron" size={15} />
+          {open ? "Fewer options" : count ? `${count} more options` : "More options"}
+        </button>
+      )}
+      <div className="more-options-body" ref={body} hidden={!open && !searching}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function ThemeCards({ list, label, s, set }: { list: typeof THEMES; label: string; s: Settings; set: (p: Partial<Settings>) => void }) {
+  return (
+    <div className="themes" role="radiogroup" aria-label={label}>
+      {list.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          role="radio"
+          aria-checked={s.theme === t.id}
+          className={`theme-card ${s.theme === t.id ? "on" : ""}`}
+          // A theme with its own accent brings it along (changeable after); on one
+          // without, "the theme's own" becomes Windows blue.
+          onClick={() => set(t.accent ? { theme: t.id, accent: "theme" } : { theme: t.id, ...(s.accent === "theme" ? { accent: "winblue" as Accent } : {}) })}
+        >
+          <div
+            className="theme-preview"
+            style={{ "--p-bg": t.c[0], "--p-panel": t.c[1], "--p-line": t.c[2], ...(t.accent ? { "--p-acc": t.accent } : {}) } as React.CSSProperties}
+          >
+            <i />
+            <i />
+          </div>
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 const norm = (t: string) => t.toLowerCase().replace(/\s+/g, " ");
 
@@ -410,26 +509,22 @@ export function SettingsView({
   const upd = useUpdate();
   const [checking, setChecking] = useState(false);
   const [installerErr, setInstallerErr] = useState<string | null>(null);
-  const [tab, setTab] = useState<TabId>(() => {
-    try {
-      const t = localStorage.getItem("rewind.settingsTab") as TabId | null;
-      return t && TABS.some(([id]) => id === t) ? t : "general";
-    } catch {
-      return "general";
-    }
-  });
-  const pickTab = (t: TabId) => {
-    setTab(t);
-    setQuery("");
-    try {
-      localStorage.setItem("rewind.settingsTab", t);
-    } catch {
-      /* private mode: just don't remember */
-    }
-  };
+  const [place, setPlace] = useState<Place>(lastPlace);
   const [query, setQuery] = useState("");
+  const top = useRef<HTMLDivElement>(null);
+  const show = useCallback((p: Place) => {
+    setPlace(p);
+    setQuery("");
+    if (top.current) top.current.scrollTop = 0;
+  }, []);
+  const go = (p: Place) => {
+    rememberPlace(p);
+    show(p);
+  };
+  useEffect(() => onSettingsGoTo(show), [show]);
+  const page = isPage(place) ? PAGES[place] : null;
   const searching = query.trim() !== "";
-  const shown = (id: TabId) => searching || tab === id;
+  const shown = (p: Place) => searching || place === p;
   const gridRef = useRef<HTMLDivElement>(null);
   const [hits, setHits] = useState(0);
   // Re-marked after every change, and while settings drawn elsewhere load in.
@@ -443,29 +538,6 @@ export function SettingsView({
     mo.observe(grid, { childList: true, subtree: true, characterData: true });
     return () => mo.disconnect();
   });
-  // A summary link opens its section and points at the setting.
-  const [flash, setFlash] = useState<{ tab: TabId; label: string } | null>(null);
-  const jump = (t: TabId, label: string) => {
-    pickTab(t);
-    setFlash({ tab: t, label });
-  };
-  useEffect(() => {
-    const grid = gridRef.current;
-    if (!flash || !grid) return;
-    const target =
-      tab === flash.tab &&
-      Array.from(grid.querySelectorAll<HTMLElement>("section:not([hidden]) .setting")).find((el) =>
-        norm(el.textContent ?? "").trim().startsWith(norm(flash.label)),
-      );
-    if (!target) return setFlash(null);
-    target.scrollIntoView({ block: "center", behavior: moving() ? "smooth" : "auto" });
-    target.setAttribute("data-flash", "");
-    const t = setTimeout(() => setFlash(null), 1600);
-    return () => {
-      clearTimeout(t);
-      target.removeAttribute("data-flash");
-    };
-  }, [flash, tab]);
   const [askRamOff, setAskRamOff] = useState(false);
   const keepRam = useCallback(() => setAskRamOff(false), []);
   const checkNow = async () => {
@@ -527,169 +599,474 @@ export function SettingsView({
       : screenH && s.outputHeight > screenH
         ? "Upscaled: no extra detail and bigger files, but YouTube gives 1440p+ uploads better quality."
         : "Scaled down: smaller files, and about 1–5% CPU for the resize.";
-
-  // The plain summary on top: what Hindsight does right now, each part a link to its setting.
-  const link = (t: TabId, label: string, text: string) => (
-    <button className="sum-link" onClick={() => jump(t, label)}>
-      {text}
-    </button>
-  );
-  const replayLen = fmtReplayLength(s.bufferSeconds);
-  const screenName =
-    s.monitorMode === "cursor"
-      ? "the screen your mouse is on"
-      : s.monitorMode === "fixed" && fixedScreen
-        ? monitorLabel(fixedScreen)
-        : "your main display";
-  const resName = s.outputHeight ? (s.outputHeight === 2160 ? "4K" : `${s.outputHeight}p`) : screenH ? `${screenH}p` : "full resolution";
-  const preset = QUALITY_PRESETS.find(([, cq]) => cq === s.quality)?.[0];
-  const qualityName = preset ? `${preset.toLowerCase()} quality` : `quality CQ ${s.quality}`;
-  const soundName =
-    s.desktopAudio && s.micEnabled ? "desktop audio and your mic" : s.desktopAudio ? "desktop audio, no mic" : s.micEnabled ? "only your mic" : "no sound";
-  const folderName = s.clipsDir.split(/[\\/]/).filter(Boolean).slice(-2).join("\\") || s.clipsDir;
-  const summary = (
-    <p className="settings-summary">
-      {s.bufferEnabled ? (
-        <>
-          Hindsight keeps the last {link("recording", "Replay length", replayLen)} of {link("recording", "Which monitor", screenName)} at{" "}
-          {link("recording", "Clip resolution", `${resName} ${s.fps} fps, ${qualityName}`)}, with{" "}
-          {link("audio", "Desktop audio", soundName)}.{" "}
-        </>
-      ) : (
-        <>The replay buffer is {link("general", "Replay buffer", "off")}, so nothing is kept until you turn it on. </>
-      )}
-      {s.hotkey ? (
-        <>
-          Press {link("general", "Save clip hotkey", s.hotkey)} to save a clip
-        </>
-      ) : (
-        <>Save a clip from the tray ({link("general", "Save clip hotkey", "no hotkey set")})</>
-      )}{" "}
-      into {link("library", "Clips folder", folderName)}
-      {s.nasDir ? <>, and it copies to your {link("library", "NAS folder", "NAS")} once you close your game.</> : "."}
-    </p>
-  );
+  // A fine-tuned quality shows as the nearest named one.
+  const preset = QUALITY_PRESETS.reduce((a, b) => (Math.abs(b[1] - s.quality) < Math.abs(a[1] - s.quality) ? b : a));
+  const motion = s.animations || (s.reduceMotion ? "off" : "system");
+  const accents = themeNow?.accent ? [{ id: "theme" as Accent, label: `${themeNow.label}'s own`, c: themeNow.accent }, ...ACCENTS] : ACCENTS;
 
   const pickFolder = async () => {
     const dir = await open({ directory: true, title: "Where should clips be saved?", defaultPath: s.clipsDir });
     if (typeof dir === "string") set({ clipsDir: dir });
   };
+  // Rows that open a page make no sense among search results: the page's settings are right there.
+  const row = (to: PageId, value: string) => !searching && <PageRow to={to} value={value} go={go} />;
 
   return (
-    <div className="page">
-      <h1>Settings</h1>
-      {summary}
-      <div className="settings-layout">
-      <nav className="settings-nav" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
-        <SlidingPill glideFar />
-        {TABS.map(([id, label, icon, tile]) => (
-          <button
-            key={id}
-            role="tab"
-            aria-selected={!searching && tab === id}
-            className={`settings-nav-item ${!searching && tab === id ? "on" : ""}`}
-            onClick={() => pickTab(id)}
-          >
-            <span className="nav-tile" style={{ "--tile": tile } as React.CSSProperties} aria-hidden="true">
-              <Icon name={icon} size={15} />
-            </span>
-            {label}
-          </button>
-        ))}
-      </nav>
-      <div className="settings-main">
-      <label className="search settings-search">
-        <Icon name="search" size={15} className="muted" />
-        <input
-          placeholder="Search settings: mic, NAS, AV1, hotkey…"
-          aria-label="Search settings"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => e.key === "Escape" && setQuery("")}
-        />
-        {searching && (
-          <button className="search-clear" aria-label="Clear search" onClick={() => setQuery("")}>
-            <Icon name="close" size={14} />
-          </button>
+    <div className="page settings-page" ref={top}>
+      <div className="settings-head">
+        {page && !searching ? (
+          <>
+            <button className="btn settings-back" onClick={() => go(page.in)} aria-label={`Back to ${TABS.find(([id]) => id === page.in)?.[1]}`}>
+              <Icon name="back" size={16} />
+            </button>
+            <h1>{page.title}</h1>
+          </>
+        ) : (
+          <h1>Settings</h1>
         )}
-      </label>
+        <label className="search settings-search">
+          <Icon name="search" size={15} className="muted" />
+          <input
+            placeholder="Search settings"
+            aria-label="Search settings"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && setQuery("")}
+          />
+          {searching && (
+            <button className="search-clear" aria-label="Clear search" onClick={() => setQuery("")}>
+              <Icon name="close" size={14} />
+            </button>
+          )}
+        </label>
+      </div>
+      {!page && !searching && (
+        <div className="settings-tabs" role="tablist" aria-label="Settings sections">
+          <SlidingPill glideFar />
+          {TABS.map(([id, label]) => (
+            <button key={id} role="tab" aria-selected={place === id} className={`settings-tab ${place === id ? "on" : ""}`} onClick={() => go(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       {searching && hits === 0 && <p className="muted settings-none">No setting matches “{query.trim()}”.</p>}
-      <div className={`settings-grid${searching ? " searching" : ""}`} key={searching ? "search" : tab} ref={gridRef}>
-        <About
-          version={upd?.current ?? null}
-          hidden={!shown("about")}
-          logSetting={
-            <label className="setting">
-              <span>
-                Detailed log
-                <small>
-                  Keeps a local log of app activity, errors and navigation so problems can be traced after a restart.
-                  Diagnostics reports include recent logs, system details, relevant running apps and available Windows crash details.
-                </small>
-              </span>
-              <span className="row" style={{ gap: 8, flexWrap: "nowrap", flexShrink: 0 }}>
-                <button className="btn small" onClick={() => api.openLogFolder().catch(() => {})}>
-                  Open folder
-                </button>
-                <Toggle label="Detailed log" checked={s.detailedLog} onChange={(v) => set({ detailedLog: v })} />
-              </span>
-            </label>
-          }
-        />
-        <section className="group" hidden={!shown("advanced")}>
-          <h2>Advanced</h2>
+      <div className={`settings-grid${searching ? " searching" : ""}`} key={searching ? "search" : place} ref={gridRef}>
+        <section className="group" hidden={!shown("recording")}>
+          <h2>Recording</h2>
+          <Switch label="Replay buffer" name="Replay buffer on" checked={s.bufferEnabled} onChange={(v) => set({ bufferEnabled: v })} />
+          <ReplayLength value={s.bufferSeconds} onPick={(v) => set({ bufferSeconds: v })} />
+          {s.bufferInRam && bufferEstimateMb(s) > 4000 && (
+            <div className="err-text settings-warn">
+              That's a lot of memory for one buffer. Consider a shorter replay, or turn off Keep the buffer in memory under more options.
+            </div>
+          )}
+          <HotkeyInput label="Save clip hotkey" value={s.hotkey} onPick={(hk) => set({ hotkey: hk })} problem={hotkeyProblems.save} />
+          <div className="setting">
+            <span>
+              <SettingLabel help="Higher means sharper but bigger files. Fine-tune it under more options.">Quality</SettingLabel>
+              {preset[1] !== s.quality && <small>CQ {s.quality}</small>}
+            </span>
+            <Seg label="Quality" value={preset[1]} options={QUALITY_PRESETS.map(([name, cq]) => [cq, name] as const)} onPick={(quality) => set({ quality })} />
+          </div>
+          <FrameRate s={s} onPick={(fps) => set({ fps })} />
           <label className="setting">
             <span>
-              Benchmark mode
-              <small>
-                Shows the Performance page, which measures how much FPS Hindsight, OBS, NVIDIA Instant Replay and Medal cost
-                your game.
-              </small>
+              <SettingLabel
+                help={
+                  <>
+                    {MONITOR_MODE_HINT[s.monitorMode]}
+                    {monitors.length > 0 && ` Found: ${monitors.map((m) => `${monitorLabel(m)} ${m.width}×${m.height}${m.primary ? " (main)" : ""}`).join(", ")}.`}
+                  </>
+                }
+              >
+                Which monitor
+              </SettingLabel>
             </span>
-            <Toggle label="Benchmark mode" checked={s.benchmarkMode} onChange={(v) => set({ benchmarkMode: v })} />
+            <Select className="select" value={s.monitorMode} onChange={(e) => set({ monitorMode: e.target.value as Settings["monitorMode"] })}>
+              <option value="primary">Follow main display</option>
+              <option value="cursor">Follow my cursor</option>
+              <option value="fixed">Always one monitor</option>
+            </Select>
           </label>
-        </section>
-        <section className="group" hidden={!shown("appearance")}>
-          <h2>Appearance</h2>
-          {[HINDSIGHT_THEMES, EDITOR_THEMES].map((list, i) => (
-            <div key={i}>
-              {i === 1 && <div className="themes-head">From code editors</div>}
-              <div className="themes" role="radiogroup" aria-label={i ? "Editor themes" : "Theme"}>
-                {list.map((t) => (
-                  <button
-                    key={t.id}
-                    role="radio"
-                    aria-checked={s.theme === t.id}
-                    className={`theme-card ${s.theme === t.id ? "on" : ""}`}
-                    // An editor theme brings its own accent (changeable after); back on
-                    // Hindsight's themes, "the theme's own" becomes Windows blue.
-                    onClick={() =>
-                      set(t.accent ? { theme: t.id, accent: "theme" } : { theme: t.id, ...(s.accent === "theme" ? { accent: "winblue" as Accent } : {}) })
-                    }
-                  >
-                    <div
-                      className="theme-preview"
-                      style={{ "--p-bg": t.c[0], "--p-panel": t.c[1], "--p-line": t.c[2], ...(t.accent ? { "--p-acc": t.accent } : {}) } as React.CSSProperties}
-                    >
-                      <i />
-                      <i />
-                    </div>
-                    {t.label}
-                  </button>
-                ))}
+          {s.monitorMode === "fixed" && (
+            <div className="setting sub">
+              <span>Monitor</span>
+              <div className="row">
+                <button className="btn small" onClick={() => api.listMonitors().then(setMonitors).catch((e) => onError(errText(e)))}>
+                  Refresh
+                </button>
+                <Select
+                  className="select"
+                  aria-label="Monitor"
+                  value={fixedScreen ? fixedScreen.name : s.fixedMonitor}
+                  onChange={(e) => {
+                    const m = monitors.find((x) => x.name === e.target.value);
+                    set({ fixedMonitor: e.target.value, fixedMonitorId: m?.id ?? "" });
+                  }}
+                >
+                  {!s.fixedMonitor && <option value="">Choose…</option>}
+                  {/* Chosen, but not plugged in right now: say so instead of "Choose…". */}
+                  {s.fixedMonitor && !fixedScreen && monitors.length > 0 && (
+                    <option value={s.fixedMonitor}>{s.fixedMonitor.replace("\\\\.\\", "")} (not connected, using main)</option>
+                  )}
+                  {monitors.map((m) => (
+                    <option key={m.name} value={m.name}>
+                      {monitorLabel(m)} · {m.width}×{m.height}
+                      {m.primary ? " (primary)" : ""}
+                    </option>
+                  ))}
+                </Select>
               </div>
             </div>
-          ))}
+          )}
+          {row("auto", s.autoClips ? "On" : "Off")}
+          <MoreOptions id="recording" searching={searching}>
+            <label className="setting">
+              <span>
+                <SettingLabel
+                  help={
+                    <>
+                      {enc ? `Recorded with ${enc.encoder}${enc.gpu ? ` on your ${enc.gpu}` : ""}. ` : ""}Auto picks the best one it has. AV1 needs
+                      an RTX 40, a Radeon RX 7000, an Intel Arc or newer.
+                    </>
+                  }
+                >
+                  Encoder
+                </SettingLabel>
+                {enc && s.encoder !== "auto" && enc.supported.length > 0 && !enc.supported.includes(s.encoder) && (
+                  <small className="err-text">Your GPU can't record {s.encoder.toUpperCase()}, so it records {enc.auto.toUpperCase()} instead.</small>
+                )}
+              </span>
+              <Select className="select" value={s.encoder} onChange={(e) => set({ encoder: e.target.value as Settings["encoder"] })}>
+                <option value="auto">Auto{enc ? ` (${({ av1: "AV1", hevc: "HEVC", h264: "H.264" } as const)[enc.auto]})` : ""}</option>
+                {(
+                  [
+                    ["av1", "AV1 (smallest files)", "your GPU can't"],
+                    ["hevc", "HEVC / H.265", "your GPU can't"],
+                    ["h264", "H.264 (plays everywhere)", ""],
+                  ] as const
+                ).map(([v, label, need]) => {
+                  const can = !enc || enc.supported.length === 0 || enc.supported.includes(v);
+                  return (
+                    <option key={v} value={v} disabled={!can}>
+                      {label}
+                      {can ? "" : ` · ${need}`}
+                    </option>
+                  );
+                })}
+              </Select>
+            </label>
+            <label className="setting">
+              <span>
+                <SettingLabel help={resolutionHint}>Clip resolution</SettingLabel>
+              </span>
+              <Select className="select" value={s.outputHeight} onChange={(e) => set({ outputHeight: Number(e.target.value) })}>
+                <option value={0}>Same as screen{screenH ? ` (${screenH}p)` : ""}</option>
+                {[2160, 1440, 1080, 720].map((h) => (
+                  <option key={h} value={h}>
+                    {h === 2160 ? "4K (2160p)" : `${h}p`}
+                    {screenH && h > screenH ? " · upscaled" : ""}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label className="setting">
+              <span>
+                <SettingLabel help="Lower = sharper and bigger. 20–26 is a good range.">Fine-tune quality: CQ {s.quality}</SettingLabel>
+              </span>
+              <Slider min={15} max={35} value={s.quality} aria-label="Quality" onValue={(v) => set({ quality: v })} />
+            </label>
+            {/* Turning memory off moves the buffer to the SSD and rewrites it non-stop: ask first. */}
+            <Switch
+              label="Keep the buffer in memory"
+              name="Buffer in RAM"
+              help={
+                s.bufferInRam
+                  ? `No SSD wear. Uses about ${bufferEstimateMb(s)} MB of memory (RAM) while gaming.`
+                  : `Uses about ${bufferEstimateMb(s)} MB on disk and rewrites it constantly.`
+              }
+              checked={s.bufferInRam}
+              onChange={(v) => (v ? set({ bufferInRam: true }) : setAskRamOff(true))}
+            />
+          {askRamOff && (
+            <ConfirmDialog
+              title="Move the replay buffer to your SSD?"
+              confirmLabel="Use disk"
+              cancelLabel="Keep it in RAM"
+              danger
+              onConfirm={() => {
+                setAskRamOff(false);
+                set({ bufferInRam: false });
+              }}
+              onCancel={keepRam}
+            >
+              <ul className="modal-list wrap">
+                <li>
+                  Hindsight would write about {bufferEstimateMb(s)} MB to disk over and over the whole time it runs, which
+                  wears out your SSD over the years.
+                </li>
+                <li>The capture restarts, so what's in the replay buffer now is cleared.</li>
+                <li>Only worth it for very long buffers that don't fit in your memory.</li>
+              </ul>
+            </ConfirmDialog>
+          )}
+            <Switch
+              label="Full recordings"
+              help="A Record button (and hotkey) that records until you stop it, for whole matches. Off: no Record button, and its hotkey is left free for other apps."
+              checked={s.recordingEnabled}
+              onChange={(v) => set({ recordingEnabled: v })}
+            />
+            {s.recordingEnabled && (
+              <HotkeyInput label="Start / stop recording hotkey" value={s.recordHotkey} onPick={(hk) => set({ recordHotkey: hk })} problem={hotkeyProblems.record} />
+            )}
+            {!!s.markHotkey && (
+              <HotkeyInput
+                label="Mark a moment hotkey"
+                hint="Press it mid-game when something good happens. The next clip you save remembers the spot, and Montage's Find highlights picks it first."
+                value={s.markHotkey}
+                onPick={(hk) => set({ markHotkey: hk })}
+                problem={hotkeyProblems.mark}
+              />
+            )}
+            {row("area", `${s.captureArea ? "Part of the screen" : "Whole screen"}${s.cameraEnabled ? ", camera on" : ""}`)}
+            <Switch label="Show mouse cursor in clips" name="Capture cursor" checked={s.drawCursor} onChange={(v) => set({ drawCursor: v })} />
+            <Switch
+              label="Play a sound when a clip is saved"
+              name="Save sound"
+              help="A short chime when a clip or recording is saved, and a low tone if saving fails. Desktop audio records everything you hear, so the chime is also in later clips."
+              checked={s.saveSound}
+              onChange={(v) => set({ saveSound: v })}
+            />
+            <Switch
+              label="Pause previews while a game is open"
+              help="The Live and recording-area previews stop while a game runs, even behind Hindsight, so the game gets your graphics card. Show anyway turns one back on. Turn this off to always show them."
+              checked={s.pausePreviewInGame ?? true}
+              onChange={(v) => set({ pausePreviewInGame: v })}
+            />
+          </MoreOptions>
+        </section>
+
+        <AutoClipsSettings s={s} set={set} hidden={!shown("auto")} />
+
+        <section className="group" hidden={!shown("area")}>
+          <h2>Camera and recording area</h2>
+          <CameraSettings s={s} set={set} native={!(enc && !enc.native)} Toggle={Toggle} />
+          <div className="setting stacked">
+            <span>
+              <SettingLabel help="Record only part of the screen, like OBS. The preview only runs on this page.">Recording area</SettingLabel>
+              <small>
+                Drag the box on the preview, then press Use this area.
+                {s.captureArea ? " Clips are the size of the area." : ""}
+              </small>
+            </span>
+            {place === "area" && !searching && (
+              <RecordingArea
+                area={s.captureArea}
+                screen={screen}
+                onSave={(a) => set({ captureArea: a })}
+                camera={s.cameraEnabled ? { s, set } : undefined}
+              />
+            )}
+          </div>
+        </section>
+
+        <section className="group" hidden={!shown("sound")}>
+          <h2>Sound</h2>
+          <Switch
+            label="Desktop audio"
+            help="Game and app sound from your default speakers or headset (track 1)."
+            checked={s.desktopAudio}
+            onChange={(v) => set({ desktopAudio: v })}
+          />
+          <Switch
+            label="Microphone"
+            help="Recorded on its own track (track 2), so you can turn it down later. Exports and Discord-size compresses mix the tracks into one so they play everywhere."
+            checked={s.micEnabled}
+            onChange={(v) => set({ micEnabled: v })}
+          />
+          {s.micEnabled && (
+            <>
+              <label className="setting">
+                <span>Mic device</span>
+                <Select className="select" value={s.micDevice} onChange={(e) => set({ micDevice: e.target.value })}>
+                  <option value="">Windows default</option>
+                  {mics.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              <div className="setting">
+                <span>
+                  <SettingLabel help="Louder or quieter than Windows gives it, for new clips and recordings. Changes apply straight away. You can still adjust each clip in the editor.">
+                    Mic volume
+                  </SettingLabel>
+                </span>
+                <span className="row" style={{ gap: 10, flex: "none" }}>
+                  {s.micGainDb !== 0 && (
+                    <button className="btn small" onClick={() => set({ micGainDb: 0 })}>
+                      Reset
+                    </button>
+                  )}
+                  <Slider aria-label="Mic volume" min={-20} max={20} step={0.5} value={s.micGainDb} onValue={(v) => set({ micGainDb: v })} style={{ width: 160 }} />
+                  <span className="muted" style={{ fontSize: 12, minWidth: 54, textAlign: "right" }}>
+                    {fmtDb(s.micGainDb)}
+                  </span>
+                </span>
+              </div>
+            </>
+          )}
+          <MoreOptions id="sound" searching={searching}>
+            {s.desktopAudio && (
+              <Switch
+                label="Discord on its own track"
+                help="Discord voice and sounds go to a separate track (track 3) and are left out of desktop audio, so in the editor you can mute your friends and keep the game, or the other way round. Exports and shares still mix everything together."
+                checked={s.discordTrack}
+                onChange={(v) => set({ discordTrack: v })}
+              />
+            )}
+            {s.micEnabled && (
+              <Switch label="Mono microphone" help="Your voice in both ears instead of one side." checked={s.micMono} onChange={(v) => set({ micMono: v })} />
+            )}
+            <Switch
+              label="Show audio tracks when a clip opens"
+              help="Off: in Studio and Montage they stay folded under the timeline until you open the Audio tracks bar."
+              checked={!!s.showAudioControls}
+              onChange={(showAudioControls) => set({ showAudioControls })}
+            />
+          </MoreOptions>
+        </section>
+
+        <section className="group" hidden={!shown("storage")}>
+          <h2>Storage</h2>
+          <div className="setting">
+            <span>
+              <SettingLabel help="Clips from a detected game go in a folder named after it. Everything else goes in “Desktop”. They're saved as MKV, which survives crashes: remux any of them to MP4 when you want it.">
+                Clips folder
+              </SettingLabel>
+              <small style={{ wordBreak: "break-all" }}>{s.clipsDir}</small>
+            </span>
+            <div className="row">
+              <button className="btn small" onClick={() => api.reveal(s.clipsDir)}>
+                Open
+              </button>
+              <button className="btn small" onClick={pickFolder}>
+                Change…
+              </button>
+            </div>
+          </div>
+          <FileNameSetting s={s} set={set} />
+          <Switch
+            label="Replace the original when I save an edit"
+            name="Replace original on edit"
+            help="Trims, exports and compresses overwrite the file. The old one goes to the Recycle Bin."
+            checked={s.replaceOriginalOnEdit}
+            onChange={(v) => set({ replaceOriginalOnEdit: v })}
+          />
+          {row("nas", s.nasDir ? "On" : "Off")}
+          {row("import", "Medal, OBS, NVIDIA…")}
+          <MoreOptions id="storage" searching={searching}>
+            <FileNamePc s={s} set={set} />
+            <Switch
+              label="Keep the original after remuxing to MP4"
+              name="Keep original after remux"
+              help="Off sends the original to the Recycle Bin."
+              checked={s.keepOriginalAfterRemux}
+              onChange={(v) => set({ keepOriginalAfterRemux: v })}
+            />
+            <BehindTheScenes s={s} set={set} Toggle={Toggle} />
+            <div className="setting">
+              <span>
+                <SettingLabel help="They show under “Imported”. Clearing the list deletes no files.">Videos opened from other folders</SettingLabel>
+                <small>{s.externalFiles.length === 1 ? "1 file" : `${s.externalFiles.length} files`}</small>
+              </span>
+              <button
+                className="btn small"
+                disabled={!s.externalFiles.length}
+                onClick={() => set({ externalFiles: [] })}
+                title="Removes them from the list only. Files are not deleted."
+              >
+                Clear list
+              </button>
+            </div>
+          </MoreOptions>
+        </section>
+
+        <LibrarySettings s={s} set={set} Toggle={Toggle} hidden={{ nas: !shown("nas"), import: !shown("import") }} />
+
+        {!searching && (
+          <section className="group" hidden={!shown("connections")}>
+            <h2>Connections</h2>
+            {row("share", s.uploadHost === "discord" ? "Discord" : hostLabel(s.uploadHost))}
+            {row("discord", s.discordPresence ? "Status on" : "Status off")}
+            {row("stream", s.liveEnabled ? "On" : "Off")}
+            {row("streamers", s.streamers ? "On" : "Off")}
+            {row("deck", "")}
+          </section>
+        )}
+        <SharingSettings s={s} set={set} Toggle={Toggle} hidden={{ share: !shown("share"), discord: !shown("discord") }} onDiscord={() => go("discord")} onError={onError} />
+        <section className="group" hidden={!shown("stream")}>
+          <h2>Live streaming</h2>
+          <Switch
+            label="Live streaming"
+            help={
+              s.liveEnabled
+                ? `Live is in the sidebar, Go live in the status bar, and ${s.streamHotkey || "the hotkey"} goes live.`
+                : "Adds Live to the sidebar, Go live to the status bar, and the Go live hotkey. Off until you need it."
+            }
+            checked={!!s.liveEnabled}
+            onChange={(v) => set({ liveEnabled: v })}
+          />
+          {s.liveEnabled && (
+            <>
+              <StreamSetup settings={s} update={update} />
+              <HotkeyInput label="Go live / end stream hotkey" value={s.streamHotkey ?? ""} onPick={(hk) => set({ streamHotkey: hk })} problem={hotkeyProblems.stream} />
+            </>
+          )}
+        </section>
+        <StreamerSettings s={s} set={set} Toggle={Toggle} hidden={!shown("streamers")} onError={onError} />
+        <section className="group" hidden={!shown("deck")}>
+          <h2>Stream Deck &amp; other tools</h2>
+          <div className="setting">
+            <span>
+              <SettingLabel help="Buttons for Save clip, Record (lights up red), Replay buffer and Quality.">Hindsight plugin for Stream Deck</SettingLabel>
+            </span>
+            <button
+              className="btn small"
+              onClick={() =>
+                openUrl("https://github.com/aattiaibrahim/hindsight/releases/latest/download/Hindsight.streamDeckPlugin").catch((e) => onError(errText(e)))
+              }
+            >
+              Get plugin
+            </button>
+          </div>
+          <div className="setting">
+            <span>
+              Without the plugin
+              <small>
+                {s.hotkey && <>Stream Deck "Hotkey" action: {s.hotkey} saves a clip{s.recordingEnabled && s.recordHotkey ? `, ${s.recordHotkey} records` : ""}. </>}
+                Run{" "}
+                <code>Rewind.exe --save-clip</code>, <code>--toggle-record</code>, <code>--toggle-buffer</code> or <code>--toggle-stream</code>.
+              </small>
+            </span>
+          </div>
+        </section>
+
+        <section className="group" hidden={!shown("look")}>
+          <h2>Look</h2>
+          <ThemeCards list={MAIN_THEMES} label="Theme" s={s} set={set} />
           <div className="setting">
             <span>
               Accent colour
               <small>
-                {s.accent === "theme" ? `${themeNow?.label ?? "The theme"}'s own` : ACCENTS.find((a) => a.id === s.accent)?.label ?? "Windows blue"}
+                {accents.find((a) => a.id === s.accent)?.label ?? "Windows blue"}
                 {s.accent === "system" ? ": changes when you change your accent colour in Windows" : ""}
               </small>
             </span>
             <div className="swatches" role="radiogroup" aria-label="Accent colour">
-              {(themeNow?.accent ? [{ id: "theme" as Accent, label: `${themeNow.label}'s own`, c: themeNow.accent }, ...ACCENTS] : ACCENTS).map((a) => (
+              {accents.map((a) => (
                 <button
                   key={a.id}
                   role="radio"
@@ -705,159 +1082,71 @@ export function SettingsView({
           </div>
           <div className="setting">
             <span>
-              Clip size
-              <small>How big clips are in your clip lists. The slider above the clips, or Ctrl + and Ctrl − in a clip list, change it too.</small>
+              <SettingLabel help="How big clips are in your clip lists. The slider above the clips, or Ctrl + and Ctrl − in a clip list, change it too.">Clip size</SettingLabel>
             </span>
-            <div className="seg" role="radiogroup" aria-label="Clip size">
-              {CLIP_SIZES.map((c) => (
-                <button key={c.id} role="radio" aria-checked={clipSizeOf(s.clipSize).id === c.id} className={clipSizeOf(s.clipSize).id === c.id ? "on" : ""} onClick={() => set({ clipSize: c.id })}>
-                  {c.label}
-                </button>
-              ))}
-            </div>
+            <Seg label="Clip size" value={clipSizeOf(s.clipSize).id} options={CLIP_SIZES.map((c) => [c.id, c.label] as const)} onPick={(clipSize) => set({ clipSize })} />
           </div>
-          <div className="setting">
-            <span>
-              Sidebar
-              <small>
-                {s.sidebar === "icons" ? "Icons only: each one's name shows when you point at it." : "Always open, with the names next to the icons."}
-              </small>
-            </span>
-            <div className="seg" role="radiogroup" aria-label="Sidebar">
-              {(
-                [
-                  ["names", "Always names"],
-                  ["icons", "Icons only"],
-                ] as const
-              ).map(([v, label]) => (
-                <button key={v} role="radio" aria-checked={(s.sidebar === "icons" ? "icons" : "names") === v} className={(s.sidebar === "icons" ? "icons" : "names") === v ? "on" : ""} onClick={() => set({ sidebar: v })}>
-                  {label}
-                </button>
-              ))}
+          <MoreOptions id="look" searching={searching}>
+            <div className="setting">
+              <span>
+                <SettingLabel help="Icons only: each one's name shows when you point at it.">Sidebar</SettingLabel>
+              </span>
+              <Seg
+                label="Sidebar"
+                value={s.sidebar === "icons" ? "icons" : "names"}
+                options={[["names", "Names"], ["icons", "Icons only"]]}
+                onPick={(sidebar) => set({ sidebar })}
+              />
             </div>
-          </div>
-          <div className="setting">
-            <span>
-              Sidebar icons
-              <small>
-                {
-                  {
-                    plain: "No colour: the icons match the text.",
-                    color: "Each page's icon in its own colour.",
-                    tiles: "Each icon on a coloured tile.",
-                    accent: "Every icon in your accent colour.",
-                  }[s.iconStyle ?? "plain"]
-                }
-              </small>
-            </span>
-            <div className="seg" role="radiogroup" aria-label="Sidebar icons">
-              {(
-                [
-                  ["plain", "Plain"],
-                  ["color", "Coloured"],
-                  ["tiles", "Tiles"],
-                  ["accent", "Accent"],
-                ] as const
-              ).map(([v, label]) => (
-                <button key={v} role="radio" aria-checked={(s.iconStyle ?? "plain") === v} className={(s.iconStyle ?? "plain") === v ? "on" : ""} onClick={() => set({ iconStyle: v })}>
-                  {label}
-                </button>
-              ))}
+            <div className="setting">
+              <span>Sidebar icons</span>
+              <Seg
+                label="Sidebar icons"
+                value={s.iconStyle ?? "plain"}
+                options={[["plain", "Plain"], ["color", "Coloured"], ["tiles", "Tiles"], ["accent", "Accent"]]}
+                onPick={(iconStyle) => set({ iconStyle })}
+              />
             </div>
-          </div>
-          <div className="setting">
-            <span>
-              Animations
-              <small>
-                {(() => {
-                  const m = s.animations || (s.reduceMotion ? "off" : "system");
-                  return m === "on"
-                    ? "Always on, even when Windows has its animation effects turned off."
-                    : m === "off"
-                      ? "Off: no fades, slides or hover effects."
-                      : "Follows Windows' Animation effects setting. Pick On to have them in Hindsight anyway.";
-                })()}
-              </small>
-            </span>
-            <div className="seg" role="radiogroup" aria-label="Animations">
-              {(
-                [
-                  ["system", "Follow Windows"],
-                  ["on", "On"],
-                  ["off", "Off"],
-                ] as const
-              ).map(([v, label]) => {
-                const m = s.animations || (s.reduceMotion ? "off" : "system");
-                return (
-                  <button key={v} role="radio" aria-checked={m === v} className={m === v ? "on" : ""} onClick={() => set({ animations: v, reduceMotion: v === "off" })}>
-                    {label}
-                  </button>
-                );
-              })}
+            <div className="setting">
+              <span>
+                <SettingLabel help="Follow Windows uses Windows' Animation effects setting. On keeps them in Hindsight even when Windows has them off. Off: no fades, slides or hover effects.">
+                  Animations
+                </SettingLabel>
+              </span>
+              <Seg
+                label="Animations"
+                value={motion}
+                options={[["system", "Follow Windows"], ["on", "On"], ["off", "Off"]]}
+                onPick={(v) => set({ animations: v, reduceMotion: v === "off" })}
+              />
             </div>
-          </div>
+            <div className="setting stacked">
+              <span>More themes</span>
+              <ThemeCards list={OLDER_THEMES} label="More themes" s={s} set={set} />
+              <span>
+                <small>From code editors</small>
+              </span>
+              <ThemeCards list={EDITOR_THEMES} label="Editor themes" s={s} set={set} />
+            </div>
+          </MoreOptions>
         </section>
 
-        <section className="group" hidden={!shown("general")}>
-          <h2>General</h2>
-          <label className="setting">
-            <span>Launch with Windows</span>
-            <Toggle label="Launch with Windows" checked={s.launchOnStartup} onChange={(v) => set({ launchOnStartup: v })} />
-          </label>
-          <label className="setting">
-            <span>
-              Start in the tray when launched with Windows
-              <small>The replay buffer still starts right away</small>
-            </span>
-            <Toggle label="Start in tray" checked={s.startMinimized} onChange={(v) => set({ startMinimized: v })} />
-          </label>
-          <label className="setting">
-            <span>Replay buffer</span>
-            <Toggle label="Replay buffer on" checked={s.bufferEnabled} onChange={(v) => set({ bufferEnabled: v })} />
-          </label>
-          <label className="setting">
-            <span>
-              Play a sound when a clip is saved
-              <small>
-                A short chime when a clip or recording is saved, and a low tone if saving fails. Desktop audio records
-                everything you hear, so the chime is also in later clips.
-              </small>
-            </span>
-            <Toggle label="Save sound" checked={s.saveSound} onChange={(v) => set({ saveSound: v })} />
-          </label>
-          <FileNameSetting s={s} set={set} />
-          <HotkeyInput label="Save clip hotkey" value={s.hotkey} onPick={(hk) => set({ hotkey: hk })} problem={hotkeyProblems.save} />
-          {!!s.markHotkey && (
-            <HotkeyInput
-              label="Mark a moment hotkey"
-              hint="Press it mid-game when something good happens. The next clip you save remembers the spot, and Montage's Find highlights picks it first."
-              value={s.markHotkey}
-              onPick={(hk) => set({ markHotkey: hk })}
-              problem={hotkeyProblems.mark}
-            />
-          )}
-          <label className="setting">
-            <span>
-              Full recordings
-              <small>
-                A Record button (and hotkey) that records until you stop it, for whole matches. Off: no Record button,
-                and its hotkey is left free for other apps.
-              </small>
-            </span>
-            <Toggle label="Full recordings" checked={s.recordingEnabled} onChange={(v) => set({ recordingEnabled: v })} />
-          </label>
-          {s.recordingEnabled && (
-            <HotkeyInput
-              label="Start / stop recording hotkey"
-              value={s.recordHotkey}
-              onPick={(hk) => set({ recordHotkey: hk })}
-              problem={hotkeyProblems.record}
-            />
-          )}
-        </section>
-
-        <section className="group" hidden={!shown("general")}>
-          <h2>Updates</h2>
+        <section className="group" hidden={!shown("app")}>
+          <h2>App</h2>
+          <Switch label="Launch with Windows" checked={s.launchOnStartup} onChange={(v) => set({ launchOnStartup: v })} />
+          <Switch
+            label="Start in the tray when launched with Windows"
+            name="Start in tray"
+            help="The replay buffer still starts right away."
+            checked={s.startMinimized}
+            onChange={(v) => set({ startMinimized: v })}
+          />
+          <Switch
+            label="Update automatically"
+            help="Downloads in the background and installs when Hindsight closes. Never restarts on its own during a recording or while a game is open."
+            checked={s.autoUpdate}
+            onChange={(v) => set({ autoUpdate: v })}
+          />
           <div className="setting">
             <span>
               <span className="version-line">
@@ -912,459 +1201,41 @@ export function SettingsView({
               <strong>What's new in {upd.version}:</strong> {upd.notes}
             </p>
           )}
-          <label className="setting">
-            <span>
-              Update automatically
-              <small>
-                Downloads in the background and installs when Hindsight closes. Never restarts on its own during a recording
-                or while a game is open.
-              </small>
-            </span>
-            <Toggle label="Update automatically" checked={s.autoUpdate} onChange={(v) => set({ autoUpdate: v })} />
-          </label>
-          <label className="setting">
-            <span>
-              Test updates
-              <small>
-                Get each new version first, before everyone else, to try it out. Everyone else gets it only once it's
-                approved. Leave off unless you test Hindsight.
-              </small>
-            </span>
-            <Toggle label="Test updates" checked={!!s.testUpdates} onChange={(v) => set({ testUpdates: v })} />
-          </label>
-        </section>
-
-        <section className="group" hidden={!shown("recording")}>
-          <h2>Recording</h2>
-          <label className="setting">
-            <span>
-              Encoder
-              <small>
-                {enc ? `Recorded with ${enc.encoder}${enc.gpu ? ` on your ${enc.gpu}` : ""}. ` : ""}Auto picks the best one it has. AV1 needs an
-                RTX 40, a Radeon RX 7000, an Intel Arc or newer.
-              </small>
-              {enc && s.encoder !== "auto" && enc.supported.length > 0 && !enc.supported.includes(s.encoder) && (
-                <small className="err-text">Your GPU can't record {s.encoder.toUpperCase()}, so it records {enc.auto.toUpperCase()} instead.</small>
-              )}
-            </span>
-            <Select className="select" value={s.encoder} onChange={(e) => set({ encoder: e.target.value as Settings["encoder"] })}>
-              <option value="auto">Auto{enc ? ` (${({ av1: "AV1", hevc: "HEVC", h264: "H.264" } as const)[enc.auto]})` : ""}</option>
-              {(
-                [
-                  ["av1", "AV1 (smallest files)", "your GPU can't"],
-                  ["hevc", "HEVC / H.265", "your GPU can't"],
-                  ["h264", "H.264 (plays everywhere)", ""],
-                ] as const
-              ).map(([v, label, need]) => {
-                const can = !enc || enc.supported.length === 0 || enc.supported.includes(v);
-                return (
-                  <option key={v} value={v} disabled={!can}>
-                    {label}
-                    {can ? "" : ` · ${need}`}
-                  </option>
-                );
-              })}
-            </Select>
-          </label>
-          <label className="setting">
-            <span>
-              Clip resolution
-              <small>{resolutionHint}</small>
-            </span>
-            <Select className="select" value={s.outputHeight} onChange={(e) => set({ outputHeight: Number(e.target.value) })}>
-              <option value={0}>Same as screen{screenH ? ` (${screenH}p)` : ""}</option>
-              {[2160, 1440, 1080, 720].map((h) => (
-                <option key={h} value={h}>
-                  {h === 2160 ? "4K (2160p)" : `${h}p`}
-                  {screenH && h > screenH ? " · upscaled" : ""}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <div className="setting">
-            <span>
-              Quality
-              <small>Higher means sharper but bigger files. Fine-tune with the slider (CQ {s.quality}).</small>
-            </span>
-            <div className="row" style={{ flexWrap: "wrap", justifyContent: "flex-end" }}>
-              <SlidingPill />
-              {QUALITY_PRESETS.map(([label, cq]) => (
-                <button
-                  key={label}
-                  className={`chip ${s.quality === cq ? "on" : ""}`}
-                  style={{ height: 30 }}
-                  onClick={() => set({ quality: cq })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <label className="setting">
-            <span>
-              Fine-tune: CQ {s.quality}
-              <small>Lower = sharper and bigger. 20–26 is a good range.</small>
-            </span>
-            <Slider min={15} max={35} value={s.quality} aria-label="Quality" onValue={(v) => set({ quality: v })} />
-          </label>
-          <FrameRate s={s} onPick={(fps) => set({ fps })} />
-          <label className="setting">
-            <span>
-              Keep the replay buffer in RAM
-              <small>
-                {s.bufferInRam
-                  ? `No SSD wear. Uses about ${bufferEstimateMb(s)} MB of memory while gaming.`
-                  : `Uses about ${bufferEstimateMb(s)} MB on disk and rewrites it constantly.`}
-              </small>
-            </span>
-            {/* Turning RAM off moves the buffer to the SSD and rewrites it non-stop: ask first. */}
-            <Toggle
-              label="Buffer in RAM"
-              checked={s.bufferInRam}
-              onChange={(v) => (v ? set({ bufferInRam: true }) : setAskRamOff(true))}
+          {row("about", "Diagnostics, log, feedback")}
+          <MoreOptions id="app" searching={searching}>
+            <Switch
+              label="Test updates"
+              help="Get each new version first, before everyone else, to try it out. Everyone else gets it only once it's approved. Leave off unless you test Hindsight."
+              checked={!!s.testUpdates}
+              onChange={(v) => set({ testUpdates: v })}
             />
-          </label>
-          {askRamOff && (
-            <ConfirmDialog
-              title="Move the replay buffer to your SSD?"
-              confirmLabel="Use disk"
-              cancelLabel="Keep it in RAM"
-              danger
-              onConfirm={() => {
-                setAskRamOff(false);
-                set({ bufferInRam: false });
-              }}
-              onCancel={keepRam}
-            >
-              <ul className="modal-list wrap">
-                <li>
-                  Hindsight would write about {bufferEstimateMb(s)} MB to disk over and over the whole time it runs, which
-                  wears out your SSD over the years.
-                </li>
-                <li>The capture restarts, so what's in the replay buffer now is cleared.</li>
-                <li>Only worth it for very long buffers that don't fit in your memory.</li>
-              </ul>
-            </ConfirmDialog>
-          )}
-          {s.bufferInRam && bufferEstimateMb(s) > 4000 && (
-            <div className="err-text" style={{ padding: "4px 0" }}>
-              That's a lot of memory for one buffer. Consider a shorter replay, or turn RAM off for very long buffers.
-            </div>
-          )}
-          <ReplayLength value={s.bufferSeconds} onPick={(v) => set({ bufferSeconds: v })} />
+            <Switch
+              label="Benchmark mode"
+              help="Shows the Performance page, which measures how much FPS Hindsight, OBS, NVIDIA Instant Replay and Medal cost your game."
+              checked={s.benchmarkMode}
+              onChange={(v) => set({ benchmarkMode: v })}
+            />
+          </MoreOptions>
         </section>
-
-        <AutoClipsSettings s={s} set={set} hidden={!shown("recording")} />
-
-        <section className="group" hidden={!shown("stream")}>
-          <h2>Stream</h2>
-          <label className="setting">
-            <span>
-              Live streaming
-              <small>
-                {s.liveEnabled
-                  ? `Live is in the sidebar, Go live in the status bar, and ${s.streamHotkey || "the hotkey"} goes live.`
-                  : "Adds Live to the sidebar, Go live to the status bar, and the Go live hotkey. Off until you need it."}
-              </small>
-            </span>
-            <Toggle label="Live streaming" checked={!!s.liveEnabled} onChange={(v) => set({ liveEnabled: v })} />
-          </label>
-          {s.liveEnabled && (
-            <>
-              <StreamSetup settings={s} update={update} />
-              <HotkeyInput label="Go live / end stream hotkey" value={s.streamHotkey ?? ""} onPick={(hk) => set({ streamHotkey: hk })} problem={hotkeyProblems.stream} />
-            </>
-          )}
-        </section>
-
-        <section className="group" hidden={!shown("integrations")}>
-          <h2>Stream Deck &amp; other tools</h2>
-          <div className="setting">
-            <span>
-              Hindsight plugin for Stream Deck
-              <small>Buttons for Save clip, Record (lights up red), Replay buffer and Quality.</small>
-            </span>
-            <button
-              className="btn small"
-              onClick={() =>
-                openUrl("https://github.com/aattiaibrahim/hindsight/releases/latest/download/Hindsight.streamDeckPlugin").catch((e) =>
-                  onError(errText(e)),
-                )
-              }
-            >
-              Get plugin
-            </button>
-          </div>
-          <div className="setting">
-            <span>
-              Without the plugin
-              <small>
-                {s.hotkey && <>Stream Deck "Hotkey" action: {s.hotkey} saves a clip{s.recordingEnabled && s.recordHotkey ? `, ${s.recordHotkey} records` : ""}. </>}
-                Run{" "}
-                <code>Rewind.exe --save-clip</code>, <code>--toggle-record</code>, <code>--toggle-buffer</code> or <code>--toggle-stream</code>.
-              </small>
-            </span>
-          </div>
-        </section>
-
-        <section className="group" hidden={!shown("audio")}>
-          <h2>Audio</h2>
-          <div className="setting">
-            <span>
-              Show audio tracks when a clip opens
-              <small>Off: in Studio and Montage they stay folded under the timeline until you open the Audio tracks bar.</small>
-            </span>
-            <Toggle checked={!!s.showAudioControls} onChange={(showAudioControls) => set({ showAudioControls })} label="Show audio tracks when a clip opens" />
-          </div>
-          <label className="setting">
-            <span>
-              Desktop audio
-              <small>Game and app sound from your default speakers or headset (track 1)</small>
-            </span>
-            <Toggle label="Desktop audio" checked={s.desktopAudio} onChange={(v) => set({ desktopAudio: v })} />
-          </label>
-          {s.desktopAudio && (
-            <label className="setting">
+        <About
+          version={upd?.current ?? null}
+          hidden={!shown("about")}
+          logSetting={
+            <div className="setting">
               <span>
-                Discord on its own track
-                <small>
-                  Discord voice and sounds go to a separate track (track 3) and are left out of desktop audio, so in the
-                  editor you can mute your friends and keep the game, or the other way round. Exports and shares still mix
-                  everything together.
-                </small>
+                <SettingLabel help="Keeps a local log of app activity, errors and navigation so problems can be traced after a restart. Diagnostics reports include recent logs, system details, relevant running apps and available Windows crash details.">
+                  Detailed log
+                </SettingLabel>
               </span>
-              <Toggle label="Discord on its own track" checked={s.discordTrack} onChange={(v) => set({ discordTrack: v })} />
-            </label>
-          )}
-          <label className="setting">
-            <span>
-              Microphone
-              <small>Recorded on its own track (track 2), so you can turn it down later</small>
-            </span>
-            <Toggle label="Microphone" checked={s.micEnabled} onChange={(v) => set({ micEnabled: v })} />
-          </label>
-          {s.micEnabled && (
-            <>
-              <label className="setting">
-                <span>Mic device</span>
-                <Select className="select" value={s.micDevice} onChange={(e) => set({ micDevice: e.target.value })}>
-                  <option value="">Windows default</option>
-                  {mics.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-              <label className="setting">
-                <span>
-                  Mono microphone
-                  <small>Your voice in both ears instead of one side</small>
-                </span>
-                <Toggle label="Mono microphone" checked={s.micMono} onChange={(v) => set({ micMono: v })} />
-              </label>
-              <label className="setting">
-                <span>
-                  Mic volume
-                  <small>
-                    Louder or quieter than Windows gives it, for new clips and recordings. Changes apply straight away. You can
-                    still adjust each clip in the editor.
-                  </small>
-                </span>
-                <span className="row" style={{ gap: 10 }}>
-                  <Slider
-                    aria-label="Mic volume"
-                    min={-20}
-                    max={20}
-                    step={0.5}
-                    value={s.micGainDb}
-                    onValue={(v) => set({ micGainDb: v })}
-                    style={{ width: 160 }}
-                  />
-                  <span className="muted" style={{ fontSize: 12, minWidth: 54, textAlign: "right" }}>
-                    {fmtDb(s.micGainDb)}
-                  </span>
-                  {s.micGainDb !== 0 && (
-                    <button className="btn small" onClick={() => set({ micGainDb: 0 })}>
-                      Reset
-                    </button>
-                  )}
-                </span>
-              </label>
-            </>
-          )}
-          <span className="muted" style={{ fontSize: 11, paddingTop: 8, lineHeight: 1.5 }}>
-            Exports and Discord-size compresses mix both tracks into one so they play everywhere.
-          </span>
-        </section>
-
-        <section className="group" hidden={!shown("recording")}>
-          <h2>Display &amp; capture</h2>
-          <label className="setting">
-            <span>
-              Which monitor
-              <small>{MONITOR_MODE_HINT[s.monitorMode]}</small>
-            </span>
-            <Select
-              className="select"
-              value={s.monitorMode}
-              onChange={(e) => set({ monitorMode: e.target.value as Settings["monitorMode"] })}
-            >
-              <option value="primary">Follow main display (Win+P safe)</option>
-              <option value="cursor">Follow my cursor</option>
-              <option value="fixed">Always one monitor</option>
-            </Select>
-          </label>
-          {s.monitorMode === "fixed" && (
-            <label className="setting">
-              <span>Monitor</span>
-              <Select
-                className="select"
-                value={fixedScreen ? fixedScreen.name : s.fixedMonitor}
-                onChange={(e) => {
-                  const m = monitors.find((x) => x.name === e.target.value);
-                  set({ fixedMonitor: e.target.value, fixedMonitorId: m?.id ?? "" });
-                }}
-              >
-                {!s.fixedMonitor && <option value="">Choose…</option>}
-                {/* Chosen, but not plugged in right now: say so instead of "Choose…". */}
-                {s.fixedMonitor && !fixedScreen && monitors.length > 0 && (
-                  <option value={s.fixedMonitor}>{s.fixedMonitor.replace("\\\\.\\", "")} (not connected, using main)</option>
-                )}
-                {monitors.map((m) => (
-                  <option key={m.name} value={m.name}>
-                    {monitorLabel(m)} · {m.width}×{m.height}
-                    {m.primary ? " (primary)" : ""}
-                  </option>
-                ))}
-              </Select>
-            </label>
-          )}
-          <CameraSettings s={s} set={set} native={!(enc && !enc.native)} Toggle={Toggle} />
-          <div className="setting stacked">
-            <span>
-              Recording area
-              <small>
-                Record only part of the screen, like OBS: drag the box on the live preview, then press Use this area. The
-                preview only runs on this page.
-                {s.captureArea ? " Clips are the size of the area." : ""}
-              </small>
-            </span>
-            {tab === "recording" && !searching && (
-              <RecordingArea
-                area={s.captureArea}
-                screen={screen}
-                onSave={(a) => set({ captureArea: a })}
-                camera={s.cameraEnabled ? { s, set } : undefined}
-              />
-            )}
-          </div>
-          <label className="setting">
-            <span>
-              Pause previews while a game is open
-              <small>
-                The Live and recording-area previews stop while a game runs, even behind Hindsight, so the game gets
-                your graphics card. Show anyway turns one back on. Turn this off to always show them.
-              </small>
-            </span>
-            <Toggle
-              label="Pause previews while a game is open"
-              checked={s.pausePreviewInGame ?? true}
-              onChange={(v) => set({ pausePreviewInGame: v })}
-            />
-          </label>
-          <label className="setting">
-            <span>Show mouse cursor in clips</span>
-            <Toggle label="Capture cursor" checked={s.drawCursor} onChange={(v) => set({ drawCursor: v })} />
-          </label>
-          <div className="setting">
-            <span>
-              Detected monitors
-              <small>
-                {monitors.map((m) => `${monitorLabel(m)} ${m.width}×${m.height}${m.primary ? " (main)" : ""}`).join(" · ") ||
-                  "—"}
-              </small>
-            </span>
-            <button className="btn small" onClick={() => api.listMonitors().then(setMonitors)}>
-              Refresh
-            </button>
-          </div>
-        </section>
-
-        <section className="group" hidden={!shown("library")}>
-          <h2>Files</h2>
-          <div className="setting">
-            <span>
-              Clips folder
-              <small style={{ wordBreak: "break-all" }}>{s.clipsDir}</small>
-            </span>
-            <div className="row">
-              <button className="btn small" onClick={() => api.reveal(s.clipsDir)}>
-                Open
-              </button>
-              <button className="btn small" onClick={pickFolder}>
-                Change…
-              </button>
+              <span className="row" style={{ gap: 8, flexWrap: "nowrap", flexShrink: 0, flexGrow: 0 }}>
+                <button className="btn small" onClick={() => api.openLogFolder().catch(() => {})}>
+                  Open folder
+                </button>
+                <Toggle label="Detailed log" checked={s.detailedLog} onChange={(v) => set({ detailedLog: v })} />
+              </span>
             </div>
-          </div>
-          <div className="setting">
-            <span>
-              Folders
-              <small>Clips from a detected game go in a folder named after it. Everything else goes in “Desktop”.</small>
-            </span>
-          </div>
-          <div className="setting">
-            <span>
-              Saved clip format
-              <small>MKV survives crashes. Remux any file to MP4 when you want it.</small>
-            </span>
-            <span className="muted" style={{ fontSize: 12, flex: "none" }}>
-              MKV
-            </span>
-          </div>
-          <label className="setting">
-            <span>
-              Keep the original after remuxing to MP4
-              <small>Off sends the original to the Recycle Bin</small>
-            </span>
-            <Toggle
-              label="Keep original after remux"
-              checked={s.keepOriginalAfterRemux}
-              onChange={(v) => set({ keepOriginalAfterRemux: v })}
-            />
-          </label>
-          <label className="setting">
-            <span>
-              Replace the original when I save an edit
-              <small>Trims, exports and compresses overwrite the file. The old one goes to the Recycle Bin.</small>
-            </span>
-            <Toggle
-              label="Replace original on edit"
-              checked={s.replaceOriginalOnEdit}
-              onChange={(v) => set({ replaceOriginalOnEdit: v })}
-            />
-          </label>
-          <div className="setting">
-            <span>
-              Videos opened from other folders
-              <small>{s.externalFiles.length === 1 ? "1 file" : `${s.externalFiles.length} files`} shown under “Imported”</small>
-            </span>
-            <button
-              className="btn small"
-              disabled={!s.externalFiles.length}
-              onClick={() => set({ externalFiles: [] })}
-              title="Removes them from the list only. Files are not deleted."
-            >
-              Clear list
-            </button>
-          </div>
-        </section>
-
-        <LibrarySettings s={s} set={set} Toggle={Toggle} hidden={!shown("library")} />
-        <SharingSettings s={s} set={set} Toggle={Toggle} hidden={!shown("sharing")} onError={onError} />
-        <StreamerSettings s={s} set={set} Toggle={Toggle} hidden={!shown("streamers")} onError={onError} />
-      </div>
-      </div>
+          }
+        />
       </div>
     </div>
   );

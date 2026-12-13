@@ -123,7 +123,7 @@ export function SyncStatus({ nas, onSyncWhilePlaying }: { nas: NasState | null; 
               {working ? "Syncing…" : "Sync now"}
             </button>
             {nas.reachable && nas.paused && onSyncWhilePlaying && (
-              <button className="btn small" onClick={onSyncWhilePlaying} title="Copy to the NAS while you play from now on (Settings → Library → Sync while you play)">
+              <button className="btn small" onClick={onSyncWhilePlaying} title="Copy to the NAS while you play from now on (Settings → Storage → NAS)">
                 Sync while playing
               </button>
             )}

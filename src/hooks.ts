@@ -330,8 +330,8 @@ export function useAppearance(settings: Settings | null) {
     // "reduce": off. "on": on even when Windows has its animations off. "full": as Windows says.
     const mode = settings.animations || (settings.reduceMotion ? "off" : "system");
     const look = {
-      theme: settings.theme ?? "tinted",
-      accent: settings.accent ?? "winblue",
+      theme: settings.theme ?? "night",
+      accent: settings.accent ?? "theme",
       motion: mode === "off" ? "reduce" : mode === "on" ? "on" : "full",
       icons: settings.iconStyle ?? "plain",
     };
@@ -376,7 +376,8 @@ export function applyAppearance(look: { theme: string; accent: string; motion: s
 export function applyCachedAppearance() {
   try {
     const v = localStorage.getItem("rewind.appearance");
-    if (v) applyAppearance(JSON.parse(v));
+    // Nothing remembered (the first launch): the default look.
+    applyAppearance(v ? JSON.parse(v) : { theme: "night", accent: "theme", motion: "full" });
     const sys = localStorage.getItem("rewind.systemAccent");
     if (sys) document.documentElement.style.setProperty("--system-accent", sys);
   } catch {

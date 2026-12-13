@@ -22,7 +22,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode; label?: stri
     return (
       <div className="crash" role="alert">
         <strong>Something went wrong{this.props.label ? ` in ${this.props.label}` : ""}.</strong>
-        <small className="muted">It's been written to the detailed log (Settings → About). Your clips are fine.</small>
+        <small className="muted">It's been written to the detailed log (Settings → App → Help and about). Your clips are fine.</small>
         <span className="row">
           <button className="btn primary" onClick={() => this.setState({ error: null })}>
             Try again

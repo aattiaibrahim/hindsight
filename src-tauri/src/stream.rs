@@ -251,7 +251,7 @@ pub fn redact(line: &str, key: &str) -> String {
 pub fn explain(tail: &str, host: &str) -> String {
     let t = tail.to_lowercase();
     if t.contains("badname") || t.contains("authenticat") || t.contains("unauthorized") || t.contains("403") || t.contains("server error") {
-        "The server turned the stream down: check the stream key (Settings → Stream).".into()
+        "The server turned the stream down: check the stream key (Settings → Connections).".into()
     } else if t.contains("connection refused") {
         format!("{host} refused the connection: check the server address.")
     } else if t.contains("resolve") || t.contains("getaddrinfo") || t.contains("no such host") || t.contains("name or service") {
@@ -771,7 +771,7 @@ fn session(
                 break r;
             }
             if wait_from.elapsed() > Duration::from_secs(15) {
-                fatal("capture didn't start. Check Settings → Capturing (streaming needs Native capture on an NVIDIA GPU).".into());
+                fatal("capture didn't start. Check Settings → Recording (streaming needs Native capture on an NVIDIA GPU).".into());
                 break 'connect;
             }
             while rx.try_recv().is_ok() {

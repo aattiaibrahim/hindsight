@@ -123,7 +123,7 @@ export function MergeDialog({
         <h2 id="merge-title">Same game, different folder names</h2>
         <p className="muted">
           Pick the name to keep. Hindsight moves the clips into that folder on this PC and on the NAS, and saves new clips there
-          too. Nothing is overwritten, and Undo in Settings → Library puts everything back.
+          too. Nothing is overwritten, and Undo in Settings → Storage → Clips from other apps puts everything back.
         </p>
         {list.map((s) => {
           const chosen = pick[s.key] ?? s.suggested;

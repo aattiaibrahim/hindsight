@@ -402,7 +402,7 @@ export function StreamSetupDialog({
       >
         <h2 id="stream-setup-title">Set up streaming</h2>
         <p className="muted" style={{ margin: 0 }}>
-          Once only: where to stream and your stream key. Change it any time in Settings → Stream.
+          Once only: where to stream and your stream key. Change it any time in Settings → Connections → Live streaming.
         </p>
         <StreamSetup
           settings={settings}
@@ -567,7 +567,7 @@ export function LivePage({
     <div className="page live-page">
       <div className="toolbar">
         <h1 style={{ flex: 1 }}>Live</h1>
-        <button className="btn small" onClick={onSetup} title="Where to stream, key, quality (Settings → Stream)">
+        <button className="btn small" onClick={onSetup} title="Where to stream, key, quality (Settings → Connections)">
           <Icon name="settings" size={14} />
           {s.streamReady ? `${platformLabel(s.streamPlatform)} · Stream setup` : "Set up streaming"}
         </button>

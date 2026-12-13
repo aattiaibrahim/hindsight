@@ -420,7 +420,7 @@ fn toggle_record_now(app: &AppHandle) -> Result<Option<String>, String> {
     #[cfg(windows)]
     let mut ai_gate = st.ai_gate.lock().unwrap_or_else(|e| e.into_inner());
     if !st.engine.is_recording() && !settings_of(app).recording_enabled {
-        return Err("Recordings are off. Turn them on in Settings, General.".into());
+        return Err("Recordings are off. Turn them on in Settings → Recording, under more options.".into());
     }
     if st.engine.is_recording() {
         let stopped = st.engine.stop_recording();
@@ -532,7 +532,7 @@ fn go_live(app: &AppHandle) -> Result<(), String> {
     st.engine.check_window_source(false)?;
     let s = settings_of(app);
     if !s.live_enabled {
-        return Err("Live streaming is off. Turn it on in Settings → Stream.".into());
+        return Err("Live streaming is off. Turn it on in Settings → Connections.".into());
     }
     if !s.stream_ready {
         show_main(app);
@@ -544,7 +544,7 @@ fn go_live(app: &AppHandle) -> Result<(), String> {
     }
     let key = secrets::get(&data_file(app, "secrets.json")?, "stream_key").unwrap_or_default();
     if key.trim().is_empty() && s.stream_platform != "custom" {
-        return Err(format!("Add your {} stream key first (Settings → Stream).", stream::platform_label(&s.stream_platform)));
+        return Err(format!("Add your {} stream key first (Settings → Connections).", stream::platform_label(&s.stream_platform)));
     }
     let server = stream::ingest(&s.stream_platform, &s.stream_server);
     let mut codec = stream::codec_for(&s.stream_platform, &s.stream_codec);
@@ -813,7 +813,7 @@ fn set_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     if !settings.nas_dir.is_empty() && settings.nas_dir != old.nas_dir {
         let marker = nas::read_marker(std::path::Path::new(&settings.nas_dir));
         if settings.nas_library_id.is_empty() || marker.as_deref() != Some(settings.nas_library_id.as_str()) {
-            return Err("Check the NAS folder first: choose it in Settings > Library.".into());
+            return Err("Check the NAS folder first: choose it in Settings → Storage.".into());
         }
     }
     if !settings.nas_dir.is_empty() {
@@ -1943,10 +1943,10 @@ fn secrets_set(app: AppHandle) -> Result<SecretsSet, String> {
 fn streamer_who(app: &AppHandle) -> Result<streamers::Who, String> {
     let s = settings_of(app);
     if !s.streamers {
-        return Err("Streamers is off (Settings → Streamers).".into());
+        return Err("Streamers is off (Settings → Connections).".into());
     }
-    let (name, tag) = streamers::split_riot_id(&s.riot_id).ok_or("Add your Riot ID (Name#TAG) in Settings → Streamers.")?;
-    let key = secrets::get(&data_file(app, "secrets.json")?, "henrik_key").ok_or("Add your HenrikDev API key in Settings → Streamers.")?;
+    let (name, tag) = streamers::split_riot_id(&s.riot_id).ok_or("Add your Riot ID (Name#TAG) in Settings → Connections → Streamers.")?;
+    let key = secrets::get(&data_file(app, "secrets.json")?, "henrik_key").ok_or("Add your HenrikDev API key in Settings → Connections → Streamers.")?;
     Ok(streamers::Who { name, tag, region: s.riot_region, key })
 }
 
@@ -1958,7 +1958,7 @@ fn streamer_who(app: &AppHandle) -> Result<streamers::Who, String> {
 async fn streamers_for_clip(app: AppHandle, start_ms: i64, end_ms: i64, network: bool, siege: Option<bool>, league: Option<bool>) -> Result<Option<streamers::Found>, String> {
     if league == Some(true) {
         if !settings_of(&app).streamers {
-            return Err("Streamers is off (Settings → Streamers).".into());
+            return Err("Streamers is off (Settings → Connections).".into());
         }
         let dir = data_file(&app, "")?;
         let secrets_file = data_file(&app, "secrets.json")?;
@@ -1966,7 +1966,7 @@ async fn streamers_for_clip(app: AppHandle, start_ms: i64, end_ms: i64, network:
     }
     if siege == Some(true) {
         if !settings_of(&app).streamers {
-            return Err("Streamers is off (Settings → Streamers).".into());
+            return Err("Streamers is off (Settings → Connections).".into());
         }
         let dir = data_file(&app, "")?;
         let secrets_file = data_file(&app, "secrets.json")?;
@@ -4149,9 +4149,9 @@ pub fn run() {
                         let _ = set_settings(app.clone(), s);
                     }
                     "updates" => {
-                        // Show Settings → Updates and check there; the result appears on that page.
+                        // Show Settings → App and check there; the result appears on that page.
                         show_main(app);
-                        let _ = app.emit("show-view", "settings");
+                        let _ = app.emit("show-view", "updates");
                         let app = app.clone();
                         tauri::async_runtime::spawn(async move {
                             let auto = settings_of(&app).auto_update;

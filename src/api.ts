@@ -245,7 +245,7 @@ export type Settings = {
   iconStyle?: "plain" | "color" | "tiles" | "accent";
 };
 
-export type Theme = "tinted" | "midnight" | "graphite" | "oled" | "darkmodern" | "dracula" | "onedark" | "monokai" | "nord" | "tokyonight" | "catppuccin" | "githubdark" | "solarized" | "gruvbox";
+export type Theme = "night" | "ink" | "ember" | "tinted" | "midnight" | "graphite" | "oled" | "darkmodern" | "dracula" | "onedark" | "monokai" | "nord" | "tokyonight" | "catppuccin" | "githubdark" | "solarized" | "gruvbox";
 export type Accent = "winblue" | "system" | "theme" | "cyan" | "rose" | "lime" | "amber" | "violet" | "emerald" | "gold" | "pink" | "teal" | "mono" | "green";
 
 export type StreamPlatform = "twitch" | "youtube" | "kick" | "custom";

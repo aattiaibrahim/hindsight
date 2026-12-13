@@ -619,8 +619,8 @@ fn henrik_matches(key: &str, region: &str, name: &str, tag: &str, start: usize) 
     let body: Value = r.json().unwrap_or(Value::Null);
     match status.as_u16() {
         200 => Ok(parse_matches(&body)),
-        401 | 403 => Err("HenrikDev didn't accept the API key. Check it in Settings → Streamers.".into()),
-        404 => Err("HenrikDev doesn't know that Riot ID. Check it (and the region) in Settings → Streamers.".into()),
+        401 | 403 => Err("HenrikDev didn't accept the API key. Check it in Settings → Connections → Streamers.".into()),
+        404 => Err("HenrikDev doesn't know that Riot ID. Check it (and the region) in Settings → Connections → Streamers.".into()),
         429 => Err("HenrikDev says too many lookups for now. Try again in a minute.".into()),
         c => Err(format!("HenrikDev answered {c}: {}", s(&body, &["errors", "0", "message"]))),
     }
@@ -667,14 +667,14 @@ fn refresh_token(secrets: &Path, t: &Tokens) -> Result<Tokens, String> {
         None => {
             // Signed out on Twitch's side (or the sign-in expired): ask again.
             let _ = crate::secrets::set(secrets, "twitch_tokens", "");
-            Err("Twitch sign-in expired. Sign in again in Settings → Streamers.".into())
+            Err("Twitch sign-in expired. Sign in again in Settings → Connections → Streamers.".into())
         }
     }
 }
 
 /// GET a Twitch API address, refreshing the sign-in once if it has run out.
 fn helix(secrets: &Path, path: &str) -> Result<Value, String> {
-    let mut t = tokens(secrets).ok_or("Sign in to Twitch in Settings → Streamers.")?;
+    let mut t = tokens(secrets).ok_or("Sign in to Twitch in Settings → Connections → Streamers.")?;
     if t.expires_ms < now_ms() {
         t = refresh_token(secrets, &t)?;
     }
@@ -694,7 +694,7 @@ fn helix(secrets: &Path, path: &str) -> Result<Value, String> {
         }
         return r.json().map_err(|e| e.to_string());
     }
-    Err("Twitch sign-in expired. Sign in again in Settings → Streamers.".into())
+    Err("Twitch sign-in expired. Sign in again in Settings → Connections → Streamers.".into())
 }
 
 // ---------- Twitch sign-in (device code: a code you enter on twitch.tv) ----------

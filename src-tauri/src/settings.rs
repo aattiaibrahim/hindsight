@@ -59,8 +59,11 @@ pub struct Settings {
     /// Microphone volume while recording, in dB (-20..+20, 0 = as Windows gives it).
     #[serde(default)]
     pub mic_gain_db: f64,
-    /// Look of the app: "tinted" | "midnight" | "graphite" | "oled" (an old "light" becomes "midnight")
+    /// Look of the app: "night" (the default) | "ink" | "ember" | "tinted" | "midnight" | "graphite" | "oled" (an old "light" becomes "midnight")
     pub theme: String,
+    /// Night has been the default since 0.1.227. Not in older settings files: there, the
+    /// old default look (Tinted in Windows blue) becomes Night, once.
+    pub night_default: bool,
     /// Highlight colour: "winblue" (default), "system" (follows Windows), "cyan", "rose", "lime", "amber", "violet", "emerald", "gold", "pink", "teal", "mono", "green"
     pub accent: String,
     /// Turn off fades and motion in the interface
@@ -310,8 +313,9 @@ impl Default for Settings {
             mic_mono: true,
             mic_device: String::new(),
             mic_gain_db: 0.0,
-            theme: "tinted".into(),
-            accent: "winblue".into(),
+            theme: "night".into(),
+            night_default: true,
+            accent: "theme".into(),
             reduce_motion: false,
             show_audio_controls: false,
             tips_seen: Vec::new(),
@@ -498,7 +502,7 @@ impl Settings {
             self.theme = "midnight".into();
         }
         if ![
-            "tinted", "midnight", "graphite", "oled",
+            "night", "ink", "ember", "tinted", "midnight", "graphite", "oled",
             "darkmodern", "dracula", "onedark", "monokai", "nord", "tokyonight", "catppuccin", "githubdark", "solarized", "gruvbox",
         ]
         .contains(&self.theme.as_str())
@@ -531,6 +535,22 @@ pub fn load(path: &Path) -> Settings {
             // Before the Live switch: keep Live for whoever had set streaming up.
             if !text.contains("\"liveEnabled\"") {
                 s.live_enabled = s.stream_ready;
+            }
+            // Before Night: the old default look, never changed, becomes the new one.
+            // Any other theme or accent was picked, so it stays.
+            if !text.contains("\"nightDefault\"") {
+                let has = |key: &str| text.contains(&format!("\"{key}\""));
+                if !has("theme") {
+                    s.theme = "tinted".into();
+                }
+                if !has("accent") {
+                    s.accent = "winblue".into();
+                }
+                if s.theme == "tinted" && s.accent == "winblue" {
+                    s.theme = "night".into();
+                    s.accent = "theme".into();
+                }
+                s.night_default = true;
             }
             s.sanitized()
         }
@@ -576,6 +596,32 @@ mod tests {
         assert_eq!(odd.sanitized().icon_style, "plain");
         let tiles = Settings { icon_style: "tiles".into(), ..Settings::default() };
         assert_eq!(tiles.sanitized().icon_style, "tiles");
+    }
+
+    #[test]
+    fn the_old_default_look_becomes_night_once_and_picked_ones_stay() {
+        let dir = std::env::temp_dir().join(format!("hindsight-night-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("settings.json");
+        let look = |json: &str| {
+            std::fs::write(&f, json).unwrap();
+            let s = load(&f);
+            (s.theme, s.accent)
+        };
+        let is = |t: &str, a: &str| (t.to_string(), a.to_string());
+        assert_eq!((Settings::default().theme, Settings::default().accent), is("night", "theme"));
+        assert_eq!(look(r#"{"theme":"tinted","accent":"winblue"}"#), is("night", "theme"), "never changed");
+        assert_eq!(look(r#"{"fps":60}"#), is("night", "theme"), "from before there were themes");
+        assert_eq!(look(r#"{"theme":"tinted","accent":"rose"}"#), is("tinted", "rose"), "their own accent");
+        assert_eq!(look(r#"{"accent":"rose"}"#), is("tinted", "rose"));
+        assert_eq!(look(r#"{"theme":"nord","accent":"theme"}"#), is("nord", "theme"), "their own theme");
+        assert_eq!(look(r#"{"theme":"oled","accent":"winblue"}"#), is("oled", "winblue"));
+        // Going back to Tinted afterwards sticks.
+        let mut s = load(&f);
+        (s.theme, s.accent) = ("tinted".into(), "winblue".into());
+        save(&f, &s).unwrap();
+        assert_eq!((load(&f).theme, load(&f).accent), is("tinted", "winblue"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

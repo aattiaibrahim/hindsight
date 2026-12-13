@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, CameraInfo, CropRect, Settings } from "./api";
 import { Select } from "./Select";
+import { SettingLabel } from "./SettingLabel";
 
 /** Space between a snapped box and the edge, as a fraction of the clip's width. */
 const MARGIN = 0.02;
 
 /**
- * Settings → Recording: a camera drawn into clips and recordings, like a facecam in
+ * Settings → Recording, more options: a camera drawn into clips and recordings, like a facecam in
  * OBS. Where it goes is set on the live preview below (RecordingArea + CameraBox).
  */
 export function CameraSettings({
@@ -34,13 +35,10 @@ export function CameraSettings({
     <>
       <label className="setting">
         <span>
-          Camera
-          <small>
-            Shows your camera in clips and recordings, like a facecam in OBS. Place it on the preview below. The camera is on (its
+          <SettingLabel help={<>Shows your camera in clips and recordings, like a facecam in OBS. Place it on the preview below. The camera is on (its
             light too) while Hindsight records. It runs at up to 30 fps and costs about 1% of the CPU (2% with Blur), with no
             effect on your game's frame rate.
-            {!native && " On this PC, moving or resizing it restarts capture (a second's gap in the replay buffer)."}
-          </small>
+            {!native && " On this PC, moving or resizing it restarts capture (a second's gap in the replay buffer)."}</>}>Camera</SettingLabel>
         </span>
         <Toggle
           label="Camera"
@@ -99,16 +97,14 @@ export function CameraSettings({
           </label>
           <label className="setting">
             <span>
-              Mirror
-              <small>Flip it left to right, like a selfie.</small>
+              <SettingLabel help={<>Flip it left to right, like a selfie.</>}>Mirror</SettingLabel>
             </span>
             <Toggle label="Mirror the camera" checked={s.cameraMirror} onChange={(v) => set({ cameraMirror: v })} />
           </label>
           {s.cameraBackground !== "remove" && (
             <label className="setting">
               <span>
-                Thin border
-                <small>A light outline so it stands out from the game.</small>
+                <SettingLabel help={<>A light outline so it stands out from the game.</>}>Thin border</SettingLabel>
               </span>
               <Toggle label="Border around the camera" checked={s.cameraBorder} onChange={(v) => set({ cameraBorder: v })} />
             </label>

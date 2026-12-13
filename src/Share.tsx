@@ -1,4 +1,5 @@
 import { Select } from "./Select";
+import { SettingLabel } from "./SettingLabel";
 import { useSmoothPct } from "./smoothPct";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -135,12 +136,12 @@ export function ShareConfirm({
         {shrinks(host, req.size, settings.catboxShrink) && <li>{shrinks(host, req.size, settings.catboxShrink)}</li>}
         <li>{UPLOAD_HOSTS.find((h) => h.id === host)?.hint}</li>
         <li>Hindsight prepares an MP4 for sharing, uploads it, and copies the link. Discord previews depend on the hosting service and Discord.</li>
-        {host === "catbox" && settings.catboxFallback && <li>If Catbox fails, it goes to Litterbox instead (Settings → Sharing).</li>}
+        {host === "catbox" && settings.catboxFallback && <li>If Catbox fails, it goes to Litterbox instead (Settings → Connections).</li>}
         {host === "catbox" && <li>If a Catbox preview fails, try the Discord webhook option to upload the clip directly to your channel. It compresses the clip to fit.</li>}
         <li>Anyone who has the link can watch the clip.</li>
         {needsSetup && (
           <li className="err-text">
-            {host === "discord" ? "Add a Discord webhook first (Settings → Sharing)." : "Add your Streamable account first (Settings → Sharing)."}
+            {host === "discord" ? "Add a Discord webhook first (Settings → Connections → Discord)." : "Add your Streamable account first (Settings → Connections → Share links)."}
           </li>
         )}
         {problems.map((p) => (
@@ -243,7 +244,7 @@ function shrinks(host: UploadHost, bytes: number | undefined, on?: boolean) {
     : null;
 }
 
-/** The one line on each host's card in Settings → Sharing. */
+/** The one line on each host's card in Settings → Connections → Share links. */
 const HOST_FACTS: Record<UploadHost, string> = {
   catbox: "Keeps it · up to 200 MB",
   litterbox: "Expires · up to 1 GB",
@@ -251,18 +252,22 @@ const HOST_FACTS: Record<UploadHost, string> = {
   streamable: "Needs an account",
 };
 
-/** Settings → Sharing. Secrets (webhook, password) are sent once and never shown again. */
+/** Settings → Connections: Share links, and Discord. Secrets (webhook, password) are sent once and never shown again. */
 export function SharingSettings({
   s,
   set,
   Toggle,
   hidden,
+  onDiscord,
   onError,
 }: {
   s: Settings;
   set: (p: Partial<Settings>) => void;
   Toggle: Toggle;
-  hidden?: boolean;
+  /** Its two pages */
+  hidden: { share: boolean; discord: boolean };
+  /** Open the Discord page */
+  onDiscord: () => void;
   onError: (m: string) => void;
 }) {
   const [have, setHave] = useState({ discordWebhook: false, streamablePassword: false });
@@ -313,14 +318,14 @@ export function SharingSettings({
   };
   const host = UPLOAD_HOSTS.find((h) => h.id === s.uploadHost);
   return (
-    <section className="group" hidden={hidden}>
-      <h2>Sharing</h2>
+    <>
+    <section className="group" hidden={hidden.share}>
+      <h2>Share links</h2>
       {/* Pick a host from cards; the box under them holds only that host's setup, in the
           same place and size for each, so the page doesn't jump around. */}
       <div className="setting stack-setting">
         <span>
-          Upload to
-          <small>Where Share sends your clips. You can still pick another one each time you share.</small>
+          <SettingLabel help={<>Where Share sends your clips. You can still pick another one each time you share.</>}>Upload to</SettingLabel>
         </span>
         <div className="host-cards" role="radiogroup" aria-label="Upload to">
           {UPLOAD_HOSTS.map((h) => (
@@ -373,15 +378,18 @@ export function SharingSettings({
                 {have.discordWebhook ? (
                   <>
                     Posts to your channel{s.discordWebhookName ? ` as “${s.discordWebhookName}”` : ""}
-                    <small>Change the channel under Discord channel below.</small>
+                    <small>Change the channel on the Discord page.</small>
                   </>
                 ) : (
                   <>
                     Needs your channel's webhook
-                    <small>Add it under Discord channel below (it takes a minute).</small>
+                    <small>Add it on the Discord page (it takes a minute).</small>
                   </>
                 )}
               </span>
+              <button className="btn small" onClick={onDiscord}>
+                Open Discord page
+              </button>
             </div>
           )}
           {s.uploadHost === "streamable" && (
@@ -411,15 +419,13 @@ export function SharingSettings({
       </div>
       <label className="setting">
         <span>
-          Upload every new clip automatically
-          <small>Off by default. When on, each saved clip uploads in the background and its link is copied, ShareX-style.</small>
+          <SettingLabel help={<>Off by default. When on, each saved clip uploads in the background and its link is copied, ShareX-style.</>}>Upload every new clip automatically</SettingLabel>
         </span>
         <Toggle label="Auto-upload" checked={s.autoUpload} onChange={(v) => set({ autoUpload: v })} />
       </label>
       <div className="setting">
         <span>
-          Check connection
-          <small>Makes sure this PC can reach each service and open its links. Uploads nothing.</small>
+          <SettingLabel help={<>Makes sure this PC can reach each service and open its links. Uploads nothing.</>}>Check connection</SettingLabel>
         </span>
         <button className="btn small" disabled={busy === "check"} onClick={check}>
           {busy === "check" ? "Checking…" : "Check"}
@@ -448,11 +454,22 @@ export function SharingSettings({
           })}
         </ul>
       )}
-
-      <h3 className="group-sub">Discord channel</h3>
+    </section>
+    <section className="group" hidden={hidden.discord}>
+      <h2>Discord</h2>
+      {presence && (
+        <label className="setting">
+          <span>
+            <SettingLabel help={<>Your Discord profile shows "Clipping Valorant · 3 clips saved this session" while you play, and "Browsing clips" or
+              "Editing clips" while Hindsight is open, with a Get Hindsight button. It goes through the Discord app on this PC;
+              nothing is uploaded.</>}>Show what you're clipping on Discord</SettingLabel>
+          </span>
+          <Toggle label="Show what you're clipping on Discord" checked={!!s.discordPresence} onChange={(v) => set({ discordPresence: v })} />
+        </label>
+      )}
       <div className="setting stack-setting">
         <span>
-          Discord webhook
+          Channel webhook
           <small>
             A webhook is a private posting address for one channel in your Discord server: whoever has it can post there, nothing
             else. Hindsight uses it to drop your clips into that channel, no bot or login needed.
@@ -490,28 +507,12 @@ export function SharingSettings({
       {s.uploadHost !== "discord" && (
         <label className="setting sub">
           <span>
-            Also post the link to that channel
-            <small>Posts the link to your channel without the direct-upload size limit. Discord previews may not always load.</small>
+            <SettingLabel help={<>Posts the link to your channel without the direct-upload size limit. Discord previews may not always load.</>}>Also post the link to that channel</SettingLabel>
           </span>
           <Toggle label="Post links to Discord" checked={s.postLinkToDiscord && have.discordWebhook} onChange={(v) => set({ postLinkToDiscord: v })} />
         </label>
       )}
-      {presence && (
-        <>
-          <h3 className="group-sub">Discord status</h3>
-          <label className="setting">
-            <span>
-              Show what you're clipping on Discord
-              <small>
-                Your Discord profile shows "Clipping Valorant · 3 clips saved this session" while you play, and "Browsing clips" or
-                "Editing clips" while Hindsight is open, with a Get Hindsight button. It goes through the Discord app on this PC;
-                nothing is uploaded.
-              </small>
-            </span>
-            <Toggle label="Show what you're clipping on Discord" checked={!!s.discordPresence} onChange={(v) => set({ discordPresence: v })} />
-          </label>
-        </>
-      )}
     </section>
+    </>
   );
 }

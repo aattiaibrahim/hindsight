@@ -123,7 +123,7 @@ export function StatusBar({
       )}
       {/* A changed recording area is easy to forget (clips come out an odd size): one click back to the whole screen. */}
       {on && customArea && onFitScreen && (
-        <button className="btn small" onClick={onFitScreen} title="Record the whole screen again (Settings → Recording area)">
+        <button className="btn small" onClick={onFitScreen} title="Record the whole screen again (Settings → Recording, more options)">
           Fit to screen
         </button>
       )}

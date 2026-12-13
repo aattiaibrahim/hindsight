@@ -16,7 +16,7 @@ function when(ms: number) {
 }
 
 /**
- * Settings → Library: bring your own clips in from medal.tv. Sign in on Medal's own
+ * Settings → Storage: bring your own clips in from medal.tv. Sign in on Medal's own
  * page (in a Hindsight window), then pick clips. Only that account's clips are listed.
  */
 export function MedalSetting() {

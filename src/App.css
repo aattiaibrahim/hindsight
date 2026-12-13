@@ -157,6 +157,29 @@
   --text: #ebdbb2; --text-2: color-mix(in srgb, #ebdbb2 85%, #282828); --muted: #a89984; --dim: color-mix(in srgb, #a89984 75%, #282828);
 }
 :root[data-theme="gruvbox"][data-accent="theme"] { --accent: #fabd2f; --on-accent: #282828; }
+/* Night (the default), Ink and Ember: one flat background, with panels only a shade
+   lighter and no outlines, and an accent of their own. */
+:root[data-theme="night"] {
+  --frame: #131314; --bg: #131314; --panel: #1c1c1e; --raised: #29292c; --line: #242427; --line-2: #37373b;
+  --stage: #0d0d0e; --card: #1c1c1e; --border: #29292c; --border-soft: #27272a; --track: #3b3b40; --scroll: #3b3b40;
+  --float: #212124; --float-line: #333337; --stripe-a: #1c1c1e; --stripe-b: #17171a;
+  --text: #f3f3f4; --text-2: #d6d6d9; --muted: #a2a2a8; --dim: #7d7d84;
+}
+:root[data-theme="night"][data-accent="theme"] { --accent: #6cb8ff; --on-accent: #04192b; }
+:root[data-theme="ink"] {
+  --frame: #0d1218; --bg: #0d1218; --panel: #151c25; --raised: #212b37; --line: #1b242f; --line-2: #2f3b4a;
+  --stage: #080c10; --card: #151c25; --border: #212b37; --border-soft: #1f2833; --track: #334152; --scroll: #334152;
+  --float: #19212b; --float-line: #2b3644; --stripe-a: #151c25; --stripe-b: #111820;
+  --text: #eef3f8; --text-2: #ced8e2; --muted: #98a7b7; --dim: #74838f;
+}
+:root[data-theme="ink"][data-accent="theme"] { --accent: #5fd0c5; --on-accent: #03211e; }
+:root[data-theme="ember"] {
+  --frame: #151210; --bg: #151210; --panel: #1f1b18; --raised: #2e2823; --line: #27221e; --line-2: #3f3731;
+  --stage: #0e0c0a; --card: #1f1b18; --border: #2e2823; --border-soft: #2b2521; --track: #453c35; --scroll: #453c35;
+  --float: #241f1b; --float-line: #3a322c; --stripe-a: #1f1b18; --stripe-b: #1a1613;
+  --text: #f6f1ec; --text-2: #dcd4cc; --muted: #b0a59a; --dim: #8a7f75;
+}
+:root[data-theme="ember"][data-accent="theme"] { --accent: #ffac5e; --on-accent: #2a1500; }
 /* Tinted: the panels pick up a hint of the accent; the frame stays black. */
 :root[data-theme="tinted"] {
   --bg: color-mix(in srgb, var(--accent) 3%, #171717); --panel: color-mix(in srgb, var(--accent) 4%, #1f1f1f);
@@ -425,14 +448,16 @@ input[type="range"].track { width: auto; }
 .setting:first-of-type { border-top: 0; }
 .setting > span { font-size: 13px; color: var(--text-2); display: flex; flex-direction: column; gap: 2px; }
 .setting small { font-size: 11px; color: var(--muted); }
-/* Library & NAS: small titled groups, one-line descriptions with More for the rest. */
-.setting-group { display: flex; flex-direction: column; }
-.setting-group + .setting-group { margin-top: 14px; }
-.setting-group h3 { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); }
-.setting small .more-toggle { background: none; border: 0; padding: 0; color: var(--accent-ink); font: inherit; cursor: pointer; }
-.setting small .more-toggle:hover { text-decoration: underline; }
-.setting small.more { display: block; line-height: 1.45; }
-.setting small.more[hidden] { display: none; }
+/* A setting's name and its "?": the explanation stays folded until asked for. */
+.set-name { display: inline-flex; align-items: center; gap: 2px; }
+.set-help-btn {
+  display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; margin: -3px 0; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: var(--dim); cursor: pointer; transition: color var(--fast) var(--ease), background-color var(--fast) var(--ease);
+}
+.set-help-btn:hover, .set-help-btn[aria-expanded="true"] { color: var(--text); background: var(--raised); }
+.set-help-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.setting small.set-help { max-width: 560px; padding: 2px 0 4px; font-size: 12px; line-height: 1.5; }
+.set-help-row { margin-top: 8px; }
 .setting small.setting-status:not(.err-text) { color: var(--text-2); }
 .setting small.hotkey-problem { display: block; margin-top: 4px; color: var(--danger); }
 .setting small.hotkey-clash, .setting small.hotkey-refused { display: block; margin-top: 4px; color: #ffb547; }
@@ -440,17 +465,6 @@ input[type="range"].track { width: auto; }
 .setting small.hotkey-test.ok { color: #2ee59d; }
 .setting > span.hotkey-field { flex: none; flex-direction: row; align-items: center; gap: 8px; }
 .hotkey-field .text-input { width: 140px; }
-.setting.fps-setting { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 0; }
-.fps-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.fps-card {
-  border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 10px; background: transparent; text-align: left;
-  display: flex; flex-direction: column; gap: 2px; font: inherit; font-size: 11.5px; color: var(--muted); cursor: pointer;
-}
-.fps-card b { font-size: 13px; color: var(--text); }
-.fps-card .fps-size { font-variant-numeric: tabular-nums; }
-.fps-card:hover { border-color: var(--dim); }
-.fps-card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.fps-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .setting small.fps-note { color: #ffb547; line-height: 1.4; }
 .setting > span.replay-length { flex: none; flex-direction: row; align-items: center; gap: 10px; }
 .replay-custom { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
@@ -682,7 +696,6 @@ table.bench td.verdict.dim { color: var(--muted); }
 .theme-preview i:first-child { width: 22%; }
 .theme-preview i:last-child { flex: 1; position: relative; }
 .theme-preview i:last-child::after { content: ""; position: absolute; left: 6px; bottom: 6px; width: 40%; height: 5px; border-radius: 3px; background: var(--p-acc, var(--accent)); }
-.themes-head { margin: 6px 0 2px; font-size: 12px; color: var(--muted); }
 
 :root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after {
   animation: none !important; transition: none !important;
@@ -1098,7 +1111,6 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .tl-day em b { display: block; font-weight: 700; font-size: 11px; color: var(--text); line-height: 12px; }
 .tl-day.year { width: 12px; right: 4px; background: var(--text-2); }
 /* Sharing settings */
-.group-sub { margin: 14px 0 2px; font-size: 13px; font-weight: 600; color: var(--text-2); letter-spacing: 0; }
 .setting.stack-setting { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 0; }
 .setting.stack-setting > span small b { color: var(--text-2); font-weight: 600; }
 .text-input.grow { flex: 1; min-width: 0; max-width: none; }
@@ -2344,38 +2356,68 @@ button.clip-title { flex-shrink: 0.2; min-width: 110px; }
 .cut-chip { padding: 2px 8px; border-radius: 6px; font-weight: 600; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
 .cut-chip.out { background: color-mix(in srgb, #ff6b5e 18%, transparent); color: #ff8a7f; }
 
-/* ---------- Settings: sections down the side, search, and a plain summary on top ---------- */
-.settings-summary {
-  margin: -6px 0 0; max-width: 880px; font-size: 14px; line-height: 1.75; color: var(--text-2);
-  background: color-mix(in srgb, var(--accent) 7%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border));
-  border-radius: 10px; padding: 12px 16px;
+/* ---------- Settings: six tabs on top, search, and pages that open from a row ---------- */
+.settings-page { scrollbar-gutter: stable; }
+.settings-page > * { width: 100%; max-width: 760px; margin-inline: auto; }
+.settings-head { display: flex; align-items: center; gap: 12px; min-height: 38px; }
+.settings-head h1 { margin: 0; }
+.settings-back { width: 34px; height: 34px; padding: 0; flex: none; }
+.search.settings-search { margin-left: auto; width: 230px; }
+.settings-tabs { position: relative; display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: -4px; }
+.settings-tabs > .slide-pill { background: var(--raised); }
+.settings-tab {
+  position: relative; height: 34px; padding: 0 13px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 13.5px; font-weight: 500;
+  transition: color var(--fast) var(--ease);
 }
-.sum-link {
-  display: inline; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--accent);
-  border-bottom: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 0; cursor: pointer;
+.settings-tab:hover, .settings-tab.on { color: var(--text); }
+.settings-tab.on { font-weight: 600; }
+.settings-tab:focus-visible, .page-row:focus-visible, .more-options-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settings-page .settings-grid { grid-template-columns: minmax(0, 1fr); }
+/* The tab (or the page's title) already says what this is; among search results it's needed. */
+.settings-grid:not(.searching) > .group:not(.about) > h2 { display: none; }
+.settings-page .group { padding: 6px 18px; }
+.settings-page .group.about { padding-block: 18px; }
+.settings-page .searching > .group { padding-block: 16px; }
+.settings-page .setting { min-height: 52px; padding: 8px 0; }
+.settings-page .setting > span { font-size: 13.5px; color: var(--text); }
+.settings-page .setting.sub { min-height: 44px; }
+/* Buttons and switches stay at the right edge. */
+.settings-page .setting > span.row { flex: none; }
+/* A line above every row but a section's first, whatever kind of row it is. */
+.settings-page .setting:first-of-type { border-top: 1px solid var(--border-soft); }
+.settings-page :is(h2, h3, .about-head, .about-text) + .setting, .settings-page .setting:first-child { border-top: 0; }
+.settings-page .group.about { gap: 10px; }
+.settings-warn { padding: 4px 0 10px; font-size: 12px; }
+.page-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; padding: 8px 18px; margin: 0 -18px;
+  border: 0; background: none; color: var(--text); font-size: 13.5px; text-align: left; position: relative;
 }
-.sum-link:hover { border-bottom-style: solid; }
-.settings-layout { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: 20px; align-items: start; }
-.settings-nav { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; }
-.settings-nav-item {
-  display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border: 0; border-radius: 8px;
-  background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; text-align: left;
-  transition: color var(--fast) var(--ease), background-color var(--fast) var(--ease);
+.page-row::before { content: ""; position: absolute; inset: 0 18px auto; border-top: 1px solid var(--border-soft); }
+h2 + .page-row::before { display: none; }
+.page-row:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.page-row-now { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+/* The rest of a tab's options, folded under a line of their own. */
+.more-options-btn {
+  display: flex; align-items: center; gap: 6px; width: calc(100% + 36px); min-height: 48px; margin: 0 -18px -6px; padding: 0 18px;
+  border: 0; border-top: 1px solid var(--border-soft); background: none; color: var(--muted); font-size: 13px; text-align: left;
 }
-.settings-nav-item:hover:not(.on) { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
-.settings-nav-item.on { color: var(--text); font-weight: 600; }
-.settings-nav > .slide-pill { background: var(--pill-on); }
+.more-options-btn:hover { color: var(--text); }
+.more-options-btn svg { transition: transform var(--fast) var(--ease); }
+.more-options-btn[aria-expanded="true"] svg { transform: rotate(90deg); }
+.more-options-btn[aria-expanded="true"] { margin-bottom: 0; }
+.more-options-body { display: flex; flex-direction: column; }
+.settings-page .themes { padding: 12px 0; }
+.settings-page .setting.stacked .themes { padding: 0; }
 /* Each section's icon in white on its own coloured tile. */
 .nav-tile { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; border-radius: 7px; background: var(--tile); color: #fff; }
-.settings-nav-item .nav-tile { margin-left: -4px; }
 /* The main sidebar's tiles: a little bigger, and the same in both sidebar styles. */
 .nav .nav-tile { width: 26px; height: 26px; border-radius: 8px; flex-shrink: 0; }
 .nav .nav-item:not(.on) .nav-tile { filter: saturate(0.85); }
 /* Icon styles (Settings > Appearance): tiles are the look above; the others drop the tile. */
-:is([data-icons="plain"], [data-icons="color"], [data-icons="accent"]) :is(.nav, .settings-nav-item) .nav-tile { background: transparent; filter: none; }
-[data-icons="plain"] :is(.nav, .settings-nav-item) .nav-tile { color: inherit; }
-[data-icons="color"] :is(.nav, .settings-nav-item) .nav-tile { color: var(--tile); }
-[data-icons="accent"] :is(.nav, .settings-nav-item) .nav-tile { color: var(--accent); }
+:is([data-icons="plain"], [data-icons="color"], [data-icons="accent"]) .nav .nav-tile { background: transparent; filter: none; }
+[data-icons="plain"] .nav .nav-tile { color: inherit; }
+[data-icons="color"] .nav .nav-tile { color: var(--tile); }
+[data-icons="accent"] .nav .nav-tile { color: var(--accent); }
 .shell.side-names .nav-item, .shell.side-hover .nav-item { padding-left: 9px; }
 /* On the icons-only rail a count sits on its tile's corner: solid, with a ring the
    sidebar's colour, so it reads over any tile. */
@@ -2383,32 +2425,12 @@ button.clip-title { flex-shrink: 0.2; min-width: 110px; }
 .shell.side-icons .nav .nav-badge.quiet, .shell.side-hover:not(.side-open) .nav .nav-badge.quiet {
   background: color-mix(in srgb, var(--text) 88%, var(--bg)); color: var(--bg);
 }
-.settings-nav-item:not(.on) .nav-tile { filter: saturate(0.85); }
-.settings-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.settings-search { width: auto; max-width: 520px; }
 .search-clear { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
 .search-clear:hover { color: var(--text); background: var(--raised); }
 .settings-none { margin: 0; font-size: 13px; }
 /* While searching: only what matches. */
 .settings-grid [data-miss] { display: none !important; }
 .settings-grid.searching > .about { order: 99; }
-/* A summary link points at its setting for a moment. */
-.setting[data-flash] { animation: setting-flash 1.6s ease-out; border-radius: 8px; }
-@keyframes setting-flash {
-  0%, 30% { background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 18%, transparent); }
-  100% { background: transparent; box-shadow: 0 0 0 6px transparent; }
-}
-:root[data-motion="reduce"] .setting[data-flash] { animation: none; background: color-mix(in srgb, var(--accent) 14%, transparent); }
-@media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="on"]) .setting[data-flash] { animation: none; background: color-mix(in srgb, var(--accent) 14%, transparent); }
-}
-/* Narrow window: the sections become a row on top. */
-@media (max-width: 860px) {
-  .settings-layout { grid-template-columns: minmax(0, 1fr); }
-  .settings-nav { position: static; flex-direction: row; flex-wrap: wrap; }
-  .settings-nav-item { height: 32px; }
-}
-
 /* Focus: preview first, compact tools, original editing features in More tools. */
 .studio-focus .studio-top { gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--border); }
 .studio-focus .stage { gap: 10px; padding: 18px 22px; }

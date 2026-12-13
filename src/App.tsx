@@ -29,6 +29,7 @@ import { fmtSize, hostRefuses, UPLOAD_HOSTS } from "./api";
 import { hideAll, setMarked, spoilerKey } from "./spoiler";
 import { OldFolderDialog } from "./OldFolder";
 import { useAppearance, useClips, useMediaReady, useSettings, useStatus, useUpdate } from "./hooks";
+import { settingsGoTo } from "./settingsPages";
 import { Library } from "./Library";
 import logo from "./logo.svg";
 import { SlidingPill } from "./SlidingPill";
@@ -340,7 +341,11 @@ export default function App() {
       setStreamSetup(true);
     });
     const c = listen<string>("open-in-studio", (e) => openInStudio(e.payload));
-    const d = listen<View>("show-view", (e) => setView(e.payload));
+    const d = listen<View | "updates">("show-view", (e) => {
+      // The tray's Check for updates: Settings → App, where the result shows.
+      if (e.payload === "updates") settingsGoTo("app");
+      setView(e.payload === "updates" ? "settings" : e.payload);
+    });
     // Uploads (also automatic ones): say when the link is ready, or why it failed.
     const u = listen<UploadProgress>("upload-progress", (e) => {
       const p = e.payload;
@@ -530,6 +535,7 @@ export default function App() {
                 label: "Sign in again",
                 primary: true,
                 run: () => {
+                  settingsGoTo("nas");
                   setView("settings");
                   requestNasSignIn();
                 },
@@ -542,7 +548,7 @@ export default function App() {
             title: "Can't reach the NAS",
             detail: "Clips keep saving on this PC and copy over once it's back.",
             tone: "warn",
-            actions: [{ label: "NAS settings", run: () => setView("settings") }],
+            actions: [{ label: "NAS settings", run: () => (settingsGoTo("nas"), setView("settings")) }],
           },
     );
   const noticeState = useNoticeState(notices);
@@ -1054,11 +1060,7 @@ export default function App() {
         <Suspense fallback={null}>
         {view === "auto" && settings && (
           <AutoClipsPage list={autoList} refresh={refreshAuto} settings={settings} update={update} onToast={toast} onOpen={openInStudio} onSettings={() => {
-              try {
-                localStorage.setItem("rewind.settingsTab", "recording"); // Capturing, where they're set up
-              } catch {
-                // Settings opens on its last tab
-              }
+              settingsGoTo("auto");
               setView("settings");
             }} />
         )}
@@ -1129,7 +1131,7 @@ export default function App() {
         onToast={(t, err) => toast(t, !!err)}
         onOpenClip={openInStudio}
         customArea={!!settings?.captureArea}
-        onSyncWhilePlaying={() => update({ nasSyncWhileGaming: true }).then(() => toast("Syncing to the NAS while you play (turn it off in Settings → Library)")).catch((e) => toast(errText(e), true))}
+        onSyncWhilePlaying={() => update({ nasSyncWhileGaming: true }).then(() => toast("Syncing to the NAS while you play (turn it off in Settings → Storage → NAS)")).catch((e) => toast(errText(e), true))}
         onFitScreen={() => update({ captureArea: null }).then(() => toast("Recording the whole screen again")).catch((e) => toast(errText(e), true))}
       />
       {streamSetup && settings && (
@@ -1141,11 +1143,7 @@ export default function App() {
           settings={settings}
           onClose={() => setShareReq(null)}
           onOpenSettings={() => {
-            try {
-              localStorage.setItem("rewind.settingsTab", "sharing");
-            } catch {
-              /* only a convenience */
-            }
+            settingsGoTo("share");
             setView("settings");
           }}
           onError={(m) => toast(m, true)}
