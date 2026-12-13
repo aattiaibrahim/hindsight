@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.225",
+    title: "No more yellow border",
+    tag: "fixed",
+    date: "2026-12-13T12:15:26Z",
+    notes: "No more yellow border around your screen: Hindsight now captures the screen the same way OBS does by default, which Windows draws no border for. There is also no capture engine to choose any more: Hindsight picks the right one for your PC by itself. Recording a single app window, or a screen that is turned on its side, still uses the old way. Diagnostics now say how the screen is captured.",
+  },
+  {
     version: "0.1.224",
     title: "Clip checks wait until you are away",
     tag: "improved",
