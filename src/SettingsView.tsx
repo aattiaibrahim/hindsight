@@ -1199,27 +1199,6 @@ export function SettingsView({
           <h2>Display &amp; capture</h2>
           <label className="setting">
             <span>
-              Capture engine
-              <small>
-                {enc && !enc.native
-                  ? `Native capture needs an NVIDIA GPU, so Hindsight records with FFmpeg and ${enc.encoder} on this PC.`
-                  : s.captureEngine === "native"
-                    ? "Captures and encodes entirely on your NVIDIA GPU, with audio and video on one clock."
-                    : "Older FFmpeg-based capture. Use only if Native gives you trouble."}
-              </small>
-            </span>
-            <Select
-              className="select"
-              disabled={!!enc && !enc.native}
-              value={enc && !enc.native ? "ffmpeg" : s.captureEngine}
-              onChange={(e) => set({ captureEngine: e.target.value as Settings["captureEngine"] })}
-            >
-              <option value="native">Native (recommended)</option>
-              <option value="ffmpeg">Compatibility</option>
-            </Select>
-          </label>
-          <label className="setting">
-            <span>
               Which monitor
               <small>{MONITOR_MODE_HINT[s.monitorMode]}</small>
             </span>
@@ -1258,7 +1237,7 @@ export function SettingsView({
               </Select>
             </label>
           )}
-          <CameraSettings s={s} set={set} native={!(enc && !enc.native) && s.captureEngine === "native"} Toggle={Toggle} />
+          <CameraSettings s={s} set={set} native={!(enc && !enc.native)} Toggle={Toggle} />
           <div className="setting stacked">
             <span>
               Recording area

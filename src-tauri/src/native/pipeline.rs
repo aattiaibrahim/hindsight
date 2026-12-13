@@ -1,4 +1,4 @@
-//! The native capture pipeline: WGC → GPU convert → NVENC → RAM ring, with
+//! The native capture pipeline: screen → GPU convert → NVENC → RAM ring, with
 //! audio in RAM rings on the same clock. Saving cuts video and audio for the
 //! exact same time window, so they line up by construction.
 
@@ -14,11 +14,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use super::capture::Capture;
-use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
-use windows::Win32::Graphics::Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, ID3DBlob};
 use windows::Win32::Graphics::Direct3D11::*;
-use windows::core::{PCSTR, s};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+use super::blend::{Blend, Blender};
 use super::gpu::{self, Converter, Gpu};
 use super::nvenc::{Codec, Encoder, EncoderConfig};
 use crate::audio::{self, AudioRing};
@@ -177,13 +175,15 @@ impl Pipeline {
             .spawn(move || {
                 let setup = (|| -> Result<(Gpu, Capture, Converter, Encoder, (u32, u32, u32, u32)), String> {
                     // Look up the monitor on this thread (its handles can't cross threads).
-                    let (adapter, hmon, adapter_name) =
-                        gpu::find_output(&monitor_name).ok_or("Monitor not found on any GPU")?;
-                    let g = Gpu::new(&adapter, adapter_name).map_err(|e| format!("GPU: {e}"))?;
-                    let cap = match window {
-                        Some(id) => Capture::start_window(&g, id, cursor),
-                        None => Capture::start(&g, hmon, cursor),
-                    }.map_err(|e| format!("Screen capture: {e}"))?;
+                    let (g, cap) = match window {
+                        Some(id) => {
+                            let (adapter, _, adapter_name) = gpu::find_output(&monitor_name).ok_or("Monitor not found on any GPU")?;
+                            let g = Gpu::new(&adapter, adapter_name).map_err(|e| format!("GPU: {e}"))?;
+                            let cap = Capture::start_window(&g, id, cursor).map_err(|e| format!("Screen capture: {e}"))?;
+                            (g, cap)
+                        }
+                        None => Capture::open_screen(&monitor_name, cursor)?,
+                    };
                     if window.is_some() {
                         let deadline = Instant::now() + Duration::from_secs(2);
                         while cap.latest.lock().unwrap_or_else(|e| e.into_inner()).frames == 0 {
@@ -240,8 +240,9 @@ impl Pipeline {
                     if due > now {
                         spin_sleep(due - now);
                     }
+                    cap.refresh();
                     if cap.latest.lock().unwrap_or_else(|e| e.into_inner()).size_changed {
-                        *err2.lock().unwrap_or_else(|e| e.into_inner()) = Some("The screen resolution changed.".into());
+                        *err2.lock().unwrap_or_else(|e| e.into_inner()) = Some(cap.why_ended().into());
                         return;
                     }
                     let src = cap.latest.lock().unwrap_or_else(|e| e.into_inner()).texture.clone();
@@ -374,71 +375,6 @@ struct CameraOverlay {
     seq: u64,
 }
 
-/// Draws a texture into a rectangle, blended by its transparency.
-struct Blender {
-    vs: ID3D11VertexShader,
-    ps: ID3D11PixelShader,
-    sampler: ID3D11SamplerState,
-    blend: ID3D11BlendState,
-}
-
-const BLEND_HLSL: &str = r#"
-struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
-V vs(uint id : SV_VertexID) {
-    V o;
-    o.uv = float2((id << 1) & 2, id & 2);
-    o.pos = float4(o.uv * float2(2, -2) + float2(-1, 1), 0, 1);
-    return o;
-}
-Texture2D pic : register(t0);
-SamplerState smp : register(s0);
-float4 ps(V i) : SV_Target { return pic.Sample(smp, i.uv); }
-"#;
-
-fn compile(entry: PCSTR, target: PCSTR) -> windows::core::Result<Vec<u8>> {
-    unsafe {
-        let mut code: Option<ID3DBlob> = None;
-        let mut errors: Option<ID3DBlob> = None;
-        D3DCompile(BLEND_HLSL.as_ptr() as *const _, BLEND_HLSL.len(), PCSTR::null(), None, None, entry, target, 0, 0, &mut code, Some(&mut errors))?;
-        let code = code.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
-        Ok(std::slice::from_raw_parts(code.GetBufferPointer() as *const u8, code.GetBufferSize()).to_vec())
-    }
-}
-
-impl Blender {
-    fn new(g: &Gpu) -> windows::core::Result<Blender> {
-        unsafe {
-            let (vsb, psb) = (compile(s!("vs"), s!("vs_4_0"))?, compile(s!("ps"), s!("ps_4_0"))?);
-            let (mut vs, mut ps, mut sampler, mut blend) = (None, None, None, None);
-            g.device.CreateVertexShader(&vsb, None, Some(&mut vs))?;
-            g.device.CreatePixelShader(&psb, None, Some(&mut ps))?;
-            let sd = D3D11_SAMPLER_DESC {
-                Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR,
-                AddressU: D3D11_TEXTURE_ADDRESS_CLAMP,
-                AddressV: D3D11_TEXTURE_ADDRESS_CLAMP,
-                AddressW: D3D11_TEXTURE_ADDRESS_CLAMP,
-                ComparisonFunc: D3D11_COMPARISON_NEVER,
-                MaxLOD: f32::MAX,
-                ..Default::default()
-            };
-            g.device.CreateSamplerState(&sd, Some(&mut sampler))?;
-            let mut bd = D3D11_BLEND_DESC::default();
-            bd.RenderTarget[0] = D3D11_RENDER_TARGET_BLEND_DESC {
-                BlendEnable: true.into(),
-                SrcBlend: D3D11_BLEND_SRC_ALPHA,
-                DestBlend: D3D11_BLEND_INV_SRC_ALPHA,
-                BlendOp: D3D11_BLEND_OP_ADD,
-                SrcBlendAlpha: D3D11_BLEND_ONE,
-                DestBlendAlpha: D3D11_BLEND_INV_SRC_ALPHA,
-                BlendOpAlpha: D3D11_BLEND_OP_ADD,
-                RenderTargetWriteMask: D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8,
-            };
-            g.device.CreateBlendState(&bd, Some(&mut blend))?;
-            Ok(Blender { vs: vs.unwrap(), ps: ps.unwrap(), sampler: sampler.unwrap(), blend: blend.unwrap() })
-        }
-    }
-}
-
 impl CameraOverlay {
     /// The frame to encode with the camera on it, or None to use the screen frame as it is.
     fn draw(&mut self, g: &Gpu, src: &ID3D11Texture2D, (ax, ay, aw, ah): (u32, u32, u32, u32)) -> Option<ID3D11Texture2D> {
@@ -485,22 +421,9 @@ impl CameraOverlay {
             }
             let (out, rtv) = self.composed.as_ref()?;
             let bl = self.blender.as_ref()?;
-            let c = &g.context;
-            c.CopyResource(out, src);
-            c.OMSetRenderTargets(Some(&[Some(rtv.clone())]), None);
-            c.RSSetViewports(Some(&[D3D11_VIEWPORT { TopLeftX: bx as f32, TopLeftY: by as f32, Width: bw as f32, Height: bh as f32, MinDepth: 0.0, MaxDepth: 1.0 }]));
-            c.RSSetState(None);
-            c.IASetInputLayout(None);
-            c.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            c.VSSetShader(&bl.vs, None);
-            c.PSSetShader(&bl.ps, None);
-            c.PSSetShaderResources(0, Some(&[Some(view.clone())]));
-            c.PSSetSamplers(0, Some(&[Some(bl.sampler.clone())]));
-            c.OMSetBlendState(&bl.blend, Some(&[0.0; 4]), 0xffff_ffff);
-            c.Draw(3, 0);
-            // Let go of them, so the frame can go on to the scaler and the picture be updated.
-            c.OMSetRenderTargets(None, None);
-            c.PSSetShaderResources(0, Some(&[None]));
+            let _turn = g.turn();
+            g.context.CopyResource(out, src);
+            bl.draw(g, rtv, view, (bx as f32, by as f32, bw as f32, bh as f32), Blend::Alpha);
             Some(out.clone())
         }
     }

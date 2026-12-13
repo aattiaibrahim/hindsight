@@ -1,4 +1,6 @@
-//! Windows Graphics Capture of one monitor (what OBS uses on Windows 10/11).
+//! Capturing one monitor or app window. A monitor is captured by Desktop Duplication
+//! (duplication.rs), as OBS does, or by Windows Graphics Capture where that can't
+//! (a turned screen, a driver that keeps losing it); a window always by the latter.
 //! Each new frame is copied (GPU to GPU) into `latest`, stamped with the time
 //! it was captured on the shared high-precision clock.
 
@@ -18,9 +20,11 @@ use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDe
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::core::{Interface, Result, factory};
 
-use super::gpu::Gpu;
+use super::duplication::{self, Duplication};
+use super::gpu::{self, Gpu};
 
 /// What Windows said about hiding its border, for the diagnostics report.
+static METHOD: Mutex<String> = Mutex::new(String::new());
 static PERMISSION: Mutex<String> = Mutex::new(String::new());
 static BORDER: Mutex<String> = Mutex::new(String::new());
 
@@ -33,10 +37,11 @@ fn note(slot: &Mutex<String>, text: String) {
 pub fn border_report() -> String {
     let read = |slot: &Mutex<String>| {
         let s = slot.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if s.is_empty() { "not asked yet".to_string() } else { s }
+        if s.is_empty() { "not asked".to_string() } else { s }
     };
     format!(
-        "permission {}; Hindsight's own border {}; Windows setting: all apps {}, desktop apps {}",
+        "capture method {}; permission {}; Hindsight's own border {}; Windows setting: all apps {}, desktop apps {}",
+        read(&METHOD),
         read(&PERMISSION),
         read(&BORDER),
         border_setting(""),
@@ -99,14 +104,96 @@ pub struct Latest {
 }
 
 pub struct Capture {
-    _item: GraphicsCaptureItem,
-    pool: Direct3D11CaptureFramePool,
-    session: GraphicsCaptureSession,
+    source: Source,
     pub latest: Arc<Mutex<Latest>>,
     pub arrived: Arc<Condvar>,
 }
 
+enum Source {
+    Duplication(Arc<Duplication>),
+    Graphics { _item: GraphicsCaptureItem, pool: Direct3D11CaptureFramePool, session: GraphicsCaptureSession },
+}
+
 impl Capture {
+    /// Capture a monitor for recording, and the GPU it's on.
+    pub fn open_screen(monitor: &str, cursor: bool) -> std::result::Result<(Gpu, Capture), String> {
+        if let Some(d) = Self::duplicated(monitor, cursor) {
+            return Ok((d.gpu.clone(), Self::of(d)));
+        }
+        let (adapter, hmon, name) = gpu::find_output(monitor).ok_or("Monitor not found on any GPU")?;
+        let g = Gpu::new(&adapter, name).map_err(|e| format!("GPU: {e}"))?;
+        let cap = Self::start(&g, hmon, cursor).map_err(|e| format!("Screen capture: {e}"))?;
+        Ok((g, cap))
+    }
+
+    fn duplicated(monitor: &str, cursor: bool) -> Option<Arc<Duplication>> {
+        if duplication::given_up() {
+            return None;
+        }
+        // To compare the two methods by hand.
+        #[cfg(test)]
+        if std::env::var_os("HINDSIGHT_TEST_WGC").is_some() {
+            return None;
+        }
+        match Duplication::open(monitor, cursor) {
+            Ok(d) => {
+                note(&METHOD, "Desktop Duplication (never has a border)".into());
+                Some(d)
+            }
+            Err(e) => {
+                crate::log!("[rewind] this screen can't be captured by Desktop Duplication ({e}): using Windows Graphics Capture");
+                None
+            }
+        }
+    }
+
+    fn of(d: Arc<Duplication>) -> Capture {
+        Capture { latest: d.latest.clone(), arrived: d.arrived.clone(), source: Source::Duplication(d) }
+    }
+
+    /// Bring `latest` up to date (Windows Graphics Capture does that by itself).
+    pub fn refresh(&self) {
+        if let Source::Duplication(d) = &self.source {
+            d.refresh();
+        }
+    }
+
+    /// Wait up to `most` for a frame after number `seen`.
+    pub fn wait_newer(&self, seen: u64, most: Duration) {
+        let until = Instant::now() + most;
+        loop {
+            let mut step = until.saturating_duration_since(Instant::now());
+            if let Source::Duplication(d) = &self.source {
+                // The recorder keeps it fresh; without one, it's up to the preview.
+                if d.stale() {
+                    d.refresh();
+                }
+                step = step.min(Duration::from_millis(4));
+            }
+            let l = self.latest.lock().unwrap_or_else(|e| e.into_inner());
+            if l.frames != seen || l.size_changed || step.is_zero() {
+                return;
+            }
+            drop(self.arrived.wait_timeout(l, step));
+        }
+    }
+
+    /// `latest`'s texture for use on `gpu`.
+    pub fn texture_on(&self, gpu: &Gpu) -> Result<ID3D11Texture2D> {
+        match &self.source {
+            Source::Duplication(d) => d.texture_on(gpu),
+            Source::Graphics { .. } => Ok(self.latest.lock().unwrap_or_else(|e| e.into_inner()).texture.clone()),
+        }
+    }
+
+    /// Why `size_changed` was set.
+    pub fn why_ended(&self) -> &'static str {
+        match &self.source {
+            Source::Duplication(_) if duplication::given_up() => "Windows kept interrupting screen capture, so Hindsight captures another way now.",
+            _ => "The screen resolution changed.",
+        }
+    }
+
     pub fn start(gpu: &Gpu, monitor: HMONITOR, cursor: bool) -> Result<Capture> {
         let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
         let item: GraphicsCaptureItem = unsafe { interop.CreateForMonitor(monitor)? };
@@ -122,7 +209,13 @@ impl Capture {
         Self::start_item(gpu, item, cursor, false)
     }
 
-    pub fn start_preview(gpu: &Gpu, monitor: HMONITOR, window: Option<super::window::WindowId>, cursor: bool) -> Result<Capture> {
+    /// `gpu` is the preview's own device: reading its picture back never holds up the recorder.
+    pub fn start_preview(gpu: &Gpu, name: &str, monitor: HMONITOR, window: Option<super::window::WindowId>, cursor: bool) -> Result<Capture> {
+        if window.is_none()
+            && let Some(d) = Self::duplicated(name, cursor)
+        {
+            return Ok(Self::of(d));
+        }
         let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
         let item: GraphicsCaptureItem = unsafe {
             match window {
@@ -196,7 +289,10 @@ impl Capture {
             Ok(())
         }))?;
         session.StartCapture()?;
-        Ok(Capture { _item: item, pool, session, latest, arrived })
+        if !preview {
+            note(&METHOD, "Windows Graphics Capture".into());
+        }
+        Ok(Capture { source: Source::Graphics { _item: item, pool, session }, latest, arrived })
     }
 }
 
@@ -221,14 +317,17 @@ mod border_tests {
         let (adapter, hmon, adapter_name) = crate::native::gpu::find_output(&name).expect("output");
         let gpu = Gpu::new(&adapter, adapter_name).unwrap();
         let cap = Capture::start(&gpu, hmon, true).unwrap();
-        println!("border required: {:?}", cap.session.IsBorderRequired());
-        assert!(!cap.session.IsBorderRequired().unwrap());
+        let Source::Graphics { session, .. } = &cap.source else { panic!("start() is always Windows Graphics Capture") };
+        println!("border required: {:?}", session.IsBorderRequired());
+        assert!(!session.IsBorderRequired().unwrap());
     }
 }
 
 impl Drop for Capture {
     fn drop(&mut self) {
-        let _ = self.session.Close();
-        let _ = self.pool.Close();
+        if let Source::Graphics { pool, session, .. } = &self.source {
+            let _ = session.Close();
+            let _ = pool.Close();
+        }
     }
 }

@@ -6,14 +6,46 @@ use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LE
 use windows::Win32::Graphics::Direct3D10::ID3D10Multithread;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
-use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIAdapter1, IDXGIFactory1};
+use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIAdapter1, IDXGIFactory1, IDXGIOutput};
 use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::core::{Interface, Result};
 
+#[derive(Clone)]
 pub struct Gpu {
     pub device: ID3D11Device,
     pub context: ID3D11DeviceContext,
     pub adapter_name: String,
+}
+
+/// While held, no other thread's drawing mixes with this one's (a device has one set of
+/// drawing settings, and the recorder and the preview can share one).
+pub struct Turn(Option<ID3D10Multithread>);
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        if let Some(m) = &self.0 {
+            unsafe { m.Leave() };
+        }
+    }
+}
+
+/// A monitor's output, found by its device name.
+pub fn output_named(device_name: &str) -> Option<IDXGIOutput> {
+    unsafe {
+        let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+        let mut a = 0;
+        while let Ok(adapter) = factory.EnumAdapters1(a) {
+            let mut o = 0;
+            while let Ok(output) = adapter.EnumOutputs(o) {
+                if output.GetDesc().is_ok_and(|d| String::from_utf16_lossy(&d.DeviceName).trim_end_matches('\0') == device_name) {
+                    return Some(output);
+                }
+                o += 1;
+            }
+            a += 1;
+        }
+    }
+    None
 }
 
 /// The adapter + HMONITOR for a monitor, found by its device name (\\.\DISPLAY1).
@@ -66,6 +98,14 @@ impl Gpu {
             let _ = mt.SetMultithreadProtected(true);
         }
         Ok(Gpu { device, context: context.unwrap(), adapter_name })
+    }
+
+    pub fn turn(&self) -> Turn {
+        let m = self.context.cast::<ID3D10Multithread>().ok();
+        if let Some(m) = &m {
+            unsafe { m.Enter() };
+        }
+        Turn(m)
     }
 
     pub fn texture(&self, w: u32, h: u32, format: DXGI_FORMAT, bind: D3D11_BIND_FLAG) -> Result<ID3D11Texture2D> {

@@ -630,7 +630,7 @@ export function LivePage({
             </div>
           )}
           {status?.engine === "ffmpeg" && (
-            <div className="live-banner warn">Streaming needs Native capture on an NVIDIA graphics card (Settings → Advanced → Capture engine).</div>
+            <div className="live-banner warn">Streaming needs an NVIDIA graphics card.</div>
           )}
         </section>
         <aside className="live-right">

@@ -1,7 +1,9 @@
-//! Hindsight's native recording engine: Windows Graphics Capture → GPU colour
+//! Hindsight's native recording engine: screen capture → GPU colour
 //! convert/resize → NVENC, everything on the GPU and stamped on one clock.
 
+mod blend;
 pub mod capture;
+mod duplication;
 pub mod window;
 pub mod preview;
 pub mod gpu;
@@ -76,7 +78,9 @@ mod tests {
         let info = crate::library::probe(&out.to_string_lossy()).unwrap();
         println!("clip: {}x{} {} {:.2}s, {} audio tracks", info.width, info.height, info.codec, info.duration, info.audio_tracks);
         assert!((12.0..=13.2).contains(&info.duration), "{}", info.duration);
-        assert_eq!(info.audio_tracks as usize, p.buffers.audio.len());
+        // Two or more also get one with all of them mixed, first.
+        let tracks = p.buffers.audio.len();
+        assert_eq!(info.audio_tracks as usize, tracks + usize::from(tracks >= 2));
     }
 
     /// A recording area gives clips of just that area.

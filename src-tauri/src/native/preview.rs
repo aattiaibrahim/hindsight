@@ -1,4 +1,4 @@
-//! One leased Windows Graphics Capture preview. Scale on the GPU before readback.
+//! One leased preview of the screen or an app window. Scale on the GPU before readback.
 use super::{
     capture::Capture,
     gpu::{self, Converter, Gpu},
@@ -14,6 +14,8 @@ static ACTIVE: Mutex<Option<Preview>> = Mutex::new(None);
 struct Preview {
     source: (String, Option<WindowId>, bool),
     capture: Capture,
+    /// The captured frame, on this preview's own device.
+    input: windows::Win32::Graphics::Direct3D11::ID3D11Texture2D,
     gpu: Gpu,
     scale: Converter,
     output: windows::Win32::Graphics::Direct3D11::ID3D11Texture2D,
@@ -26,7 +28,8 @@ impl Preview {
     fn open(source: (String, Option<WindowId>, bool)) -> Result<Self, String> {
         let (adapter, monitor, label) = gpu::find_output(&source.0).ok_or("Monitor not found")?;
         let gpu = Gpu::new(&adapter, label).map_err(|e| e.to_string())?;
-        let capture = Capture::start_preview(&gpu, monitor, source.1, source.2).map_err(|e| e.to_string())?;
+        let capture = Capture::start_preview(&gpu, &source.0, monitor, source.1, source.2).map_err(|e| e.to_string())?;
+        let input = capture.texture_on(&gpu).map_err(|e| e.to_string())?;
         let (width, height) = {
             let frame = capture.latest.lock().unwrap_or_else(|e| e.into_inner());
             (frame.width, frame.height)
@@ -42,6 +45,7 @@ impl Preview {
         Ok(Self {
             source,
             capture,
+            input,
             gpu,
             scale,
             output,
@@ -84,21 +88,17 @@ pub fn frame(monitor: String, window: Option<WindowId>, cursor: bool) -> Result<
     }
     let preview = slot.as_mut().unwrap();
     preview.requested = Instant::now();
+    // Block briefly off the UI thread so the next compositor frame can be
+    // delivered as soon as it arrives, without round-trip polling.
+    preview.capture.wait_newer(preview.frame, if cfg!(test) { Duration::ZERO } else { Duration::from_millis(24) });
     {
         let latest = preview.capture.latest.lock().unwrap_or_else(|e| e.into_inner());
-        // Block briefly off the UI thread so the next compositor frame can be
-        // delivered as soon as it arrives, without round-trip polling.
-        #[cfg(not(test))]
-        let (latest, _) = preview.capture.arrived.wait_timeout_while(
-            latest, Duration::from_millis(24),
-            |latest| latest.frames == preview.frame && !latest.size_changed,
-        ).unwrap();
         if latest.frames == preview.frame {
             return Ok(Vec::new());
         }
         preview
             .scale
-            .convert(&latest.texture, &preview.output)
+            .convert(&preview.input, &preview.output)
             .map_err(|e| e.to_string())?;
         preview.frame = latest.frames;
     }

@@ -249,7 +249,7 @@ fn toggle_record_now(app: &AppHandle) -> Result<Option<String>, String> {
     } else {
         let settings = settings_of(app);
         if native::window::selected().is_some() && (settings.capture_engine != "native" || !encoders::is_nvenc()) {
-            return Err("Select Screen in Live or turn on Native capture before recording.".into());
+            return Err("App windows can only be recorded with an NVIDIA graphics card. Choose Screen in Live before recording.".into());
         }
         #[cfg(windows)]
         ai_gate.recording_starting()?;
@@ -350,7 +350,7 @@ fn go_live(app: &AppHandle) -> Result<(), String> {
         return Err("Set up streaming first: pick where to stream and paste your stream key.".into());
     }
     if s.capture_engine != "native" || !encoders::is_nvenc() {
-        return Err("Streaming needs Native capture on an NVIDIA graphics card (Settings → Advanced → Capture engine).".into());
+        return Err("Streaming needs an NVIDIA graphics card.".into());
     }
     let key = secrets::get(&data_file(app, "secrets.json")?, "stream_key").unwrap_or_default();
     if key.trim().is_empty() && s.stream_platform != "custom" {
@@ -744,7 +744,7 @@ fn select_capture_window(app: AppHandle, window: Option<native::window::WindowId
     }
     if let Some(window) = window {
         if settings_of(&app).capture_engine != "native" || !encoders::is_nvenc() {
-            return Err("App window capture currently needs Native capture on an NVIDIA graphics card.".into());
+            return Err("App window capture needs an NVIDIA graphics card.".into());
         }
         if !native::window::list().iter().any(|row| row.id == window) {
             return Err("That app window is no longer available. Refresh the list.".into());

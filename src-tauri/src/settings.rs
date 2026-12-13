@@ -400,9 +400,9 @@ impl Settings {
         if !["plain", "color", "tiles", "accent"].contains(&self.icon_style.as_str()) {
             self.icon_style = d.icon_style.clone();
         }
-        if !["native", "ffmpeg"].contains(&self.capture_engine.as_str()) {
-            self.capture_engine = d.capture_engine.clone();
-        }
+        // Not a setting any more: Hindsight picks how to capture by itself (FFmpeg's engine
+        // only without an NVIDIA card, or when the main one can't start).
+        self.capture_engine = d.capture_engine.clone();
         if !["primary", "cursor", "fixed"].contains(&self.monitor_mode.as_str()) {
             self.monitor_mode = d.monitor_mode;
         }
