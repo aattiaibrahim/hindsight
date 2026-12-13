@@ -20,6 +20,63 @@ use std::sync::Mutex;
 static LINES: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 const KEEP: usize = 400;
 
+/// Programs that have loaded Windows' screen capture. If any of them captures with the
+/// yellow border, Windows draws it even though Hindsight turned its own off. Names only.
+/// Looks inside other programs, so never while a game is open (anti-cheat).
+#[cfg(windows)]
+fn capturing_apps() -> String {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    if crate::games::game_running() {
+        return "not checked (a game is open)".into();
+    }
+    let Ok(mut child) = Command::new("tasklist.exe")
+        .args(["/m", "GraphicsCapture.dll", "/fo", "csv", "/nh"])
+        .creation_flags(0x08000000)
+        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()
+    else {
+        return "couldn't check".into();
+    };
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if start.elapsed() < Duration::from_secs(10) => std::thread::sleep(Duration::from_millis(100)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return "couldn't check".into();
+            }
+        }
+    }
+    let text = child.wait_with_output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let names = capturing_names(&text);
+    if names.is_empty() { "none found (programs run as administrator can't be seen)".into() } else { names.join(", ") }
+}
+
+/// The program names in tasklist's CSV, once each.
+fn capturing_names(csv: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for l in csv.lines() {
+        let Some(name) = l.trim().strip_prefix('"').and_then(|l| l.split_once("\",\"")).map(|(n, _)| n.to_string()) else { continue };
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+#[cfg(test)]
+mod capturing_tests {
+    #[test]
+    fn capturing_apps_are_named_once() {
+        let csv = "\"Hindsight.exe\",\"12\",\"GraphicsCapture.dll\"\r\n\"SignalRgb.exe\",\"34\",\"GraphicsCapture.dll\"\r\n\"SignalRgb.exe\",\"35\",\"GraphicsCapture.dll\"\r\n";
+        assert_eq!(super::capturing_names(csv), ["Hindsight.exe", "SignalRgb.exe"]);
+        assert!(super::capturing_names("INFO: No tasks are running which match the specified criteria.\r\n").is_empty());
+    }
+}
+
 /// Collect only a small allowlisted set of compatibility clues and crash fields.
 /// No event message, command line, full executable path, or unrelated app list is exported.
 #[cfg(windows)]
@@ -33,7 +90,7 @@ $os = Get-CimInstance Win32_OperatingSystem
 if ($os) { 'Memory: {0} MB free of {1} MB' -f [math]::Round($os.FreePhysicalMemory / 1024), [math]::Round($os.TotalVisibleMemorySize / 1024) } else { 'System memory: unavailable' }
 $p = Get-Process -Id $env:HS_DIAG_PID
 if ($p) { 'Hindsight memory: {0} MB working set' -f [math]::Round($p.WorkingSet64 / 1MB) }
-$names = @('discord','obs64','medal','nvidia app','nvidia share','gamebar','steam','wallpaper64','rtss','overwolf')
+$names = @('discord','obs64','medal','nvidia app','nvidia share','gamebar','steam','wallpaper64','rtss','overwolf','signalrgb','streamlabs desktop','parsecd','sharex','snippingtool','lghub','icue')
 $running = @(Get-Process | Where-Object { $names -contains $_.ProcessName.ToLowerInvariant() } | Select-Object -ExpandProperty ProcessName -Unique)
 if ($running.Count) { 'Relevant running apps: ' + ($running -join ', ') } else { 'Relevant running apps: none detected' }
 $wv = Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F1E7E1A5-588B-47CB-BB0D-111D2A825A18}','HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F1E7E1A5-588B-47CB-BB0D-111D2A825A18}' | Select-Object -First 1
@@ -356,6 +413,11 @@ pub fn report(version: &str, extra: &[(&str, String)], clip: Option<&str>) -> St
     let _ = writeln!(out, "{ctx}");
     // On, it can stop saves in Videos, Documents and Desktop ("cannot find the file specified").
     let _ = writeln!(out, "Controlled folder access (ransomware protection): {}", if crate::ffmpeg::controlled_folder_access() { "on" } else { "off" });
+    #[cfg(windows)]
+    {
+        let _ = writeln!(out, "Yellow capture border: {}", crate::native::capture::border_report());
+        let _ = writeln!(out, "Programs using Windows screen capture: {}", capturing_apps());
+    }
     section(&mut out, "Audio");
     let (speakers, mic) = crate::audio::default_devices();
     let _ = writeln!(out, "Default output: {}", speakers.unwrap_or_else(|| "none".into()));

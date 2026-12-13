@@ -20,6 +20,24 @@ use windows::core::{Interface, Result, factory};
 
 use super::gpu::Gpu;
 
+/// What Windows said about hiding its border, for the diagnostics report.
+static PERMISSION: Mutex<String> = Mutex::new(String::new());
+static BORDER: Mutex<String> = Mutex::new(String::new());
+
+fn note(slot: &Mutex<String>, text: String) {
+    *slot.lock().unwrap_or_else(|e| e.into_inner()) = text;
+}
+
+/// For the diagnostics report: did Windows let this run capture without the border?
+/// "off" here with a border on the screen means another app's capture is drawing it.
+pub fn border_report() -> String {
+    let read = |slot: &Mutex<String>| {
+        let s = slot.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if s.is_empty() { "not asked yet".to_string() } else { s }
+    };
+    format!("permission {}; Hindsight's own border {}", read(&PERMISSION), read(&BORDER))
+}
+
 /// Asks Windows (once per run) to let Hindsight capture without the yellow border:
 /// Windows 11 can ignore `SetIsBorderRequired(false)` from an app that never asked.
 /// On its own thread with a time limit, so a slow answer can't hold up the recorder.
@@ -31,11 +49,20 @@ fn ask_borderless() {
             let _ = tx.send(GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless).and_then(|op| op.get()));
         });
         match rx.recv_timeout(Duration::from_secs(3)) {
-            Ok(Ok(AppCapabilityAccessStatus::Allowed)) => {}
-            Ok(Ok(status)) => crate::log!("[rewind] Windows didn't allow capture without its yellow border (status {})", status.0),
+            Ok(Ok(AppCapabilityAccessStatus::Allowed)) => note(&PERMISSION, "allowed".into()),
+            Ok(Ok(status)) => {
+                note(&PERMISSION, format!("refused (status {})", status.0));
+                crate::log!("[rewind] Windows didn't allow capture without its yellow border (status {})", status.0)
+            }
             // Windows 10 has no such permission (and always draws the border).
-            Ok(Err(e)) => crate::log!("[rewind] couldn't ask Windows for capture without its yellow border: {e}"),
-            Err(_) => crate::log!("[rewind] Windows didn't answer about capture without its yellow border"),
+            Ok(Err(e)) => {
+                note(&PERMISSION, format!("couldn't be asked for ({e})"));
+                crate::log!("[rewind] couldn't ask Windows for capture without its yellow border: {e}")
+            }
+            Err(_) => {
+                note(&PERMISSION, "not answered".into());
+                crate::log!("[rewind] Windows didn't answer about capture without its yellow border")
+            }
         }
     });
 }
@@ -114,6 +141,11 @@ impl Capture {
         if let Err(e) = session.SetIsBorderRequired(false) {
             crate::log!("[rewind] Windows kept its yellow capture border: {e}");
         }
+        note(&BORDER, match session.IsBorderRequired() {
+            Ok(false) => "off".into(),
+            Ok(true) => "on".into(),
+            Err(e) => format!("unknown ({e})"),
+        });
 
         // The video processor needs its input to be render-target capable.
         let texture = gpu.texture(w, h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET)?;
