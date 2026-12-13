@@ -157,7 +157,8 @@ fn save(file: &Path, m: &HashMap<String, Entry>) {
 /// (path, length in seconds); `skip` says two paths are already in a set together
 /// (an exact copy, say), so they aren't read for that. Reads only clips that have
 /// another of their length. `progress` gets (clips read, clips to read); stops early
-/// when `stop` says so (what was read is kept for next time).
+/// when `stop` says so: what was read is kept for next time, and the clips already read
+/// are still compared.
 pub fn find(
     file: &Path,
     clips: &[(String, f64)],
@@ -202,13 +203,14 @@ pub fn find(
             (!fresh).then_some((*p, *len, st))
         })
         .collect();
+    // Pictures of a file that changed since aren't its pictures anymore.
+    for (p, ..) in &todo {
+        cache.remove(*p);
+    }
     let total = todo.len();
     progress(0, total);
     for (i, (p, len, (size, modified))) in todo.iter().enumerate() {
-        let Some(f) = crate::background::run(stop, || frames(p, &moments(*len)).unwrap_or_default()) else {
-            save(file, &cache);
-            return Vec::new();
-        };
+        let Some(f) = crate::background::run(stop, || frames(p, &moments(*len)).unwrap_or_default()) else { break };
         cache.insert(p.to_string(), Entry { size: *size, modified: *modified, frames: f.iter().map(|(t, b)| (*t, hex(b))).collect() });
         if (i + 1) % 10 == 0 {
             save(file, &cache);

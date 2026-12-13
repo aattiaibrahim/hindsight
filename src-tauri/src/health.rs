@@ -343,6 +343,8 @@ pub struct Progress {
     /// Waiting because a game is in front, or a recording is running
     pub paused: bool,
     pub running: bool,
+    /// Waiting until nobody uses the PC (or you press Check now)
+    pub waiting: bool,
 }
 
 static PROGRESS: Mutex<Option<Progress>> = Mutex::new(None);
@@ -359,16 +361,19 @@ pub fn start(
     busy: impl Fn() -> bool + Send + Sync + 'static,
     changed: impl Fn() + Send + 'static,
 ) {
+    use crate::background::{self, nap};
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(120)); // let startup settle first
+        nap(Duration::from_secs(120)); // let startup settle first
         // The library is listed again every few minutes, not for every clip checked.
         let mut listed: Option<(std::time::Instant, Vec<String>, BTreeMap<String, Health>)> = None;
         // Clips that went away or couldn't be checked: not tried over and over.
         let mut skipped: std::collections::HashSet<(String, Option<(u64, i64)>)> = Default::default();
         loop {
-            if !enabled() {
+            // Off only means not by itself: Check now still checks.
+            if !enabled() && !background::wanted(background::HEALTH) {
                 *PROGRESS.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                std::thread::sleep(Duration::from_secs(30));
+                listed = None;
+                nap(Duration::from_secs(30));
                 continue;
             }
             if listed.as_ref().is_none_or(|(at, ..)| at.elapsed() > Duration::from_secs(300)) {
@@ -380,18 +385,20 @@ pub fn start(
             let damaged = done.values().filter(|h| is_bad(&h.state)).count();
             let todo: Vec<&String> = all.iter().filter(|p| !done.contains_key(*p) && !p.starts_with(r"\\") && !skipped.contains(&((*p).clone(), stamp(Path::new(p))))).collect();
             let paused = busy();
+            let waiting = !background::heavy_allowed();
             let on_nas = all.iter().filter(|p| p.starts_with(r"\\")).count();
             let local = all.len() - on_nas;
             *PROGRESS.lock().unwrap_or_else(|e| e.into_inner()) =
-                Some(Progress { started: true, checked: local - todo.len(), total: local, on_nas, damaged, paused, running: !todo.is_empty() });
+                Some(Progress { started: true, checked: local - todo.len(), total: local, on_nas, damaged, paused, running: !todo.is_empty(), waiting });
             let Some(next) = todo.first().map(|s| s.to_string()) else {
                 // All checked: look for new ones in a minute.
                 listed = None;
-                std::thread::sleep(Duration::from_secs(60));
+                background::finished(background::HEALTH);
+                nap(Duration::from_secs(60));
                 continue;
             };
-            if paused {
-                std::thread::sleep(Duration::from_secs(20));
+            if paused || waiting {
+                nap(Duration::from_secs(20));
                 continue;
             }
             // Skip files still being written.
@@ -405,8 +412,15 @@ pub fn start(
                 continue;
             }
             let st = stamp(Path::new(&next));
-            let checked = check(&next, &|| !busy());
-            if checked.is_none() && !busy() {
+            // Stopped halfway (a game, you're back at the PC): the same clip again later.
+            let stopped = std::cell::Cell::new(false);
+            let checked = check(&next, &|| {
+                if busy() || !background::heavy_allowed() {
+                    stopped.set(true);
+                }
+                !stopped.get()
+            });
+            if checked.is_none() && !stopped.get() {
                 skipped.insert((next.clone(), st));
             }
             if let Some(h) = checked {
@@ -426,6 +440,43 @@ pub fn start(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Check now starts the check at once, also with the automatic one off, and it ends by itself.
+    #[cfg(windows)]
+    #[test]
+    fn check_now_checks_at_once() {
+        use crate::background::{HEALTH, start_checks, wanted};
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("hindsight-checknow-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let clip = dir.join("a.mp4");
+        let made = crate::ffmpeg::cmd("ffmpeg")
+            .args(["-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-t", "12", "-c:v", "h264_nvenc"])
+            .arg(&clip)
+            .output()
+            .unwrap();
+        assert!(made.status.success());
+        // Not "still being written".
+        fs::OpenOptions::new().append(true).open(&clip).unwrap().set_modified(SystemTime::now() - Duration::from_secs(90)).unwrap();
+        let (file, path) = (dir.join("health.json"), clip.to_string_lossy().into_owned());
+        let p = path.clone();
+        start(file.clone(), move || vec![p.clone()], || false, || false, || {});
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(results(&file, std::slice::from_ref(&path)).is_empty(), "nothing before it's asked");
+        let t = std::time::Instant::now();
+        start_checks(HEALTH);
+        while wanted(HEALTH) && t.elapsed() < Duration::from_secs(40) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(!wanted(HEALTH), "never finished");
+        let r = results(&file, std::slice::from_ref(&path));
+        assert_eq!(r.get(&path).map(|h| h.state.as_str()), Some("ok"));
+        println!("checked in {:.1} s", t.elapsed().as_secs_f64());
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     /// How long the health lookup takes for the whole real library (it used to run on
     /// the app's main thread). REWIND_NAS_DIR and REWIND_CLIPS_DIR, from a normal terminal.

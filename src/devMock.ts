@@ -77,6 +77,8 @@ export function installDevMock() {
   }
   clips.sort((a, b) => b.modified - a.modified); // newest first, like Hindsight's own list
   const bin: Clip[] = [];
+  /** When Run cleanup check was pressed (0: not running) */
+  const checkRun = { at: 0 };
   const uploads: Record<string, unknown[]> = {};
   let liveFrameCache: Promise<ArrayBuffer | null> | null = null;
   const liveFrame = () =>
@@ -321,6 +323,19 @@ let mockAiEpoch = 0;
     // ?trimmed: the first clip was already trimmed into the second (To trim and Cleanup).
     known_trim_matches: () => (new URLSearchParams(location.search).has("trimmed") && clips.length > 1 ? { [clips[0].path]: clips[1].path } : {}),
     match_trims: () => ({}),
+    checks_state: () => {
+      const q = new URLSearchParams(location.search);
+      const s = checkRun.at ? Math.min(40, (Date.now() - checkRun.at) / 1000) : 0;
+      const on = !!checkRun.at && s < 40;
+      const at = (n: number, secs: number): [number, number] => [Math.min(n, Math.floor((s / secs) * n)), n];
+      return {
+        away: q.has("away"), paused: q.has("paused"), health: on, trims: on && s < 15, alike: on && s < 25,
+        trimsAt: at(38, 15), alikeAt: at(214, 25),
+        healthAt: { started: true, checked: at(2522, 40)[0], total: 2522, onNas: 0, damaged: 1, paused: false, running: true, waiting: !on },
+      };
+    },
+    start_checks: () => void (checkRun.at = Date.now()),
+    stop_checks: () => void (checkRun.at = 0),
     trim_start: () => 12,
     system_accent: () => "#4cc2ff",
     hotkey_clashes: (a) =>
@@ -436,7 +451,7 @@ let mockAiEpoch = 0;
     },
     upload_history: () => uploads,
     clip_health: (a) => Object.fromEntries((a.paths as string[]).filter((p) => p.includes("Bayou")).map((p) => [p, { state: "damaged", damaged: [[0, 70]], best: [70, 180.2], duration: 180.2 }])),
-    health_progress: () => ({ started: !new URLSearchParams(location.search).has("startup"), checked: 31, total: 49, onNas: 12, damaged: 1, paused: false, running: true }),
+    health_progress: () => ({ started: !new URLSearchParams(location.search).has("startup"), checked: 31, total: 49, onNas: 12, damaged: 1, paused: false, running: true, waiting: !checkRun.at }),
     rescue_clip: (a) => (a.path as string).replace(/\.(\w+)$/, " (rescued).$1"),
     heal_clip: async (a) => (await new Promise((r) => setTimeout(r, 900)), a.path as string),
     // A save that takes a few seconds, to try leaving the clip while it runs.

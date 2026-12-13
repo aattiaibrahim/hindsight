@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { dupeKey, keptTogether, lastDupes, lookForDupes } from "./dupes";
+import { asked, checksTotal, startChecks, stopChecks, useChecks } from "./checks";
+import { dupeKey, keptTogether, lastDupes, lookForDupes, useDupesVersion } from "./dupes";
 import { ClipPair } from "./ClipPair";
 import { KeptSection } from "./Kept";
-import { api, ClipFile, errText, fmtSize, Settings, DupeSet, GameSuggestion, forDesktop } from "./api";
+import { api, ChecksState, ClipFile, errText, fmtSize, Settings, DupeSet, GameSuggestion, forDesktop } from "./api";
 import { GameIcon } from "./GameIcon";
 import { ConfirmDialog } from "./ConfirmUpdate";
 import { useThumb } from "./hooks";
@@ -197,7 +198,6 @@ function Duplicates({
   onOpen,
   dupesKept,
   onKeepBoth,
-  run = 0,
   active = true,
 }: {
   clips: ClipFile[];
@@ -207,13 +207,13 @@ function Duplicates({
   /** Sets you keep every copy of: they're under Kept clips instead */
   dupesKept: string[][];
   onKeepBoth: (paths: string[]) => void;
-  run?: number;
   /** Cleanup is on screen (it stays loaded behind other pages, and only searches when shown) */
   active?: boolean;
 }) {
   // Searched again only when the clips really changed (the list is re-read whenever
-  // the window gets focus) or on Run cleanup check. The result is shared (dupes.ts):
-  // the sidebar's Cleanup number looks in the background too.
+  // the window gets focus). The result is shared (dupes.ts): the sidebar's Cleanup
+  // number looks in the background too, and Run cleanup check adds to it.
+  const version = useDupesVersion();
   const key = useMemo(() => dupeKey(clips), [clips]);
   // The last result shows at once (no "Looking for duplicates…" flash on every visit);
   // if the clips changed since, it's checked again quietly behind it.
@@ -225,27 +225,24 @@ function Duplicates({
   const [review, setReview] = useState<number | null>(null);
   const byPath = useMemo(() => new Map(clips.map((c) => [c.path, c])), [clips]);
   const together = useMemo(() => keptTogether(dupesKept), [dupesKept]);
-  const lastRun = useRef(run);
   useEffect(() => {
     if (!active) return;
     let alive = true;
     let retry = 0;
     const known = lastDupes();
-    // Same clips as last time (and not "Run cleanup check" again): reuse that result.
-    if (known?.key === key && lastRun.current === run) {
+    // Same clips as last time: reuse that result.
+    if (known?.key === key) {
       setSets(known.sets);
       return;
     }
-    const asked = lastRun.current !== run;
-    lastRun.current = run;
-    // Run cleanup check, or nothing to show yet: say it's looking. Otherwise the
-    // last result stays up (clips that are gone drop out of it) while it checks.
-    if (asked || !known) {
+    // Nothing to show yet: say it's looking. Otherwise the last result stays up
+    // (clips that are gone drop out of it) while it checks.
+    if (!known) {
       setSets(null);
       setReview(null);
     }
     const look = () =>
-      lookForDupes(key, asked)
+      lookForDupes(key)
         .then((s) => {
           if (!alive) return;
           setWaiting(false);
@@ -264,7 +261,7 @@ function Duplicates({
       alive = false;
       clearTimeout(retry);
     };
-  }, [key, run, active]);
+  }, [key, version, active]);
   if (!sets && waiting) return <div className="job-progress muted">Looking for duplicates once your game is closed (it reads every clip, so it waits).</div>;
   if (!sets) {
     const pct = progress && progress[1] > 0 ? Math.round((progress[0] / progress[1]) * 100) : null;
@@ -533,6 +530,47 @@ function GameSorting({ list, onReview }: { list: GameSuggestion[]; onReview: () 
   );
 }
 
+/** How far the checks that read every clip are: running because you asked (with Stop),
+ *  or what's left for when the PC isn't used. Nothing once everything's checked. */
+function CheckStatus({ s }: { s: ChecksState }) {
+  const total = checksTotal(s);
+  const n = (x: number) => x.toLocaleString();
+  if (!asked(s)) {
+    const left = total ? total[1] - total[0] : 0;
+    if (left <= 0) return null;
+    return (
+      <div className="scan-bar">
+        <Icon name="search" size={16} />
+        <span className="scan-text">
+          {s.paused
+            ? "Some clips haven't been checked yet. Hindsight waits while you play or record."
+            : s.away
+              ? "Checking the rest of your clips while you're not using the PC."
+              : "Some clips haven't been checked yet. Hindsight does it after 5 minutes without you using the PC, or run the check now."}
+        </span>
+      </div>
+    );
+  }
+  const h = s.healthAt;
+  const parts = [
+    s.health && (h.started && h.total ? `Damage: ${n(h.checked)} of ${n(h.total)} clips` : "Damage: starting"),
+    s.trims && (s.trimsAt?.[1] ? `Already trimmed: ${n(s.trimsAt[0])} of ${n(s.trimsAt[1])}` : "Already trimmed: starting"),
+    s.alike && (s.alikeAt?.[1] ? `Same clip, other name: ${n(s.alikeAt[0])} of ${n(s.alikeAt[1])}` : "Same clip, other name: starting"),
+  ].filter(Boolean);
+  return (
+    <div className="scan-bar">
+      <Icon name="search" size={16} />
+      <div className="scan-text job-progress">
+        <span>{s.paused ? "Waiting until you're not playing or recording" : parts.join(" · ")}</span>
+        <ProgressBar pct={total ? Math.floor((total[0] / total[1]) * 100) : null} />
+      </div>
+      <button className="btn small" onClick={() => stopChecks().catch(() => {})} title="What's checked so far is kept. The rest is done while you're not using the PC.">
+        Stop
+      </button>
+    </div>
+  );
+}
+
 /**
  * Cleanup: the biggest clips, so you can free up space. Delete (Recycle Bin), Shrink
  * (re-encode smaller, original to the Recycle Bin) or Keep (hidden from here, listed under
@@ -584,8 +622,8 @@ export function Cleanup({
       run: () => update({ dupesKept: (now.current.dupesKept ?? []).filter((s) => s.join("\n") !== paths.join("\n")) }),
     });
   };
-  // "Run cleanup check" also looks for duplicates again.
-  const [checkRun, setCheckRun] = useState(0);
+  const checks = useChecks();
+  const checking = asked(checks);
   // Where you'd scrolled to, put back when you come back (from Studio, say).
   const pageRef = useRef<HTMLDivElement>(null);
   const scrollAt = useRef(0);
@@ -606,10 +644,11 @@ export function Cleanup({
         <h1 style={{ flex: 1 }}>Cleanup</h1>
         <button
           className="btn primary"
-          onClick={() => setCheckRun((n) => n + 1)}
-          title="Look for duplicates again (clips you kept stay kept: they're under Kept clips at the bottom)"
+          disabled={checking}
+          onClick={() => startChecks().catch((e) => onToast("Couldn't start the check", true, errText(e)))}
+          title="Check every clip now for damage, trims and duplicates, instead of when you're not using the PC (clips you kept stay kept)"
         >
-          Run cleanup check
+          {checking ? "Checking…" : "Run cleanup check"}
         </button>
       </div>
       <p className="muted" style={{ margin: 0, maxWidth: 760, lineHeight: 1.5 }}>
@@ -622,6 +661,7 @@ export function Cleanup({
         of the size after asking, Remove from this PC frees a clip that's safely on the NAS, and Keep hides it from Cleanup for good
         (it's under Kept clips at the bottom, where you can send it back). Nothing is deleted if it couldn't really go to the Recycle Bin.
       </p>
+      {checks && <CheckStatus s={checks} />}
       {onSortReview && <GameSorting list={sortList} onReview={onSortReview} />}
       <AlreadyTrimmed
         pairs={alreadyTrimmed}
@@ -631,7 +671,7 @@ export function Cleanup({
         onDelete={onDelete}
         onChanged={onChanged}
       />
-      <Duplicates clips={all} onDelete={onDelete} onChanged={onChanged} onOpen={onOpen} dupesKept={settings.dupesKept ?? NONE} onKeepBoth={keepBoth} run={checkRun} active={active} />
+      <Duplicates clips={all} onDelete={onDelete} onChanged={onChanged} onOpen={onOpen} dupesKept={settings.dupesKept ?? NONE} onKeepBoth={keepBoth} active={active} />
       {biggest.length > 0 && <h2 style={{ marginBottom: 0 }}>Biggest clips</h2>}
       <div className="clean-list">
         {biggest.map((c) => (

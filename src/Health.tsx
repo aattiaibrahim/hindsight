@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 import { api, ClipFile, errText, fmtTime, Health, HealthProgress } from "./api";
+import { asked, startChecks, stopChecks, useChecks } from "./checks";
 import { Icon } from "./icons";
 import { More } from "./More";
 
@@ -91,13 +92,13 @@ export function HealthNotice({
 
 /** How far the background check has got, as one plain line. */
 function statusText(p: HealthProgress | null, on = true) {
-  if (!on) return "Off.";
-  if (!p || !p.started) return "Starts a minute after Hindsight opens.";
+  if (!on && !p?.started) return "Off.";
+  if (!p || !p.started) return "Starts a couple of minutes after Hindsight opens.";
   const nas = p.onNas ? ` Clips only on the NAS (${p.onNas}) aren't checked.` : "";
   if (!p.total) return p.onNas ? `Your clips are all on the NAS, and only clips on this PC are checked.` : "No clips to check yet.";
   if (p.checked >= p.total)
     return `All ${p.total} clip${p.total === 1 ? "" : "s"} on this PC checked${p.damaged ? `, ${p.damaged} damaged (marked in your library)` : ", none damaged"}.${nas}`;
-  return `${p.checked} of ${p.total} checked${p.damaged ? `, ${p.damaged} damaged so far` : ""}${p.paused ? ". Waiting until you're not gaming or recording" : ""}.${nas}`;
+  return `${p.checked} of ${p.total} checked${p.damaged ? `, ${p.damaged} damaged so far` : ""}${p.paused ? ". Waiting until you're not gaming or recording" : p.waiting ? ". Goes on after 5 minutes without you using the PC" : ""}.${nas}`;
 }
 
 function useHealthProgress() {
@@ -118,7 +119,7 @@ export function DamagedStatus({ count }: { count: number }) {
     <p className="muted damaged-status">
       {count > 0
         ? "These clips won't play properly all the way through. Review and heal shows each one's good part so you can decide, one clip at a time, whether to cut it down to that part (nothing is re-encoded, originals go to the Recycle Bin)."
-        : "Hindsight checks your clips in the background, one at a time, only while you're not gaming or recording."}{" "}
+        : "Hindsight checks your clips in the background, one at a time, only while you're not using the PC."}{" "}
       <span className="damaged-progress">{statusText(p)}</span>
     </p>
   );
@@ -135,17 +136,30 @@ export function HealthSetting({
   Toggle: (p: { label: string; checked: boolean; onChange: (v: boolean) => void }) => React.ReactElement;
 }) {
   const p = useHealthProgress();
+  const checks = useChecks();
+  const checking = asked(checks);
   const status = statusText(p, on);
   return (
     <label className="setting">
       <span>
         Check clips for damage
         <More short="Finds clips that won't play properly and offers to heal them.">
-          Heal keeps only the good part. It runs only while no game is in front, on the graphics card's video decoder, one clip at a
-          time, and stops the moment a game starts. Clips only on the NAS aren't checked, since that would read them over the network.
+          Heal keeps only the good part. By itself it runs only after 5 minutes without you using the PC, one clip at a time, and
+          stops when you're back or a game starts. Check now starts it right away, along with Cleanup's other checks (even with this off). Clips only on the NAS aren't checked, since that would read them over the network.
         </More>
         <small className="setting-status">{status}</small>
       </span>
+      <button
+        type="button"
+        className="btn small"
+        onClick={(e) => {
+          e.preventDefault(); // the row is the switch's label
+          (checking ? stopChecks() : startChecks()).catch(() => {});
+        }}
+        title={checking ? "What's checked so far is kept" : "Check every clip now for damage, trims and duplicates"}
+      >
+        {checking ? "Stop" : "Check now"}
+      </button>
       <Toggle label="Check clips for damage" checked={on} onChange={set} />
     </label>
   );

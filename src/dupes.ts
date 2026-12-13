@@ -7,21 +7,22 @@ import { api, ClipFile, DupeSet } from "./api";
 export const dupeKey = (clips: ClipFile[]) => clips.map((c) => `${c.path}|${c.size}`).join("\n");
 
 let last: { key: string; sets: DupeSet[] } | null = null;
-let running: { key: string; p: Promise<DupeSet[]> } | null = null;
+let running: { key: string; full: boolean; p: Promise<DupeSet[]> } | null = null;
 const subs = new Set<() => void>();
 
 export const lastDupes = () => last;
 
 /** The duplicates for these clips: the last result if they haven't changed (unless
- *  `again`), else a new search. Rejects with "game" while a game is running. */
-export function lookForDupes(key: string, again = false): Promise<DupeSet[]> {
+ *  `again`), else a new search. `full` also reads clips whose pictures aren't known yet
+ *  (slow). Rejects with "game" while a game is running. */
+export function lookForDupes(key: string, again = false, full = false): Promise<DupeSet[]> {
   if (!again && last?.key === key) return Promise.resolve(last.sets);
   if (running) {
-    if (running.key === key) return running.p;
-    return running.p.catch(() => {}).then(() => lookForDupes(key, again));
+    if (running.key === key && (running.full || !full)) return running.p;
+    return running.p.catch(() => {}).then(() => lookForDupes(key, again, full));
   }
   const p: Promise<DupeSet[]> = api
-    .findDuplicates()
+    .findDuplicates(full)
     .then((sets) => {
       last = { key, sets };
       subs.forEach((f) => f());
@@ -30,7 +31,7 @@ export function lookForDupes(key: string, again = false): Promise<DupeSet[]> {
     .finally(() => {
       if (running?.p === p) running = null;
     });
-  running = { key, p };
+  running = { key, full, p };
   return p;
 }
 

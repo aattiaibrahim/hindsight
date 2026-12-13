@@ -34,7 +34,7 @@ const IDLE_PRIORITY_CLASS: u32 = 0x0000_0040;
 
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 static JOB: OnceLock<usize> = OnceLock::new();
-/// The job background ffmpegs are in as well: together they get `background_share`.
+/// The job background ffmpegs are in as well: together they get `background::share`.
 #[cfg(windows)]
 static GENTLE_JOB: OnceLock<usize> = OnceLock::new();
 
@@ -436,7 +436,10 @@ pub fn adopt(child: &Child) {
         let gentle = *GENTLE_JOB.get_or_init(|| unsafe { CreateJobObjectW(None, PCWSTR::null()).map(|j| j.0 as usize).unwrap_or(0) });
         if gentle != 0 {
             static FIRST: std::sync::Once = std::sync::Once::new();
-            FIRST.call_once(|| limit_background(true));
+            FIRST.call_once(|| {
+                limit_background(crate::background::share());
+                crate::background::keep_share_right();
+            });
             unsafe {
                 let _ = AssignProcessToJobObject(HANDLE(gentle as *mut c_void), HANDLE(child.as_raw_handle() as *mut c_void));
             }
@@ -444,20 +447,20 @@ pub fn adopt(child: &Child) {
     }
 }
 
-/// What all background ffmpegs together may use of the processor, in percent: about one core.
-pub fn background_share() -> u32 {
+/// About one core, in percent of the processor.
+pub fn one_core() -> u32 {
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) as u32;
     (100 / cores).clamp(8, 25)
 }
 
-/// Hold background ffmpegs to `background_share`, or not (someone's waiting for one).
+/// Hold all background ffmpegs together to this percent of the processor (0: no limit).
 #[cfg(windows)]
-pub fn limit_background(on: bool) {
+pub fn limit_background(percent: u32) {
     let Some(&job) = GENTLE_JOB.get().filter(|j| **j != 0) else { return };
     let mut info = JOBOBJECT_CPU_RATE_CONTROL_INFORMATION::default();
-    if on {
+    if percent > 0 {
         info.ControlFlags = JOB_OBJECT_CPU_RATE_CONTROL(JOB_OBJECT_CPU_RATE_CONTROL_ENABLE.0 | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP.0);
-        info.Anonymous.CpuRate = background_share() * 100; // in hundredths of a percent
+        info.Anonymous.CpuRate = percent * 100; // in hundredths of a percent
     }
     unsafe {
         let _ = SetInformationJobObject(
@@ -469,7 +472,7 @@ pub fn limit_background(on: bool) {
     }
 }
 #[cfg(not(windows))]
-pub fn limit_background(_on: bool) {}
+pub fn limit_background(_percent: u32) {}
 
 #[cfg(not(windows))]
 /// Linux / macOS: ffmpeg is stopped with the app on a normal quit (dying with it

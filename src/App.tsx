@@ -32,6 +32,7 @@ import { Library } from "./Library";
 import logo from "./logo.svg";
 import { SlidingPill } from "./SlidingPill";
 import { flashClip } from "./flash";
+import { asked, driveChecks, unfinished } from "./checks";
 import { dupeKey, lastDupes, liveSets, lookForDupes, useDupesVersion, keptTogether } from "./dupes";
 
 // The big pages load when first opened, so the window comes up sooner. They're
@@ -401,15 +402,7 @@ export default function App() {
   );
 
   // Duplicates on this PC (worked out ahead of time, so this is quick).
-  const [dupes, setDupes] = useState(0);
-  // Only when the clips really changed: the list is re-read every time the window
-  // gets focus, and a search each time read the whole library again for nothing.
-  const dupesKey = useMemo(() => (clips ? clips.map((c) => `${c.path}|${c.size}`).join("\n") : null), [clips]);
-  useEffect(() => {
-    if (dupesKey === null) return;
-    const t = setTimeout(() => api.findDuplicates().then((s) => setDupes(s.length)).catch(() => {}), 4000);
-    return () => clearTimeout(t);
-  }, [dupesKey]);
+  const dupes = lastDupes()?.sets.length ?? 0;
   const nasNow = useNasState();
   // Notifications' feed: what the NAS did and the versions that ran here, noted as they happen.
   const activityLog = useActivityLog(nasNow, whatsNew.version);
@@ -652,6 +645,35 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candidatesKey]);
+  // The slow checks go on whenever they may: nobody is using the PC, or you pressed
+  // Run cleanup check. The app starts these two; the damage check runs by itself.
+  const toCheck = useRef({ clips, trimCandidates });
+  toCheck.current = { clips, trimCandidates };
+  useEffect(() => {
+    let trims = false;
+    let alike = false;
+    return driveChecks((s) => {
+      const { clips, trimCandidates } = toCheck.current;
+      if (!clips || s.paused || !(s.away || asked(s))) return;
+      if (!trims && (s.trims || unfinished(s.trimsAt))) {
+        trims = true;
+        api
+          .matchTrims(trimCandidates ?? [])
+          .then((m) => setTrimmedInto((cur) => new Map([...cur, ...Object.entries(m)])))
+          .catch(() => {}) // a game started, or one is already going: looked at again later
+          .finally(() => (trims = false));
+      }
+      if (!alike && (s.alike || unfinished(s.alikeAt))) {
+        alike = true;
+        // The quick part first, so exact copies show at once.
+        const key = dupeKey(clips);
+        lookForDupes(key)
+          .then(() => lookForDupes(key, true, true))
+          .catch(() => {})
+          .finally(() => (alike = false));
+      }
+    });
+  }, []);
   // For Cleanup: full-length originals that have their cut in the library too.
   const alreadyTrimmed = useMemo(() => {
     if (!clips) return [];

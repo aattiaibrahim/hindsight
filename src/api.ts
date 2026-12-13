@@ -455,7 +455,19 @@ export type Health = {
   duration: number;
 };
 /** started: false until its first round. total/checked: clips on this PC; onNas: clips only on the NAS (not checked). */
-export type HealthProgress = { started: boolean; checked: number; total: number; onNas: number; damaged: number; paused: boolean; running: boolean };
+export type HealthProgress = { started: boolean; checked: number; total: number; onNas: number; damaged: number; paused: boolean; running: boolean; /** Until nobody uses the PC, or Check now */ waiting: boolean };
+
+/** The checks that read whole clips (see checks.ts). `…At` is [done, to do]. */
+export type ChecksState = {
+  away: boolean;
+  paused: boolean;
+  health: boolean;
+  trims: boolean;
+  alike: boolean;
+  trimsAt: [number, number] | null;
+  alikeAt: [number, number] | null;
+  healthAt: HealthProgress;
+};
 
 export type UploadHost = "catbox" | "litterbox" | "discord" | "streamable";
 export const UPLOAD_HOSTS: { id: UploadHost; label: string; hint: string }[] = [
@@ -886,7 +898,11 @@ export const api = {
     invoke<string>("compress_clip", { path, targetMb, replace, audio: audio ?? null, crop: crop ?? null }),
   gpuEncoders: () => invoke<GpuEncoders>("gpu_encoders"),
   /** Sets of paths holding the very same clip */
-  findDuplicates: () => invoke<DupeSet[]>("find_duplicates"),
+  /** `full`: read the pictures of clips not read yet too (only while that's allowed). */
+  findDuplicates: (full = false) => invoke<DupeSet[]>("find_duplicates", { full }),
+  checksState: () => invoke<ChecksState>("checks_state"),
+  startChecks: () => invoke<void>("start_checks"),
+  stopChecks: () => invoke<void>("stop_checks"),
   addMixTracks: () => invoke<{ addedHere: number; failedHere: [string, string][]; nasStarted: boolean; nasError: string | null }>("add_mix_tracks"),
   mixTracksStatus: () => invoke<MixTracksStatus | null>("mix_tracks_status"),
   detectStatus: () => invoke<DetectStatus>("detect_status"),

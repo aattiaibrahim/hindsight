@@ -2098,6 +2098,60 @@ fn health_progress() -> health::Progress {
     health::progress()
 }
 
+/// How far the trim check and the one for the same clip by its pictures got (done, to do).
+static TRIMS_AT: Mutex<Option<(usize, usize)>> = Mutex::new(None);
+static ALIKE_AT: Mutex<Option<(usize, usize)>> = Mutex::new(None);
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChecksState {
+    /// Nobody is using the PC: whole clips may be read
+    away: bool,
+    /// A game or a recording is running: nothing is read
+    paused: bool,
+    /// You asked for these, and they're not done yet
+    health: bool,
+    trims: bool,
+    alike: bool,
+    trims_at: Option<(usize, usize)>,
+    alike_at: Option<(usize, usize)>,
+    health_at: health::Progress,
+}
+
+fn checks_paused(app: &AppHandle) -> bool {
+    games::game_running() || app.state::<AppState>().engine.is_recording() || engine::saves_in_progress() > 0 || bench::run::is_running()
+}
+
+#[tauri::command]
+async fn checks_state(app: AppHandle) -> Result<ChecksState, String> {
+    blocking(move || {
+        Ok(ChecksState {
+            away: background::away(),
+            paused: checks_paused(&app),
+            health: background::wanted(background::HEALTH),
+            trims: background::wanted(background::TRIMS),
+            alike: background::wanted(background::ALIKE),
+            trims_at: *TRIMS_AT.lock().unwrap_or_else(|e| e.into_inner()),
+            alike_at: *ALIKE_AT.lock().unwrap_or_else(|e| e.into_inner()),
+            health_at: health::progress(),
+        })
+    })
+    .await
+}
+
+/// Check every clip now instead of when the PC isn't used: for damage, for trims, and for
+/// the same clip under another name. The app asks for the last two itself (match_trims
+/// and find_duplicates).
+#[tauri::command]
+fn start_checks() {
+    background::start_checks(background::HEALTH | background::TRIMS | background::ALIKE);
+}
+
+#[tauri::command]
+fn stop_checks() {
+    background::stop_checks();
+}
+
 /// Save the longest undamaged part of a damaged clip as "<name> (rescued)", copied untouched.
 #[tauri::command]
 async fn rescue_clip(app: AppHandle, path: String) -> Result<String, String> {
@@ -2564,7 +2618,8 @@ static MATCHING_TRIMS: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 
 /// Which To trim clips were already trimmed into one of their candidates (a shorter
 /// copy saved by another app, or as a new file), by their pictures. Reads the
-/// originals, so never while a game runs ("game": try later); stops if one starts.
+/// originals, so never while a game runs ("game": try later) and only while nobody uses
+/// the PC or you asked for it; stops when that changes (checks_state says how far it got).
 /// "trim-match-progress" (done, total) and "trim-matched" { original, into } as it goes.
 #[tauri::command]
 async fn match_trims(app: AppHandle, list: Vec<trim_match::Candidate>) -> Result<std::collections::HashMap<String, String>, String> {
@@ -2581,11 +2636,12 @@ async fn match_trims(app: AppHandle, list: Vec<trim_match::Candidate>) -> Result
             let a = app.clone();
             blocking(move || {
                 let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
-                let b = a.clone();
-                Ok(trim_match::check(
+                let (b, c) = (a.clone(), a.clone());
+                let r = trim_match::check(
                     &file,
                     &list,
                     &mut |done, total| {
+                        *TRIMS_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some((done, total));
                         if done == total || last.elapsed() >= std::time::Duration::from_millis(250) {
                             last = std::time::Instant::now();
                             let _ = a.emit("trim-match-progress", (done, total));
@@ -2594,8 +2650,12 @@ async fn match_trims(app: AppHandle, list: Vec<trim_match::Candidate>) -> Result
                     &mut |original, into| {
                         let _ = b.emit("trim-matched", serde_json::json!({ "original": original, "into": into }));
                     },
-                    &games::game_running,
-                ))
+                    &|| checks_paused(&c) || !background::heavy_allowed(),
+                );
+                if TRIMS_AT.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|(done, total)| done == total) {
+                    background::finished(background::TRIMS);
+                }
+                Ok(r)
             })
             .await
             // Stopped because a game started: the app asks again later, from where it got to.
@@ -3038,7 +3098,9 @@ struct DupeSet {
 /// remuxes (same name and recording, another format), and the same clip by its
 /// pictures whatever it's called. A clip is in one set at most.
 #[tauri::command]
-async fn find_duplicates(app: AppHandle) -> Result<Vec<DupeSet>, String> {
+async fn find_duplicates(app: AppHandle, full: Option<bool>) -> Result<Vec<DupeSet>, String> {
+    // Without `full`, clips are only compared by the pictures already read.
+    let full = full.unwrap_or(false);
     let s = settings_of(&app);
     let look_file = data_file(&app, "lookalikes.json")?;
     // It reads and probes every clip: never while you play (Cleanup says so and tries later).
@@ -3112,13 +3174,17 @@ async fn find_duplicates(app: AppHandle) -> Result<Vec<DupeSet>, String> {
             &lens,
             &|_, _| false,
             &mut |done, total| {
+                *ALIKE_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some((done, total));
                 if done == total || last.elapsed() >= std::time::Duration::from_millis(150) {
                     last = std::time::Instant::now();
                     let _ = app.emit("dupes-progress", (done, total));
                 }
             },
-            &games::game_running,
+            &|| !full || checks_paused(&app) || !background::heavy_allowed(),
         );
+        if full && ALIKE_AT.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|(done, total)| done == total) {
+            background::finished(background::ALIKE);
+        }
         // Clips on the NAS: the NAS app looks for them itself (no video over the network)
         // and says what it found last; asked to look again if that was a while ago.
         let mut lookalikes = lookalikes;
@@ -4034,6 +4100,9 @@ pub fn run() {
             #[cfg(windows)]
             montage_ai::setup_montage_vision,
             find_game_in_folder,
+            checks_state,
+            start_checks,
+            stop_checks,
 move_anyway,
 move_status,
 stop_move,
