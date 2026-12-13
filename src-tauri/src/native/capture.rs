@@ -29,13 +29,33 @@ fn note(slot: &Mutex<String>, text: String) {
 }
 
 /// For the diagnostics report: did Windows let this run capture without the border?
-/// "off" here with a border on the screen means another app's capture is drawing it.
+/// "off" is only what Windows answered: a border can still be on the screen.
 pub fn border_report() -> String {
     let read = |slot: &Mutex<String>| {
         let s = slot.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if s.is_empty() { "not asked yet".to_string() } else { s }
     };
-    format!("permission {}; Hindsight's own border {}", read(&PERMISSION), read(&BORDER))
+    format!(
+        "permission {}; Hindsight's own border {}; Windows setting: all apps {}, desktop apps {}",
+        read(&PERMISSION),
+        read(&BORDER),
+        border_setting(""),
+        border_setting(r"\NonPackaged")
+    )
+}
+
+/// Windows Settings > Privacy & security > Screenshot borders ("Allow" or "Deny").
+fn border_setting(who: &str) -> String {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
+    use windows::core::{HSTRING, w};
+    let path = format!(r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\graphicsCaptureWithoutBorder{who}");
+    let mut buf = [0u16; 32];
+    let mut len = std::mem::size_of_val(&buf) as u32;
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(path), w!("Value"), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut len)) };
+    if r.is_err() {
+        return "not set".into();
+    }
+    String::from_utf16_lossy(&buf[..(len as usize / 2).saturating_sub(1).min(buf.len())])
 }
 
 /// Asks Windows (once per run) to let Hindsight capture without the yellow border:
@@ -119,6 +139,9 @@ impl Capture {
             return Err(windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL));
         }
         let (w, h) = (size.Width as u32, size.Height as u32);
+        // Before the session is made, so it's made with the permission already given: a PC
+        // on 23H2 kept its border although Windows said yes and took the setting.
+        ask_borderless();
 
         let dxgi: IDXGIDevice = gpu.device.cast()?;
         let winrt_device: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi)? }.cast()?;
@@ -137,7 +160,6 @@ impl Capture {
         }
         let _ = session.SetIsCursorCaptureEnabled(cursor);
         // No yellow "being captured" border (Windows 11).
-        ask_borderless();
         if let Err(e) = session.SetIsBorderRequired(false) {
             crate::log!("[rewind] Windows kept its yellow capture border: {e}");
         }
@@ -181,6 +203,13 @@ impl Capture {
 #[cfg(test)]
 mod border_tests {
     use super::*;
+
+    #[test]
+    fn the_report_reads_windows_setting() {
+        let r = border_report();
+        println!("{r}");
+        assert!(r.contains("desktop apps Allow") || r.contains("desktop apps Deny") || r.contains("desktop apps not set"), "{r}");
+    }
 
     /// Asks the real Windows: run by hand (`--ignored --nocapture`).
     #[test]

@@ -20,8 +20,8 @@ use std::sync::Mutex;
 static LINES: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 const KEEP: usize = 400;
 
-/// Programs that have loaded Windows' screen capture. If any of them captures with the
-/// yellow border, Windows draws it even though Hindsight turned its own off. Names only.
+/// Programs that have loaded Windows' screen capture: any of them can be the one Windows
+/// draws the yellow border for. Names only.
 /// Looks inside other programs, so never while a game is open (anti-cheat).
 #[cfg(windows)]
 fn capturing_apps() -> String {
