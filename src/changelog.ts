@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.227",
+    title: "Simpler settings, and a new look: Night",
+    tag: "improved",
+    date: "2026-12-13T16:14:13Z",
+    notes: "Settings is much simpler. There are six tabs along the top, and each one shows only the everyday options. The rest open from more options at the bottom, explanations open from a small ? next to a setting, and bigger features like Auto clips, NAS and Discord have their own page. Nothing was removed, your choices carry over, and search finds everything. There is also a new default look, Night, with Ink and Ember beside it. If you picked a theme or accent yourself, it stays; every older theme is in Settings, Look, under more options.",
+  },
+  {
     version: "0.1.226",
     title: "Auto clips for League of Legends",
     tag: "new",
