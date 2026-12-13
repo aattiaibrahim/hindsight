@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.224",
+    title: "Clip checks wait until you are away",
+    tag: "improved",
+    date: "2026-12-13T06:27:28Z",
+    notes: "Even lighter while you use your PC. Checking clips for damage, trims and the same clip under another name now waits until you have not used the PC for 5 minutes, and stops when you are back. Other background work is held to about 5 percent of your processor. Want it done now? Press Run cleanup check in Cleanup, or Check now in Settings under Where clips go: you can see how far it is and stop it any time.",
+  },
+  {
     version: "0.1.223",
     title: "Much lighter on your processor",
     tag: "fixed",
