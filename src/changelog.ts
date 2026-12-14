@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.233",
+    title: "Open songs from your Discord status, with faster covers",
+    tag: "improved",
+    date: "2026-12-14T05:11:24Z",
+    notes: "On your Discord music status, the album cover now comes up together with the song, and a new song shows up sooner. Click the song to open it: its page on Apple Music or Deezer, or a search in services like Spotify. Feishin gets a progress bar. Covers, the progress bar for Feishin, and links for Apple Music, Deezer and Feishin need Find album covers online turned on, in Settings, Connections, Discord.",
+  },
+  {
     version: "0.1.232",
     title: "Pick the clip on your Discord status, and album covers",
     tag: "improved",
