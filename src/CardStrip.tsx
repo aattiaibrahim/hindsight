@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 /**
- * The buttons over a clip's picture: one solid row across its top. The name of the one
- * you point at shows just under it, kept inside the picture and above everything else.
+ * The plain buttons over a clip's picture (audio cards, and clips when the arm is off): a small
+ * group in its top right corner. The name of the one you point at shows just under it, kept
+ * inside the picture and above everything else.
  */
 export function CardStrip({ children }: { children: ReactNode }) {
   const label = useRef<HTMLSpanElement>(null);

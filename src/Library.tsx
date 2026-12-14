@@ -30,7 +30,7 @@ const fadeIn = (e: React.SyntheticEvent<HTMLImageElement>) => e.currentTarget.cl
 import { AudioLines, Check, Minus, Pause, Play, Plus, Twitch, Eye, EyeOff, FolderOpen, Share2, Tag as TagIcon, Trash2 } from "lucide-react";
 import { menuPoint, openTagMenu, tagIdsOf, useTags } from "./tags";
 import { ClipName } from "./ClipName";
-import { CardStrip } from "./CardStrip";
+import { CardMenu, enteredAt } from "./ArmMenu";
 import { titleOf, useTitles } from "./titles";
 
 /** Where each list (all clips, damaged clips) was scrolled to, kept while you're in Studio (the page itself unmounts). */
@@ -282,7 +282,13 @@ function ClipCard({
   return (
     <button
       ref={cardRef}
-      onPointerEnter={wake}
+      onPointerEnter={
+        wake &&
+        ((e) => {
+          enteredAt(e);
+          wake();
+        })
+      }
       onFocus={wake}
       className={`card ${selected ? "selected" : ""} ${act ? `act-${act}` : ""} ${spoiler.hidden ? "spoiler-hidden" : ""}`}
       aria-busy={act === "busy" || undefined}
@@ -343,92 +349,74 @@ function ClipCard({
           </span>
         )}
         {live && !tiny && (
-        <CardStrip>
-          {/* No one-click MP4 here: it sat next to the checkbox and was easy to hit by mistake. It's in Studio. */}
-          <span
-            role="button"
-            tabIndex={0}
-            onClick={(e) => {
-              e.stopPropagation();
-              api.reveal(clip.path).catch((err) => onToast(errText(err), true));
-            }}
-            aria-label="Show in Explorer"
-            data-tip="Show in Explorer"
-          >
-            <FolderOpen size={15} strokeWidth={2} aria-hidden="true" />
-          </span>
-          <span
-            role="button"
-            tabIndex={0}
-            onClick={(e) => {
-              e.stopPropagation();
-              onShare();
-            }}
-            aria-label="Share: upload and copy a link that plays inside Discord"
-            data-tip="Share"
-          >
-            <Share2 size={15} strokeWidth={2} aria-hidden="true" />
-          </span>
-          {onSpoiler && (
-            <span
-              role="button"
-              tabIndex={0}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSpoiler(!spoiler.marked);
-              }}
-              aria-label={spoiler.marked ? "Not a spoiler: show it normally again" : "Spoiler: blur it everywhere until clicked, and post it to Discord as a spoiler"}
-              data-tip={spoiler.marked ? "Not a spoiler" : "Mark as spoiler"}
-            >
-              {spoiler.marked ? <Eye size={15} strokeWidth={2} aria-hidden="true" /> : <EyeOff size={15} strokeWidth={2} aria-hidden="true" />}
-            </span>
-          )}
-          {onTags && (
-            <span
-              role="button"
-              tabIndex={0}
-              onClick={(e) => {
-                e.stopPropagation();
-                onTags(menuPoint(e));
-              }}
-              aria-label="Tags: tag it (Aim, Good shot…) to find it again"
-              data-tip="Tags"
-            >
-              <TagIcon size={15} strokeWidth={2} aria-hidden="true" />
-            </span>
-          )}
-          {onKeepWhole && (
-            <span
-              role="button"
-              tabIndex={0}
-              onClick={(e) => {
-                e.stopPropagation();
-                onKeepWhole();
-              }}
-              aria-label="Keep whole: it's fine as it is, take it off this list"
-              data-tip="Keep whole"
-            >
-              <Check size={15} strokeWidth={2.25} aria-hidden="true" />
-            </span>
-          )}
-          {/* The NAS has no Recycle Bin, so clips only there are deleted on the NAS itself. */}
-          {clip.location !== "nas" && (
-            <span
-              role="button"
-              tabIndex={0}
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete();
-              }}
-              className="danger"
-              aria-label={deleteCount > 1 ? `Delete: move the ${deleteCount} selected clips to the Recycle Bin` : "Delete: move to the Recycle Bin"}
-              data-tip={deleteCount > 1 ? `Delete ${deleteCount}` : "Delete"}
-            >
-              <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
-              {deleteCount > 1 && <b>{deleteCount}</b>}
-            </span>
-          )}
-        </CardStrip>
+        <CardMenu
+          // No one-click MP4 here: it sat next to the checkbox and was easy to hit by mistake. It's in Studio.
+          actions={[
+            {
+              key: "explorer",
+              name: "Show in Explorer",
+              short: "Explorer",
+              label: "Show in Explorer",
+              icon: <FolderOpen size={15} strokeWidth={2} aria-hidden="true" />,
+              run: () => void api.reveal(clip.path).catch((err) => onToast(errText(err), true)),
+            },
+            {
+              key: "share",
+              name: "Share",
+              label: "Share: upload and copy a link that plays inside Discord",
+              icon: <Share2 size={15} strokeWidth={2} aria-hidden="true" />,
+              run: onShare,
+            },
+            ...(onSpoiler
+              ? [
+                  {
+                    key: "spoiler" as const,
+                    name: spoiler.marked ? "Not a spoiler" : "Spoiler",
+                    short: spoiler.marked ? "Unmark" : "Spoiler",
+                    label: spoiler.marked ? "Not a spoiler: show it normally again" : "Spoiler: blur it everywhere until clicked, and post it to Discord as a spoiler",
+                    icon: spoiler.marked ? <Eye size={15} strokeWidth={2} aria-hidden="true" /> : <EyeOff size={15} strokeWidth={2} aria-hidden="true" />,
+                    run: () => onSpoiler(!spoiler.marked),
+                  },
+                ]
+              : []),
+            ...(onTags
+              ? [
+                  {
+                    key: "tags" as const,
+                    name: "Tags",
+                    label: "Tags: tag it (Aim, Good shot…) to find it again",
+                    icon: <TagIcon size={15} strokeWidth={2} aria-hidden="true" />,
+                    run: (e: React.MouseEvent) => onTags(menuPoint(e)),
+                  },
+                ]
+              : []),
+            ...(onKeepWhole
+              ? [
+                  {
+                    key: "keep" as const,
+                    name: "Keep whole",
+                    label: "Keep whole: it's fine as it is, take it off this list",
+                    icon: <Check size={15} strokeWidth={2.25} aria-hidden="true" />,
+                    run: onKeepWhole,
+                  },
+                ]
+              : []),
+            // The NAS has no Recycle Bin, so clips only there are deleted on the NAS itself.
+            ...(clip.location !== "nas"
+              ? [
+                  {
+                    key: "delete" as const,
+                    name: "Delete",
+                    label: deleteCount > 1 ? `Delete: move the ${deleteCount} selected clips to the Recycle Bin` : "Delete: move to the Recycle Bin",
+                    icon: <Trash2 size={15} strokeWidth={2} aria-hidden="true" />,
+                    danger: true,
+                    count: deleteCount,
+                    run: onDelete,
+                  },
+                ]
+              : []),
+          ]}
+        />
         )}
         {/* Being trimmed (or compressed…) in Studio: what, and how far, over the picture. */}
         {job && (
@@ -629,34 +617,29 @@ function AudioCard({ clip, from, tiny, onDelete, onToast }: { tiny: boolean; cli
         </span>
         {length != null && <span className="badge br">{fmtDuration(length)}</span>}
         {!tiny && (
-        <CardStrip>
-          <span
-            role="button"
-            tabIndex={0}
-            onClick={(e) => {
-              e.stopPropagation();
-              api.reveal(clip.path).catch((err) => onToast(errText(err), true));
-            }}
-            aria-label="Show in Explorer"
-            data-tip="Show in Explorer"
-          >
-            <FolderOpen size={15} strokeWidth={2} aria-hidden="true" />
-          </span>
-          <span
-            role="button"
-            tabIndex={0}
-            onClick={(e) => {
-              e.stopPropagation();
-              audio.current?.pause();
-              onDelete();
-            }}
-            className="danger"
-            aria-label="Delete: move to the Recycle Bin"
-            data-tip="Delete"
-          >
-            <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
-          </span>
-        </CardStrip>
+        <CardMenu
+          plain // its play button is where the arm would be
+          actions={[
+            {
+              key: "explorer",
+              name: "Show in Explorer",
+              label: "Show in Explorer",
+              icon: <FolderOpen size={15} strokeWidth={2} aria-hidden="true" />,
+              run: () => void api.reveal(clip.path).catch((err) => onToast(errText(err), true)),
+            },
+            {
+              key: "delete",
+              name: "Delete",
+              label: "Delete: move to the Recycle Bin",
+              icon: <Trash2 size={15} strokeWidth={2} aria-hidden="true" />,
+              danger: true,
+              run: () => {
+                audio.current?.pause();
+                onDelete();
+              },
+            },
+          ]}
+        />
         )}
         {clip.folder && (
           <span className="card-game" title={clip.folder}>

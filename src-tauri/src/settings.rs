@@ -76,6 +76,8 @@ pub struct Settings {
     /// Animations: "system" (follow Windows' Animation effects), "on" (always, even
     /// when Windows has them off) or "off". Empty: from `reduce_motion` (older settings).
     pub animations: String,
+    /// The bionic arm that brings out a clip's buttons when you point at it
+    pub clip_arm: bool,
     /// The sidebar: "names" (always open with names, the default) or "icons" (names on
     /// hover of each icon). "hover" (opening when the cursor was on it) was removed: it
     /// becomes "names".
@@ -333,6 +335,7 @@ impl Default for Settings {
             show_audio_controls: false,
             tips_seen: Vec::new(),
             animations: String::new(),
+            clip_arm: true,
             sidebar: "names".into(),
             clip_size: "medium".into(),
             streamers: false,
@@ -690,6 +693,7 @@ mod tests {
         assert!(serde_json::from_str::<Settings>(r#"{"discordListening":true}"#).unwrap().discord_listening);
         assert!(!serde_json::from_str::<Settings>(r#"{"discordListening":true}"#).unwrap().discord_listening_covers, "songs aren't looked up unless asked");
         assert!(!serde_json::from_str::<Settings>(r#"{"discordListening":true,"discordListeningCovers":true}"#).unwrap().discord_listening_own_covers, "nothing is uploaded unless asked");
+        assert!(serde_json::from_str::<Settings>("{}").unwrap().clip_arm, "the arm is on unless turned off");
         // Hindsight's logo and button stay unless taken off.
         let brand = |v: &str| Settings { discord_listening_brand: v.into(), ..Settings::default() }.sanitized().discord_listening_brand;
         assert_eq!(serde_json::from_str::<Settings>("{}").unwrap().discord_listening_brand, "all");

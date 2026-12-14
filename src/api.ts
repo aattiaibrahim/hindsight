@@ -228,6 +228,8 @@ export type Settings = {
   tipsSeen?: string[];
   /** "system" (follow Windows), "on" (always, even if Windows has them off), "off". Empty: from reduceMotion. */
   animations?: "" | "system" | "on" | "off";
+  /** The bionic arm that brings out a clip's buttons when you point at it. On unless false. */
+  clipArm?: boolean;
   /** "names" (always open, the default) or "icons" (names on hover of each icon). "Open on hover" is gone: it reads as "names". */
   sidebar?: "icons" | "names";
   /** How big clips are in the clip lists (Settings → Look, or the slider by the clips) */

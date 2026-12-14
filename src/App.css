@@ -293,30 +293,62 @@ h1 { margin: 0; font-family: var(--display); font-size: 28px; font-weight: 600; 
 .streamer-who { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12px; }
 .streamer-who > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge.br { right: 8px; bottom: 8px; color: #e8ebf0; font-size: 11px; }
-/* The buttons over a clip's picture: one solid row across its top, right of the select box
-   (CardStrip.tsx). Always dark, whatever the theme or the picture. */
+/* The plain buttons over a clip's picture: a small group in its top right corner, clear of the
+   select box (CardStrip.tsx). Always dark, whatever the theme or the picture. */
 .card-actions {
-  position: absolute; z-index: 4; inset: 0 0 auto 0; height: 32px; padding-left: 34px; display: flex; justify-content: flex-end; background: #14171d;
+  position: absolute; z-index: 4; top: 6px; right: 6px; max-width: calc(100% - 46px); height: 28px; padding: 2px; display: flex; border-radius: 8px; background: rgba(16, 19, 24, 0.92);
   opacity: 0; transform: translateY(-4px); pointer-events: none;
   transition: opacity var(--fast) var(--ease), transform var(--med) var(--ease);
 }
-.audio-card .card-actions { padding-left: 0; }
+.audio-card .card-actions { max-width: calc(100% - 12px); }
 .card:hover .card-actions, .card:focus-within .card-actions { opacity: 1; transform: none; pointer-events: auto; }
 .card-actions > span {
-  flex: 1 1 0; min-width: 0; max-width: 56px; display: flex; align-items: center; justify-content: center; gap: 3px;
+  flex: 0 1 auto; width: 27px; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 3px; border-radius: 6px;
   font-size: 11px; color: #f1f3f6; white-space: nowrap; outline: none;
 }
+.card-actions > span:has(b) { width: auto; padding: 0 6px; }
 .card-actions > span svg { flex: none; }
-.card-actions > span:hover, .card-actions > span:focus-visible { background: var(--accent); color: var(--on-accent); }
+.card-actions > span:hover, .card-actions > span:focus-visible { background: rgba(255, 255, 255, 0.2); color: #fff; }
 .card-actions > span.danger:hover, .card-actions > span.danger:focus-visible { background: #d93036; color: #fff; }
 .card-actions > span b { font-weight: 600; }
 /* The name of the button you point at. */
 .card-tip {
-  position: absolute; z-index: 5; top: 36px; left: 4px; padding: 3px 8px; border-radius: 6px; background: var(--accent); color: var(--on-accent);
+  position: absolute; z-index: 5; top: 37px; left: 4px; padding: 2px 7px; border-radius: 6px; background: rgba(16, 19, 24, 0.92); color: #f1f3f6;
   font-size: 11.5px; font-weight: 600; line-height: 16px; white-space: nowrap; pointer-events: none; visibility: hidden;
 }
 .card-tip.on { visibility: visible; }
 .card-tip.danger { background: #d93036; color: #fff; }
+
+/* The bionic arm (ArmMenu.tsx moves everything here itself). */
+.arm-menu { position: absolute; inset: 0; z-index: 6; pointer-events: none; visibility: hidden; }
+.arm-menu.on { visibility: visible; }
+.arm-menu > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.arm-veil { position: absolute; inset: 0; background: #0d324f; opacity: 0; }
+.arm-btn {
+  position: absolute; left: 0; top: 0; height: var(--arm-size, 28px); padding: 0 9px; display: flex; align-items: center; justify-content: center; gap: 6px;
+  border-radius: 6px; background: rgba(13, 43, 66, 0.8); box-shadow: inset 0 0 0 1.5px rgba(217, 239, 255, 0.66); color: #fff;
+  font-size: 12px; white-space: nowrap; opacity: 0; outline: none; cursor: pointer; will-change: transform;
+}
+.arm-btn svg { flex: none; }
+.arm-btn .count { font-weight: 600; }
+.arm-menu.on.ready .arm-btn { pointer-events: auto; }
+.arm-btn.hot { background: #164365; box-shadow: inset 0 0 0 1.5px #fff; z-index: 1; }
+.arm-btn.danger.hot { background: #b3282e; box-shadow: inset 0 0 0 1.5px #ffc2c2; }
+.arm-btn .short, [data-names="short"] .arm-btn .full { display: none; }
+[data-names="short"] .arm-btn .short { display: inline; }
+[data-names="short"] .arm-btn { font-size: 11.5px; gap: 5px; padding: 0 8px; }
+[data-names="none"] .arm-btn { min-width: var(--arm-size); padding: 0; border-radius: 99px; }
+[data-names="none"] .arm-btn > .full, [data-names="none"] .arm-btn > .short { display: none; }
+[data-names="none"] .arm-btn:has(.count) { padding: 0 6px; gap: 3px; font-size: 11px; }
+[data-names="none"] .arm-btn svg { width: 13px; height: 13px; }
+.arm-tip {
+  position: absolute; left: 0; top: 0; z-index: 2; padding: 1px 6px; border-radius: 5px; background: rgba(9, 27, 42, 0.95); color: #fff;
+  font-size: 11px; font-weight: 600; line-height: 15px; white-space: nowrap; visibility: hidden;
+}
+.arm-menu.on .arm-tip.on { visibility: visible; }
+/* What's usually on the picture makes room for it; the select box stays. */
+.card[data-arm] .thumb > :is(.badge, .card-game, .card-tags, .card-nas, .tag-dots) { opacity: 0; }
+.card[data-arm] .thumb > .check { z-index: 7; }
 .card-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-meta { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-file { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
@@ -536,8 +568,8 @@ input.slider::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-ra
   position: sticky; top: 8px; z-index: 6; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 .check {
-  position: absolute; z-index: 5; left: 5px; top: 4px; width: 24px; height: 24px; border-radius: 6px;
-  border: 2px solid #f1f3f6; background: #14171d;
+  position: absolute; z-index: 5; left: 7px; top: 7px; width: 22px; height: 22px; border-radius: 7px;
+  border: 1.5px solid #f1f3f6; background: rgba(16, 19, 24, 0.85);
   display: flex; align-items: center; justify-content: center; color: var(--on-accent); font-size: 14px; font-weight: 700;
   opacity: 0; transition: opacity var(--fast) var(--ease), background-color var(--fast) var(--ease);
 }
@@ -1007,6 +1039,8 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
   .lib-page > .select-bar { top: 8px; }
 }
 .lib .grid.size-small .card-tags { display: none; }
+.lib .grid.size-small .check { left: 6px; top: 6px; width: 18px; height: 18px; border-radius: 6px; }
+.lib .grid.size-small .check svg { width: 12px; height: 12px; }
 .lib .grid.size-tiny .card-tags, .lib .grid.size-tiny .card-game, .lib .grid.size-tiny .card-meta { display: none; }
 .lib .grid.size-tiny .card-over { padding: 6px; }
 .lib .grid.size-tiny .card-over .card-title { padding-right: 0; font-size: 11px; }
