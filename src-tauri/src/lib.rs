@@ -1044,6 +1044,13 @@ async fn screen_preview(app: AppHandle) -> Result<tauri::ipc::Response, String> 
     .map_err(|e| e.to_string())?
 }
 
+/// May a clip play in its picture while the mouse is on it: on in Settings, and no game open
+/// (in front or behind Hindsight), so the game keeps the graphics card to itself.
+#[tauri::command]
+async fn hover_play(app: AppHandle) -> bool {
+    settings_of(&app).hover_play && !games::game_running()
+}
+
 /// Cameras that can be drawn into clips.
 #[tauri::command]
 async fn list_cameras() -> Vec<camera::CameraInfo> {
@@ -4439,6 +4446,7 @@ get_settings,
             select_capture_window,
             list_cameras,
             camera_preview,
+            hover_play,
             camera_note,
             nas_check,
             nas_confirm,

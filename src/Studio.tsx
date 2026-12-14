@@ -455,6 +455,9 @@ export function Studio({
   // Shown in the player until the first frame is decoded (no black box while a clip loads).
   const openClip = (clips ?? []).find((c) => c.path === path);
   const poster = useThumb(path ?? "", openClip?.modified ?? 0);
+  // …and only until then: left on, the player keeps showing it until the first play, and it's
+  // a small picture stretched over the whole player.
+  const [drawn, setDrawn] = useState<string | null>(null);
   // Theater hides the editing panel, so it lasts for this visit only (it used to
   // be remembered, and one stray "T" left every clip opening without its tools).
   const [theater, setTheater] = useState(true);
@@ -732,6 +735,11 @@ export function Studio({
   const clipModified = (clips ?? []).find((c) => c.path === path)?.modified ?? 0;
   // What the player plays: the clip, or its preview copy.
   const playSrc = path ? mediaSrc(smooth?.for === path && smooth.copy ? smooth.copy : path, `${clipModified}-${reload}`) : undefined;
+  // A clip that loads very quickly has its first frame before React listens for it.
+  useEffect(() => {
+    const v = video.current;
+    if (v?.videoWidth && v.readyState >= 2) setDrawn(`${path}#${reload}`);
+  }, [path, reload, playSrc]);
   // The same clip loads again after a save replaced it, when the library sees the new
   // file, and when the scrubbing copy is remade. Each time it carries on from where you
   // were (still playing), and the last frame stays up until the new one is there, so
@@ -1698,7 +1706,7 @@ export function Studio({
             <video
               key={`${path}#${reload}`}
               ref={video}
-              poster={poster ?? undefined}
+              poster={drawn === `${path}#${reload}` ? undefined : (poster ?? undefined)}
               crossOrigin={mediaCors(mediaSrc(path))}
               // The version tag makes the player load the file fresh after an edit replaced it
               // in place (same name); otherwise WebView2 can reuse its cached copy of the old file.
@@ -1746,7 +1754,10 @@ export function Studio({
                 setPlaying(false);
                 syncExtra();
               }}
-              onLoadedData={() => !holdUntilSeek.current && letGo()}
+              onLoadedData={(e) => {
+                if (e.currentTarget.videoWidth) setDrawn(`${path}#${reload}`);
+                if (!holdUntilSeek.current) letGo();
+              }}
               onSeeked={() => {
                 if (holdUntilSeek.current) letGo();
                 onSeeked();

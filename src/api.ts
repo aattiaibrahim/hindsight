@@ -199,6 +199,8 @@ export type Settings = {
   liveEnabled?: boolean;
   /** Pause the Live and recording-area previews while a game is open. On by default. */
   pausePreviewInGame?: boolean;
+  /** A clip plays in its picture while the mouse is on it. On by default. */
+  hoverPlay?: boolean;
   cfaAllowed?: string[];
   markHotkey?: string;
   /** Auto clips: your League kills saved by themselves. Off by default. */
@@ -782,6 +784,8 @@ export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   setSettings: (settings: Settings) => invoke<void>("set_settings", { settings }),
   getStatus: () => invoke<Status>("get_status"),
+  /** May a clip play in its picture while the mouse is on it: on in Settings, and no game open. */
+  hoverPlay: () => invoke<boolean>("hover_play"),
   restartCapture: () => invoke<void>("restart_capture"),
   /** What the player showed for a clip in `codec`: a picture or not ("auto" recording avoids a codec it can't show). */
   reportPlayback: (codec: string, ok: boolean) => invoke<void>("report_playback", { codec, ok }),

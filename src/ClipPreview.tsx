@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { fmtDuration, mediaSrc } from "./api";
+import { CardVideo } from "./CardVideo";
 import { useThumb } from "./hooks";
 import { Slider } from "./Slider";
 import { useSpoiler } from "./spoiler";
@@ -15,7 +16,6 @@ export function HoverPreview({ path, className = "", onOpen }: { path: string; c
   // A spoiler stays still (and blurred) until clicked; that click only shows it.
   const spoiler = useSpoiler(path);
   const [hover, setHover] = useState(false);
-  const [playing, setPlaying] = useState(false);
   const timer = useRef(0);
   useEffect(() => () => clearTimeout(timer.current), []);
   return (
@@ -31,7 +31,6 @@ export function HoverPreview({ path, className = "", onOpen }: { path: string; c
       onPointerLeave={() => {
         clearTimeout(timer.current);
         setHover(false);
-        setPlaying(false);
       }}
       onClick={(e) => {
         e.preventDefault(); // inside a row's label: don't tick its box
@@ -41,22 +40,7 @@ export function HoverPreview({ path, className = "", onOpen }: { path: string; c
       }}
     >
       {thumb && <img src={thumb} alt="" />}
-      {hover && !spoiler.hidden && (
-        <video
-          src={mediaSrc(path)}
-          muted
-          autoPlay
-          loop
-          playsInline
-          preload="metadata"
-          className={playing ? "on" : ""}
-          onLoadedMetadata={(e) => {
-            const v = e.currentTarget;
-            if (v.duration > 6) v.currentTime = v.duration * 0.33;
-          }}
-          onPlaying={() => setPlaying(true)}
-        />
-      )}
+      {hover && !spoiler.hidden && <CardVideo src={mediaSrc(path) ?? ""} onStop={() => setHover(false)} />}
       <span className="hover-play" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="16" height="16">
           <path d="M8 5.5v13l10.5-6.5z" fill="currentColor" />

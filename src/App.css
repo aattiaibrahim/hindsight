@@ -672,10 +672,9 @@ table.bench td.verdict.dim { color: var(--muted); }
 }
 .nav-item.on::before { opacity: 1; transform: none; }
 
-/* Clip cards lift a little; the other cards fade back so the one under the mouse stands out. */
-.thumb img { transition: transform 0.4s var(--ease); }
+/* The card under the mouse gets a ring (its picture doesn't grow: a picture being scaled is drawn
+   rougher until it stops, so it flickered soft and sharp); the other cards fade back so the one under the mouse stands out. */
 .card:hover .thumb { box-shadow: 0 0 0 2px var(--accent); }
-.card:hover .thumb img { transform: scale(1.035); }
 .grid:hover .card:not(:hover):not(.selected) { opacity: 0.6; }
 .card-title { transition: color var(--fast) var(--ease); }
 .card:hover .card-title { color: var(--accent-ink); }
@@ -1034,7 +1033,6 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .lib .card { gap: 0; }
 .lib .thumb { border-radius: 8px; border-color: transparent; box-shadow: none; }
 .lib .card:hover .thumb { transform: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent); }
-.lib .card:hover .thumb img { transform: scale(1.025); }
 .lib .grid:hover .card:not(:hover):not(.selected) { opacity: 0.82; }
 /* A smooth fade over the whole picture (no hard top edge), clipped to its corners. */
 .card-over {
@@ -1377,9 +1375,8 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
   position: absolute; inset: 0; z-index: 1; display: block; overflow: hidden; border-radius: 14px; background: var(--raised);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 0 0 1px color-mix(in srgb, var(--text) 8%, transparent);
 }
-.memory-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 0.6s var(--ease); }
+.memory-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .memory-card:hover { transform: translateY(-2px); }
-.memory-card:hover .memory-pic img { transform: scale(1.05); }
 .memory-card.stack:hover::before { transform: translateY(-2px); }
 .memory-card.stack:hover::after { transform: translateY(-4px); }
 .memory-card.on .memory-pic { box-shadow: 0 0 0 2px var(--accent), 0 6px 18px rgba(0, 0, 0, 0.35); }
@@ -2104,9 +2101,10 @@ small, .muted, .err-text, .note, p { overflow-wrap: anywhere; }
 
 /* ---------- Clip preview: plays on hover, opens the player on click ---------- */
 .hover-preview { position: relative; display: block; padding: 0; border: 0; overflow: hidden; background: var(--raised); cursor: pointer; }
-.hover-preview img, .hover-preview video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-.hover-preview video { opacity: 0; transition: opacity 0.18s var(--ease); }
-.hover-preview video.on { opacity: 1; }
+.hover-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+/* A clip playing in its picture (CardVideo.tsx). */
+.card-video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity 0.18s var(--ease); }
+.card-video.on { opacity: 1; }
 .hover-play {
   position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%;
   display: grid; place-items: center; color: #fff; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(6px);
@@ -2697,6 +2695,10 @@ h2 + .page-row::before { display: none; }
 .tag-del { opacity: 0; border: 0; background: none; color: var(--muted); padding: 5px 6px; border-radius: 6px; cursor: pointer; display: inline-flex; }
 .tag-row:hover .tag-del, .tag-del:focus-visible { opacity: 1; }
 .tag-del:hover { color: var(--danger); }
+/* Before a tag comes off: the tag's row turns into the question. */
+.tag-ask { display: flex; flex-direction: column; gap: 3px; padding: 7px 8px 8px; border-radius: 7px; background: color-mix(in srgb, var(--text) 7%, transparent); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.tag-ask b { min-height: 18px; font-size: 13px; font-weight: 600; color: var(--text); }
+.tag-ask > div { display: flex; justify-content: flex-end; gap: 6px; margin-top: 7px; }
 .tag-new { display: flex; gap: 6px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
 .tag-new input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); font-size: 13px; }
 .tag-colors { display: flex; gap: 6px; padding: 7px 4px 3px; }

@@ -228,6 +228,8 @@ pub struct Settings {
     /// Pause the Live and recording-area previews while a game is open (in front or
     /// not), so the game gets the graphics card. On by default.
     pub pause_preview_in_game: bool,
+    /// A clip plays in its picture while the mouse is on it. On by default.
+    pub hover_play: bool,
     /// Programs allowed through Windows' Controlled folder access from Hindsight
     /// (Windows doesn't let an ordinary program read that list back).
     pub cfa_allowed: Vec<String>,
@@ -395,6 +397,7 @@ impl Default for Settings {
             clip_titles: std::collections::BTreeMap::new(),
             live_enabled: false,
             pause_preview_in_game: true,
+            hover_play: true,
             cfa_allowed: Vec::new(),
             mark_hotkey: String::new(),
             auto_clips: false,
@@ -656,6 +659,7 @@ mod tests {
         let f = dir.join("settings.json");
         assert!(!Settings::default().live_enabled);
         assert!(Settings::default().pause_preview_in_game);
+        assert!(Settings::default().hover_play);
         std::fs::write(&f, r#"{"streamReady": true}"#).unwrap();
         assert!(load(&f).live_enabled, "set up before the switch: Live stays");
         std::fs::write(&f, r#"{"streamReady": false}"#).unwrap();

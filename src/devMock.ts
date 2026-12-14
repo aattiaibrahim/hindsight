@@ -134,7 +134,7 @@ export function installDevMock() {
     streamReady: ["live", "reconnecting", "streamReady"].some((k) => new URLSearchParams(location.search).has(k)),
     // ?liveOn: Live turned on without being set up. ?ingame: a game is open, so previews pause.
     liveEnabled: ["live", "reconnecting", "streamReady", "liveOn"].some((k) => new URLSearchParams(location.search).has(k)),
-    pausePreviewInGame: true,
+    pausePreviewInGame: true, hoverPlay: true,
   };
   if (settings.streamReady) secrets.stream_key = true;
   const q = new URLSearchParams(location.search);
@@ -802,6 +802,7 @@ let mockAiEpoch = 0;
       { index: 0, name: "\\\\.\\DISPLAY1", id: "mock-1", friendly: "ROG PG248QP", x: 0, y: 0, width: 1920, height: 1080, primary: true },
       { index: 1, name: "\\\\.\\DISPLAY2", id: "mock-2", x: 1920, y: 0, width: 2560, height: 1440, primary: false },
     ],
+    hover_play: () => settings.hoverPlay !== false && !q.has("ingame"),
     screen_preview: () => fetch("/thumb-cs2a.jpg").then((r) => r.arrayBuffer()),
     // A made-up screen: a colour that drifts, so the preview can be seen updating (and which screen it is).
     capture_windows: () => [{ id: { handle: 1, pid: 42 }, title: "Sample app window" }],

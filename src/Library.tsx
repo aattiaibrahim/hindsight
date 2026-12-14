@@ -31,6 +31,7 @@ import { AudioLines, Check, Minus, Pause, Play, Plus, Twitch, Eye, EyeOff, Folde
 import { menuPoint, openTagMenu, tagIdsOf, useTags } from "./tags";
 import { ClipName } from "./ClipName";
 import { CardMenu } from "./CardMenu";
+import { CardVideo } from "./CardVideo";
 import { titleOf, useTitles } from "./titles";
 
 /** Where each list (all clips, damaged clips) was scrolled to, kept while you're in Studio (the page itself unmounts). */
@@ -278,17 +279,39 @@ function ClipCard({
   // (hidden until hover) were a third of the work of drawing each one.
   const [live, setLive] = useState(false);
   const wake = live ? undefined : () => setLive(true);
+  // The mouse rests on it: it plays in its picture (CardVideo), unless a game is open or
+  // that's turned off. A short wait, so sweeping across the clips doesn't start them all.
+  const [playing, setPlaying] = useState(false);
+  const rest = useRef(0);
+  const still = () => {
+    clearTimeout(rest.current);
+    rest.current = 0;
+    setPlaying(false);
+  };
+  useEffect(() => () => clearTimeout(rest.current), []);
 
   return (
     <button
       ref={cardRef}
-      onPointerEnter={wake}
+      onPointerEnter={(e) => {
+        wake?.();
+        if (e.pointerType !== "mouse") return;
+        clearTimeout(rest.current);
+        const mine = (rest.current = window.setTimeout(() => {
+          void api.hoverPlay().then((ok) => ok && rest.current === mine && setPlaying(true)).catch(() => {});
+        }, 250));
+      }}
+      onPointerLeave={still}
       onFocus={wake}
       className={`card ${selected ? "selected" : ""} ${act ? `act-${act}` : ""} ${spoiler.hidden ? "spoiler-hidden" : ""}`}
       aria-busy={act === "busy" || undefined}
       onClick={(e) => {
         if (spoiler.hidden && !e.ctrlKey && !e.metaKey && !e.shiftKey) spoiler.reveal();
-        else onClick(e);
+        else {
+          // Opening in Studio (not just selecting): it plays there.
+          if (!e.ctrlKey && !e.metaKey && !e.shiftKey) still();
+          onClick(e);
+        }
       }}
       title={clip.path}
       data-path={clip.path}
@@ -296,6 +319,7 @@ function ClipCard({
       <div className={`thumb ${nasState ? "has-nas" : ""} ${clip.folder ? "has-game" : ""} ${loading && !soundOnly ? "loading" : ""} ${soundOnly ? "sound-only" : ""}`}>
         {thumb && <img src={thumb} alt="" decoding="async" className="fade" onLoad={fadeIn} />}
         {thumb && sharpThumb && !spoiler.hidden && <img src={sharpThumb} alt="" decoding="async" className="fade sharp" onLoad={fadeIn} />}
+        {playing && thumb && !spoiler.hidden && !soundOnly && <CardVideo src={mediaSrc(clip.path, clip.modified) ?? ""} onStop={still} />}
         {/* A file with sound but no picture (an audio recording): nothing to show, so say so. */}
         {soundOnly && !thumb && (
           <span className="sound-only-art" aria-hidden="true">

@@ -1116,6 +1116,12 @@ export function SettingsView({
                 onPick={(v) => set({ animations: v, reduceMotion: v === "off" })}
               />
             </div>
+            <Switch
+              label="Play clips when you point at them"
+              help="Rest the mouse on a clip and it plays in its picture, without sound. It waits while a game is open."
+              checked={s.hoverPlay ?? true}
+              onChange={(v) => set({ hoverPlay: v })}
+            />
             <div className="setting stacked">
               <span>More themes</span>
               <ThemeCards list={OLDER_THEMES} label="More themes" s={s} set={set} />
