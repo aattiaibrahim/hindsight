@@ -11,6 +11,7 @@ import { finished, leave, started, stay, useJobs } from "./activity";
 import { bufferClusters } from "./trimRules";
 import { setTagActions, setTagState, tagKey } from "./tags";
 import { setTitleSaver, setTitleState } from "./titles";
+import { setDiscordClipSaver } from "./DiscordClip";
 import { TagMenu } from "./TagMenu";
 import { Intro } from "./Intro";
 import { StatusBar } from "./StatusBar";
@@ -734,6 +735,7 @@ export default function App() {
   useEffect(() => setTitleState(settings?.clipTitles), [settings?.clipTitles]);
   useEffect(() => {
     if (!settings) return;
+    setDiscordClipSaver(update);
     setTitleSaver((path, title) => {
       const next = { ...(settings.clipTitles ?? {}) };
       const t = title.replace(/\s+/g, " ").trim();

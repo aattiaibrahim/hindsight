@@ -2636,6 +2636,21 @@ h2 + .page-row::before { display: none; }
 .btn.danger-text:hover:not(:disabled) { border-color: #e5484d; }
 .folder-empty { font-size: 11px; font-weight: 500; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, #e9c27a 16%, transparent); color: #e9c27a; }
 
+/* Settings → Discord: the shared clip your status links. */
+.dclip { padding: 4px 0 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+.dclip-list { display: flex; flex-direction: column; gap: 4px; max-height: 268px; overflow-y: auto; }
+.dclip-row {
+  display: flex; align-items: center; gap: 12px; flex: none; width: 100%; padding: 6px 12px 6px 6px; border-radius: 10px; text-align: left;
+  background: none; border: 1px solid transparent; color: var(--text); cursor: pointer; font-size: 13px;
+}
+.dclip-row:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.dclip-row.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.dclip-row > span:nth-child(2) { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.dclip-row strong { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dclip-row small { color: var(--muted); font-size: 11.5px; }
+.dclip-thumb { width: 74px; height: 42px; border-radius: 6px; overflow: hidden; flex: none; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.dclip-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
 /* Settings → Sharing: a card per host, and one box for the chosen host's setup. */
 .host-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .host-card {

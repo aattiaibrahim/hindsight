@@ -6,6 +6,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useState } from "react";
 import { api, CATBOX_LIMIT, errText, fmtSize, hostRefuses, Reach, Settings, Upload, UPLOAD_HOSTS, UploadHost, UploadProgress } from "./api";
 import { ConfirmDialog } from "./ConfirmUpdate";
+import { DiscordClipPicker, DiscordClipStar } from "./DiscordClip";
 import { Icon } from "./icons";
 
 /** Live upload progress for every clip, plus each clip's past links. */
@@ -220,13 +221,14 @@ export function SharePanel({
           <span className="link-text" title={last.url}>
             {last.url.replace(/^https?:\/\//, "").split("?")[0]}
           </span>
-          <span className="row" style={{ gap: 6 }}>
+          <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
             <button className="btn small" onClick={() => copy(last.url)}>
               {copied ? "Copied" : "Copy"}
             </button>
             <button className="btn small" onClick={() => openUrl(last.url).catch(() => {})}>
               Open
             </button>
+            <DiscordClipStar path={path} links={links ?? []} settings={settings} />
           </span>
         </div>
       )}
@@ -467,11 +469,24 @@ export function SharingSettings({
           <Toggle label="Show what you're clipping on Discord" checked={!!s.discordPresence} onChange={(v) => set({ discordPresence: v })} />
         </label>
       )}
+      {presence && s.discordPresence && (
+        <label className="setting sub">
+          <span>
+            <SettingLabel help="A button on your status while you play that opens one of your shared clips. Anyone who sees your status can open it. Clips marked as spoilers are never linked.">Clip button on your status</SettingLabel>
+          </span>
+          <Select className="select" value={s.discordClip ?? "none"} onChange={(e) => set({ discordClip: e.target.value as Settings["discordClip"] })} aria-label="Clip button on your status">
+            <option value="none">No clip button</option>
+            <option value="favorite">A clip I pick</option>
+            <option value="newest">My newest shared clip</option>
+          </Select>
+        </label>
+      )}
+      {presence && s.discordPresence && s.discordClip === "favorite" && <DiscordClipPicker s={s} set={set} />}
       {presence && (
         <label className="setting">
           <span>
             <SettingLabel help={<>When you're not in a game, your Discord profile shows the app, song, artist and where in the song you are. Works with Spotify,
-              Apple Music, TIDAL, Qobuz, Deezer, Amazon Music and other music apps, never videos in your browser. Feishin needs its own "Enable media session" setting on. If you already linked
+              Apple Music, TIDAL, Qobuz, Deezer, Amazon Music and other music apps, never videos in your browser. Feishin shows how long the song has played; for a full progress bar, turn on "Enable media session" in Feishin. If you already linked
               Spotify to Discord, a song can show twice. Songs go only to the Discord app on this PC.</>}>Show what you're listening to on Discord</SettingLabel>
           </span>
           <Toggle label="Show what you're listening to on Discord" checked={!!s.discordListening} onChange={(v) => set({ discordListening: v })} />

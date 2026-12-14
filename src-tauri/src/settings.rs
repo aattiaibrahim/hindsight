@@ -97,6 +97,10 @@ pub struct Settings {
     /// Hindsight's own marks on that song status: "all" (the corner logo and the Get Hindsight
     /// button), "button" or "none". The status in a game always has both.
     pub discord_listening_brand: String,
+    /// The clip button on your Discord status in a game: "none" (until you choose),
+    /// "favorite" (`discord_clip_url`, one of your shared links) or "newest" (the last one shared).
+    pub discord_clip: String,
+    pub discord_clip_url: String,
     /// The sidebar's (and Settings') icons, in every theme: "plain" (no colour, like the
     /// text; the default), "color" (each page's colour), "tiles" (on a coloured tile, the
     /// old look) or "accent" (all in the accent colour).
@@ -334,6 +338,8 @@ impl Default for Settings {
             discord_presence: true,
             discord_listening: false,
             discord_listening_brand: "all".into(),
+            discord_clip: "none".into(),
+            discord_clip_url: String::new(),
             icon_style: "plain".into(),
             save_sound: true,
             file_name_template: crate::naming::DEFAULT_TEMPLATE.into(),
@@ -422,6 +428,9 @@ impl Settings {
         }
         if self.sidebar != "icons" {
             self.sidebar = "names".into();
+        }
+        if !["none", "favorite", "newest"].contains(&self.discord_clip.as_str()) {
+            self.discord_clip = d.discord_clip.clone();
         }
         if !["all", "button", "none"].contains(&self.discord_listening_brand.as_str()) {
             self.discord_listening_brand = d.discord_listening_brand.clone();
@@ -677,6 +686,13 @@ mod tests {
         let brand = |v: &str| Settings { discord_listening_brand: v.into(), ..Settings::default() }.sanitized().discord_listening_brand;
         assert_eq!(serde_json::from_str::<Settings>("{}").unwrap().discord_listening_brand, "all");
         assert_eq!((brand("button").as_str(), brand("none").as_str(), brand("odd").as_str()), ("button", "none", "all"));
+    }
+
+    #[test]
+    fn no_clip_is_linked_on_discord_until_chosen() {
+        assert_eq!(serde_json::from_str::<Settings>("{}").unwrap().discord_clip, "none");
+        let mode = |v: &str| Settings { discord_clip: v.into(), ..Settings::default() }.sanitized().discord_clip;
+        assert_eq!((mode("favorite").as_str(), mode("newest").as_str(), mode("odd").as_str()), ("favorite", "newest", "none"));
     }
 
     #[test]

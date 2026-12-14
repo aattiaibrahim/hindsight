@@ -516,6 +516,39 @@ unsafe fn window_title(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
 
+/// The titles of every window a program has, hidden ones (in the tray) too. `program`: its
+/// file name in lowercase, without ".exe".
+#[cfg(windows)]
+pub fn window_titles_of(program: &str) -> Vec<String> {
+    use windows::Win32::Foundation::{LPARAM, TRUE};
+    use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
+    use windows::core::BOOL;
+    unsafe extern "system" fn each(hwnd: HWND, l: LPARAM) -> BOOL {
+        unsafe { (*(l.0 as *mut Vec<HWND>)).push(hwnd) };
+        TRUE
+    }
+    let mut all: Vec<HWND> = Vec::new();
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut all as *mut _ as isize)) };
+    all.into_iter()
+        .filter_map(|hwnd| {
+            let mut buf = [0u16; 1024];
+            let n = unsafe { GetWindowTextW(hwnd, &mut buf) };
+            let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+            // The title first: asking which program it is costs more.
+            (!title.is_empty() && title.to_lowercase().contains(program)).then_some((hwnd, title))
+        })
+        .filter(|(hwnd, _)| {
+            let path = unsafe { exe_path(*hwnd) }.unwrap_or_default();
+            Path::new(&path).file_stem().is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(program))
+        })
+        .map(|(_, title)| title)
+        .collect()
+}
+#[cfg(not(windows))]
+pub fn window_titles_of(_program: &str) -> Vec<String> {
+    Vec::new()
+}
+
 /// Covers its whole monitor (exclusive or borderless fullscreen).
 #[cfg(windows)]
 unsafe fn is_fullscreen(hwnd: HWND) -> bool {

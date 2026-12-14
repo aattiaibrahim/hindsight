@@ -1,5 +1,5 @@
 //! Your Discord status (Settings → Sharing): "Valorant with Hindsight", with the game's
-//! logo, "Clipping Valorant · 3 clips saved this session" and a "Watch my last clip" button
+//! logo, "Clipping Valorant · 3 clips saved this session" and, if you chose one, a clip button
 //! while you play; "Editing clips" in the Studio, "Browsing clips" with Hindsight open; and
 //! a "Get Hindsight" button. With its own switch on, the song playing in a music app when
 //! you're not in a game (see `listening`).
@@ -71,13 +71,21 @@ impl Brand {
     }
 }
 
+/// The clip linked on your status in a game.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Clip {
+    pub url: String,
+    /// One you picked, rather than the last one you shared.
+    pub favorite: bool,
+}
+
 /// What the status says.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Shown {
     /// Playing `game` since `since` (ms), with `clips` saved since then; `icon`: its logo's
     /// web address, shown as the big picture (Hindsight's logo in the corner); `clip`: the
-    /// link to your last shared clip, for a "Watch my last clip" button.
-    Game { game: String, since: i64, clips: u32, icon: Option<String>, clip: Option<String> },
+    /// the clip to link with a button.
+    Game { game: String, since: i64, clips: u32, icon: Option<String>, clip: Option<Clip> },
     /// A song in a music app.
     Listening { song: Song, brand: Brand },
     /// In the Studio since `since` (ms).
@@ -136,7 +144,10 @@ fn song_activity(song: &Song, brand: Brand) -> Value {
         a["state"] = json!(fit(&song.artist));
     }
     if let Some((start, end)) = song.times {
-        a["timestamps"] = json!({ "start": start, "end": end });
+        a["timestamps"] = json!({ "start": start });
+        if let Some(end) = end {
+            a["timestamps"]["end"] = json!(end);
+        }
     }
     a
 }
@@ -170,8 +181,9 @@ pub fn activity(shown: &Shown) -> Option<Value> {
         None => json!({ "large_image": LOGO, "large_text": "Hindsight", "large_url": SITE }),
     };
     let mut buttons = Vec::new();
-    if let Shown::Game { clip: Some(url), .. } = shown {
-        buttons.push(json!({ "label": "Watch my last clip", "url": url }));
+    if let Shown::Game { clip: Some(clip), .. } = shown {
+        let label = if clip.favorite { "Watch my favorite clip" } else { "Watch my last clip" };
+        buttons.push(json!({ "label": label, "url": clip.url }));
     }
     buttons.push(json!({ "label": "Get Hindsight", "url": SITE }));
     let mut a = json!({
@@ -273,8 +285,8 @@ fn connect() -> Option<std::fs::File> {
 /// `listening`: the setting to show the song playing in a music app, with how much of
 /// Hindsight to put on it (None: off); works on its own too.
 /// `online_logos`: Settings' Online game logos, which lets a game's logo be looked up for the badge.
-/// `last_clip`: the link to your last shared clip, if there's one to show.
-pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -> Option<Brand> + Send + 'static, online_logos: impl Fn() -> bool + Send + 'static, last_clip: impl Fn() -> Option<String> + Send + 'static) {
+/// `linked_clip`: the clip to link in a game, if there's one to show.
+pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -> Option<Brand> + Send + 'static, online_logos: impl Fn() -> bool + Send + 'static, linked_clip: impl Fn() -> Option<Clip> + Send + 'static) {
     if DISCORD_APP_ID.is_empty() {
         return;
     }
@@ -322,7 +334,7 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
                         s.3 = crate::game_icons::icon_url(&g);
                     }
                     let (_, since, base, icon) = session.as_ref().unwrap();
-                    Shown::Game { game: g, since: *since, clips: clips.saturating_sub(*base), icon: icon.clone(), clip: last_clip() }
+                    Shown::Game { game: g, since: *since, clips: clips.saturating_sub(*base), icon: icon.clone(), clip: linked_clip() }
                 }
                 None => {
                     session = None;
@@ -470,7 +482,9 @@ mod tests {
         assert!(a["assets"].get("small_image").is_none());
         let url = "https://shared.akamai.steamstatic.com/community_assets/images/apps/1/abc.jpg";
         let clip = "https://files.catbox.moe/abc123.mp4";
-        let b = activity(&Shown::Game { game: "VALORANT".into(), since: 0, clips: 0, icon: Some(url.into()), clip: Some(clip.into()) }).unwrap();
+        let b = activity(&Shown::Game { game: "VALORANT".into(), since: 0, clips: 0, icon: Some(url.into()), clip: Some(Clip { url: clip.into(), favorite: false }) }).unwrap();
+        let fav = activity(&Shown::Game { game: "VALORANT".into(), since: 0, clips: 0, icon: None, clip: Some(Clip { url: clip.into(), favorite: true }) }).unwrap();
+        assert_eq!(fav["buttons"][0], json!({ "label": "Watch my favorite clip", "url": clip }));
         assert_eq!((b["assets"]["large_image"].as_str(), b["assets"]["large_text"].as_str()), (Some(url), Some("VALORANT")), "the game is the big picture");
         assert_eq!((b["assets"]["small_image"].as_str(), b["assets"]["small_text"].as_str()), (Some(BADGE), Some("Hindsight")), "Hindsight in the corner");
         assert_eq!(b["buttons"], json!([{ "label": "Watch my last clip", "url": clip }, { "label": "Get Hindsight", "url": SITE }]));
@@ -489,20 +503,22 @@ mod tests {
 
     #[test]
     fn a_song_shows_as_listening_with_its_place() {
-        let song = Song { app: "Apple Music", title: "A Song".into(), artist: "Someone".into(), album: "An Album".into(), times: Some((1000, 201_000)) };
+        let song = Song { app: "Apple Music", title: "A Song".into(), artist: "Someone".into(), album: "An Album".into(), times: Some((1000, Some(201_000))) };
         let a = activity(&Shown::Listening { song: song.clone(), brand: Brand::All }).unwrap();
         assert_eq!((a["type"].as_i64(), a["name"].as_str()), (Some(2), Some("Apple Music")), "Listening to Apple Music");
         assert_eq!((a["details"].as_str(), a["state"].as_str()), (Some("A Song"), Some("Someone")));
         assert_eq!(a["assets"]["large_text"], "An Album");
         assert!(a["assets"]["large_image"].as_str().unwrap().starts_with("https://is1-ssl.mzstatic.com/"));
         assert_eq!(a["timestamps"], json!({ "start": 1000, "end": 201_000 }));
+        let counting = activity(&Shown::Listening { song: Song { times: Some((1000, None)), ..song.clone() }, brand: Brand::All }).unwrap();
+        assert_eq!(counting["timestamps"], json!({ "start": 1000 }), "no length known: counts up");
         // An app that says little: no empty lines, which Discord would turn down.
         let bare = Song { app: "MusicBee", artist: String::new(), album: String::new(), times: None, ..song.clone() };
         let b = activity(&Shown::Listening { song: bare.clone(), brand: Brand::All }).unwrap();
         assert!(b.get("state").is_none() && b.get("timestamps").is_none() && b["assets"].get("large_text").is_none());
         assert_eq!(b["assets"]["large_image"], LOGO);
         // Told again only for another song or a skip.
-        let wobble = Shown::Listening { song: Song { times: Some((1900, 201_900)), ..song.clone() }, brand: Brand::All };
+        let wobble = Shown::Listening { song: Song { times: Some((1900, Some(201_900))), ..song.clone() }, brand: Brand::All };
         assert!(Shown::Listening { song: song.clone(), brand: Brand::All }.same(&wobble) && !Shown::Listening { song: song.clone(), brand: Brand::All }.same(&Shown::Nothing));
         // Hindsight's logo off, then its button too; the song itself stays as it was.
         let with = |song: &Song, brand: Brand| activity(&Shown::Listening { song: song.clone(), brand }).unwrap();

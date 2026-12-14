@@ -80,6 +80,11 @@ export function installDevMock() {
   /** When Run cleanup check was pressed (0: not running) */
   const checkRun = { at: 0 };
   const uploads: Record<string, unknown[]> = {};
+  // ?shared: some clips have links already (Settings → Discord's clip picker, the Share box).
+  if (new URLSearchParams(location.search).has("shared"))
+    clips.slice(0, 7).forEach((c, i) => {
+      uploads[c.path] = [{ host: ["catbox", "streamable", "litterbox"][i % 3], url: `https://files.catbox.moe/mock${i}.mp4`, at: now - i * day, bytes: 1e7, expires: i % 3 === 2 ? now + 2 * day : null }];
+    });
   let liveFrameCache: Promise<ArrayBuffer | null> | null = null;
   const liveFrame = () =>
     (liveFrameCache ??= (async () => {

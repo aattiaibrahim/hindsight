@@ -240,6 +240,9 @@ export type Settings = {
   discordListening?: boolean;
   /** Hindsight's marks on that song status: the corner logo and Get Hindsight button, only the button, or neither */
   discordListeningBrand?: "all" | "button" | "none";
+  /** The clip button on your Discord status in a game: none until chosen, a favorite (its link in discordClipUrl) or the newest shared */
+  discordClip?: "none" | "favorite" | "newest";
+  discordClipUrl?: string;
   /** Your Riot ID, "Name#TAG" */
   riotId?: string;
   riotRegion?: RiotRegion;

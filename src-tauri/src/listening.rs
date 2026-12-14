@@ -69,8 +69,9 @@ pub struct Song {
     pub artist: String,
     pub album: String,
     /// When the song would have started, and when it will end, had it played straight
-    /// through (ms since 1970): what Discord draws its progress bar from.
-    pub times: Option<(i64, i64)>,
+    /// through (ms since 1970): what Discord draws its progress bar from. With no end,
+    /// Discord only counts up.
+    pub times: Option<(i64, Option<i64>)>,
 }
 
 impl Song {
@@ -78,7 +79,13 @@ impl Song {
     /// reports now and then, so it wobbles a little; only a real jump counts.
     pub fn same(&self, other: &Song) -> bool {
         let close = match (self.times, other.times) {
-            (Some(a), Some(b)) => (a.0 - b.0).abs() < 3000 && (a.1 - b.1).abs() < 3000,
+            (Some(a), Some(b)) => {
+                let ends = match (a.1, b.1) {
+                    (Some(x), Some(y)) => (x - y).abs() < 3000,
+                    (x, y) => x == y,
+                };
+                ends && (a.0 - b.0).abs() < 3000
+            }
             (None, None) => true,
             _ => false,
         };
@@ -96,7 +103,7 @@ fn artist_album(artist: &str, album: &str) -> (String, String) {
 
 /// When the song started and ends, from a position that was right at `at` (all in ms).
 /// None when the app doesn't say how long the song is, or what it says can't be right.
-fn times(position: i64, length: i64, at: i64, now: i64) -> Option<(i64, i64)> {
+fn times(position: i64, length: i64, at: i64, now: i64) -> Option<(i64, Option<i64>)> {
     if length <= 0 || position < 0 || position > length {
         return None;
     }
@@ -104,7 +111,79 @@ fn times(position: i64, length: i64, at: i64, now: i64) -> Option<(i64, i64)> {
     let at = if at <= 0 || at > now { now } else { at };
     let start = at - position;
     // Past the end and still "playing": an old position, so no bar rather than a wrong one.
-    (start + length > now).then_some((start, start + length))
+    (start + length > now).then_some((start, Some(start + length)))
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// Feishin tells Windows what's playing only with its "Enable media session" setting on
+/// and not with its MPV player, but its window's title always has it:
+/// "(3 / 12) Song — Artist — Feishin". Paused, something comes before the "(3 / 12)"
+/// ("(Paused) ", in the app's language); in its private mode, something comes after the
+/// name, and then nothing is shown. (song, artist), None when nothing is playing.
+fn feishin_title(title: &str) -> Option<(&str, &str)> {
+    let (place, rest) = title.strip_prefix('(')?.split_once(") ")?;
+    let (index, count) = place.split_once(" / ")?;
+    let number = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    if !number(index) || !number(count) {
+        return None;
+    }
+    let (song, artist) = rest.strip_suffix(" — Feishin")?.rsplit_once(" — ")?;
+    let (song, artist) = (song.trim(), artist.trim());
+    (!song.is_empty()).then_some((song, artist))
+}
+
+/// How long Feishin's song has been playing: the title doesn't say, so it's timed from
+/// when the song came up. Known only if Hindsight was looking then.
+#[derive(Default)]
+struct Timed {
+    song: (String, String),
+    start: Option<i64>,
+    /// Played so far when it was last seen playing (ms).
+    played: i64,
+    playing: bool,
+    /// Last look with Feishin open (ms since 1970).
+    seen: i64,
+}
+
+impl Timed {
+    /// Looks are 4 seconds apart; longer without one (a game was on), and where the song
+    /// is now is anyone's guess.
+    const GAP: i64 = 15_000;
+
+    fn look(&mut self, titles: &[String], now: i64) -> Option<Song> {
+        let watched = now - self.seen < Self::GAP && now >= self.seen;
+        if titles.is_empty() {
+            *self = Timed::default();
+            return None;
+        }
+        self.seen = now;
+        let Some((title, artist)) = titles.iter().find_map(|t| feishin_title(t)) else {
+            self.playing = false;
+            return None;
+        };
+        if (self.song.0.as_str(), self.song.1.as_str()) != (title, artist) {
+            self.song = (title.to_string(), artist.to_string());
+            self.start = watched.then_some(now);
+        } else if !watched {
+            self.start = None;
+        } else if !self.playing {
+            // Played on after a pause.
+            self.start = self.start.map(|_| now - self.played);
+        }
+        self.playing = true;
+        self.played = self.start.map_or(0, |s| now - s);
+        Some(Song { app: "Feishin", title: title.into(), artist: artist.into(), album: String::new(), times: self.start.map(|s| (s, None)) })
+    }
+}
+
+/// The song in Feishin's window title.
+fn feishin() -> Option<Song> {
+    static TIMED: std::sync::Mutex<Option<Timed>> = std::sync::Mutex::new(None);
+    let titles = crate::games::window_titles_of("feishin");
+    TIMED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Timed::default).look(&titles, now_ms())
 }
 
 /// `playing`, given up on after 3 seconds (a music app that hangs mustn't hold up the
@@ -117,7 +196,7 @@ pub fn now_playing() -> Option<Song> {
     }
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let song = playing();
+        let song = playing().or_else(feishin);
         ASKING.store(false, Ordering::SeqCst);
         let _ = tx.send(song);
     });
@@ -145,7 +224,7 @@ pub fn playing() -> Option<Song> {
             continue;
         }
         let (artist, album) = artist_album(&text(p.Artist()), &text(p.AlbumTitle()));
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+        let now = now_ms();
         let times = s.GetTimelineProperties().ok().and_then(|t| {
             let (from, to) = (t.StartTime().ok()?.Duration / 10_000, t.EndTime().ok()?.Duration / 10_000);
             let at = t.LastUpdatedTime().ok()?.UniversalTime / 10_000 - TO_1970_MS;
@@ -187,10 +266,10 @@ mod tests {
     #[test]
     fn the_start_comes_from_the_position_and_when_it_was_right() {
         // 60 s in, said 10 s ago: started 70 s ago.
-        assert_eq!(times(60_000, 200_000, 990_000, 1_000_000), Some((930_000, 1_130_000)));
+        assert_eq!(times(60_000, 200_000, 990_000, 1_000_000), Some((930_000, Some(1_130_000))));
         // No time given, or one in the future: the position is from now.
-        assert_eq!(times(60_000, 200_000, -5, 1_000_000), Some((940_000, 1_140_000)));
-        assert_eq!(times(60_000, 200_000, 2_000_000, 1_000_000), Some((940_000, 1_140_000)));
+        assert_eq!(times(60_000, 200_000, -5, 1_000_000), Some((940_000, Some(1_140_000))));
+        assert_eq!(times(60_000, 200_000, 2_000_000, 1_000_000), Some((940_000, Some(1_140_000))));
         // No length, a position past the end, or one gone stale: no bar.
         assert_eq!(times(0, 0, 0, 1_000_000), None);
         assert_eq!(times(300_000, 200_000, 0, 1_000_000), None);
@@ -206,11 +285,44 @@ mod tests {
 
     #[test]
     fn a_wobble_is_the_same_song_and_a_skip_is_not() {
-        let a = Song { app: "TIDAL", title: "T".into(), artist: "A".into(), album: String::new(), times: Some((1000, 201_000)) };
-        assert!(a.same(&Song { times: Some((2500, 202_500)), ..a.clone() }));
-        assert!(!a.same(&Song { times: Some((31_000, 231_000)), ..a.clone() }));
+        let a = Song { app: "TIDAL", title: "T".into(), artist: "A".into(), album: String::new(), times: Some((1000, Some(201_000))) };
+        assert!(a.same(&Song { times: Some((2500, Some(202_500))), ..a.clone() }));
+        assert!(!a.same(&Song { times: Some((31_000, Some(231_000))), ..a.clone() }));
         assert!(!a.same(&Song { title: "Next".into(), ..a.clone() }));
         assert!(!a.same(&Song { times: None, ..a.clone() }));
+        assert!(!a.same(&Song { times: Some((1000, None)), ..a.clone() }));
+    }
+
+    #[test]
+    fn feishins_title_says_the_song_only_while_it_plays() {
+        assert_eq!(feishin_title("(1 / 1) Around The World — Skeler — Feishin"), Some(("Around The World", "Skeler")));
+        assert_eq!(feishin_title("(3 / 120) A — B — C (Live) — Someone — Feishin"), Some(("A — B — C (Live)", "Someone")));
+        for t in ["Feishin", "", "(Paused) (1 / 1) A — B — Feishin", "(Pausiert) (1 / 1) A — B — Feishin", "(1 / 1) A — B — Feishin (Private mode)", "(Live) A — B — Feishin", "(1 / 1) A"] {
+            assert_eq!(feishin_title(t), None, "{t}");
+        }
+    }
+
+    #[test]
+    fn feishins_song_is_timed_from_when_it_came_up() {
+        let playing = |s: &str| vec![format!("(1 / 2) {s} — B — Feishin")];
+        let paused = |s: &str| vec![format!("(Paused) (1 / 2) {s} — B — Feishin")];
+        let start = |s: Option<Song>| s.expect("playing").times.map(|t| t.0);
+        let mut t = Timed::default();
+        let n = 1_000_000_000;
+        // Already playing at the first look: no telling where in the song it is.
+        assert_eq!(start(t.look(&playing("One"), n)), None);
+        assert_eq!(start(t.look(&playing("One"), n + 4000)), None);
+        // The next one came up while looking.
+        assert_eq!(start(t.look(&playing("Two"), n + 8000)), Some(n + 8000));
+        assert_eq!(start(t.look(&playing("Two"), n + 12_000)), Some(n + 8000));
+        // A pause doesn't count: 4 s played, then on again 8 s later.
+        assert!(t.look(&paused("Two"), n + 16_000).is_none());
+        assert_eq!(start(t.look(&playing("Two"), n + 20_000)), Some(n + 16_000));
+        // A game in between, with nobody looking: not known any more.
+        assert_eq!(start(t.look(&playing("Two"), n + 900_000)), None);
+        // Closed and opened again.
+        assert!(t.look(&[], n + 904_000).is_none());
+        assert_eq!(start(t.look(&playing("Two"), n + 908_000)), None);
     }
 
     /// What's playing on this PC now (lengths only, no names):
@@ -218,7 +330,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live() {
-        match playing() {
+        match now_playing() {
             Some(s) => println!("{}: title {} letters, artist {}, album {}, times {:?}", s.app, s.title.len(), s.artist.len(), s.album.len(), s.times),
             None => println!("nothing playing in a music app"),
         }

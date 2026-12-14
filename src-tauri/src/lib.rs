@@ -1888,19 +1888,57 @@ async fn upload_clip(app: AppHandle, path: String, host: Option<String>) -> Resu
     blocking(move || upload_now(&app, &path, host.as_deref())).await
 }
 
-/// For the Discord status's "Watch my last clip": the newest link you shared that still
-/// works and anyone can open. Not Discord's (those are for its own channels, and expire),
-/// a spoiler's, or one about to expire.
-fn last_shared_clip(app: &AppHandle) -> Option<String> {
-    let all = upload::history(&data_file(app, "uploads.json").ok()?);
+/// The clip linked on the Discord status in a game, as chosen in Settings (none until then).
+fn discord_clip(app: &AppHandle) -> Option<discord_rpc::Clip> {
     let s = settings_of(app);
-    let soon = chrono::Utc::now().timestamp_millis() + 3_600_000;
+    if s.discord_clip == "none" {
+        return None;
+    }
+    let all = upload::history(&data_file(app, "uploads.json").ok()?);
+    pick_discord_clip(&all, &s, chrono::Utc::now().timestamp_millis())
+}
+
+/// Your favorite, or the newest link you shared. Only a link that still works and anyone can
+/// open: not Discord's (those are for its own channels, and expire), a spoiler's, or one
+/// about to expire. A favorite that's gone links nothing: never another clip in its place.
+fn pick_discord_clip(all: &std::collections::BTreeMap<String, Vec<upload::Upload>>, s: &Settings, now: i64) -> Option<discord_rpc::Clip> {
+    let soon = now + 3_600_000;
+    let favorite = s.discord_clip == "favorite";
     all.iter()
         .filter(|(path, _)| !s.is_spoiler(path))
         .flat_map(|(_, list)| list.iter())
         .filter(|u| u.host != upload::Host::Discord && u.url.starts_with("https://") && u.url.len() <= 512 && u.expires.is_none_or(|e| e > soon))
+        .filter(|u| if favorite { u.url == s.discord_clip_url } else { s.discord_clip == "newest" })
         .max_by_key(|u| u.at)
-        .map(|u| u.url.clone())
+        .map(|u| discord_rpc::Clip { url: u.url.clone(), favorite })
+}
+
+#[cfg(test)]
+mod discord_clip_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_clip_you_chose_is_linked() {
+        let up = |host, url: &str, at, expires| upload::Upload { host, url: url.into(), at, bytes: 1, expires };
+        let now = 1_000_000_000_000;
+        let mut all = std::collections::BTreeMap::new();
+        all.insert(r"C:\c\ace.mp4".to_string(), vec![up(upload::Host::Catbox, "https://files.catbox.moe/ace.mp4", 1, None)]);
+        all.insert(r"C:\c\new.mp4".to_string(), vec![up(upload::Host::Catbox, "https://files.catbox.moe/new.mp4", 5, None)]);
+        all.insert(r"C:\c\old.mp4".to_string(), vec![up(upload::Host::Litterbox, "https://litter.catbox.moe/old.mp4", 3, Some(now - 1))]);
+        let get = |mode: &str, url: &str, spoilers: &[&str]| {
+            let s = Settings { discord_clip: mode.into(), discord_clip_url: url.into(), spoilers: spoilers.iter().map(|x| x.to_string()).collect(), ..Settings::default() };
+            pick_discord_clip(&all, &s, now).map(|c| (c.url, c.favorite))
+        };
+        let ace = "https://files.catbox.moe/ace.mp4";
+        assert_eq!(get("none", ace, &[]), None);
+        assert_eq!(get("favorite", ace, &[]), Some((ace.into(), true)), "not the newer one");
+        assert_eq!(get("newest", ace, &[]), Some(("https://files.catbox.moe/new.mp4".into(), false)));
+        // Not picked yet, run out, forgotten, or marked as a spoiler: nothing, never another clip.
+        assert_eq!(get("favorite", "", &[]), None);
+        assert_eq!(get("favorite", "https://litter.catbox.moe/old.mp4", &[]), None);
+        assert_eq!(get("favorite", "https://files.catbox.moe/gone.mp4", &[]), None);
+        assert_eq!(get("favorite", ace, &["ace.mp4"]), None);
+    }
 }
 
 /// Every clip's links (path → uploads, newest last).
@@ -4125,7 +4163,7 @@ pub fn run() {
                 let h2 = h.clone();
                 let h3 = h.clone();
                 let h4 = h.clone();
-                discord_rpc::start(move || settings_of(&h).discord_presence, move || Some(settings_of(&h4)).filter(|s| s.discord_listening).map(|s| discord_rpc::Brand::of(&s.discord_listening_brand)), move || settings_of(&h2).online_game_logos, move || last_shared_clip(&h3));
+                discord_rpc::start(move || settings_of(&h).discord_presence, move || Some(settings_of(&h4)).filter(|s| s.discord_listening).map(|s| discord_rpc::Brand::of(&s.discord_listening_brand)), move || settings_of(&h2).online_game_logos, move || discord_clip(&h3));
             }
             // Remember the game you're playing, so a clip saved while tabbed out still goes to it.
             thread::spawn(|| loop {
