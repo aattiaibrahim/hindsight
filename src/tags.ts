@@ -43,6 +43,9 @@ export function tagsOf(path: string): Tag[] {
 
 export const tagIdsOf = (path: string): string[] => byClip[tagKey(path)] ?? [];
 
+/** How many clips have this tag. */
+export const tagCount = (id: string): number => Object.values(byClip).filter((ids) => ids.includes(id)).length;
+
 export function useTags() {
   useSyncExternalStore(subscribe, () => version);
   return { defs, of: tagsOf, version };
