@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.238",
+    title: "Clips play with a game open in the background",
+    tag: "fixed",
+    date: "2026-12-14T13:52:07Z",
+    notes: "Fixed: clips did not play when you pointed at them if a game was open behind Hindsight, even just the League client. Now they only stay still while the game is the window in front.",
+  },
+  {
     version: "0.1.237",
     title: "Clips play when you point at them",
     tag: "improved",
