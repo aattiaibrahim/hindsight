@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.237",
+    title: "Clips play when you point at them",
+    tag: "improved",
+    date: "2026-12-14T12:36:45Z",
+    notes: "Rest your mouse on a clip and it plays in its picture, without sound. It waits while a game is open, and you can turn it off in Settings, Look. Taking a tag off a clip, or deleting a tag, now asks first. Fixed: an opened clip looked rough until you pressed play, and clip pictures went soft for a moment when you pointed at them.",
+  },
+  {
     version: "0.1.236",
     title: "A simple menu for clips",
     tag: "improved",
