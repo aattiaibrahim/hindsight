@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.229",
+    title: "Show what you are listening to",
+    tag: "new",
+    date: "2026-12-14T03:22:10Z",
+    notes: "New: show what you are listening to on Discord. Turn it on in Settings, Connections, Discord, and when you are not in a game your profile shows the music app, the song, the artist and where in the song you are. It works with Spotify, Apple Music, TIDAL, Qobuz, Deezer, Amazon Music and other music apps, never normal browser tabs, and it is off until you turn it on. If you already linked Spotify to Discord, a song can show twice. Game folders with a nickname are matched too: Tarkov and Escape From Tarkov are now offered as one game, and nothing is merged until you say so.",
+  },
+  {
     version: "0.1.228",
     title: "Checks that clips show your game",
     tag: "fixed",
