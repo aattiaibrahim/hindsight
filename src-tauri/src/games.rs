@@ -194,6 +194,40 @@ pub fn foreground_game() -> Option<String> {
     detect(&path, &title, fullscreen)
 }
 
+/// The window in front, for judging whether it's the one being recorded.
+#[cfg(windows)]
+pub struct Front {
+    pub game: Option<String>,
+    pub fullscreen: bool,
+    /// The screen it's on (\\.\DISPLAY1), and the window's size.
+    pub screen: String,
+    pub width: i32,
+    pub height: i32,
+}
+
+#[cfg(windows)]
+pub fn front() -> Option<Front> {
+    use windows::Win32::Graphics::Gdi::MONITORINFOEXW;
+    let (path, title, fullscreen, _) = foreground_info()?;
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        let mut r = RECT::default();
+        GetWindowRect(hwnd, &mut r).ok()?;
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), (&raw mut info).cast()).as_bool() {
+            return None;
+        }
+        Some(Front {
+            game: detect(&path, &title, fullscreen),
+            fullscreen,
+            screen: String::from_utf16_lossy(&info.szDevice).trim_end_matches('\0').to_string(),
+            width: r.right - r.left,
+            height: r.bottom - r.top,
+        })
+    }
+}
+
 /// `classify`, but a Steam or Epic game gets the name its store shows
 /// ("Counter-Strike 2", not the install folder's "Counter-Strike Global Offensive").
 pub fn detect(exe_path: &str, title: &str, fullscreen: bool) -> Option<String> {

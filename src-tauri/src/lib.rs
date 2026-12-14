@@ -212,6 +212,10 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
     let asked = Instant::now();
     let secs = seconds.unwrap_or(s.buffer_seconds);
     let saved = app.state::<AppState>().engine.save_clip(secs, &out).map_err(ffmpeg::explain_own_block);
+    match &saved {
+        Ok(()) => crate::log!("[rewind] saving the last {secs} s took {:.1} s", asked.elapsed().as_secs_f64()),
+        Err(e) => diag::event(&format!("clip NOT saved after {:.1} s: {e}", asked.elapsed().as_secs_f64())),
+    }
     if s.save_sound {
         if saved.is_ok() { sound::saved() } else { sound::failed() }
     }
@@ -2987,17 +2991,31 @@ async fn run_diagnostics(app: AppHandle, clip: Option<String>) -> Result<String,
     let s = settings_of(&app);
     let status = app.state::<AppState>().engine.status();
     let version = app.package_info().version.to_string();
+    let updates = updater::state(&app);
+    let grabber = app.state::<AppState>().engine.grabber();
+    #[cfg(windows)]
+    let sound = app.state::<AppState>().engine.audio_now();
+    #[cfg(not(windows))]
+    let sound: Vec<String> = Vec::new();
     blocking(move || {
         let nas = nas::state();
         let extra = vec![
             ("Recorder", serde_json::to_string_pretty(&status).unwrap_or_default()),
+            ("Recorded sound right now", if sound.is_empty() { "nothing to show (not recording, or compatibility capture)".into() } else { sound.join("\n") }),
+            ("Compatibility capture", format!("Grabs the screen with: {grabber} (in use only when the recorder above says engine ffmpeg)")),
+            ("Hotkeys", format!("{:?}", HOTKEY_PROBLEMS.lock().unwrap_or_else(|e| e.into_inner()))),
+            (
+                "Updates",
+                format!("stage: {}, newer version: {}, blocked by Windows: {}, error: {}", updates.stage, updates.version.as_deref().unwrap_or("none"), updates.blocked, updates.error.as_deref().unwrap_or("none")),
+            ),
             ("Settings", diag::settings_json(&s)),
             (
                 "Storage",
                 format!(
-                    "Clips folder: {} ({})\nPrepared clip details: {}",
+                    "Clips folder: {} ({}; {})\nPrepared clip details: {}",
                     s.clips_dir,
                     diag::free_space_line(&s.clips_dir),
+                    diag::write_test(&s.clips_dir),
                     if s.prepare_thumbnails { "on" } else { "off" }
                 ),
             ),

@@ -347,7 +347,30 @@ impl Engine {
         if segs.is_empty() {
             return Err("Nothing buffered yet. Wait a couple of seconds.".into());
         }
-        concat(&segs, out, &self.buffer_root)
+        concat(&segs, out, &self.buffer_root)?;
+        // What the diagnostics can tell about this clip (the main engine keeps more).
+        let name = out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        crate::diag::event(&format!(
+            "clip saved: \"{name}\" ({seconds} s, compatibility capture with {}); in front: {}",
+            self.grabber(),
+            games::foreground_game().unwrap_or_else(|| "not a game".into())
+        ));
+        Ok(())
+    }
+
+    /// Compatibility capture's way of grabbing the screen, for the diagnostics.
+    pub fn grabber(&self) -> &'static str {
+        match GRABBER.load(Ordering::Relaxed) {
+            GRAB_WGC => "Windows Graphics Capture",
+            GRAB_WGC_FAILED => "Desktop Duplication (Windows Graphics Capture didn't run)",
+            _ => "Desktop Duplication",
+        }
+    }
+
+    /// Each sound track right now, for the diagnostics (main engine only).
+    #[cfg(windows)]
+    pub fn audio_now(&self) -> Vec<String> {
+        self.native.lock().unwrap_or_else(|e| e.into_inner()).run.as_ref().map(|r| r.p.audio_now()).unwrap_or_default()
     }
 
     pub fn is_recording(&self) -> bool {
@@ -762,7 +785,7 @@ fn grabber_after_failure(wgc: bool, ran_for: Duration, log: &VecDeque<String>) {
         return;
     }
     if next == GRAB_WGC {
-        crate::log!("[rewind] ddagrab lost the screen (887a0026): switching to Windows Graphics Capture for this session");
+        crate::diag::event("compatibility capture: Desktop Duplication lost the screen (887a0026): Windows Graphics Capture for this session");
     } else {
         crate::log!("[rewind] Windows Graphics Capture failed {} s after starting: back to ddagrab", ran_for.as_secs());
     }
@@ -850,7 +873,7 @@ fn supervise_native(
             let problem: Option<Option<String>> = if !want {
                 Some(None)
             } else if run.sig != sig {
-                crate::log!("[rewind] restarting native capture: settings or displays/devices changed");
+                crate::diag::event("restarting native capture: settings or displays/devices changed");
                 Some(None)
             } else if window.is_some_and(|id| id.dimensions().is_none()) {
                 Some(Some("Selected app window is unavailable. Restore it to resume capture.".into()))
@@ -866,7 +889,7 @@ fn supervise_native(
                 drop(n);
                 drop(run); // stops the thread; an open recording part is closed
                 if let Some(e) = err {
-                    crate::log!("[rewind] native capture: {e}");
+                    crate::diag::event(&format!("main capture: {e}"));
                     let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
                     st.last_error = Some(e);
                     st.restarts += 1;
@@ -927,7 +950,7 @@ fn supervise_native(
                 } else {
                     format!("Native capture couldn't start: {e}")
                 };
-                crate::log!("[rewind] {msg}");
+                crate::diag::event(&msg);
                 status.lock().unwrap_or_else(|e| e.into_inner()).last_error = Some(msg);
                 *retry_at = Instant::now() + Duration::from_secs(2);
             }
@@ -1080,7 +1103,7 @@ fn supervise(
                     let tail: Vec<String> = log.iter().rev().take(3).rev().cloned().collect();
                     let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
                     st.last_error = Some(format!("ffmpeg stopped ({code}). {}", tail.join(" ")));
-                    crate::log!("[rewind] capture stopped: {:?}", st.last_error);
+                    crate::diag::event(&format!("capture stopped: {}", st.last_error.as_deref().unwrap_or_default()));
                     st.restarts += 1;
                     drop(st);
                     drop(log);
@@ -1099,7 +1122,7 @@ fn supervise(
                     // What ffmpeg said last, so a log shows why (a friend's AMD PC froze
                     // every few seconds and the log couldn't say).
                     let said = freeze_note(&r.log.lock().unwrap_or_else(|e| e.into_inner()));
-                    crate::log!("[rewind] capture froze (no new video for {age} s), restarting{said}");
+                    crate::diag::event(&format!("capture froze (no new video for {age} s), restarting{said}"));
                     grabber_after_failure(r.wgc, r.started.elapsed(), &r.log.lock().unwrap_or_else(|e| e.into_inner()));
                     let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
                     st.last_error = Some(format!("Capture froze for {age} s and was restarted automatically."));

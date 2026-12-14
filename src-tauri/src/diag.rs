@@ -5,6 +5,10 @@
 //!   the GPU has, screens, audio devices, the recorder's status and recent
 //!   messages, settings, NAS and health-check state, free space, and (when a
 //!   clip is given) that clip's streams, health and first decode errors.
+//! - The capture history (`capture.log`, always kept): every start, interruption and
+//!   change of the screen capture, what was in front, and what each clip was made of.
+//!   It's there because a clip once showed Discord instead of the game, and the report
+//!   couldn't say why.
 //! - What's not: secrets (the Discord webhook, API keys) aren't in settings
 //!   to begin with; the Streamable email is left out; the Windows user name
 //!   is replaced by %USERPROFILE% in every path.
@@ -18,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 static LINES: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
-const KEEP: usize = 400;
+const KEEP: usize = 1000;
 
 /// Programs that have loaded Windows' screen capture: any of them can be the one Windows
 /// draws the yellow border for. Names only.
@@ -185,6 +189,49 @@ pub fn record(line: String) {
     }
 }
 
+/// Something that matters to what ends up in clips: kept like `log!`, and in the capture
+/// history, which is there even with the detailed log off and past restarts.
+pub fn event(text: &str) {
+    crate::log!("[rewind] {text}");
+    let Some(f) = capture_log() else { return };
+    let line = anonymize(&format!("{} {text}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f")));
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = std::fs::create_dir_all(f.parent().unwrap_or(Path::new(".")));
+    if std::fs::metadata(&f).is_ok_and(|m| m.len() > HISTORY_MAX) {
+        let old = f.with_file_name("capture.old.log");
+        let _ = std::fs::remove_file(&old);
+        let _ = std::fs::rename(&f, old);
+    }
+    use std::io::Write;
+    if let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(&f) {
+        let _ = writeln!(out, "{line}");
+    }
+}
+
+/// The capture history starts over (the old one kept once) past this size.
+const HISTORY_MAX: u64 = 512 * 1024;
+
+fn capture_log() -> Option<PathBuf> {
+    crate::startup::logs_dir().map(|d| d.join("capture.log"))
+}
+
+fn capture_history() -> Vec<String> {
+    let Some(f) = capture_log() else { return Vec::new() };
+    [f.with_file_name("capture.old.log"), f]
+        .iter()
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .flat_map(|t| t.lines().map(str::to_string).collect::<Vec<_>>())
+        .collect()
+}
+
+/// The history around the moment a clip was saved, if it's still there.
+fn history_of_clip<'a>(history: &'a [String], clip: &str) -> Option<&'a [String]> {
+    let name = Path::new(clip).file_name()?.to_string_lossy().into_owned();
+    let at = history.iter().rposition(|l| l.contains(&format!("clip saved: \"{name}\"")))?;
+    Some(&history[at.saturating_sub(40)..(at + 6).min(history.len())])
+}
+
 /// `eprintln!` that is also kept for diagnostics.
 #[macro_export]
 macro_rules! log {
@@ -228,6 +275,121 @@ fn reg(path: &str, name: &str) -> Option<String> {
 #[cfg(not(windows))]
 fn reg(_path: &str, _name: &str) -> Option<String> {
     None
+}
+
+/// A setting kept as a number or as text, for this user or the whole PC. None = not set.
+#[cfg(windows)]
+fn setting(user: bool, path: &str, name: &str) -> Option<String> {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_VALUE_TYPE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, REG_DWORD, RegGetValueW};
+    use windows::core::HSTRING;
+    let mut buf = [0u16; 512];
+    let mut len = std::mem::size_of_val(&buf) as u32;
+    let mut kind = REG_VALUE_TYPE::default();
+    let root = if user { HKEY_CURRENT_USER } else { HKEY_LOCAL_MACHINE };
+    unsafe {
+        RegGetValueW(root, &HSTRING::from(path), &HSTRING::from(name), RRF_RT_REG_SZ | RRF_RT_REG_DWORD, Some(&mut kind), Some(buf.as_mut_ptr().cast()), Some(&mut len))
+            .ok()
+            .ok()?;
+    }
+    if kind == REG_DWORD {
+        return Some((buf[0] as u32 | (buf[1] as u32) << 16).to_string());
+    }
+    Some(String::from_utf16_lossy(&buf[..(len as usize / 2).saturating_sub(1).min(buf.len())]))
+}
+
+/// Windows' own settings that change how games reach the screen (and so its capture).
+#[cfg(windows)]
+fn display_settings() -> String {
+    let on = |v: Option<String>, yes: &str| match v {
+        None => "not set".to_string(),
+        Some(v) if v == yes => "on".into(),
+        Some(v) => format!("off ({v})"),
+    };
+    let gpu = setting(true, r"Software\Microsoft\DirectX\UserGpuPreferences", "DirectXUserGlobalSettings").unwrap_or_else(|| "not set".into());
+    format!(
+        "Hardware-accelerated GPU scheduling: {}\nMultiplane overlays turned off by hand: {}\nGame Mode: {}\nXbox background recording: {}\nGraphics settings (windowed game optimizations, variable refresh, auto HDR): {}",
+        on(setting(false, r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode"), "2"),
+        on(setting(false, r"SOFTWARE\Microsoft\Windows\Dwm", "OverlayTestMode"), "5"),
+        on(setting(true, r"Software\Microsoft\GameBar", "AutoGameModeEnabled"), "1"),
+        on(setting(true, r"Software\Microsoft\Windows\CurrentVersion\GameDVR", "HistoricalCaptureEnabled"), "1"),
+        gpu
+    )
+}
+
+/// Each screen as its graphics card drives it: refresh rate, HDR, turned or not, scaling.
+#[cfg(windows)]
+fn screen_details() -> Vec<String> {
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, IDXGIOutput6};
+    use windows::Win32::Graphics::Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW};
+    use windows::core::{HSTRING, Interface};
+    let text = |b: &[u16]| String::from_utf16_lossy(b).trim_end_matches('\0').to_string();
+    let mut out = Vec::new();
+    unsafe {
+        let Ok(f) = CreateDXGIFactory1::<IDXGIFactory1>() else { return out };
+        let mut a = 0;
+        while let Ok(adapter) = f.EnumAdapters1(a) {
+            a += 1;
+            let gpu = adapter.GetDesc1().map(|d| text(&d.Description)).unwrap_or_default();
+            let mut o = 0;
+            while let Ok(output) = adapter.EnumOutputs(o) {
+                o += 1;
+                let Ok(d) = output.GetDesc() else { continue };
+                let name = text(&d.DeviceName);
+                let mut mode = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
+                let hz = if EnumDisplaySettingsW(&HSTRING::from(name.as_str()), ENUM_CURRENT_SETTINGS, &mut mode).as_bool() { mode.dmDisplayFrequency.to_string() } else { "?".into() };
+                let colour = match output.cast::<IDXGIOutput6>().and_then(|o| o.GetDesc1()) {
+                    Ok(c) => format!("{} bit, HDR {}", c.BitsPerColor, if c.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 { "on" } else { "off" }),
+                    Err(_) => "colour unknown".into(),
+                };
+                let turned = match d.Rotation.0 {
+                    2 => ", turned 90°",
+                    3 => ", turned 180°",
+                    4 => ", turned 270°",
+                    _ => "",
+                };
+                out.push(format!("{name}: {hz} Hz, {colour}{turned}, on {gpu}"));
+            }
+        }
+    }
+    out
+}
+
+/// Lines that tell of something going wrong, the same ones together: how often, and when
+/// first and last. Numbers are ignored, so the same message about another file counts too.
+fn problems(lines: &[String]) -> Vec<String> {
+    const SIGNS: &[&str] = &[
+        "fail", "couldn't", "can't", "error", "interrupted", "froze", "refused", "denied", "lost", "stopped", "gave up", "doesn't", "didn't",
+        "unavailable", "already used", "suspicious", "wrong", "timed out", "without a clean", "did not record a clean",
+    ];
+    let mut found: Vec<(String, String, String, String, usize)> = Vec::new();
+    for l in lines {
+        // "2026-12-13 16:29:34.123 text": the time is the first two words.
+        let Some((day, rest)) = l.split_once(' ') else { continue };
+        let Some((time, text)) = rest.split_once(' ') else { continue };
+        if !day.starts_with("20") || text.contains("[ui] navigation") {
+            continue;
+        }
+        let low = text.to_lowercase();
+        if !SIGNS.iter().any(|s| low.contains(s)) {
+            continue;
+        }
+        let when = format!("{day} {}", time.split('.').next().unwrap_or(time));
+        let key: String = text.chars().filter(|c| !c.is_ascii_digit()).collect();
+        match found.iter_mut().find(|f| f.0 == key) {
+            Some(f) => {
+                f.3 = when;
+                f.4 += 1;
+            }
+            None => found.push((key, text.to_string(), when.clone(), when, 1)),
+        }
+    }
+    found.sort_by(|a, b| b.3.cmp(&a.3)); // the latest first
+    found
+        .into_iter()
+        .take(60)
+        .map(|(_, text, first, last, n)| if n == 1 { format!("{last}: {text}") } else { format!("{n} times, {first} to {last}: {text}") })
+        .collect()
 }
 
 #[cfg(windows)]
@@ -329,7 +491,78 @@ fn clip_report(out: &mut String, path: &str) {
         }
     }
     keyframe_gap(out, path);
+    still_picture(out, path);
     track_levels(out, path);
+    match history_of_clip(&capture_history(), path) {
+        Some(lines) => {
+            let _ = writeln!(out, "What the recorder noted around this clip:");
+            for l in lines {
+                let _ = writeln!(out, "  {l}");
+            }
+        }
+        None => {
+            let _ = writeln!(out, "What the recorder noted around this clip: nothing (saved by an older version, renamed, or not recorded on this PC)");
+        }
+    }
+}
+
+/// Does the picture move at all? A clip of a game that stands still shows something else
+/// than the game (the desktop behind it, a frozen capture). One picture a second is
+/// enough to tell, so only the keyframes are decoded.
+fn still_picture(out: &mut String, path: &str) {
+    let mut a = crate::ffmpeg::args(&["-hide_banner", "-nostats", "-skip_frame", "nokey", "-t", "600", "-i"]);
+    a.push(path.into());
+    a.extend(crate::ffmpeg::args(&["-map", "0:v:0", "-vf", "scale=320:-2,freezedetect=n=-50dB:d=3,blackdetect=d=1:pix_th=0.06", "-fps_mode", "passthrough", "-f", "null", "-"]));
+    let Ok(o) = crate::ffmpeg::cmd("ffmpeg").args(&a).output_tied() else { return };
+    let text = String::from_utf8_lossy(&o.stderr);
+    let Some(length) = clip_length(&text) else {
+        let _ = writeln!(out, "Picture: couldn't check whether it moves");
+        return;
+    };
+    let length = length.min(600.0);
+    let (still, black) = still_seconds(&text, length);
+    let verdict = if black > length * 0.8 {
+        " (ALMOST ALL BLACK)"
+    } else if still > length * 0.5 {
+        " (MOSTLY A STILL PICTURE: for a game clip, it shows something else than the game)"
+    } else {
+        ""
+    };
+    let mbps = std::fs::metadata(path).map(|m| m.len() as f64 * 8.0 / 1e6 / clip_length(&text).unwrap_or(1.0).max(0.1)).unwrap_or(0.0);
+    let _ = writeln!(out, "Picture: stands still for {still:.0} of {length:.0} s, black for {black:.0} s, {mbps:.1} Mbps{verdict}");
+}
+
+/// "Duration: 00:01:30.77" in what ffmpeg prints, in seconds.
+fn clip_length(text: &str) -> Option<f64> {
+    let t = text.split("Duration: ").nth(1)?.split(',').next()?;
+    let mut secs = 0.0;
+    for p in t.trim().split(':') {
+        secs = secs * 60.0 + p.parse::<f64>().ok()?;
+    }
+    (secs > 0.0).then_some(secs)
+}
+
+/// Seconds that stand still and that are black, from freezedetect and blackdetect. A
+/// still stretch that lasts to the end has a start but no duration.
+fn still_seconds(text: &str, length: f64) -> (f64, f64) {
+    let after = |l: &str, key: &str| l.split(key).nth(1).and_then(|v| v.split_whitespace().next()).and_then(|v| v.parse::<f64>().ok());
+    let (mut still, mut black, mut open) = (0.0, 0.0, None);
+    for l in text.lines() {
+        if let Some(s) = after(l, "freeze_start: ") {
+            open = Some(s);
+        }
+        if let Some(d) = after(l, "freeze_duration: ") {
+            still += d;
+            open = None;
+        }
+        if let Some(d) = after(l, "black_duration:") {
+            black += d;
+        }
+    }
+    if let Some(s) = open {
+        still += (length - s).max(0.0);
+    }
+    (still.min(length), black.min(length))
 }
 
 /// How far apart the keyframes are in the first 30 s. Seeking decodes from the
@@ -402,6 +635,18 @@ pub fn report(version: &str, extra: &[(&str, String)], clip: Option<&str>) -> St
     for m in crate::monitors::list() {
         let _ = writeln!(out, "Screen: {} {}x{} at {},{}{}", m.name, m.width, m.height, m.x, m.y, if m.primary { " (primary)" } else { "" });
     }
+    #[cfg(windows)]
+    {
+        for l in screen_details() {
+            let _ = writeln!(out, "  {l}");
+        }
+        let _ = writeln!(out, "{}", display_settings());
+    }
+    #[cfg(windows)]
+    {
+        section(&mut out, "Screen capture");
+        let _ = writeln!(out, "{}", crate::native::watch::report());
+    }
     section(&mut out, "Compatibility and Windows errors");
     // The registry check misses some installs (it said "unavailable" on PCs where the app
     // plainly runs in WebView2): ask the runtime this app is running in instead.
@@ -435,6 +680,35 @@ pub fn report(version: &str, extra: &[(&str, String)], clip: Option<&str>) -> St
     }
     if let Some(p) = clip {
         clip_report(&mut out, p);
+    }
+    let history = capture_history();
+    // Everything that went wrong, from the detailed log if it's on (it has the events too).
+    section(&mut out, "Problems noted (the same ones together, latest first)");
+    let mut all: Vec<String> = match log_file() {
+        Some(f) => [f.with_file_name("hindsight.old.log"), f]
+            .iter()
+            .filter_map(|p| std::fs::read(p).ok())
+            .flat_map(|b| String::from_utf8_lossy(&b).lines().map(str::to_string).collect::<Vec<_>>())
+            .collect(),
+        None => {
+            let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+            let lines = LINES.lock().unwrap_or_else(|e| e.into_inner());
+            history.iter().cloned().chain(lines.iter().filter(|l| !history.iter().any(|h| h.ends_with(l.split_once("[rewind] ").map_or("\n", |x| x.1)))).map(|l| format!("{today} {l}"))).collect()
+        }
+    };
+    if let Some(t) = crate::startup::startup_log() {
+        all.extend(t.lines().map(str::to_string));
+    }
+    let found = problems(&all);
+    if found.is_empty() {
+        let _ = writeln!(out, "none");
+    }
+    for l in found {
+        let _ = writeln!(out, "{l}");
+    }
+    section(&mut out, "Capture history (last 400 lines)");
+    for l in &history[history.len().saturating_sub(400)..] {
+        let _ = writeln!(out, "{l}");
     }
     section(&mut out, "Recent messages");
     for l in LINES.lock().unwrap_or_else(|e| e.into_inner()).iter() {
@@ -475,6 +749,20 @@ pub fn settings_json(s: &crate::settings::Settings) -> String {
     serde_json::to_string_pretty(&v).unwrap_or_default()
 }
 
+/// Can clips be written there, and how fast? (8 MB, removed again.)
+pub fn write_test(dir: &str) -> String {
+    use std::io::Write;
+    let f = Path::new(dir).join(format!(".hindsight-write-test-{}", std::process::id()));
+    let t = std::time::Instant::now();
+    let wrote = std::fs::File::create(&f).and_then(|mut o| o.write_all(&vec![0x5a; 8 << 20]).and_then(|_| o.sync_all()));
+    let took = t.elapsed().as_secs_f64().max(0.001);
+    let _ = std::fs::remove_file(&f);
+    match wrote {
+        Ok(()) => format!("writing works, {:.0} MB/s", 8.0 / took),
+        Err(e) => format!("WRITING FAILS: {e}"),
+    }
+}
+
 pub fn free_space_line(dir: &str) -> String {
     free_space(dir)
 }
@@ -506,6 +794,47 @@ mod tests {
         assert_eq!(anonymize(&escaped), "\"%USERPROFILE%\\\\Videos\"");
         crate::log!("[rewind] test line {}", 42);
         assert!(LINES.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|l| l.ends_with("[rewind] test line 42")));
+    }
+
+    #[test]
+    fn the_same_problems_are_counted_together() {
+        let lines: Vec<String> = [
+            "2026-12-13 16:29:30.101 [rewind] screen capture interrupted (0x887A0026): starting it again",
+            "2026-12-13 16:29:34.500 [rewind] screen capture interrupted (0x887A0026): starting it again",
+            "2026-12-13 16:30:00.000 [ui] navigation: section clicked: lost",
+            "2026-12-13 16:31:00.000 [rewind] clip saved",
+            "2026-12-13 16:32:00.000 [rewind] clip NOT saved: couldn't write",
+            "no time here: failed",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let p = problems(&lines);
+        assert_eq!(p.len(), 2, "{p:?}");
+        assert!(p[0].starts_with("2026-12-13 16:32:00: [rewind] clip NOT saved"), "{p:?}");
+        assert!(p[1].starts_with("2 times, 2026-12-13 16:29:30 to 2026-12-13 16:29:34"), "{p:?}");
+    }
+
+    #[test]
+    fn a_still_clip_is_measured() {
+        let t = "  Duration: 00:01:30.77, start: 0.000000, bitrate: 3102 kb/s\n[freezedetect @ 0x1] lavfi.freezedetect.freeze_start: 2\n[freezedetect @ 0x1] lavfi.freezedetect.freeze_duration: 10\n[freezedetect @ 0x1] lavfi.freezedetect.freeze_end: 12\n[freezedetect @ 0x1] lavfi.freezedetect.freeze_start: 20\n[blackdetect @ 0x2] black_start:0 black_end:1.5 black_duration:1.5";
+        let len = clip_length(t).unwrap();
+        assert!((len - 90.77).abs() < 0.001);
+        let (still, black) = still_seconds(t, len);
+        assert!((still - 80.77).abs() < 0.001, "{still}");
+        assert_eq!(black, 1.5);
+        assert_eq!(still_seconds("", 10.0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_clip_finds_its_history() {
+        let mut h: Vec<String> = (0..100).map(|i| format!("line {i}")).collect();
+        h[60] = "2026-12-13 16:34:41 clip saved: \"VALORANT 1.mkv\" (90 s)".into();
+        let found = history_of_clip(&h, "VALORANT 1.mkv").unwrap();
+        assert_eq!((found.first().unwrap().as_str(), found.last().unwrap().as_str()), ("line 20", "line 65"));
+        assert!(history_of_clip(&h, "VALORANT 2.mkv").is_none());
+        event("test event 77");
+        assert!(capture_history().iter().any(|l| l.ends_with("test event 77")));
     }
 
     #[test]

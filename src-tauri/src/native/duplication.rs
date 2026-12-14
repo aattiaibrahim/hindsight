@@ -8,8 +8,8 @@
 //!
 //! The mouse pointer isn't in the picture: it's drawn on top here, on the GPU.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, Weak};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{E_ACCESSDENIED, HANDLE};
@@ -35,9 +35,30 @@ const TRY_AGAIN: Duration = Duration::from_millis(100);
 static GIVEN_UP: AtomicBool = AtomicBool::new(false);
 static OPEN: Mutex<Vec<Weak<Duplication>>> = Mutex::new(Vec::new());
 
-/// It stopped working during this run: use Windows Graphics Capture.
+/// Times Windows took the picture away during this run.
+static LOSSES: AtomicU64 = AtomicU64::new(0);
+
+pub fn losses() -> u64 {
+    LOSSES.load(Ordering::Relaxed)
+}
+
+/// It stopped working during this run, or showed a wrong picture on this PC before:
+/// use Windows Graphics Capture.
 pub fn given_up() -> bool {
+    static BEFORE: OnceLock<()> = OnceLock::new();
+    BEFORE.get_or_init(|| {
+        if wrong_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|v| v.trim() == env!("CARGO_PKG_VERSION")) {
+            crate::diag::event("Desktop Duplication showed a wrong picture on this PC before: using Windows Graphics Capture");
+            GIVEN_UP.store(true, Ordering::Relaxed);
+        }
+    });
     GIVEN_UP.load(Ordering::Relaxed)
+}
+
+/// Remembers a wrong picture past a restart, so it can't happen again at the start of
+/// every session. Holds the version it happened in: a new version tries again.
+fn wrong_file() -> Option<std::path::PathBuf> {
+    if cfg!(test) { None } else { crate::startup::logs_dir().map(|d| d.join("wrong-picture.txt")) }
 }
 
 pub struct Duplication {
@@ -63,6 +84,8 @@ struct State {
     losses: Vec<Instant>,
     lost_at: Option<Instant>,
     try_at: Instant,
+    /// Started again at this time, and nothing new has come since.
+    waiting: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -117,7 +140,7 @@ impl Duplication {
             monitor: monitor.to_string(),
             gpu,
             shared,
-            latest: Arc::new(Mutex::new(Latest { texture, width, height, captured_at: None, frames: 0, size_changed: false })),
+            latest: Arc::new(Mutex::new(Latest { texture, width, height, captured_at: None, frames: 0, pictures: 0, size_changed: false })),
             arrived: Arc::new(Condvar::new()),
             target,
             cursor: AtomicBool::new(cursor),
@@ -131,6 +154,7 @@ impl Duplication {
                 losses: Vec::new(),
                 lost_at: None,
                 try_at: now,
+                waiting: None,
             }),
         });
         open.push(Arc::downgrade(&d));
@@ -200,6 +224,11 @@ impl Duplication {
         // Before the desktop's first update, the picture can be black.
         if info.LastPresentTime != 0 {
             st.pictured = true;
+            if let Some(t) = st.waiting.take()
+                && t.elapsed() > Duration::from_secs(1)
+            {
+                crate::diag::event(&format!("screen capture: the first new picture came {:.1} s after starting again", t.elapsed().as_secs_f64()));
+            }
         }
         let cursor = self.cursor.load(Ordering::Relaxed);
         if !st.pictured || (info.LastPresentTime == 0 && !cursor) {
@@ -233,6 +262,7 @@ impl Duplication {
         }
         latest.captured_at = Some(Instant::now());
         latest.frames += 1;
+        latest.pictures += (info.LastPresentTime != 0) as u64;
         self.arrived.notify_all();
         Ok(())
     }
@@ -270,7 +300,8 @@ impl Duplication {
         st.try_at = now;
         st.losses.retain(|t| t.elapsed() < LOSS_WINDOW);
         st.losses.push(now);
-        crate::log!("[rewind] screen capture interrupted ({e}): starting it again");
+        LOSSES.fetch_add(1, Ordering::Relaxed);
+        crate::diag::event(&format!("screen capture interrupted ({}): starting it again", reason(e)));
         if st.losses.len() >= MAX_LOSSES {
             self.give_up(&format!("interrupted {MAX_LOSSES} times in a minute"));
         }
@@ -289,12 +320,16 @@ impl Duplication {
                     (l.width, l.height) == (w, h)
                 };
                 if !same {
+                    crate::diag::event(&format!("the screen is {w}x{h} now: capture starts over"));
                     drop(dup); // before the next one starts
                     self.end();
                     return false;
                 }
                 st.dup = Some(dup);
-                st.lost_at = None;
+                if let Some(t) = st.lost_at.take() {
+                    crate::diag::event(&format!("screen capture is back after {:.1} s", t.elapsed().as_secs_f64()));
+                }
+                st.waiting = Some(now);
                 st.pictured = false;
                 true
             }
@@ -314,9 +349,26 @@ impl Duplication {
     }
 
     fn give_up(&self, why: &str) {
-        crate::log!("[rewind] Desktop Duplication doesn't hold on this PC ({why}): using Windows Graphics Capture until Hindsight restarts");
+        crate::diag::event(&format!("Desktop Duplication doesn't hold on this PC ({why}): using Windows Graphics Capture until Hindsight restarts"));
         GIVEN_UP.store(true, Ordering::Relaxed);
         self.end();
+    }
+
+    /// It was showing something else than the screen (watch.rs found out): capture the
+    /// other way from now on.
+    pub fn wrong(&self, why: &str) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if self.ended.load(Ordering::Relaxed) {
+            return;
+        }
+        st.dup = None; // let go of the screen
+        if let Some(f) = wrong_file() {
+            let _ = std::fs::write(f, env!("CARGO_PKG_VERSION"));
+        }
+        // Given up first: whoever sees the end starts over right away.
+        GIVEN_UP.store(true, Ordering::Relaxed);
+        super::capture::end_wrong(&self.latest);
+        self.give_up(why);
     }
 
     /// Nothing more comes from this one: its users start over.
@@ -325,6 +377,14 @@ impl Duplication {
         self.latest.lock().unwrap_or_else(|e| e.into_inner()).size_changed = true;
         self.arrived.notify_all();
     }
+}
+
+/// What the error means, as Windows' own text misleads ("the keyed mutex was abandoned").
+fn reason(e: &windows::core::Error) -> String {
+    if e.code() == DXGI_ERROR_ACCESS_LOST {
+        return "0x887A0026: a program took or left the whole screen, or the screen's mode changed".into();
+    }
+    e.to_string()
 }
 
 /// Start duplicating `monitor` on the GPU it's connected to. Also its size.

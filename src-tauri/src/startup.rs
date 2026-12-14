@@ -21,6 +21,11 @@ fn log_file() -> Option<PathBuf> {
     Some(PathBuf::from(base).join("com.rewind.app").join("logs").join("startup.log"))
 }
 
+/// Where the logs are kept. Tests keep theirs out of the real ones.
+pub fn logs_dir() -> Option<PathBuf> {
+    if cfg!(test) { Some(std::env::temp_dir().join("hindsight-test-logs")) } else { log_file()?.parent().map(|d| d.to_path_buf()) }
+}
+
 fn session_file() -> Option<PathBuf> {
     log_file().map(|p| p.with_file_name("session.txt"))
 }

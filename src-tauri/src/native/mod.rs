@@ -9,6 +9,7 @@ pub mod preview;
 pub mod gpu;
 pub mod nvenc;
 pub mod pipeline;
+pub mod watch;
 #[rustfmt::skip]
 mod nvenc_sys;
 

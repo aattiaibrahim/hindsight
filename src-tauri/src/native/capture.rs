@@ -4,6 +4,7 @@
 //! Each new frame is copied (GPU to GPU) into `latest`, stamped with the time
 //! it was captured on the shared high-precision clock.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
@@ -30,6 +31,21 @@ static BORDER: Mutex<String> = Mutex::new(String::new());
 
 fn note(slot: &Mutex<String>, text: String) {
     *slot.lock().unwrap_or_else(|e| e.into_inner()) = text;
+}
+
+/// How the screen is being captured, for the diagnostics.
+pub fn method() -> String {
+    let m = METHOD.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if m.is_empty() { "not capturing".into() } else { m }
+}
+
+/// The last capture ended because it showed something else than the screen (watch.rs).
+static WRONG: AtomicBool = AtomicBool::new(false);
+
+/// This capture shows something else than the screen: its users start over.
+pub fn end_wrong(latest: &Mutex<Latest>) {
+    WRONG.store(true, Ordering::Relaxed);
+    latest.lock().unwrap_or_else(|e| e.into_inner()).size_changed = true;
 }
 
 /// For the diagnostics report: did Windows let this run capture without the border?
@@ -99,6 +115,8 @@ pub struct Latest {
     /// When the newest frame was captured, and how many have arrived.
     pub captured_at: Option<Instant>,
     pub frames: u64,
+    /// Of those, the ones where the screen itself changed (not just the mouse pointer).
+    pub pictures: u64,
     /// The monitor changed size (resolution change): capture must restart.
     pub size_changed: bool,
 }
@@ -141,7 +159,7 @@ impl Capture {
                 Some(d)
             }
             Err(e) => {
-                crate::log!("[rewind] this screen can't be captured by Desktop Duplication ({e}): using Windows Graphics Capture");
+                crate::diag::event(&format!("this screen can't be captured by Desktop Duplication ({e}): using Windows Graphics Capture"));
                 None
             }
         }
@@ -186,8 +204,24 @@ impl Capture {
         }
     }
 
+    /// What watch.rs needs to check this capture.
+    pub fn watched(&self, monitor: &str, fps: u32) -> super::watch::Watched {
+        super::watch::Watched {
+            monitor: monitor.to_string(),
+            fps,
+            latest: Arc::downgrade(&self.latest),
+            duplication: match &self.source {
+                Source::Duplication(d) => Some(Arc::downgrade(d)),
+                Source::Graphics { .. } => None,
+            },
+        }
+    }
+
     /// Why `size_changed` was set.
     pub fn why_ended(&self) -> &'static str {
+        if WRONG.swap(false, Ordering::Relaxed) {
+            return "Windows gave an old picture instead of your game, so Hindsight started capture again another way.";
+        }
         match &self.source {
             Source::Duplication(_) if duplication::given_up() => "Windows kept interrupting screen capture, so Hindsight captures another way now.",
             _ => "The screen resolution changed.",
@@ -198,6 +232,13 @@ impl Capture {
         let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
         let item: GraphicsCaptureItem = unsafe { interop.CreateForMonitor(monitor)? };
         Self::start_item(gpu, item, cursor, false)
+    }
+
+    /// A short second look at a monitor, next to the recorder's own capture (watch.rs).
+    pub fn start_second(gpu: &Gpu, monitor: HMONITOR) -> Result<Capture> {
+        let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+        let item: GraphicsCaptureItem = unsafe { interop.CreateForMonitor(monitor)? };
+        Self::start_item(gpu, item, false, true)
     }
 
     pub fn start_window(gpu: &Gpu, window: super::window::WindowId, cursor: bool) -> Result<Capture> {
@@ -264,7 +305,7 @@ impl Capture {
 
         // The video processor needs its input to be render-target capable.
         let texture = gpu.texture(w, h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET)?;
-        let latest = Arc::new(Mutex::new(Latest { texture, width: w, height: h, captured_at: None, frames: 0, size_changed: false }));
+        let latest = Arc::new(Mutex::new(Latest { texture, width: w, height: h, captured_at: None, frames: 0, pictures: 0, size_changed: false }));
 
         let arrived = Arc::new(Condvar::new());
         let signal = arrived.clone();
@@ -285,6 +326,7 @@ impl Capture {
             unsafe { ctx.CopyResource(&latest.texture, &tex) };
             latest.captured_at = Some(now);
             latest.frames += 1;
+            latest.pictures += 1;
             signal.notify_all();
             Ok(())
         }))?;

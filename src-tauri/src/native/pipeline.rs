@@ -229,6 +229,18 @@ impl Pipeline {
                     audio: tracks_for_thread.clone(),
                 });
                 let _ = ready_tx.send(Ok(buffers.clone()));
+                crate::diag::event(&format!(
+                    "recording started: {} on {}, {monitor_name}, {}x{} as {out_w}x{out_h} at {fps} fps, {codec:?}",
+                    if window.is_some() { "a chosen app window".into() } else { super::capture::method() },
+                    g.adapter_name,
+                    recorded.2,
+                    recorded.3,
+                ));
+                // Is it really the screen that's being recorded? (An app window was chosen by hand.)
+                if window.is_none() {
+                    super::watch::start(cap.watched(&monitor_name, fps), stop2.clone());
+                }
+                let mut counter = super::watch::Counter::new();
                 let frame = Duration::from_secs_f64(1.0 / fps as f64);
                 let mut n: u64 = 0;
                 let mut camera = CameraOverlay::default();
@@ -241,11 +253,15 @@ impl Pipeline {
                         spin_sleep(due - now);
                     }
                     cap.refresh();
-                    if cap.latest.lock().unwrap_or_else(|e| e.into_inner()).size_changed {
+                    let (src, pictures, ended) = {
+                        let l = cap.latest.lock().unwrap_or_else(|e| e.into_inner());
+                        (l.texture.clone(), l.pictures, l.size_changed)
+                    };
+                    if ended {
                         *err2.lock().unwrap_or_else(|e| e.into_inner()) = Some(cap.why_ended().into());
                         return;
                     }
-                    let src = cap.latest.lock().unwrap_or_else(|e| e.into_inner()).texture.clone();
+                    counter.frame(pictures, now > due + frame);
                     // The camera box (if it's on) goes onto a copy of the screen frame.
                     let src = camera.draw(&g, &src, recorded).unwrap_or(src);
                     let packet = conv
@@ -287,6 +303,25 @@ impl Pipeline {
             adapter: String::new(),
             rec,
         })
+    }
+
+    /// Each sound track right now, for the diagnostics: is it arriving, and how loud?
+    pub fn audio_now(&self) -> Vec<String> {
+        let now = Instant::now();
+        self.buffers
+            .audio
+            .iter()
+            .map(|t| {
+                let r = t.ring.lock().unwrap_or_else(|e| e.into_inner());
+                let behind = now.saturating_duration_since(r.end_time()).as_secs_f64();
+                let peak = match now.checked_sub(Duration::from_secs(10)) {
+                    Some(from) => r.slice(from, r.rate as usize * 10).iter().fold(0f32, |a, s| a.max(s.abs())),
+                    None => 0.0,
+                };
+                let loud = if peak > 0.0 { format!("loudest {:.0} dB", 20.0 * peak.log10()) } else { "silent".into() };
+                format!("{}: {} Hz, {} ch, last 10 s {loud}, {behind:.1} s behind{}", t.title, r.rate, r.channels, if behind > 2.0 { " (NOT ARRIVING)" } else { "" })
+            })
+            .collect()
     }
 
     pub fn failed(&self) -> Option<String> {
@@ -633,6 +668,9 @@ pub fn save(runs: &[Arc<Buffers>], seconds: u32, out: &Path, scratch: &Path) -> 
         crate::engine::concat_files(&parts, out, scratch)
     })();
     let _ = fs::remove_dir_all(&staging);
+    if result.is_ok() {
+        super::watch::clip_saved(out, want_from, end);
+    }
     result
 }
 

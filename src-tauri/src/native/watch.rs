@@ -1,0 +1,590 @@
+//! Is the recorder really getting what's on the screen?
+//!
+//! Windows sends a new picture only when the screen changes, so "nothing new" normally
+//! means a still screen and the recorder repeats the last picture. But Desktop
+//! Duplication can also go quiet, or keep showing the desktop, after a game takes the
+//! whole screen: a 90 s clip of VALORANT came out as the Discord window that had been
+//! there before it, and nothing noticed.
+//!
+//! So: while a game fills the recorded screen and suspiciously few new pictures come,
+//! take a short look with a second, fresh capture. Only if that one plainly sees
+//! something else is the capture method changed. A game that records well is never
+//! looked at twice, so it costs nothing.
+//!
+//! This also keeps what the diagnostics report tells about the picture: what was in
+//! front, and how many new pictures came in each second.
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
+
+use windows::Win32::Graphics::Direct3D11::{D3D11_BIND_RENDER_TARGET, ID3D11Texture2D};
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+
+use super::capture::{Capture, Latest};
+use super::duplication::{self, Duplication};
+use super::gpu::{self, Converter, Gpu};
+use crate::diag::event;
+
+/// How long a game has to fill the screen before it's judged (it's still switching).
+const SETTLE: Duration = Duration::from_secs(2);
+/// The new pictures are counted over this long.
+const COUNT_OVER: Duration = Duration::from_secs(2);
+/// Fewer new pictures a second than this looks stuck.
+const STUCK: u32 = 5;
+const FIRST_WAIT: Duration = Duration::from_secs(5);
+const MOST_WAIT: Duration = Duration::from_secs(60);
+
+// ---------- What the recorder got, second by second ----------
+
+/// What was in front, as `Second::front`.
+const NO_GAME: u8 = 0;
+const GAME_FILLS: u8 = 1;
+const GAME_ELSEWHERE: u8 = 2;
+const GAME_WINDOWED: u8 = 3;
+
+#[derive(Clone, Copy)]
+struct Second {
+    at: Instant,
+    /// New pictures from Windows, and frames recorded later than planned.
+    new: u32,
+    late: u32,
+    front: u8,
+}
+
+static SECONDS: Mutex<VecDeque<Second>> = Mutex::new(VecDeque::new());
+const KEEP_SECONDS: usize = 3700;
+static FRONT: AtomicU8 = AtomicU8::new(NO_GAME);
+static FRONT_TEXT: Mutex<String> = Mutex::new(String::new());
+static LOOKS: AtomicU32 = AtomicU32::new(0);
+static LAST_LOOK: Mutex<String> = Mutex::new(String::new());
+
+/// The recorder's counting, kept on its own thread.
+pub struct Counter {
+    since: Instant,
+    pictures: u64,
+    late: u32,
+}
+
+impl Counter {
+    pub fn new() -> Counter {
+        Counter { since: Instant::now(), pictures: 0, late: 0 }
+    }
+
+    /// After each recorded frame.
+    pub fn frame(&mut self, pictures: u64, late: bool) {
+        self.late += late as u32;
+        if self.since.elapsed() < Duration::from_secs(1) {
+            return;
+        }
+        let s = Second {
+            at: Instant::now(),
+            new: pictures.saturating_sub(self.pictures) as u32,
+            late: self.late,
+            front: FRONT.load(Ordering::Relaxed),
+        };
+        (self.since, self.pictures, self.late) = (s.at, pictures, 0);
+        let mut q = SECONDS.lock().unwrap_or_else(|e| e.into_inner());
+        q.push_back(s);
+        if q.len() > KEEP_SECONDS {
+            q.pop_front();
+        }
+    }
+}
+
+/// One line about a stretch of recording.
+fn describe<'a>(secs: impl Iterator<Item = &'a Second>) -> String {
+    let (mut n, mut new, mut late) = (0u32, 0u32, 0u32);
+    let (mut still, mut longest, mut still_in_game, mut longest_in_game) = (0u32, 0u32, 0u32, 0u32);
+    let mut fronts = [0u32; 4];
+    for s in secs {
+        n += 1;
+        new += s.new;
+        late += s.late;
+        still = if s.new == 0 { still + 1 } else { 0 };
+        still_in_game = if s.new == 0 && s.front == GAME_FILLS { still_in_game + 1 } else { 0 };
+        longest = longest.max(still);
+        longest_in_game = longest_in_game.max(still_in_game);
+        fronts[(s.front as usize).min(3)] += 1;
+    }
+    if n == 0 {
+        return "no numbers kept".into();
+    }
+    let mut out = format!("{:.1} new pictures a second on average, longest without one {longest} s, {late} frames late", new as f64 / n as f64);
+    for (count, what) in [
+        (fronts[GAME_FILLS as usize], "a game filled the recorded screen"),
+        (fronts[GAME_WINDOWED as usize], "a game was in front in a window"),
+        (fronts[GAME_ELSEWHERE as usize], "a game was in front on ANOTHER screen than the recorded one"),
+        (fronts[NO_GAME as usize], "no game was in front"),
+    ] {
+        if count > 0 {
+            out.push_str(&format!("; {count} s {what}"));
+        }
+    }
+    if longest_in_game >= 5 {
+        out.push_str(&format!("; SUSPICIOUS: the picture stood still for {longest_in_game} s while a game filled the screen"));
+    }
+    out
+}
+
+/// Note a saved clip in the capture history, with what the recorder got during it.
+pub fn clip_saved(file: &std::path::Path, from: Instant, to: Instant) {
+    let secs: Vec<Second> = SECONDS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|s| s.at > from && s.at <= to + Duration::from_secs(1))
+        .copied()
+        .collect();
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    event(&format!("clip saved: \"{name}\" ({:.0} s, {}): {}", (to - from).as_secs_f64(), super::capture::method(), describe(secs.iter())));
+}
+
+/// For the diagnostics report.
+pub fn report() -> String {
+    let q = SECONDS.lock().unwrap_or_else(|e| e.into_inner());
+    let recent = |secs: u64| describe(q.iter().filter(|s| s.at.elapsed() < Duration::from_secs(secs)));
+    let or = |m: &Mutex<String>, none: &str| {
+        let s = m.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if s.is_empty() { none.to_string() } else { s }
+    };
+    format!(
+        "Method: {}{}\nInterruptions by Windows this run: {}\nIn front now: {}\nLast minute: {}\nLast 10 minutes: {}\nSecond looks this run: {} (last: {})",
+        super::capture::method(),
+        if duplication::given_up() { " (Desktop Duplication was given up on, see the history)" } else { "" },
+        duplication::losses(),
+        or(&FRONT_TEXT, "unknown"),
+        recent(60),
+        recent(600),
+        LOOKS.load(Ordering::Relaxed),
+        or(&LAST_LOOK, "none needed"),
+    )
+}
+
+// ---------- Deciding when to look ----------
+
+/// When a second look is due. No Windows in here, so it can be tested.
+struct Tracker {
+    filling_since: Option<Instant>,
+    losses: u64,
+    /// Good pictures were seen since the game came up.
+    proven: bool,
+    next: Instant,
+    wait: Duration,
+    counts: VecDeque<(Instant, u64)>,
+    /// New pictures a second that prove a game is being recorded.
+    plenty: u32,
+}
+
+impl Tracker {
+    fn new(now: Instant, fps: u32) -> Tracker {
+        // Desktops rarely change this often; games nearly always do.
+        let plenty = (fps * 2 / 3).clamp(STUCK, 40);
+        Tracker { filling_since: None, losses: 0, proven: false, next: now, wait: FIRST_WAIT, counts: VecDeque::new(), plenty }
+    }
+
+    fn start_over(&mut self, now: Instant) {
+        self.proven = false;
+        self.next = now;
+        self.wait = FIRST_WAIT;
+        self.counts.clear();
+    }
+
+    /// Once a tick: does a game fill the recorded screen, new pictures so far, and
+    /// interruptions so far. True = look now.
+    fn due(&mut self, now: Instant, fills: bool, pictures: u64, losses: u64) -> bool {
+        if !fills {
+            self.filling_since = None;
+            self.losses = losses;
+            return false;
+        }
+        // A game came up, or the capture was started over behind it.
+        if self.filling_since.is_none() || losses != self.losses {
+            self.filling_since = Some(now);
+            self.losses = losses;
+            self.start_over(now);
+        }
+        self.counts.push_back((now, pictures));
+        while self.counts.len() > 2 && now - self.counts[1].0 >= COUNT_OVER {
+            self.counts.pop_front();
+        }
+        if self.filling_since.is_some_and(|t| now - t < SETTLE) {
+            return false;
+        }
+        let (at, had) = self.counts[0];
+        let span = (now - at).as_secs_f64();
+        if span < COUNT_OVER.as_secs_f64() * 0.75 {
+            return false;
+        }
+        let rate = pictures.saturating_sub(had) as f64 / span;
+        if rate >= self.plenty as f64 {
+            self.proven = true;
+            self.wait = FIRST_WAIT;
+            return false;
+        }
+        let enough = if self.proven { STUCK } else { self.plenty };
+        rate < enough as f64 && now >= self.next
+    }
+
+    /// After a look that didn't change anything: not again for a while.
+    fn looked(&mut self, now: Instant, verdict: &Verdict) {
+        self.proven |= *verdict == Verdict::Right;
+        self.next = now + self.wait;
+        self.wait = (self.wait * 2).min(MOST_WAIT);
+        self.counts.clear();
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Verdict {
+    /// The recorder sees what's on the screen.
+    Right,
+    /// It doesn't, and why.
+    Wrong(&'static str),
+    /// The screen hardly changes: nothing can be told.
+    Unknown,
+}
+
+/// `fresh` and `ours`: new pictures during the look, from the second capture and the
+/// recorder's. `alike`: how alike their pictures were (1 = the same), None = too plain to tell.
+fn judge(fresh: u32, ours: u32, alike: &[Option<f64>]) -> Verdict {
+    if fresh < 20 {
+        return Verdict::Unknown;
+    }
+    if ours < STUCK {
+        return Verdict::Wrong("no new pictures while the screen was changing");
+    }
+    // Every time, so a cut between the two pictures can't do it.
+    if alike.len() >= 3 && alike.iter().all(|a| a.is_some_and(|a| a < 0.5)) {
+        return Verdict::Wrong("a different picture than the one on the screen");
+    }
+    Verdict::Right
+}
+
+/// How alike two small BGRA pictures are: correlation of their brightness, so a
+/// different colour range (HDR) doesn't count as a different picture.
+fn likeness(a: &[u8], b: &[u8]) -> Option<f64> {
+    let luma = |p: &[u8]| p.chunks_exact(4).map(|c| 0.11 * c[0] as f64 + 0.59 * c[1] as f64 + 0.3 * c[2] as f64).collect::<Vec<_>>();
+    let (a, b) = (luma(a), luma(b));
+    if a.is_empty() || a.len() != b.len() {
+        return None;
+    }
+    let n = a.len() as f64;
+    let (ma, mb) = (a.iter().sum::<f64>() / n, b.iter().sum::<f64>() / n);
+    let (mut ab, mut aa, mut bb) = (0.0, 0.0, 0.0);
+    for (x, y) in a.iter().zip(&b) {
+        ab += (x - ma) * (y - mb);
+        aa += (x - ma).powi(2);
+        bb += (y - mb).powi(2);
+    }
+    if (aa / n).sqrt() < 3.0 || (bb / n).sqrt() < 3.0 {
+        return None;
+    }
+    Some(ab / (aa * bb).sqrt())
+}
+
+// ---------- Looking ----------
+
+/// The recorder's capture, held weakly: watching never keeps a capture open.
+pub struct Watched {
+    pub monitor: String,
+    pub fps: u32,
+    pub latest: Weak<Mutex<Latest>>,
+    pub duplication: Option<Weak<Duplication>>,
+}
+
+/// Watch a screen recording until it stops. Its own thread, so a look never holds up a frame.
+pub fn start(w: Watched, stop: Arc<AtomicBool>) {
+    let _ = std::thread::Builder::new().name("rewind-watch".into()).spawn(move || watch(&w, &stop));
+}
+
+fn watch(w: &Watched, stop: &AtomicBool) {
+    let mut t = Tracker::new(Instant::now(), w.fps);
+    let mut said = String::new();
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let Some(latest) = w.latest.upgrade() else { return };
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        let pictures = {
+            let l = latest.lock().unwrap_or_else(|e| e.into_inner());
+            if l.size_changed {
+                return;
+            }
+            l.pictures
+        };
+        let (front, text) = in_front(&w.monitor);
+        FRONT.store(front, Ordering::Relaxed);
+        if text != said {
+            event(&format!("in front: {text}"));
+            *FRONT_TEXT.lock().unwrap_or_else(|e| e.into_inner()) = text.clone();
+            said = text;
+        }
+        if !t.due(Instant::now(), front == GAME_FILLS, pictures, duplication::losses()) {
+            continue;
+        }
+        let dup = w.duplication.as_ref().and_then(Weak::upgrade);
+        let looked = look(&w.monitor, &latest, dup.as_deref());
+        // It may have been stopped or changed meanwhile: then there's nothing to judge.
+        if stop.load(Ordering::Relaxed) || latest.lock().unwrap_or_else(|e| e.into_inner()).size_changed {
+            return;
+        }
+        LOOKS.fetch_add(1, Ordering::Relaxed);
+        let (verdict, note) = match looked {
+            Ok((fresh, ours, alike)) => {
+                let v = judge(fresh, ours, &alike);
+                let alike: Vec<String> = alike.iter().map(|a| a.map_or("-".into(), |a| format!("{a:.2}"))).collect();
+                let note = format!(
+                    "{v:?}; new pictures: {fresh} in a second look, {ours} in the recorder; likeness {}",
+                    if alike.is_empty() { "-".into() } else { alike.join("/") }
+                );
+                (v, note)
+            }
+            Err(e) => (Verdict::Unknown, format!("couldn't look: {e}")),
+        };
+        event(&format!("second look at the screen ({}): {note}", super::capture::method()));
+        *LAST_LOOK.lock().unwrap_or_else(|e| e.into_inner()) = note;
+        // Still the same game in front? (It may have closed during the look.)
+        if let Verdict::Wrong(why) = verdict
+            && in_front(&w.monitor).0 == GAME_FILLS
+        {
+            match &dup {
+                Some(d) => {
+                    d.wrong(why);
+                    return;
+                }
+                None if may_start_over() => {
+                    event(&format!("Windows Graphics Capture gave {why}: starting it again"));
+                    super::capture::end_wrong(&latest);
+                    return;
+                }
+                None => {}
+            }
+        }
+        t.looked(Instant::now(), &verdict);
+    }
+}
+
+/// Windows Graphics Capture has nothing to fall back to but a fresh start: once a minute at most.
+fn may_start_over() -> bool {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.is_some_and(|t| t.elapsed() < Duration::from_secs(60)) {
+        return false;
+    }
+    *last = Some(Instant::now());
+    true
+}
+
+/// What's in front, for counting and in words. Other programs than games aren't named.
+fn in_front(recorded: &str) -> (u8, String) {
+    let Some(f) = crate::games::front() else { return (NO_GAME, "nothing".into()) };
+    let Some(game) = f.game else { return (NO_GAME, "not a game".into()) };
+    if f.screen != recorded {
+        return (GAME_ELSEWHERE, format!("{game} on {} while {recorded} is recorded", f.screen));
+    }
+    if !f.fullscreen {
+        return (GAME_WINDOWED, format!("{game} in a window ({}x{})", f.width, f.height));
+    }
+    let how = if exclusive() { "exclusive fullscreen" } else { "borderless fullscreen" };
+    (GAME_FILLS, format!("{game} filling the recorded screen ({how})"))
+}
+
+/// Does Windows say a Direct3D program has the screen to itself?
+fn exclusive() -> bool {
+    use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
+    unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN)
+}
+
+/// Shrinks a picture to thumbnail size on the GPU and reads it back.
+struct Small {
+    conv: Converter,
+    out: ID3D11Texture2D,
+    staging: ID3D11Texture2D,
+}
+
+impl Small {
+    fn new(g: &Gpu, w: u32, h: u32) -> windows::core::Result<Small> {
+        let conv = Converter::preview(g, w, h, 64, 36)?;
+        let out = g.texture(64, 36, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_RENDER_TARGET)?;
+        let staging = g.bgra_staging(&out)?;
+        Ok(Small { conv, out, staging })
+    }
+    fn read(&self, g: &Gpu, latest: &Mutex<Latest>, tex: &ID3D11Texture2D) -> windows::core::Result<Vec<u8>> {
+        {
+            let _still = latest.lock().unwrap_or_else(|e| e.into_inner());
+            self.conv.convert(tex, &self.out)?;
+        }
+        Ok(g.read_bgra_staged(&self.out, &self.staging)?.2)
+    }
+}
+
+type Look = (u32, u32, Vec<Option<f64>>);
+
+/// Watch the screen for a second with a fresh capture on its own device, next to the
+/// recorder's. The pictures are only compared for Desktop Duplication (a Windows
+/// Graphics Capture is judged by its count: its picture is on the recorder's device).
+fn look(monitor: &str, ours: &Mutex<Latest>, dup: Option<&Duplication>) -> Result<Look, String> {
+    let text = |e: windows::core::Error| e.to_string();
+    let (adapter, hmon, name) = gpu::find_output(monitor).ok_or("the screen is gone")?;
+    let g = Gpu::new(&adapter, name).map_err(text)?;
+    let fresh = Capture::start_second(&g, hmon).map_err(text)?;
+    let count = |l: &Mutex<Latest>| l.lock().unwrap_or_else(|e| e.into_inner()).pictures;
+    let until = Instant::now() + Duration::from_secs(1);
+    while count(&fresh.latest) == 0 && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let size = |l: &Mutex<Latest>| {
+        let l = l.lock().unwrap_or_else(|e| e.into_inner());
+        (l.width, l.height)
+    };
+    let pair = match dup {
+        Some(d) => {
+            let ((w, h), (fw, fh)) = (size(ours), size(&fresh.latest));
+            let tex = fresh.latest.lock().unwrap_or_else(|e| e.into_inner()).texture.clone();
+            Some((Small::new(&g, w, h).map_err(text)?, d.texture_on(&g).map_err(text)?, Small::new(&g, fw, fh).map_err(text)?, tex))
+        }
+        None => None,
+    };
+    let (f0, o0) = (count(&fresh.latest), count(ours));
+    let mut alike = Vec::new();
+    for _ in 0..3 {
+        std::thread::sleep(Duration::from_millis(330));
+        if let Some((mine, my_tex, theirs, their_tex)) = &pair {
+            let a = mine.read(&g, ours, my_tex).map_err(text)?;
+            let b = theirs.read(&g, &fresh.latest, their_tex).map_err(text)?;
+            alike.push(likeness(&a, &b));
+        }
+    }
+    Ok(((count(&fresh.latest) - f0) as u32, count(ours).saturating_sub(o0) as u32, alike))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs the tracker at `rate` new pictures a second for `secs`; when it asked for a look.
+    fn run(t: &mut Tracker, now: &mut Instant, pics: &mut u64, rate: u64, secs: u64, fills: bool, losses: u64) -> Vec<f64> {
+        let start = *now;
+        let mut asked = Vec::new();
+        for _ in 0..secs * 2 {
+            *now += Duration::from_millis(500);
+            *pics += rate / 2;
+            if t.due(*now, fills, *pics, losses) {
+                asked.push((*now - start).as_secs_f64());
+                t.looked(*now, &Verdict::Unknown);
+            }
+        }
+        asked
+    }
+
+    #[test]
+    fn a_game_stuck_on_the_desktop_is_looked_at_within_seconds() {
+        let (mut now, mut pics) = (Instant::now(), 0);
+        let mut t = Tracker::new(now, 60);
+        assert!(run(&mut t, &mut now, &mut pics, 0, 60, false, 0).is_empty(), "a still desktop is fine");
+        // The friend's clip: VALORANT comes up, Windows interrupts, then nothing new.
+        let asked = run(&mut t, &mut now, &mut pics, 0, 300, true, 1);
+        assert!(asked[0] <= 4.0, "{asked:?}");
+        assert!(asked.len() < 12, "and not over and over: {asked:?}");
+    }
+
+    #[test]
+    fn a_game_that_records_well_is_never_looked_at() {
+        let (mut now, mut pics) = (Instant::now(), 0);
+        let mut t = Tracker::new(now, 60);
+        assert!(run(&mut t, &mut now, &mut pics, 60, 600, true, 0).is_empty());
+        // Slower for a while (a menu) is fine once it has proven itself...
+        assert!(run(&mut t, &mut now, &mut pics, 20, 60, true, 0).is_empty());
+        // ...stopping isn't, and neither is the same slow picture after an interruption.
+        assert!(!run(&mut t, &mut now, &mut pics, 0, 10, true, 0).is_empty());
+        let (mut t, mut pics) = (Tracker::new(now, 60), 0);
+        run(&mut t, &mut now, &mut pics, 60, 10, true, 0);
+        assert!(!run(&mut t, &mut now, &mut pics, 20, 10, true, 1).is_empty());
+        // 30 fps recording can't get more than 30.
+        let (mut t, mut pics) = (Tracker::new(now, 30), 0);
+        assert!(run(&mut t, &mut now, &mut pics, 30, 60, true, 0).is_empty());
+    }
+
+    #[test]
+    fn verdicts() {
+        let same = [Some(0.99), Some(0.97), Some(0.98)];
+        let other = [Some(0.1), Some(-0.2), Some(0.3)];
+        assert_eq!(judge(0, 0, &[]), Verdict::Unknown, "a still menu");
+        assert!(matches!(judge(90, 0, &other), Verdict::Wrong(_)), "stuck");
+        assert!(matches!(judge(90, 30, &other), Verdict::Wrong(_)), "a moving desktop behind the game");
+        assert_eq!(judge(90, 60, &same), Verdict::Right);
+        assert_eq!(judge(90, 60, &[Some(0.1), Some(0.9), Some(0.1)]), Verdict::Right, "cuts");
+        assert_eq!(judge(90, 60, &[None, None, None]), Verdict::Right, "a black loading screen");
+        assert_eq!(judge(3, 60, &other), Verdict::Unknown, "the second look is the stuck one");
+    }
+
+    #[test]
+    fn pictures_are_compared_by_shape_not_brightness() {
+        let pic = |f: &dyn Fn(usize) -> u8| (0..64 * 36).flat_map(|i| [f(i), f(i), f(i), 255]).collect::<Vec<u8>>();
+        let a = pic(&|i| (i % 64) as u8 * 2);
+        let brighter = pic(&|i| (i % 64) as u8 * 3 + 40);
+        let other = pic(&|i| (i / 64) as u8 * 6);
+        assert!(likeness(&a, &brighter).unwrap() > 0.99);
+        assert!(likeness(&a, &other).unwrap() < 0.1);
+        assert_eq!(likeness(&a, &pic(&|_| 0)), None);
+    }
+
+    #[test]
+    fn a_stuck_clip_says_so() {
+        let now = Instant::now();
+        let s = |new, front| Second { at: now, new, late: 0, front };
+        let stuck = describe([s(60, NO_GAME)].iter().chain(vec![s(0, GAME_FILLS); 89].iter()));
+        assert!(stuck.contains("SUSPICIOUS") && stuck.contains("89 s a game filled"), "{stuck}");
+        assert!(!describe(vec![s(60, GAME_FILLS); 90].iter()).contains("SUSPICIOUS"));
+        assert!(!describe(vec![s(0, NO_GAME); 90].iter()).contains("SUSPICIOUS"), "a still desktop is normal");
+        assert!(describe([s(60, GAME_ELSEWHERE)].iter()).contains("ANOTHER screen"));
+    }
+
+    /// The real screen, both ways at once (nothing is shown on it). Never while a game is open.
+    /// cargo test --lib second_look_live -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs an interactive Windows desktop"]
+    fn second_look_live() {
+        let name = crate::monitors::list().into_iter().find(|m| m.primary).unwrap().name;
+        let d = Duplication::open(&name, false).expect("duplication");
+        let (d2, stop) = (d.clone(), Arc::new(AtomicBool::new(false)));
+        let s2 = stop.clone();
+        let recorder = std::thread::spawn(move || {
+            while !s2.load(Ordering::Relaxed) {
+                d2.refresh();
+                std::thread::sleep(Duration::from_millis(16));
+            }
+        });
+        let t = Instant::now();
+        let (fresh, ours, alike) = look(&name, &d.latest, Some(&d)).expect("look");
+        println!("fresh {fresh}, recorder {ours}, alike {alike:?}, took {:?}", t.elapsed());
+        println!("in front: {:?}", in_front(&name));
+        assert!(alike.iter().flatten().all(|a| *a > 0.9), "the same screen: {alike:?}");
+        assert!(!matches!(judge(fresh, ours, &alike), Verdict::Wrong(_)));
+        stop.store(true, Ordering::Relaxed);
+        recorder.join().unwrap();
+        // A recorder on the wrong picture: it's told to start over, and then captures the other way.
+        crate::ffmpeg::init(None);
+        let m = crate::monitors::list().into_iter().find(|m| m.primary).unwrap();
+        let s = crate::settings::Settings { buffer_seconds: 10, desktop_audio: false, mic_enabled: false, ..Default::default() };
+        let start = || super::super::pipeline::Pipeline::start(&s, &m, 1280, 720, "t".into()).expect("recorder");
+        let p = start();
+        assert!(super::super::capture::method().starts_with("Desktop Duplication"));
+        d.wrong("test");
+        let t = Instant::now();
+        while p.failed().is_none() && t.elapsed() < Duration::from_secs(1) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        println!("stopped after {:?}: {:?}", t.elapsed(), p.failed());
+        assert!(p.failed().unwrap().contains("instead of your game") && duplication::given_up());
+        drop(p);
+        let p = start();
+        std::thread::sleep(Duration::from_millis(2500));
+        assert_eq!(super::super::capture::method(), "Windows Graphics Capture");
+        assert!(p.failed().is_none() && p.buffers.video.lock().unwrap().packets.len() > 100);
+        println!("{}", report());
+    }
+}
