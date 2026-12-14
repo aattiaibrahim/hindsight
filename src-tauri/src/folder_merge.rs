@@ -39,8 +39,35 @@ pub struct Similar {
 /// The game a folder is for: "SpeciesUnknown-Win64-Shipping" counts as "Species Unknown",
 /// and "Minecraft Windows Edition" as "Minecraft" (see `without_edition`).
 pub fn folder_key(name: &str) -> String {
-    game_key(&without_edition(&crate::games::tidy_program_name(name).unwrap_or_else(|| name.to_string())))
+    let key = game_key(&without_edition(&crate::games::tidy_program_name(name).unwrap_or_else(|| name.to_string())));
+    NICKNAMES.iter().find(|(short, _)| *short == key).map(|(_, full)| full.to_string()).unwrap_or(key)
 }
+
+/// Short names people use for a game, and the game's own name (both as keys). Only ones
+/// that can't mean anything else: no "lol" (a folder of funny clips) or "siege". A
+/// spin-off isn't a nickname: "Escape From Tarkov Arena" is another game.
+const NICKNAMES: &[(&str, &str)] = &[
+    ("tarkov", "escapefromtarkov"),
+    ("eft", "escapefromtarkov"),
+    ("csgo", "counterstrikeglobaloffensive"),
+    ("counterstrikego", "counterstrikeglobaloffensive"),
+    ("cs2", "counterstrike2"),
+    ("gtav", "grandtheftautov"),
+    ("gta5", "grandtheftautov"),
+    ("grandtheftauto5", "grandtheftautov"),
+    ("pubgbattlegrounds", "pubg"),
+    ("playerunknownsbattlegrounds", "pubg"),
+    ("r6", "rainbowsixsiege"),
+    ("r6s", "rainbowsixsiege"),
+    ("r6siege", "rainbowsixsiege"),
+    ("rainbow6siege", "rainbowsixsiege"),
+    ("apex", "apexlegends"),
+    ("ow2", "overwatch2"),
+    ("rdr2", "reddeadredemption2"),
+    ("tf2", "teamfortress2"),
+    ("dbd", "deadbydaylight"),
+    ("btd6", "bloonstd6"),
+];
 
 /// Words at the end of a folder name that name an edition, a platform or a store,
 /// not a different game. ("Remastered" and "Remake" are left alone: those are
@@ -426,6 +453,22 @@ mod tests {
         differ("Counter-Strike 2", "Counter-strike Global Offensive");
         assert_eq!(without_edition("Demo"), "demo");
         assert_eq!(without_edition("PC"), "pc");
+    }
+
+    #[test]
+    fn a_nickname_is_the_same_game_and_a_spin_off_is_not() {
+        let nas = [("Escape From Tarkov", 48), ("Escape From Tarkov Arena", 4), ("Tarkov", 1), ("lol", 3), ("League of Legends", 9)];
+        let found = find_similar(&[], &nas.map(|(n, c)| (n.to_string(), c)), &[]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!((found[0].key.as_str(), found[0].suggested.as_str()), ("escapefromtarkov", "Escape From Tarkov"));
+        assert_eq!(found[0].names.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["Escape From Tarkov", "Tarkov"]);
+        assert_eq!(folder_key("CS2"), folder_key("Counter-Strike 2"));
+        assert_ne!(folder_key("CSGO"), folder_key("CS2"));
+        assert_eq!(folder_key("R6"), folder_key("Tom Clancy's Rainbow Six Siege"));
+        // Full names are never nicknames themselves, so a key always settles in one step.
+        for (_, full) in NICKNAMES {
+            assert_eq!(folder_key(full), *full);
+        }
     }
 
     #[test]
