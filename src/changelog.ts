@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.236",
+    title: "A simple menu for clips",
+    tag: "improved",
+    date: "2026-12-14T11:57:28Z",
+    notes: "Point at a clip and a button with three dots shows in its corner. Click it for a normal menu: Show in Explorer, Share, Mark as spoiler, Tags and Delete, all by name at every clip size that has buttons. It replaces the bionic arm, and the switch for the arm is gone from Settings.",
+  },
+  {
     version: "0.1.235",
     title: "The yellow border should now be rare",
     tag: "fixed",
