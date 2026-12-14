@@ -4,7 +4,8 @@
 //! Apple Music's and then Deezer's public search, and their picture's address is used.
 //!
 //! Only the song's name and artist are sent, once per song each time Hindsight runs, and
-//! neither is written to the log. A wrong cover is worse than none, so the match is strict.
+//! neither is written to the log. A wrong cover is worse than none, so the match is strict;
+//! a song neither has (a remix only on SoundCloud, say) shows its artist's picture instead.
 
 use serde_json::Value;
 use std::collections::HashMap;
@@ -120,7 +121,25 @@ fn look_up(title: &str, artist: &str, album: &str, deezer_first: bool) -> Result
         return Ok(Some(c));
     }
     // "No such song" only when both were really asked.
-    first.and(second).map(|_| None)
+    first.and(second)?;
+    ask("Deezer", &format!("https://api.deezer.com/search/artist?limit=25&q={}", self::words(artist, ""))).map(|j| artist_picture(&j, artist))
+}
+
+/// The picture of the artist of exactly this name (the one with the most fans, if several
+/// have it), as a cover with nothing else known about the song.
+fn artist_picture(j: &Value, artist: &str) -> Option<Cover> {
+    let artist = key(artist);
+    j["data"]
+        .as_array()?
+        .iter()
+        .filter(|a| key(&text(&a["name"])) == artist)
+        .filter_map(|a| {
+            // With no picture of them, Deezer's address has nothing where its name goes.
+            let url = address(&text(&a["picture_big"]), "dzcdn.net").filter(|u| !u.contains("/artist//"))?;
+            Some((a["nb_fan"].as_i64().unwrap_or(0), url))
+        })
+        .max_by_key(|(fans, _)| *fans)
+        .map(|(_, url)| Cover { url, album: String::new(), length: None, link: None })
 }
 
 /// "artist title" for a search address.
@@ -304,6 +323,16 @@ mod tests {
         assert!(deezer_songs(&serde_json::json!({ "error": { "code": 4 } })).is_empty());
     }
 
+    #[test]
+    fn an_artists_picture_needs_their_exact_name() {
+        let a = |name: &str, fans: i64, id: &str| serde_json::json!({ "name": name, "nb_fan": fans, "picture_big": format!("https://cdn-images.dzcdn.net/images/artist/{id}/500x500.jpg") });
+        let j = serde_json::json!({ "data": [a("Lorna Shore", 70_000, "x"), a("Lorn", 10, "small"), a("Lorn", 28_000, "big"), a("Empty", 5, "")] });
+        assert_eq!(artist_picture(&j, "lorn.").unwrap().url, "https://cdn-images.dzcdn.net/images/artist/big/500x500.jpg");
+        assert_eq!(artist_picture(&j, "Lor"), None);
+        assert_eq!(artist_picture(&j, "Empty"), None, "Deezer's blank picture");
+        assert_eq!(artist_picture(&serde_json::json!({ "error": {} }), "Lorn"), None);
+    }
+
     /// Real lookups: cargo test --lib covers::tests::live -- --ignored --nocapture
     #[test]
     #[ignore]
@@ -325,6 +354,9 @@ mod tests {
             assert_eq!(c.is_some(), want, "{t}");
             assert!(c.is_none_or(|c| c.link.is_some()), "{t}: no link");
         }
+        let r = get("Acid Rain (Skeler Remix)", "skeler.", "", false, Duration::from_secs(8)).expect("the artist's picture");
+        println!("a remix neither has: {r:?}");
+        assert!(r.url.contains("/artist/") && r.length.is_none() && r.link.is_none());
         let d = get("Around the World", "Daft Punk", "", true, Duration::from_secs(8)).unwrap();
         assert!(d.link.unwrap().contains("deezer.com/"), "Deezer's link for Deezer");
     }

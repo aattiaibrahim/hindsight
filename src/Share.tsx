@@ -495,7 +495,7 @@ export function SharingSettings({
       {presence && s.discordListening && (
         <label className="setting sub">
           <span>
-            <SettingLabel help="Looks each song up on Apple Music and Deezer, and shows the cover they have. Clicking the song opens it there too, for Apple Music, Deezer and Feishin. Their song length gives Feishin a progress bar, which can be off after you pause or skip around in a song. Only its name and artist are sent. Songs they don't have show the app's icon.">Find album covers online</SettingLabel>
+            <SettingLabel help="Looks each song up on Apple Music and Deezer, and shows the cover they have. Clicking the song opens it there too, for Apple Music, Deezer and Feishin. Their song length gives Feishin a progress bar, which can be off after you pause or skip around in a song. Only its name and artist are sent. Songs they don't have show the artist's picture, or the app's icon.">Find album covers online</SettingLabel>
           </span>
           <Toggle label="Find album covers online" checked={!!s.discordListeningCovers} onChange={(v) => set({ discordListeningCovers: v })} />
         </label>
