@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.241",
+    title: "The timeline keeps up with your mouse",
+    tag: "fixed",
+    date: "2026-12-14T15:38:14Z",
+    notes: "Fixed: the Studio timeline was laggy. The picture over it and the video now follow your mouse as you move and drag, and the full-quality picture comes back where you stop. Hindsight makes small frames of a clip in the background a moment after you open it, never while a game is in front. In clips over 3 minutes dragging moves in one-second steps, and recordings over 10 minutes work as before.",
+  },
+  {
     version: "0.1.240",
     title: "Auto clips open in the Studio",
     tag: "new",
