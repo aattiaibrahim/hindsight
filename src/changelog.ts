@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.230",
+    title: "Listening status works with Feishin",
+    tag: "improved",
+    date: "2026-12-14T03:49:18Z",
+    notes: "Show what you are listening to on Discord now works with Feishin too. In Feishin, turn on Enable media session and use its Web Audio player, so it tells Windows what is playing. The switch is in Settings, Connections, Discord, and it is off until you turn it on.",
+  },
+  {
     version: "0.1.229",
     title: "Show what you are listening to",
     tag: "new",
