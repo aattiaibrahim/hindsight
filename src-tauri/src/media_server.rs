@@ -283,14 +283,15 @@ mod tests {
 
 #[cfg(test)]
 mod live {
-    /// Serves for 25 s and prints its address, to time a real clip in a browser:
+    /// Serves for 25 s (or MEDIA_SECS) and prints its address, to time a real clip in a browser:
     /// cargo test --lib live_media_server -- --ignored --nocapture
     #[test]
     #[ignore]
     fn live_media_server() {
         super::start();
         println!("BASE {}", super::base().unwrap());
-        std::thread::sleep(std::time::Duration::from_secs(25));
+        let secs = std::env::var("MEDIA_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(25);
+        std::thread::sleep(std::time::Duration::from_secs(secs));
     }
 }
 

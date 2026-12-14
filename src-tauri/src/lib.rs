@@ -2580,6 +2580,14 @@ async fn smooth_copy(app: AppHandle, path: String, picture: Option<bool>) -> Res
     blocking(move || scrub::smooth_copy(&dir, &path, picture.unwrap_or(false), report).map(|o| o.map(|p| p.to_string_lossy().into_owned()))).await
 }
 
+/// A clip's frames for Studio's timeline (scrub.rs). Not while you play: it then shows
+/// the video itself, as it does until these are ready.
+#[tauri::command]
+async fn timeline_frames(app: AppHandle, path: String) -> Result<Option<scrub::Frames>, String> {
+    let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("frames");
+    blocking(move || if games::playing_now() { Ok(None) } else { scrub::frames(&dir, &path) }).await
+}
+
 /// Run an edit; if `replace`, swap the checked result in for the original.
 async fn edit(
     app: AppHandle,
@@ -4448,6 +4456,7 @@ move_anyway,
 move_status,
 stop_move,
 smooth_copy,
+            timeline_frames,
 get_settings,
             set_settings,
             screen_preview,

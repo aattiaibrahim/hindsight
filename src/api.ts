@@ -780,6 +780,9 @@ export function mediaSrc(path: string, bust?: string | number): string | undefin
 /** Windows' Controlled folder access, as it affects saving clips (cfa.rs). */
 export type CfaStatus = { on: boolean; protectedFolder: boolean; allowed: boolean; blocked: boolean; managed: boolean; needsAllow: boolean };
 
+/** A file of small JPEGs of a clip, `step` seconds apart; `starts`: where each begins, then the end (scrub.rs). */
+export type TimelineFrames = { file: string; starts: number[]; step: number };
+
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   setSettings: (settings: Settings) => invoke<void>("set_settings", { settings }),
@@ -1074,6 +1077,8 @@ export const api = {
   /** A copy of the clip that scrubs smoothly (keyframes close together), or null when it doesn't need one. */
   /** The H.264 copy Studio plays instead (scrub.rs), or null. `picture`: the player showed no picture. */
   smoothCopy: (path: string, picture = false) => invoke<string | null>("smooth_copy", { path, picture }),
+  /** The clip's frames for its timeline, or null (a long recording, or a game is on). */
+  timelineFrames: (path: string) => invoke<TimelineFrames | null>("timeline_frames", { path }),
   /** Stop (true) or resume (false) NAS copying and freeing up. */
   stopNasSync: (stop: boolean) => invoke<void>("stop_nas_sync", { stop }),
   recorderClipFolders: () => invoke<ClipFolder[]>("recorder_clip_folders"),

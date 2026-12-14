@@ -307,6 +307,7 @@ let mockAiEpoch = 0;
             }, 500);
           })
         : null,
+    timeline_frames: () => null,
     add_mix_tracks: () => ({ addedHere: 2, failedHere: [], nasStarted: true, nasError: null }),
     mix_tracks_status: () => ({ running: true, checked: 214, total: 597, added: 131, failed: 0, lastError: null, finishedAt: null }),
     stop_nas_sync: () => null,

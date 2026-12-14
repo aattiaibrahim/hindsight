@@ -40,6 +40,7 @@ import { finished, jobLabel, progress, started, useJob } from "./activity";
 import { useThumb } from "./hooks";
 import type { Kept } from "./AutoClips";
 import { daysLeft } from "./autoClipDays";
+import { ClipFrames, loadFrames, Shower } from "./clipFrames";
 import { canFly, flyToClips, spotOf, stillOf } from "./flyToClips";
 import { SharePanel, ShareRequest } from "./Share";
 import { DiagnosticsButton } from "./About";
@@ -296,6 +297,8 @@ function TrackMeter({ wave, time }: { wave?: Waveform; time: number }) {
 
 /** The mouse has stopped: now the exact frame (ms). */
 const PREVIEW_REST = 140;
+/** A drag that stops for this long (ms) has the player itself go there. */
+const DRAG_REST = 120;
 /** At least this long between two frames while it moves (ms). */
 const PREVIEW_GAP = 120;
 
@@ -371,6 +374,28 @@ function SeekPreview({ src, crossOrigin, at }: { src?: string; crossOrigin?: "an
       }}
     />
   );
+}
+
+/**
+ * What's under the mouse on the timeline or seek bar. From the clip's ready-made frames
+ * (clipFrames.ts), so it keeps up with the mouse and the player isn't slowed. Until those
+ * are there it's the video itself, but not while you drag: the player shows that spot
+ * then, and two of them decoding slowed both.
+ */
+function HoverFrame({ frames, src, crossOrigin, at, held }: { frames: ClipFrames | null; src?: string; crossOrigin?: "anonymous"; at: number; held: boolean }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const shower = useRef<Shower | null>(null);
+  useEffect(() => {
+    if (!frames || !canvas.current) return;
+    const s = (shower.current = new Shower(frames, canvas.current));
+    return () => {
+      s.stop();
+      shower.current = null;
+    };
+  }, [frames]);
+  useEffect(() => shower.current?.show(at), [at, frames]);
+  if (frames) return <canvas ref={canvas} className="fs-frame" aria-hidden="true" />;
+  return held ? null : <SeekPreview src={src} crossOrigin={crossOrigin} at={at} />;
 }
 
 function SpeedPicker({ speed, onPick, dark = false }: { speed: number; onPick: (r: number) => void; dark?: boolean }) {
@@ -950,26 +975,90 @@ export function Studio({
   const pendingSeek = useRef<number | null>(null);
   const scrubbing = useRef(false);
   const resumeAfterScrub = useRef(false);
+  // The clip's ready-made frames, once it has had a moment to start (clipFrames.ts).
+  const [framesFor, setFramesFor] = useState<{ path: string; frames: ClipFrames } | null>(null);
+  const frames = framesFor && framesFor.path === path ? framesFor.frames : null;
+  useEffect(() => {
+    setFramesFor(null);
+    if (!path) return;
+    let alive = true;
+    const t = window.setTimeout(() => {
+      loadFrames(path)
+        .then((frames) => alive && frames && setFramesFor({ path, frames }))
+        .catch(() => {
+          /* the timeline goes by the video itself */
+        });
+    }, 1000);
+    return () => {
+      alive = false;
+      window.clearTimeout(t);
+    };
+  }, [path, clipModified]);
+  // While you drag, those frames cover the player and keep up with the mouse. The player
+  // itself only goes where the mouse rests or lets go, and the cover comes off once it's
+  // there: each of its jumps can take half a second (see scrub.rs).
+  const cover = useRef<HTMLCanvasElement>(null);
+  const coverer = useRef<Shower | null>(null);
+  const restTimer = useRef(0);
+  const uncover = useCallback(() => {
+    window.clearTimeout(restTimer.current);
+    coverer.current?.hide();
+  }, []);
+  useEffect(() => {
+    if (!frames || !cover.current) return;
+    const s = (coverer.current = new Shower(frames, cover.current));
+    return () => {
+      window.clearTimeout(restTimer.current);
+      s.stop();
+      coverer.current = null;
+    };
+  }, [frames]);
   const seek = useCallback((t: number) => {
     const v = video.current;
     if (!v) return;
     const to = Math.max(0, Math.min(t, v.duration || t));
     setTime(to);
+    if (scrubbing.current && coverer.current) {
+      coverer.current.show(to);
+      pendingSeek.current = null;
+      restAt.current = to;
+      window.clearTimeout(restTimer.current);
+      restTimer.current = window.setTimeout(() => goThere.current(), DRAG_REST);
+      return;
+    }
     if (v.seeking) pendingSeek.current = to;
     else {
       pendingSeek.current = null;
       v.currentTime = to;
     }
   }, []);
+  /** Where a drag got to that the player hasn't been sent to yet. */
+  const restAt = useRef<number | null>(null);
+  const goThere = useRef(() => {});
+  goThere.current = () => {
+    window.clearTimeout(restTimer.current);
+    const v = video.current;
+    const to = restAt.current;
+    restAt.current = null;
+    if (!v || to == null) return;
+    if (v.seeking) pendingSeek.current = to;
+    else v.currentTime = to;
+  };
+  const [held, setHeld] = useState(false);
   const beginScrub = () => {
     const v = video.current;
     if (!v || scrubbing.current) return;
     scrubbing.current = true;
+    setHeld(true);
     resumeAfterScrub.current = !v.paused;
     v.pause();
   };
   const endScrub = () => {
     scrubbing.current = false;
+    setHeld(false);
+    goThere.current();
+    // (If it never says it got there, the picture still comes back.)
+    if (coverer.current) restTimer.current = window.setTimeout(uncover, 3000);
     const v = video.current;
     // Resume now if the last seek already landed; otherwise onSeeked resumes once it does.
     if (v && resumeAfterScrub.current && !v.seeking && pendingSeek.current == null) {
@@ -986,6 +1075,8 @@ export function Studio({
       v.currentTime = to;
       return;
     }
+    // It's where the mouse is (not a spot it has already left).
+    if (restAt.current == null) uncover();
     syncExtra(true);
     if (!scrubbing.current && resumeAfterScrub.current) {
       resumeAfterScrub.current = false;
@@ -1892,6 +1983,7 @@ export function Studio({
             {/* No picture yet (a codec this PC can't show): the thumbnail stands in while the
                 sound plays and the H.264 copy is made. */}
             <canvas ref={hold} className="vid-hold" aria-hidden="true" />
+            <canvas ref={cover} className="vid-hold" aria-hidden="true" />
             {waitingPicture && !playError && poster && <img className="vid-poster" src={poster} alt="" aria-hidden="true" />}
             {waitingPicture && !playError && (
               <div
@@ -1976,7 +2068,7 @@ export function Studio({
                         {seekHover != null && duration > 0 && (
                           <div className="fs-tip mono" style={{ left: `clamp(86px, ${seekHover * 100}%, calc(100% - 86px))` }}>
                             {!spoiler.hidden && !waitingPicture && !playError && (
-                              <SeekPreview src={playSrc} crossOrigin={mediaCors(mediaSrc(path))} at={seekHover * duration} />
+                              <HoverFrame frames={frames} src={playSrc} crossOrigin={mediaCors(mediaSrc(path))} at={seekHover * duration} held={held} />
                             )}
                             <span>{fmtTime(seekHover * duration)}</span>
                           </div>
@@ -2226,7 +2318,7 @@ export function Studio({
             {tlHover != null && duration > 0 && (
               <div className="tl-preview mono" style={{ left: `clamp(68px, ${pct(tlHover)}, calc(100% - 68px))` }}>
                 {!spoiler.hidden && !waitingPicture && !playError && (
-                  <SeekPreview src={playSrc} crossOrigin={mediaCors(mediaSrc(path))} at={tlHover} />
+                  <HoverFrame frames={frames} src={playSrc} crossOrigin={mediaCors(mediaSrc(path))} at={tlHover} held={held} />
                 )}
                 <span>{fmtTime(tlHover, razor)}</span>
               </div>

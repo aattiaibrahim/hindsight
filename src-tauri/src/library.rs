@@ -679,7 +679,7 @@ pub fn set_nas_app(nas_dir: &str, server: &str) {
 }
 
 /// Percent-encode for a URL query value (UTF-8 bytes; letters, digits and -._~ stay).
-fn url_encode(s: &str) -> String {
+pub(crate) fn url_encode(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
