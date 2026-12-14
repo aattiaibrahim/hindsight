@@ -134,7 +134,10 @@ impl Song {
 }
 
 /// Apple Music puts the album after the artist ("Artist — Album") and leaves the album empty.
+/// A music server's stand-in for a file with no album or artist ("[Unknown Album]") is nothing.
 fn artist_album(artist: &str, album: &str) -> (String, String) {
+    let known = |s: &str, stand_in: &str| if s.trim().eq_ignore_ascii_case(stand_in) { String::new() } else { s.to_string() };
+    let (artist, album) = (&known(artist, "[Unknown Artist]"), &known(album, "[Unknown Album]"));
     match artist.split_once(" — ") {
         Some((a, b)) if album.trim().is_empty() => (a.trim().into(), b.trim().into()),
         _ => (artist.trim().into(), album.trim().into()),
@@ -320,6 +323,8 @@ mod tests {
     fn apple_musics_artist_line_is_split() {
         assert_eq!(artist_album("Artist — Album", ""), ("Artist".into(), "Album".into()));
         assert_eq!(artist_album("Artist", "Album"), ("Artist".into(), "Album".into()));
+        assert_eq!(artist_album("skeler.", "[Unknown Album]"), ("skeler.".into(), String::new()));
+        assert_eq!(artist_album("[Unknown Artist]", "Unknown"), (String::new(), "Unknown".into()));
         assert_eq!(artist_album("A — B", "Album"), ("A — B".into(), "Album".into()));
     }
 
