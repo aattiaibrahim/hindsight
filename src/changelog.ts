@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.232",
+    title: "Pick the clip on your Discord status, and album covers",
+    tag: "improved",
+    date: "2026-12-14T04:39:22Z",
+    notes: "Your Discord status in a game no longer links your newest shared clip by itself. Choose a clip to show in Settings, Connections, Discord, or with Show on Discord next to its link. Until you choose, no clip is linked. Feishin songs now show without changing any setting in Feishin. New switch, off until you turn it on: find album covers online for the song you are listening to. It sends the song name and artist to Apple Music and Deezer.",
+  },
+  {
     version: "0.1.231",
     title: "Hide the Hindsight logo on your music status",
     tag: "improved",
