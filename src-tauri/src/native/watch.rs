@@ -33,6 +33,8 @@ const SETTLE: Duration = Duration::from_secs(2);
 const COUNT_OVER: Duration = Duration::from_secs(2);
 /// Fewer new pictures a second than this looks stuck.
 const STUCK: u32 = 5;
+/// Pictures at least this alike are the same one.
+const SAME: f64 = 0.99;
 const FIRST_WAIT: Duration = Duration::from_secs(5);
 const MOST_WAIT: Duration = Duration::from_secs(60);
 
@@ -242,7 +244,7 @@ enum Verdict {
     Right,
     /// It doesn't, and why.
     Wrong(&'static str),
-    /// The screen hardly changes: nothing can be told.
+    /// The screen hardly changes, or only in a detail: nothing can be told.
     Unknown,
 }
 
@@ -253,6 +255,13 @@ fn judge(fresh: u32, ours: u32, alike: &[Option<f64>]) -> Verdict {
         return Verdict::Unknown;
     }
     if ours < STUCK {
+        // But it has the same picture: nothing is lost, only something small moved (a
+        // music app's lyrics). Were it stuck, the game would soon look different, and
+        // the next look sees that. Changing the method for this put Windows' yellow
+        // border on a friend's screen.
+        if alike.len() >= 3 && alike.iter().all(|a| a.is_some_and(|a| a >= SAME)) {
+            return Verdict::Unknown;
+        }
         return Verdict::Wrong("no new pictures while the screen was changing");
     }
     // Every time, so a cut between the two pictures can't do it.
@@ -381,7 +390,8 @@ fn may_start_over() -> bool {
 /// What's in front, for counting and in words. Other programs than games aren't named.
 fn in_front(recorded: &str) -> (u8, String) {
     let Some(f) = crate::games::front() else { return (NO_GAME, "nothing".into()) };
-    let Some(game) = f.game else { return (NO_GAME, "not a game".into()) };
+    // A music app over the whole screen counts as a game elsewhere, but it can stand still.
+    let Some(game) = f.game.filter(|g| !crate::listening::is_music_app(g)) else { return (NO_GAME, "not a game".into()) };
     if f.screen != recorded {
         return (GAME_ELSEWHERE, format!("{game} on {} while {recorded} is recorded", f.screen));
     }
@@ -514,6 +524,10 @@ mod tests {
         let other = [Some(0.1), Some(-0.2), Some(0.3)];
         assert_eq!(judge(0, 0, &[]), Verdict::Unknown, "a still menu");
         assert!(matches!(judge(90, 0, &other), Verdict::Wrong(_)), "stuck");
+        assert!(matches!(judge(90, 0, &same), Verdict::Wrong(_)), "stuck a moment ago: the game moved on a little");
+        assert!(matches!(judge(90, 0, &[]), Verdict::Wrong(_)), "stuck, with no pictures to compare");
+        assert!(matches!(judge(90, 0, &[None, None, None]), Verdict::Wrong(_)), "stuck on black");
+        assert_eq!(judge(41, 3, &[Some(1.0), Some(1.0), Some(1.0)]), Verdict::Unknown, "a friend's Apple Music: the same picture");
         assert!(matches!(judge(90, 30, &other), Verdict::Wrong(_)), "a moving desktop behind the game");
         assert_eq!(judge(90, 60, &same), Verdict::Right);
         assert_eq!(judge(90, 60, &[Some(0.1), Some(0.9), Some(0.1)]), Verdict::Right, "cuts");
