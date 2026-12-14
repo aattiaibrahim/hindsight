@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.235",
+    title: "The yellow border should now be rare",
+    tag: "fixed",
+    date: "2026-12-14T10:45:27Z",
+    notes: "The yellow border around the screen should now be rare. It comes from the backup way of recording, which some PCs show a border for. When a game stops sending new pictures, Hindsight first repairs its normal recording, which never has a border, and only uses the backup if that does not help. About a minute after you close the game it goes back to normal by itself, and your replay buffer carries over.",
+  },
+  {
     version: "0.1.234",
     title: "A bionic arm for clip buttons, and a yellow border fix",
     tag: "improved",
