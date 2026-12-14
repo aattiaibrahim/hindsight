@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.239",
+    title: "No more freezing when you move over the timeline",
+    tag: "fixed",
+    date: "2026-12-14T14:21:35Z",
+    notes: "Fixed: moving your mouse over the timeline made the clip you were watching freeze for a moment. The small preview picture there also keeps up with your mouse better now.",
+  },
+  {
     version: "0.1.238",
     title: "Clips play with a game open in the background",
     tag: "fixed",
