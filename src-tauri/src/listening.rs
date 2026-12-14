@@ -23,6 +23,7 @@ const APPS: &[(&str, &str)] = &[
     ("soundcloud", "SoundCloud"),
     ("pandora", "Pandora"),
     ("plexamp", "Plexamp"),
+    ("feishin", "Feishin"),
     ("foobar2000", "foobar2000"),
     ("musicbee", "MusicBee"),
     ("winamp", "Winamp"),
@@ -40,6 +41,7 @@ const ICONS: &[(&str, &str)] = &[
     ("SoundCloud", "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/e5/4f/8d/e54f8dcb-452d-6085-d8de-ae7e13fa5b02/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg"),
     ("Pandora", "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/07/85/24/078524eb-e0aa-86b8-f926-bdefe678a668/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/512x512bb.jpg"),
     ("Plexamp", "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/f9/9c/5d/f99c5d72-7883-d8a4-be52-cb3c7df1f5e6/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg"),
+    ("Feishin", "https://raw.githubusercontent.com/jeffvli/feishin/development/assets/icons/icon.png"),
     ("foobar2000", "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e1/89/26/e18926b8-2895-5372-5902-0412c8aaf291/AppIcon-0-0-1x_U007emarketing-0-10-0-85-220.png/512x512bb.jpg"),
     ("Qobuz", "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/ca/5c/bb/ca5cbbab-69db-5820-850f-834ef13f38a7/AppIcon-Release-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg"),
     ("Winamp", "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/70/7d/b2/707db2e2-78b2-1be2-41a4-4fee7cb2f021/Winamp_player_apple_icon-0-0-1x_U007epad-0-1-sRGB-85-220.png/512x512bb.jpg"),
@@ -171,6 +173,7 @@ mod tests {
             ("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App", "Apple Music"),
             ("com.squirrel.TIDAL.TIDAL", "TIDAL"),
             ("com.squirrel.Qobuz.Qobuz", "Qobuz"),
+            ("org.jeffvli.feishin", "Feishin"),
         ] {
             assert_eq!(app_name(id), Some(name), "{id}");
         }
