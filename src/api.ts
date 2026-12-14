@@ -240,6 +240,8 @@ export type Settings = {
   discordListening?: boolean;
   /** Hindsight's marks on that song status: the corner logo and Get Hindsight button, only the button, or neither */
   discordListeningBrand?: "all" | "button" | "none";
+  /** Look up the song's album cover online by its name and artist (off until turned on) */
+  discordListeningCovers?: boolean;
   /** The clip button on your Discord status in a game: none until chosen, a favorite (its link in discordClipUrl) or the newest shared */
   discordClip?: "none" | "favorite" | "newest";
   discordClipUrl?: string;

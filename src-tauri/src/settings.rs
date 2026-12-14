@@ -97,6 +97,8 @@ pub struct Settings {
     /// Hindsight's own marks on that song status: "all" (the corner logo and the Get Hindsight
     /// button), "button" or "none". The status in a game always has both.
     pub discord_listening_brand: String,
+    /// Look up that song's album cover online, by its name and artist (see `covers`): off until turned on
+    pub discord_listening_covers: bool,
     /// The clip button on your Discord status in a game: "none" (until you choose),
     /// "favorite" (`discord_clip_url`, one of your shared links) or "newest" (the last one shared).
     pub discord_clip: String,
@@ -338,6 +340,7 @@ impl Default for Settings {
             discord_presence: true,
             discord_listening: false,
             discord_listening_brand: "all".into(),
+            discord_listening_covers: false,
             discord_clip: "none".into(),
             discord_clip_url: String::new(),
             icon_style: "plain".into(),
@@ -682,6 +685,7 @@ mod tests {
         assert!(!Settings::default().discord_listening);
         assert!(!serde_json::from_str::<Settings>("{}").unwrap().discord_listening);
         assert!(serde_json::from_str::<Settings>(r#"{"discordListening":true}"#).unwrap().discord_listening);
+        assert!(!serde_json::from_str::<Settings>(r#"{"discordListening":true}"#).unwrap().discord_listening_covers, "songs aren't looked up unless asked");
         // Hindsight's logo and button stay unless taken off.
         let brand = |v: &str| Settings { discord_listening_brand: v.into(), ..Settings::default() }.sanitized().discord_listening_brand;
         assert_eq!(serde_json::from_str::<Settings>("{}").unwrap().discord_listening_brand, "all");

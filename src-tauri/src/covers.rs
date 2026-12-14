@@ -1,0 +1,285 @@
+//! Album covers for the song on your Discord status (Settings → Discord, off until turned
+//! on). Discord only shows pictures from the public internet, so a cover from a song's file
+//! or your own music server can't be used: the song is looked up by its name and artist on
+//! Apple Music's and then Deezer's public search, and their picture's address is used.
+//!
+//! Only the song's name and artist are sent, once per song each time Hindsight runs, and
+//! neither is written to the log. A wrong cover is worse than none, so the match is strict.
+
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Cover {
+    pub url: String,
+    pub album: String,
+}
+
+enum Looked {
+    /// Being looked up now.
+    Asking,
+    Done(Option<Cover>),
+    /// No answer (offline, or asked too often): tried again a minute later.
+    Failed(Instant),
+}
+
+static LOOKED: Mutex<Option<HashMap<String, Looked>>> = Mutex::new(None);
+
+/// The cover for a song if it's known; otherwise starts looking and says None for now.
+pub fn get(title: &str, artist: &str, album: &str) -> Option<Cover> {
+    let (t, a) = (key(title), key(artist));
+    if t.is_empty() || a.is_empty() {
+        return None;
+    }
+    let id = format!("{t}\n{a}\n{}", key(album));
+    let mut looked = LOOKED.lock().unwrap_or_else(|e| e.into_inner());
+    let map = looked.get_or_insert_with(HashMap::new);
+    match map.get(&id) {
+        Some(Looked::Done(c)) => return c.clone(),
+        Some(Looked::Asking) => return None,
+        Some(Looked::Failed(at)) if at.elapsed() < Duration::from_secs(60) => return None,
+        _ => {}
+    }
+    if map.len() > 500 {
+        map.retain(|_, l| matches!(l, Looked::Asking));
+    }
+    map.insert(id.clone(), Looked::Asking);
+    let (title, artist, album) = (title.to_string(), artist.to_string(), album.to_string());
+    std::thread::spawn(move || {
+        let result = match look_up(&title, &artist, &album) {
+            Ok(c) => Looked::Done(c),
+            Err(e) => {
+                crate::log!("[covers] {e}");
+                Looked::Failed(Instant::now())
+            }
+        };
+        LOOKED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(id, result);
+    });
+    None
+}
+
+/// One search result.
+struct Found {
+    title: String,
+    artist: String,
+    cover: Cover,
+}
+
+fn look_up(title: &str, artist: &str, album: &str) -> Result<Option<Cover>, String> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(8)).user_agent("Hindsight").build().map_err(|_| "couldn't start a lookup".to_string())?;
+    // The error never carries the address: it has the song in it.
+    let ask = |who: &str, url: &str| -> Result<Value, String> {
+        let r = client.get(url).send().map_err(|_| format!("{who} didn't answer"))?;
+        if !r.status().is_success() {
+            return Err(format!("{who} said {}", r.status().as_u16()));
+        }
+        r.json().map_err(|_| format!("{who}'s answer made no sense"))
+    };
+    let words: String = format!("{artist} {title}").bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    let apple = ask("Apple Music", &format!("https://itunes.apple.com/search?media=music&entity=song&limit=25&term={words}")).map(|j| apple_songs(&j));
+    if let Ok(songs) = &apple
+        && let Some(c) = best(songs, title, artist, album)
+    {
+        return Ok(Some(c));
+    }
+    let deezer = ask("Deezer", &format!("https://api.deezer.com/search?limit=25&q={words}")).map(|j| deezer_songs(&j));
+    if let Ok(songs) = &deezer
+        && let Some(c) = best(songs, title, artist, album)
+    {
+        return Ok(Some(c));
+    }
+    // "No such song" only when both were really asked.
+    apple.and(deezer).map(|_| None)
+}
+
+fn text(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_string()
+}
+
+/// A picture's address, only from the two services' own picture hosts.
+fn picture(url: &str, host: &str) -> Option<String> {
+    let at = url.strip_prefix("https://")?.split('/').next()?;
+    ((at == host || at.ends_with(&format!(".{host}"))) && url.len() <= 256).then(|| url.to_string())
+}
+
+fn apple_songs(j: &Value) -> Vec<Found> {
+    let all = j["results"].as_array().into_iter().flatten();
+    all.filter_map(|r| {
+        let url = picture(&text(&r["artworkUrl100"]).replace("/100x100bb.", "/512x512bb."), "mzstatic.com")?;
+        Some(Found { title: text(&r["trackName"]), artist: text(&r["artistName"]), cover: Cover { url, album: text(&r["collectionName"]) } })
+    })
+    .collect()
+}
+
+fn deezer_songs(j: &Value) -> Vec<Found> {
+    let all = j["data"].as_array().into_iter().flatten();
+    all.filter_map(|r| {
+        let url = picture(&text(&r["album"]["cover_big"]), "dzcdn.net")?;
+        Some(Found { title: text(&r["title"]), artist: text(&r["artist"]["name"]), cover: Cover { url, album: text(&r["album"]["title"]) } })
+    })
+    .collect()
+}
+
+/// The first of the closest matches: the album you're playing from, then the very same
+/// name, then one that only adds something in brackets.
+fn best(songs: &[Found], title: &str, artist: &str, album: &str) -> Option<Cover> {
+    let album = key(album);
+    songs
+        .iter()
+        .filter(|f| same_artist(&f.artist, artist))
+        .filter_map(|f| {
+            let name = closeness(&f.title, title)?;
+            let other_album = album.is_empty() || key(&f.cover.album) != album;
+            Some(((other_album, name), f))
+        })
+        .min_by_key(|(rank, _)| *rank)
+        .map(|(_, f)| f.cover.clone())
+}
+
+/// Letters and numbers only, lowercase, without accents ("Cafuné" is "cafune").
+fn key(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .map(|c| match c {
+            'à'..='å' => 'a',
+            'ç' => 'c',
+            'è'..='ë' => 'e',
+            'ì'..='ï' => 'i',
+            'ñ' => 'n',
+            'ò'..='ö' | 'ø' => 'o',
+            'ù'..='ü' => 'u',
+            'ý' | 'ÿ' => 'y',
+            c => c,
+        })
+        .collect()
+}
+
+/// A song's name without what's in brackets, after " - " or after "feat.".
+fn plain(title: &str) -> String {
+    let lower = title.to_lowercase();
+    let end = ["(", "[", " - ", " feat. ", " ft. ", " featuring "].iter().filter_map(|m| lower.find(m)).filter(|i| *i > 0).min();
+    // Lowercasing can change a letter's length; then the whole name is compared.
+    end.and_then(|i| lower.get(..i)).map(key).unwrap_or_else(|| key(title))
+}
+
+/// Words that make it another recording, with its own cover.
+const OTHER_VERSIONS: &[&str] = &[
+    "remix", "live", "cover", "karaoke", "instrumental", "acoustic", "sped up", "slowed", "nightcore", "mix", "edit", "version", "vip", "flip", "bootleg", "rework", "tribute", "demo", "8d",
+];
+
+/// How close a found name is to the song's: 0 the same, 1 only an addition that isn't
+/// another version. None: another song.
+fn closeness(found: &str, title: &str) -> Option<u8> {
+    if key(found) == key(title) {
+        return Some(0);
+    }
+    let versions = |s: &str| {
+        let s = s.to_lowercase();
+        let words: Vec<&str> = s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+        let spaced = format!(" {} ", words.join(" "));
+        OTHER_VERSIONS.iter().filter(|v| spaced.contains(&format!(" {v} "))).copied().collect::<Vec<_>>()
+    };
+    let name = plain(title);
+    // A remix of it by someone else is a different one too: those need the very same name.
+    (!name.is_empty() && plain(found) == name && versions(found).is_empty() && versions(title).is_empty()).then_some(1)
+}
+
+/// One of the artists is the same ("Skeler & Juche" for "Skeler").
+fn same_artist(found: &str, artist: &str) -> bool {
+    if key(found) == key(artist) {
+        return true;
+    }
+    let parts = |s: &str| -> Vec<String> {
+        let mut s = format!(" {} ", s.to_lowercase());
+        for between in [" feat. ", " ft. ", " featuring ", " x ", " and ", " with ", "&", ";", "/", "•", "·", "、"] {
+            s = s.replace(between, ",");
+        }
+        s.split(',').map(key).filter(|k| !k.is_empty()).collect()
+    };
+    let theirs = parts(found);
+    parts(artist).iter().any(|a| theirs.contains(a))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn found(title: &str, artist: &str, album: &str) -> Found {
+        Found { title: title.into(), artist: artist.into(), cover: Cover { url: format!("https://x/{title}/{album}"), album: album.into() } }
+    }
+
+    #[test]
+    fn the_same_song_matches_and_another_version_does_not() {
+        assert_eq!(closeness("Around the World", "Around The World"), Some(0));
+        assert_eq!(closeness("Tokyo Drift (Fast & Furious) [From \"The Soundtrack\"]", "Tokyo Drift"), Some(1));
+        assert_eq!(closeness("One More Time", "One More Time (feat. Someone)"), Some(1));
+        assert_eq!(closeness("Song - 2011 Remaster", "Song"), Some(1));
+        assert_eq!(closeness("Blinding Lights (Remix)", "Blinding Lights"), None);
+        assert_eq!(closeness("Blinding Lights (Live)", "Blinding Lights"), None);
+        assert_eq!(closeness("Blinding Lights", "Blinding Lights (Sped Up)"), None);
+        assert_eq!(closeness("Song (A Remix)", "Song (B Remix)"), None);
+        assert_eq!(closeness("Song (A Remix)", "Song (A Remix)"), Some(0));
+        assert_eq!(closeness("Around the World Again", "Around the World"), None);
+        // Names that aren't in the Latin alphabet count as well.
+        assert_eq!(closeness("夜に駆ける", "夜に駆ける"), Some(0));
+        assert_eq!(closeness("夜に駆ける", "群青"), None);
+    }
+
+    #[test]
+    fn one_shared_artist_is_enough_and_a_lookalike_is_not() {
+        assert!(same_artist("Skeler & Juche", "Skeler"));
+        assert!(same_artist("cafune", "Cafuné"));
+        assert!(same_artist("Tyler, The Creator", "Tyler, The Creator"));
+        assert!(same_artist("A", "A • B"));
+        assert!(!same_artist("Skelerton", "Skeler"));
+        assert!(!same_artist("Piano Tribute Players", "Skeler"));
+    }
+
+    #[test]
+    fn the_album_being_played_wins_then_the_exact_name() {
+        let songs = [found("Song (Bonus)", "A", "Extras"), found("Song", "B", "Other"), found("Song", "A", "Single"), found("Song", "A", "The Album")];
+        assert_eq!(best(&songs, "Song", "A", "").unwrap().album, "Single");
+        assert_eq!(best(&songs, "Song", "A", "The Album").unwrap().album, "The Album");
+        assert!(best(&songs, "Song", "C", "").is_none());
+        assert!(best(&songs, "Another", "A", "").is_none());
+    }
+
+    #[test]
+    fn answers_are_read_and_only_the_services_own_pictures_used() {
+        let j = serde_json::json!({ "results": [
+            { "trackName": "T", "artistName": "A", "collectionName": "L", "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/a.jpg/100x100bb.jpg" },
+            { "trackName": "T", "artistName": "A", "artworkUrl100": "https://mzstatic.com.evil.example/a.jpg" },
+            { "trackName": "T", "artistName": "A" },
+        ] });
+        let s = apple_songs(&j);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].cover, Cover { url: "https://is1-ssl.mzstatic.com/image/thumb/a.jpg/512x512bb.jpg".into(), album: "L".into() });
+        let d = serde_json::json!({ "data": [{ "title": "T", "artist": { "name": "A" }, "album": { "title": "L", "cover_big": "https://cdn-images.dzcdn.net/images/cover/1/500x500.jpg" } }] });
+        assert_eq!(deezer_songs(&d).len(), 1);
+        assert!(deezer_songs(&serde_json::json!({ "error": { "code": 4 } })).is_empty());
+    }
+
+    /// Real lookups: cargo test --lib covers::tests::live -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn live() {
+        for (t, a, want) in [
+            ("Around The World", "Skeler", true),
+            ("Around the World", "Daft Punk", true),
+            ("Blinding Lights", "The Weeknd", true),
+            ("Resonance", "HOME", true),
+            ("Midnight City", "M83", true),
+            ("Tokyo Drift", "Teriyaki Boyz", true),
+            ("Tek It", "Cafuné", true),
+            ("Not A Real Song Zzqx", "Nobody Qwv", false),
+        ] {
+            let c = look_up(t, a, "").unwrap();
+            println!("{t} / {a}: {c:?}");
+            assert_eq!(c.is_some(), want, "{t}");
+        }
+    }
+}

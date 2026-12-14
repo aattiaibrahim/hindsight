@@ -4,7 +4,8 @@
 //! Windows keeps this for its own media controls (the player in the volume flyout), so any
 //! music app that shows up there works, with no sign-in and nothing asked of the app.
 //! Only music apps count: a video in a browser is never shown. Songs go to the Discord app
-//! on this PC and nowhere else, and their names are never written to the log.
+//! on this PC and, only with album covers turned on, to be looked up (see `covers`). Their
+//! names are never written to the log.
 
 /// Music apps by a piece of the ID Windows knows them by (lowercase): a program's file name
 /// ("Spotify.exe") or a Store app's package ("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App").
