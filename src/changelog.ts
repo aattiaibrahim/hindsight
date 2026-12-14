@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.228",
+    title: "Clips always show the game",
+    tag: "fixed",
+    date: "2026-12-14T01:04:00Z",
+    notes: "A clip could show whatever was on the screen before a game, such as Discord, instead of the game. Hindsight now checks that it is recording the game while one fills your screen, and changes how it captures if it is not. Diagnostics tell much more: a history of the screen capture, what went into each clip, whether its picture moves, and your sound, hotkeys and storage. The tray panel is no longer cut off, and choosing a recording area has a softer, clearer preview.",
+  },
+  {
     version: "0.1.227",
     title: "Simpler settings, and a new look: Night",
     tag: "improved",
