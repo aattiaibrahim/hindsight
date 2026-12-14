@@ -765,6 +765,7 @@ let mockAiEpoch = 0;
       { label: "NVIDIA", path: "C:\\Users\\you\\Videos\\NVIDIA", exists: false },
     ],
     hold_updates: () => {},
+    fit_flyout: (a) => void ((window as unknown as { fit: unknown }).fit = a.ratio),
     take_intro: () => new URLSearchParams(location.search).has("intro"),
     install_update: () => {
       throw "Preview mode: nothing to install.";
@@ -955,8 +956,10 @@ let mockAiEpoch = 0;
     c.onNas = false;
     emit("clips-changed");
   };
+  const WINDOW = new URLSearchParams(location.search).has("flyout") ? "flyout" : "main";
   w.__TAURI_INTERNALS__ = {
-    metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
+    // ?flyout: the tray panel instead of the main window.
+    metadata: { currentWindow: { label: WINDOW }, currentWebview: { windowLabel: WINDOW, label: WINDOW } },
     transformCallback: (cb: (e: unknown) => void) => {
       const id = nextCb++;
       callbacks.set(id, cb);

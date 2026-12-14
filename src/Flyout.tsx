@@ -1,23 +1,49 @@
 import { Select } from "./Select";
-import { useState } from "react";
-import { api, ClipFile, errText, fmtDuration, Settings } from "./api";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { api, ClipFile, codecLabel, errText, fmtDuration, Settings } from "./api";
 import { audioLine, folderLine, RecordButton, statusLine } from "./BufferCard";
+import { clipTitle, clipWhen } from "./miniClip";
 import { useAppearance, useClips, useSettings, useStatus, useThumb } from "./hooks";
 
 function MiniClip({ clip }: { clip: ClipFile }) {
   const thumb = useThumb(clip.path, clip.modified);
-  const ago = Math.round((Date.now() - clip.modified) / 60000);
+  const { title, own } = clipTitle(clip.name, clip.folder);
   return (
-    <button className="mini-clip" onClick={() => api.openInStudio(clip.path)}>
+    <button className="mini-clip" title={clip.name} onClick={() => api.openInStudio(clip.path)}>
       <div className="mini-thumb">{thumb && <img src={thumb} alt="" />}</div>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div className="card-title">{clip.name}</div>
+        <div className="card-title">{title}</div>
         <div className="card-meta">
-          {clip.folder} · {ago < 1 ? "just now" : ago < 60 ? `${ago} min ago` : new Date(clip.modified).toLocaleString()}
+          {own ? `${clip.folder} · ` : ""}
+          {clipWhen(clip.modified)}
         </div>
       </div>
     </button>
   );
+}
+
+/** The window is as tall as what's in it: nothing is cut off, and nothing is left empty. */
+function useFitWindow(inner: React.RefObject<HTMLDivElement | null>) {
+  const told = useRef(0);
+  const fit = useCallback(() => {
+    const el = inner.current;
+    if (!el || !window.innerWidth) return;
+    // + the panel's own border, top and bottom
+    const h = Math.ceil(el.getBoundingClientRect().height) + 2;
+    if (h === told.current) return;
+    told.current = h;
+    api.fitFlyout(h / window.innerWidth).catch(() => {});
+  }, [inner]);
+  // After every render (it keeps up while hidden, so it opens at the right size)…
+  useLayoutEffect(fit);
+  // …and when something inside changes by itself, like an error under Record.
+  useEffect(() => {
+    const el = inner.current;
+    if (!el) return;
+    const seen = new ResizeObserver(fit);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [inner, fit]);
 }
 
 export function Flyout() {
@@ -27,6 +53,9 @@ export function Flyout() {
   const [clips] = useClips();
   const [busy, setBusy] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ text: string; err?: boolean } | null>(null);
+
+  const inner = useRef<HTMLDivElement>(null);
+  useFitWindow(inner);
 
   const on = !!status?.running && !!status?.enabled;
   const full = settings?.bufferSeconds ?? 120;
@@ -47,12 +76,13 @@ export function Flyout() {
 
   const options = [30, 60, full].filter((v, i, a) => v <= full && a.indexOf(v) === i);
 
+  const held = !status ? "" : !on ? statusLine(status) : status.bufferedSeconds >= status.bufferSeconds ? `${fmtDuration(status.bufferSeconds)} ready` : `${fmtDuration(status.bufferedSeconds)} of ${fmtDuration(status.bufferSeconds)}`;
+
   return (
     <div className="flyout">
+      <div className="fly-in" ref={inner}>
       <div className="fly-row">
-        <span className="brand" style={{ padding: 0 }}>
-          HINDSIGHT
-        </span>
+        <span className="fly-name">Hindsight</span>
         <button className="btn small" onClick={() => api.showMain()}>
           Open app
         </button>
@@ -62,6 +92,7 @@ export function Flyout() {
         <div className="fly-row">
           <span style={{ fontWeight: 600, display: "flex", gap: 8, alignItems: "center" }}>
             <span className={`dot ${on ? "on" : ""}`} /> Replay buffer
+            <span className="fly-held">{held}</span>
           </span>
           <input
             type="checkbox"
@@ -73,12 +104,6 @@ export function Flyout() {
         </div>
         <div className="meter" aria-hidden="true">
           <div style={{ width: `${pct}%` }} />
-        </div>
-        <div className="buffer-meta">
-          {status ? `${fmtDuration(status.bufferedSeconds)} of ${fmtDuration(status.bufferSeconds)} held · ` : ""}
-          {statusLine(status)}
-          <br />
-          {audioLine(status) ?? ""} · {folderLine(status)}
         </div>
         <div className="save-row" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
           {options.map((sec, i) => (
@@ -93,11 +118,14 @@ export function Flyout() {
           ))}
         </div>
         <RecordButton status={status} hotkey={settings?.recordingEnabled ? settings.recordHotkey : null} />
+        {on && status && (
+          <div className="fly-meta" title={[statusLine(status), audioLine(status), folderLine(status)].filter(Boolean).join("\n")}>
+            {status.height}p{status.fps} · {codecLabel(status.encoder)} · {folderLine(status)}
+          </div>
+        )}
         {msg && <div className={msg.err ? "err-text" : "buffer-meta"}>{msg.text}</div>}
       </div>
 
-      <div className="stack">
-        <div className="label">Capturing</div>
         <label className="fly-row">
           <span className="muted">Monitor</span>
           <Select
@@ -105,19 +133,19 @@ export function Flyout() {
             value={settings?.monitorMode ?? "primary"}
             onChange={(e) => update({ monitorMode: e.target.value as Settings["monitorMode"] })}
           >
-            <option value="primary">Follow primary (Win+P safe)</option>
-            <option value="cursor">Follow cursor</option>
-            <option value="fixed">One fixed monitor</option>
+            <option value="primary">Follow main display</option>
+            <option value="cursor">Follow my cursor</option>
+            <option value="fixed">Always one monitor</option>
           </Select>
         </label>
-      </div>
 
-      <div className="stack" style={{ minHeight: 0, flex: 1 }}>
-        <div className="label">Last clips</div>
+      <div className="fly-clips">
+        <div className="fly-sub">Last clips</div>
         {(clips ?? []).filter((c) => !c.external).slice(0, 3).map((c) => (
           <MiniClip key={c.path} clip={c} />
         ))}
         {clips && clips.length === 0 && <span className="muted" style={{ fontSize: 12 }}>No clips yet. {settings?.hotkey ? `Press ${settings.hotkey}.` : "Save one above."}</span>}
+      </div>
       </div>
     </div>
   );

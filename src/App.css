@@ -449,13 +449,13 @@ input[type="range"].track { width: auto; }
 .setting > span { font-size: 13px; color: var(--text-2); display: flex; flex-direction: column; gap: 2px; }
 .setting small { font-size: 11px; color: var(--muted); }
 /* A setting's name and its "?": the explanation stays folded until asked for. */
-.set-name { display: inline-flex; align-items: center; gap: 2px; }
+.set-name { display: inline-flex; align-items: center; gap: 4px; }
 .set-help-btn {
   display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; margin: -3px 0; padding: 0; border: 0; border-radius: 50%;
   background: none; color: var(--dim); cursor: pointer; transition: color var(--fast) var(--ease), background-color var(--fast) var(--ease);
 }
 .set-help-btn:hover, .set-help-btn[aria-expanded="true"] { color: var(--text); background: var(--raised); }
-.set-help-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.set-help-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .setting small.set-help { max-width: 560px; padding: 2px 0 4px; font-size: 12px; line-height: 1.5; }
 .set-help-row { margin-top: 8px; }
 .setting small.setting-status:not(.err-text) { color: var(--text-2); }
@@ -619,11 +619,23 @@ table.bench td.verdict.dim { color: var(--muted); }
 .toast-actions { flex-basis: 100%; display: flex; gap: 8px; padding-left: 17px; }
 
 /* ---------- flyout ---------- */
-.flyout { height: 100%; padding: 16px; display: flex; flex-direction: column; gap: 14px; background: var(--float); border: 1px solid var(--float-line); }
+/* The window is made as tall as .fly-in; it only scrolls on a screen too short for it. */
+.flyout { height: 100%; overflow: hidden auto; background: var(--float); border: 1px solid var(--float-line); }
+.flyout::-webkit-scrollbar { width: 0; }
+.fly-in { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.fly-name { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+.fly-held { font-weight: 400; font-size: 12px; color: var(--muted); }
+.fly-meta { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fly-sub { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.fly-clips { display: flex; flex-direction: column; gap: 2px; }
+.fly-clips .mini-clip { margin: 0 -4px; }
+/* On the card, a button needs a shade of its own to look like one. */
+.fly-card .btn:not(.primary) { background: color-mix(in srgb, var(--text) 9%, var(--raised)); }
+.fly-card .btn:not(.primary):hover:not(:disabled) { background: color-mix(in srgb, var(--text) 18%, var(--raised)); }
 .fly-card { background: var(--raised); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 .fly-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; }
 .save-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.save-row .btn { height: 44px; }
+.save-row .btn { height: 40px; }
 .mini-clip { display: flex; gap: 10px; align-items: center; background: none; border: 0; padding: 4px; border-radius: 8px; text-align: left; }
 .mini-clip:hover { background: var(--raised); }
 .mini-thumb { width: 64px; height: 36px; border-radius: 6px; overflow: hidden; flex-shrink: 0; border: 1px solid var(--line-2); background: var(--stripe-a); }

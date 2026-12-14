@@ -109,7 +109,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
@@ -697,6 +697,49 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+/// The tray panel's width (tauri.conf.json), before display scaling.
+const FLY_WIDTH: f64 = 380.0;
+
+/// Where the tray panel goes: how tall it should be for its width (its page measures
+/// that), and the tray click it opened from, so it stays put there when its height changes.
+struct Fly {
+    ratio: f64,
+    at: PhysicalPosition<f64>,
+}
+
+static FLY: Mutex<Fly> = Mutex::new(Fly { ratio: 560.0 / FLY_WIDTH, at: PhysicalPosition { x: 0.0, y: 0.0 } });
+
+/// The panel's place and height beside a tray click, inside the screen's work area
+/// (x, y, width, height), which leaves out the taskbar. It opens away from the nearer edge.
+fn fly_place(at: (f64, f64), size: (f64, f64), work: (f64, f64, f64, f64)) -> (f64, f64, f64) {
+    const GAP: f64 = 8.0;
+    let (left, top, right, bottom) = (work.0 + GAP, work.1 + GAP, work.0 + work.2 - GAP, work.1 + work.3 - GAP);
+    let h = size.1.min(bottom - top).max(1.0);
+    let x = (at.0 - size.0 + 24.0).min(right - size.0).max(left);
+    let y = if at.1 > (top + bottom) / 2.0 { at.1 - 16.0 - h } else { at.1 + 16.0 };
+    (x, y.min(bottom - h).max(top), h)
+}
+
+fn lay_flyout(w: &tauri::WebviewWindow) {
+    let (ratio, at) = {
+        let f = FLY.lock().unwrap_or_else(|e| e.into_inner());
+        (f.ratio, f.at)
+    };
+    let Some(m) = w.monitor_from_point(at.x, at.y).ok().flatten().or_else(|| w.primary_monitor().ok().flatten()) else { return };
+    let a = m.work_area();
+    let width = FLY_WIDTH * m.scale_factor();
+    let (x, y, h) = fly_place(
+        (at.x, at.y),
+        (width, (width * ratio).ceil()),
+        (a.position.x as f64, a.position.y as f64, a.size.width as f64, a.size.height as f64),
+    );
+    let place = PhysicalPosition::new(x.round() as i32, y.round() as i32);
+    // The place first: crossing to a screen with another scale resizes the window.
+    let _ = w.set_position(place);
+    let _ = w.set_size(PhysicalSize::new(width.round() as u32, h.round() as u32));
+    let _ = w.set_position(place);
+}
+
 fn toggle_flyout(app: &AppHandle, at: PhysicalPosition<f64>) {
     let Some(w) = app.get_webview_window("flyout") else { return };
     if w.is_visible().unwrap_or(false) {
@@ -707,11 +750,8 @@ fn toggle_flyout(app: &AppHandle, at: PhysicalPosition<f64>) {
     if app.state::<AppState>().flyout_hidden_at.lock().unwrap_or_else(|e| e.into_inner()).elapsed() < Duration::from_millis(300) {
         return;
     }
-    let size = w.outer_size().unwrap_or_default();
-    let (w_, h_) = (size.width as f64, size.height as f64);
-    let x = (at.x - w_ + 24.0).max(0.0);
-    let y = if at.y > h_ { at.y - h_ - 16.0 } else { at.y + 16.0 };
-    let _ = w.set_position(PhysicalPosition::new(x, y));
+    FLY.lock().unwrap_or_else(|e| e.into_inner()).at = at;
+    lay_flyout(&w);
     let _ = w.show();
     let _ = w.set_focus();
 }
@@ -3796,10 +3836,48 @@ fn bench_state() -> (bool, Option<bench::run::Report>) {
     (bench::run::is_running(), bench::run::last_report())
 }
 
+/// The tray panel's page says how tall it needs to be (for its width).
+#[tauri::command]
+fn fit_flyout(app: AppHandle, ratio: f64) {
+    if !ratio.is_finite() || !(0.2..=6.0).contains(&ratio) {
+        return;
+    }
+    FLY.lock().unwrap_or_else(|e| e.into_inner()).ratio = ratio;
+    if let Some(f) = app.get_webview_window("flyout") {
+        // Hidden, it's laid out when it opens.
+        if f.is_visible().unwrap_or(false) {
+            lay_flyout(&f);
+        }
+    }
+}
+
 #[tauri::command]
 fn hide_flyout(app: AppHandle) {
     if let Some(f) = app.get_webview_window("flyout") {
         let _ = f.hide();
+    }
+}
+
+#[cfg(test)]
+mod flyout_tests {
+    use super::fly_place;
+
+    #[test]
+    fn the_tray_panel_stays_whole_on_the_screen() {
+        // 1920x1080 with a 48 px taskbar along the bottom.
+        let work = (0.0, 0.0, 1920.0, 1032.0);
+        let (x, y, h) = fly_place((1700.0, 1060.0), (380.0, 480.0), work);
+        assert_eq!((x, y, h), (1344.0, 544.0, 480.0), "above the taskbar");
+        // Taller contents grow upwards: the bottom edge stays where it was.
+        let (_, y2, h2) = fly_place((1700.0, 1060.0), (380.0, 520.0), work);
+        assert_eq!(y2 + h2, y + h);
+        // From the icons' pop-up, above the taskbar: above the click.
+        assert_eq!(fly_place((1700.0, 950.0), (380.0, 480.0), work).1, 454.0);
+        // A taskbar on top: below it.
+        assert_eq!(fly_place((1700.0, 20.0), (380.0, 480.0), (0.0, 48.0, 1920.0, 1032.0)).1, 56.0);
+        // A screen left of the main one, and one too short for it.
+        assert_eq!(fly_place((-1900.0, 1060.0), (380.0, 480.0), (-1920.0, 0.0, 1920.0, 1032.0)).0, -1912.0);
+        assert_eq!(fly_place((700.0, 390.0), (380.0, 480.0), (0.0, 0.0, 800.0, 360.0)), (344.0, 8.0, 344.0));
     }
 }
 
@@ -4376,6 +4454,7 @@ get_settings,
             main_ready,
             take_intro,
             hide_flyout,
+            fit_flyout,
             get_update_state,
             check_for_updates,
             install_update,

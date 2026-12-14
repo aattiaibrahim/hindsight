@@ -974,6 +974,8 @@ export const api = {
   /** Play the start-up animation? Once, and only when this launch opens the window. */
   takeIntro: () => invoke<boolean>("take_intro"),
   hideFlyout: () => invoke<void>("hide_flyout"),
+  /** The tray panel's height, as a share of its width (so display and text scaling don't matter). */
+  fitFlyout: (ratio: number) => invoke<void>("fit_flyout", { ratio }),
   getUpdateState: () => invoke<UpdateState>("get_update_state"),
   /** The installed version's release notes and date, from GitHub. */
   checkForUpdates: () => invoke<string | null>("check_for_updates"),
