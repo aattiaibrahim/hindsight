@@ -477,6 +477,18 @@ export function SharingSettings({
           <Toggle label="Show what you're listening to on Discord" checked={!!s.discordListening} onChange={(v) => set({ discordListening: v })} />
         </label>
       )}
+      {presence && s.discordListening && (
+        <label className="setting sub">
+          <span>
+            <SettingLabel help="Only for your music status. While you're in a game, the status always has Hindsight's logo and button.">Hindsight on your music status</SettingLabel>
+          </span>
+          <Select className="select" value={s.discordListeningBrand ?? "all"} onChange={(e) => set({ discordListeningBrand: e.target.value as Settings["discordListeningBrand"] })} aria-label="Hindsight on your music status">
+            <option value="all">Logo and button</option>
+            <option value="button">Button only</option>
+            <option value="none">Nothing</option>
+          </Select>
+        </label>
+      )}
       <div className="setting stack-setting">
         <span>
           Channel webhook

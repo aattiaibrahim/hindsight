@@ -4125,7 +4125,7 @@ pub fn run() {
                 let h2 = h.clone();
                 let h3 = h.clone();
                 let h4 = h.clone();
-                discord_rpc::start(move || settings_of(&h).discord_presence, move || settings_of(&h4).discord_listening, move || settings_of(&h2).online_game_logos, move || last_shared_clip(&h3));
+                discord_rpc::start(move || settings_of(&h).discord_presence, move || Some(settings_of(&h4)).filter(|s| s.discord_listening).map(|s| discord_rpc::Brand::of(&s.discord_listening_brand)), move || settings_of(&h2).online_game_logos, move || last_shared_clip(&h3));
             }
             // Remember the game you're playing, so a clip saved while tabbed out still goes to it.
             thread::spawn(|| loop {

@@ -94,6 +94,9 @@ pub struct Settings {
     pub discord_presence: bool,
     /// Show the song playing in a music app as your Discord status, when you're not in a game: off until turned on
     pub discord_listening: bool,
+    /// Hindsight's own marks on that song status: "all" (the corner logo and the Get Hindsight
+    /// button), "button" or "none". The status in a game always has both.
+    pub discord_listening_brand: String,
     /// The sidebar's (and Settings') icons, in every theme: "plain" (no colour, like the
     /// text; the default), "color" (each page's colour), "tiles" (on a coloured tile, the
     /// old look) or "accent" (all in the accent colour).
@@ -330,6 +333,7 @@ impl Default for Settings {
             league_region: String::new(),
             discord_presence: true,
             discord_listening: false,
+            discord_listening_brand: "all".into(),
             icon_style: "plain".into(),
             save_sound: true,
             file_name_template: crate::naming::DEFAULT_TEMPLATE.into(),
@@ -418,6 +422,9 @@ impl Settings {
         }
         if self.sidebar != "icons" {
             self.sidebar = "names".into();
+        }
+        if !["all", "button", "none"].contains(&self.discord_listening_brand.as_str()) {
+            self.discord_listening_brand = d.discord_listening_brand.clone();
         }
         if !["plain", "color", "tiles", "accent"].contains(&self.icon_style.as_str()) {
             self.icon_style = d.icon_style.clone();
@@ -666,6 +673,10 @@ mod tests {
         assert!(!Settings::default().discord_listening);
         assert!(!serde_json::from_str::<Settings>("{}").unwrap().discord_listening);
         assert!(serde_json::from_str::<Settings>(r#"{"discordListening":true}"#).unwrap().discord_listening);
+        // Hindsight's logo and button stay unless taken off.
+        let brand = |v: &str| Settings { discord_listening_brand: v.into(), ..Settings::default() }.sanitized().discord_listening_brand;
+        assert_eq!(serde_json::from_str::<Settings>("{}").unwrap().discord_listening_brand, "all");
+        assert_eq!((brand("button").as_str(), brand("none").as_str(), brand("odd").as_str()), ("button", "none", "all"));
     }
 
     #[test]

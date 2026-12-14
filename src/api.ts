@@ -238,6 +238,8 @@ export type Settings = {
   discordPresence?: boolean;
   /** Show the song playing in a music app as your Discord status (off until turned on) */
   discordListening?: boolean;
+  /** Hindsight's marks on that song status: the corner logo and Get Hindsight button, only the button, or neither */
+  discordListeningBrand?: "all" | "button" | "none";
   /** Your Riot ID, "Name#TAG" */
   riotId?: string;
   riotRegion?: RiotRegion;
