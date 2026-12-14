@@ -290,19 +290,66 @@ function TrackMeter({ wave, time }: { wave?: Waveform; time: number }) {
   );
 }
 
-/** The frame under the mouse on the player's seek bar: a muted copy of the player
- *  that seeks wherever you point (one seek at a time, then the latest spot). */
+/** The mouse has stopped: now the exact frame (ms). */
+const PREVIEW_REST = 140;
+/** At least this long between two frames while it moves (ms). */
+const PREVIEW_GAP = 120;
+
+/**
+ * The frame under the mouse on the timeline or the player's seek bar: a muted copy of the
+ * player that seeks wherever you point, one seek at a time, then the latest spot.
+ *
+ * Getting to an exact frame means decoding everything since the keyframe before it (up to
+ * a second of 1080p60), and doing that non-stop made the clip you're watching freeze. So
+ * while the mouse moves it shows the start of that second, where Hindsight's clips have a
+ * keyframe, a few times a second; the exact frame comes once the mouse rests.
+ */
 function SeekPreview({ src, crossOrigin, at }: { src?: string; crossOrigin?: "anonymous"; at: number }) {
   const v = useRef<HTMLVideoElement>(null);
   const busy = useRef(false);
   const want = useRef(at);
-  want.current = at;
+  const moved = useRef(0);
+  const last = useRef(-Infinity);
+  const timer = useRef(0);
+  const go = useRef(() => {});
+  go.current = () => {
+    clearTimeout(timer.current);
+    const el = v.current;
+    // (Carries on when the seek is done, or when its details are in.)
+    if (!el || busy.current || el.readyState < 1) return;
+    const now = performance.now();
+    const resting = now - moved.current >= PREVIEW_REST;
+    const gap = last.current + PREVIEW_GAP - now;
+    const to = resting ? want.current : Math.floor(want.current) + 0.02;
+    if (!resting && gap > 0) {
+      timer.current = window.setTimeout(() => go.current(), gap);
+      return;
+    }
+    if (Math.abs(el.currentTime - to) > 0.01) {
+      busy.current = true;
+      last.current = now;
+      el.currentTime = to;
+    } else if (!resting) timer.current = window.setTimeout(() => go.current(), moved.current + PREVIEW_REST - now);
+  };
+  useEffect(() => {
+    want.current = at;
+    moved.current = performance.now();
+    go.current();
+  }, [at]);
   useEffect(() => {
     const el = v.current;
-    if (!el || busy.current || el.readyState < 1) return;
-    busy.current = true;
-    el.currentTime = at;
-  }, [at]);
+    // (React runs effects twice while developing: the cleanup below took it away.)
+    if (el && src && !el.getAttribute("src")) el.src = src;
+    return () => {
+      clearTimeout(timer.current);
+      busy.current = false;
+      // Its decoder goes now, not whenever memory is next tidied: each visit to the
+      // timeline makes a new one.
+      el?.removeAttribute("src");
+      el?.load();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <video
       ref={v}
@@ -313,14 +360,10 @@ function SeekPreview({ src, crossOrigin, at }: { src?: string; crossOrigin?: "an
       playsInline
       preload="metadata"
       aria-hidden="true"
-      onLoadedMetadata={(e) => {
-        busy.current = true;
-        e.currentTarget.currentTime = want.current;
-      }}
-      onSeeked={(e) => {
-        const el = e.currentTarget;
-        if (Math.abs(el.currentTime - want.current) > 0.05) el.currentTime = want.current;
-        else busy.current = false;
+      onLoadedMetadata={() => go.current()}
+      onSeeked={() => {
+        busy.current = false;
+        go.current();
       }}
     />
   );
