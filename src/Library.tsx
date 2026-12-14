@@ -279,8 +279,8 @@ function ClipCard({
   // (hidden until hover) were a third of the work of drawing each one.
   const [live, setLive] = useState(false);
   const wake = live ? undefined : () => setLive(true);
-  // The mouse rests on it: it plays in its picture (CardVideo), unless a game is open or
-  // that's turned off. A short wait, so sweeping across the clips doesn't start them all.
+  // The mouse rests on it: it plays in its picture (CardVideo), unless a game is in front
+  // or that's turned off. A short wait, so sweeping across the clips doesn't start them all.
   const [playing, setPlaying] = useState(false);
   const rest = useRef(0);
   const still = () => {

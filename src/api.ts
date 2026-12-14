@@ -784,7 +784,7 @@ export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   setSettings: (settings: Settings) => invoke<void>("set_settings", { settings }),
   getStatus: () => invoke<Status>("get_status"),
-  /** May a clip play in its picture while the mouse is on it: on in Settings, and no game open. */
+  /** May a clip play in its picture while the mouse is on it: on in Settings, and no game in front. */
   hoverPlay: () => invoke<boolean>("hover_play"),
   restartCapture: () => invoke<void>("restart_capture"),
   /** What the player showed for a clip in `codec`: a picture or not ("auto" recording avoids a codec it can't show). */

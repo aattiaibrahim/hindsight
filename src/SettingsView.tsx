@@ -1118,7 +1118,7 @@ export function SettingsView({
             </div>
             <Switch
               label="Play clips when you point at them"
-              help="Rest the mouse on a clip and it plays in its picture, without sound. It waits while a game is open."
+              help="Rest the mouse on a clip and it plays in its picture, without sound. It stops while you're in a game."
               checked={s.hoverPlay ?? true}
               onChange={(v) => set({ hoverPlay: v })}
             />

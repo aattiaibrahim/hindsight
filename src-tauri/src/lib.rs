@@ -1044,11 +1044,13 @@ async fn screen_preview(app: AppHandle) -> Result<tauri::ipc::Response, String> 
     .map_err(|e| e.to_string())?
 }
 
-/// May a clip play in its picture while the mouse is on it: on in Settings, and no game open
-/// (in front or behind Hindsight), so the game keeps the graphics card to itself.
+/// May a clip play in its picture while the mouse is on it: on in Settings, and no game
+/// in front. One left open behind Hindsight doesn't count (game_running did, and a League
+/// client waiting in the background kept every clip still): you're looking at your clips,
+/// it costs a few % of the graphics card, and it stops when the game comes back to the front.
 #[tauri::command]
 async fn hover_play(app: AppHandle) -> bool {
-    settings_of(&app).hover_play && !games::game_running()
+    settings_of(&app).hover_play && !games::playing_now()
 }
 
 /// Cameras that can be drawn into clips.
