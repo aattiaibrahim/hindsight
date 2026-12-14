@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.240",
+    title: "Auto clips open in the Studio",
+    tag: "new",
+    date: "2026-12-14T14:52:24Z",
+    notes: "New: auto clips open in the Studio, with Keep and Delete at the top. Saving, exporting or sharing one keeps it too. Clips you keep, and clips you save while Hindsight is on screen, fly into Clips in the sidebar. Fixed: after merging two folders of the same game, it stayed in the window as if nothing had happened. Faster: the window no longer freezes for a moment each time you switch back to Hindsight with a big library, and a new clip shows up sooner.",
+  },
+  {
     version: "0.1.239",
     title: "No more freezing when you move over the timeline",
     tag: "fixed",
