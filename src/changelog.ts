@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.231",
+    title: "Hide the Hindsight logo on your music status",
+    tag: "improved",
+    date: "2026-12-14T04:03:44Z",
+    notes: "Choose how much of Hindsight shows on your Discord music status: the logo and button, only the button, or nothing. The choice is under Show what you are listening to on Discord, in Settings, Connections, Discord. Your status in a game stays as it was.",
+  },
+  {
     version: "0.1.230",
     title: "Listening status works with Feishin",
     tag: "improved",
