@@ -161,11 +161,13 @@ export function moving() {
   return !(m === "reduce" || (m !== "on" && matchMedia("(prefers-reduced-motion: reduce)").matches));
 }
 
+const SLIDES = ".card[data-path], .clip-row[data-path], .auto-card[data-path]";
+
 /** Where the cards on screen are now (only ones near the window: cheap). */
 export function snapshot(): Rects {
   const out: Rects = new Map();
   const h = window.innerHeight;
-  document.querySelectorAll<HTMLElement>(".card[data-path], .clip-row[data-path]").forEach((el) => {
+  document.querySelectorAll<HTMLElement>(SLIDES).forEach((el) => {
     const r = el.getBoundingClientRect();
     if (r.bottom > -200 && r.top < h + 200 && r.width > 0) out.set(el.dataset.path ?? "", r);
   });
@@ -177,7 +179,7 @@ export function slide(before: Rects) {
   const m = document.documentElement.dataset.motion;
   const still = m === "reduce" || (m !== "on" && matchMedia("(prefers-reduced-motion: reduce)").matches);
   if (!before.size || still) return;
-  document.querySelectorAll<HTMLElement>(".card[data-path], .clip-row[data-path]").forEach((el) => {
+  document.querySelectorAll<HTMLElement>(SLIDES).forEach((el) => {
     const was = before.get(el.dataset.path ?? "");
     if (!was) return;
     const now = el.getBoundingClientRect();

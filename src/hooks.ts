@@ -93,11 +93,20 @@ export const clipListSettings = (s: Settings) => [s.clipsDir, s.nasDir, s.linked
 /** The clip list, refreshed when a clip is saved or the clips folder changes. */
 export function useClips() {
   const [clips, setClips] = useState<ClipFile[] | null>(null);
+  const seen = useRef("");
   const refresh = useCallback(() => {
     api
       .listClips()
       .then(async (list) => {
-        if (!isLeaving()) return setClips(list);
+        // Asked again on every window focus, and mostly nothing changed: a new list would
+        // redraw every page that uses it (half a second with thousands of clips).
+        const now = JSON.stringify(list);
+        if (!isLeaving()) {
+          if (now !== seen.current) setClips(list);
+          seen.current = now;
+          return;
+        }
+        seen.current = now;
         // Deleted clips: let their cards finish leaving, then slide the rest into place.
         await leavesDone();
         const before = snapshot();
@@ -105,7 +114,8 @@ export function useClips() {
         slide(before);
         forgetGone(list.map((c) => c.path));
       })
-      .catch(() => setClips([]));
+      // Couldn't be read just now: what's shown stays, rather than an empty library.
+      .catch(() => setClips((was) => was ?? []));
   }, []);
   useEffect(() => {
     refresh();

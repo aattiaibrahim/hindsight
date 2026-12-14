@@ -222,6 +222,12 @@ export function installDevMock() {
     }, 900);
   }  const emit = (event: string) =>
     (listeners.get(event) ?? []).forEach((id) => callbacks.get(id)?.({ event, id: 0, payload: null }));
+  // mockSave() in the console: a clip saved with the hotkey.
+  w.mockSave = () => {
+    const path = `${settings.clipsDir}\\VALORANT\\VALORANT new ${Date.now()}.mkv`;
+    clips = [{ path, name: path.split("\\").pop()!.replace(".mkv", ""), folder: "VALORANT", size: 90_000_000, modified: Date.now(), external: false, location: "local", onNas: false, source: "" }, ...clips];
+    (listeners.get("clip-saved") ?? []).forEach((id) => callbacks.get(id)?.({ event: "clip-saved", id: 0, payload: path }));
+  };
   // Like the real app: the buffer's status arrives every second.
   setInterval(() => {
     (listeners.get("engine-status") ?? []).forEach((id) => callbacks.get(id)?.({ event: "engine-status", id: 0, payload: { ...status } }));

@@ -1583,6 +1583,7 @@ async fn merge_game_folders(app: AppHandle, key: String, target: String) -> Resu
     let dir = moves_dir(&app)?;
     nas::hold(true);
     let (k, t) = (key.clone(), target.clone());
+    let (h, nas_dir) = (app.clone(), s.nas_dir.clone());
     let result = blocking(move || {
         let plan = folder_merge::plan(&roots, &k, &t)?;
         if plan.moves.is_empty() {
@@ -1591,7 +1592,15 @@ async fn merge_game_folders(app: AppHandle, key: String, target: String) -> Resu
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
         let tag = plan.label.replace(", ", "+").replace(|c: char| !c.is_ascii_alphanumeric() && c != '+', "_");
         let log = dir.join(format!("{stamp}-{tag}.jsonl"));
-        let out = consolidate::run(&plan, &log, |_, _| {});
+        // How far it is, for the dialog (a few times a second at most).
+        let mut last = Instant::now() - Duration::from_secs(1);
+        let out = consolidate::run(&plan, &log, |done, total| {
+            if last.elapsed() >= Duration::from_millis(150) {
+                last = Instant::now();
+                let _ = h.emit("merge-progress", (done, total));
+            }
+        });
+        nas::listing_moved(&nas_dir, &consolidate::read_log(&log).into_iter().map(|m| (m.from, m.to)).collect::<Vec<_>>());
         folder_merge::remove_empty(&roots, &k, &t);
         let renamed: Vec<String> = plan.label.split(", ").map(str::to_string).collect();
         Ok((out, renamed))

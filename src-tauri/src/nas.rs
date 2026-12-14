@@ -469,6 +469,32 @@ pub fn refresh_listing(nas_dir: &str) {
     }
 }
 
+/// Counts merges, for `scan_settled`.
+static MERGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Files and folders just moved on the NAS by a merge: the list follows at once, so the
+/// library (and "same game, different names") doesn't show the old folder until the next
+/// look at the NAS, which can take seconds.
+pub fn listing_moved(nas_dir: &str, moves: &[(PathBuf, PathBuf)]) {
+    MERGES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    if let Some(l) = LISTING.lock().unwrap_or_else(|e| e.into_inner()).as_mut().filter(|l| !nas_dir.is_empty() && l.root == nas_dir) {
+        move_listed(Path::new(nas_dir), &mut l.files, moves);
+        l.rels = l.files.iter().map(|f| rel_key(&f.rel)).collect();
+    }
+}
+
+fn move_listed(root: &Path, files: &mut [NasFile], moves: &[(PathBuf, PathBuf)]) {
+    for f in files {
+        // Each is moved at most once: a folder whole, or file by file.
+        let Some(to) = moves.iter().find_map(|(from, to)| f.path.strip_prefix(from).ok().map(|rest| if rest.as_os_str().is_empty() { to.clone() } else { to.join(rest) })) else { continue };
+        let Ok(rel) = to.strip_prefix(root) else { continue };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        f.folder = rel.split_once('/').map(|(game, _)| game.to_string()).unwrap_or_else(|| "Other".into());
+        f.rel = rel;
+        f.path = to;
+    }
+}
+
 fn apply_renames(synced: &mut HashSet<String>, renames: &[(String, String)]) {
     for (from, to) in renames {
         let moved: Vec<String> = synced.iter().filter(|k| k.starts_with(from.as_str())).cloned().collect();
@@ -900,6 +926,18 @@ fn clips_in(root: &Path) -> Vec<(PathBuf, String, String)> {
         }
     }
     out
+}
+
+/// `scan_nas`, looking again if a merge moved folders while it read them (its list would
+/// still have the old ones).
+fn scan_settled(root: &Path) -> Vec<NasFile> {
+    loop {
+        let before = MERGES.load(std::sync::atomic::Ordering::SeqCst);
+        let files = scan_nas(root);
+        if MERGES.load(std::sync::atomic::Ordering::SeqCst) == before {
+            return files;
+        }
+    }
 }
 
 pub(crate) fn scan_nas(root: &Path) -> Vec<NasFile> {
@@ -1603,7 +1641,7 @@ pub fn start(app: AppHandle) {
             }
             // Refresh the NAS listing (other PCs' clips show up in the library).
             if reachable {
-                let files = scan_nas(&nas);
+                let files = scan_settled(&nas);
                 let rels: HashSet<String> = files.iter().map(|f| rel_key(&f.rel)).collect();
                 let mut l = LISTING.lock().unwrap_or_else(|e| e.into_inner());
                 let before = l.as_ref().filter(|l| l.root == s.nas_dir).map(|l| l.rels.clone());
@@ -1743,6 +1781,26 @@ mod tests {
         // A path outside the NAS folder is refused, not replaced.
         assert!(replace_on_nas(&nas_dir, "", "C:\\elsewhere\\a.mp4", &edit.to_string_lossy(), None).is_err());
         let _ = fs::remove_dir_all(&nas);
+    }
+
+    #[test]
+    fn merged_folders_show_moved_at_once() {
+        let root = Path::new(r"\\nas\clips");
+        let file = |rel: &str| NasFile { path: root.join(rel.replace('/', "\\")), rel: rel.into(), folder: rel.split('/').next().unwrap().into() };
+        let mut l = vec![file("Tarkov/a.mp4"), file("Tarkov/b.mp4"), file("Tarkov Arena/c.mp4"), file("VALORANT/raids/d.mp4")];
+        let mv = |a: &str, b: &str| (root.join(a), root.join(b));
+        move_listed(root, &mut l, &[
+            mv(r"Tarkov\a.mp4", r"Escape From Tarkov\a (2).mp4"),
+            mv("VALORANT", "Valorant"),
+        ]);
+        let got: Vec<_> = l.iter().map(|f| (f.rel.as_str(), f.folder.as_str())).collect();
+        assert_eq!(got, [
+            ("Escape From Tarkov/a (2).mp4", "Escape From Tarkov"),
+            ("Tarkov/b.mp4", "Tarkov"), // not moved (it failed): still where it was
+            ("Tarkov Arena/c.mp4", "Tarkov Arena"), // another game, whose name starts the same
+            ("Valorant/raids/d.mp4", "Valorant"),
+        ]);
+        assert_eq!(l[3].path, root.join(r"Valorant\raids\d.mp4"));
     }
 
     #[test]

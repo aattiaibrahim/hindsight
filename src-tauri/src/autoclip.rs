@@ -491,6 +491,25 @@ mod tests {
         assert_eq!(m(5, true).title(), "Pentakill");
     }
 
+    /// Kept from Studio: the player still has it open while its marks are written and it moves.
+    #[test]
+    fn kept_while_its_playing() {
+        let d = std::env::temp_dir().join(format!("hindsight-auto-open-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join(DIR)).unwrap();
+        let (from, part, to) = (d.join(DIR).join("a.mkv"), d.join(DIR).join(".a.part"), d.join("League of Legends").join("a.mkv"));
+        fs::write(&from, b"clip").unwrap();
+        fs::write(&part, b"clip with marks").unwrap();
+        let playing = fs::File::open(&from).unwrap();
+        library::rename_patiently(&part, &from).unwrap();
+        let playing_still = fs::File::open(&from).unwrap();
+        move_to(&from, &to).unwrap();
+        assert_eq!(fs::read(&to).unwrap(), b"clip with marks");
+        assert!(!from.exists());
+        drop((playing, playing_still));
+        let _ = fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn waits_until_kept() {
         let base = std::env::temp_dir().join(format!("hs-auto-{}", std::process::id()));

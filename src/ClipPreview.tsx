@@ -23,7 +23,7 @@ export function HoverPreview({ path, className = "", onOpen }: { path: string; c
       type="button"
       className={`hover-preview ${thumb ? "" : "loading"} ${className}`}
       aria-label="Play this clip"
-      title="Hover to preview, click to play"
+      title="Hover to preview, click to open"
       onPointerEnter={() => {
         // A short wait, so sweeping the pointer across the list doesn't start every clip.
         timer.current = window.setTimeout(() => setHover(true), 220);

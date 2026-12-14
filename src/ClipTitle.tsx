@@ -10,13 +10,16 @@ import { saveTitle, titleOf, useTitles } from "./titles";
 export function ClipTitle({
   path,
   disabled,
+  fallback = "",
 }: {
   path: string;
+  /** Shown while it has no name of its own (an auto clip's "Double kill · Ahri") */
+  fallback?: string;
   /** While an edit is saving */
   disabled?: boolean;
 }) {
   useTitles();
-  const title = titleOf(path);
+  const title = titleOf(path) || fallback;
   const name = path.split(/[\\/]/).pop() ?? path;
   const dot = name.lastIndexOf(".");
   const stem = dot > 0 ? name.slice(0, dot) : name;

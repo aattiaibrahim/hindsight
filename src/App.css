@@ -2852,3 +2852,19 @@ h2 + .page-row::before { display: none; }
 .auto-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(0, 0, 0, 0.6); pointer-events: none; }
 .auto-bar i { position: absolute; top: 0; bottom: 0; width: 4px; background: var(--accent); }
 .auto-warn { margin: 4px 0 8px; display: flex; align-items: center; gap: 6px; }
+
+/* A clip on its way into Clips (flyToClips.ts): only transform and opacity move. */
+.fly-clip {
+  position: fixed; z-index: 70; pointer-events: none; overflow: hidden; transform-origin: 0 0; will-change: transform, opacity;
+  border-radius: 12px; background: var(--raised); outline: 2px solid var(--accent); outline-offset: -2px;
+}
+.fly-clip > * { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fly-plus {
+  position: fixed; z-index: 71; pointer-events: none; padding: 0 5px; border-radius: 8px;
+  font-size: 11px; line-height: 16px; font-weight: 700; color: var(--on-accent, #10140a); background: var(--accent);
+}
+.studio-auto-left { font-size: 12px; white-space: nowrap; flex-shrink: 0; }
+.studio-kept { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--accent); white-space: nowrap; animation: fade-in 0.2s ease-out; }
+@container (max-width: 1180px) { .studio-auto-left { display: none; } }
+/* Keep and Delete need the room: the others show only their icon (the name on hover). */
+@container (max-width: 1080px) { .has-auto > .studio-slim { font-size: 0; gap: 0; padding: 0 12px; } }

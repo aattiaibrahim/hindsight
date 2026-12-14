@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Check,
   ArrowLeftFromLine,
   ArrowRightFromLine,
   ChevronLeft,
@@ -32,11 +33,14 @@ import {
   Sparkles,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc } from "./api";
+import { api, AutoClip, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc } from "./api";
 import { AudioLanes, hasAudioEdits, isMutedAt } from "./AudioLanes";
 import { mediaCors, setLevel } from "./boost";
 import { finished, jobLabel, progress, started, useJob } from "./activity";
 import { useThumb } from "./hooks";
+import type { Kept } from "./AutoClips";
+import { daysLeft } from "./autoClipDays";
+import { canFly, flyToClips, spotOf, stillOf } from "./flyToClips";
 import { SharePanel, ShareRequest } from "./Share";
 import { DiagnosticsButton } from "./About";
 import { ClipTitle } from "./ClipTitle";
@@ -459,7 +463,14 @@ export function Studio({
   movedFrom = null,
   onSavedElsewhere,
   onSpoiler,
+  auto = null,
+  onKeepAuto,
+  onDeleteAuto,
 }: {
+  /** Set when the open clip is an auto clip still waiting to be kept or deleted */
+  auto?: AutoClip | null;
+  onKeepAuto?: (clips: AutoClip[]) => Promise<Kept>;
+  onDeleteAuto?: (clips: AutoClip[]) => Promise<void>;
   /** Mark (true) or unmark clips as spoilers */
   onSpoiler?: (paths: string[], on: boolean) => void;
   /** A save finished (or failed) after you moved on to another clip or page: tell you without taking you back. */
@@ -497,7 +508,7 @@ export function Studio({
   const [ar, setAr] = useState(16 / 9);
   // Shown in the player until the first frame is decoded (no black box while a clip loads).
   const openClip = (clips ?? []).find((c) => c.path === path);
-  const poster = useThumb(path ?? "", openClip?.modified ?? 0);
+  const poster = useThumb(path ?? "", auto ? "" : (openClip?.modified ?? 0));
   // …and only until then: left on, the player keeps showing it until the first play, and it's
   // a small picture stretched over the whole player.
   const [drawn, setDrawn] = useState<string | null>(null);
@@ -756,7 +767,7 @@ export function Studio({
   };
 
   // Where you were in the clip, for when it carries on from its NAS copy.
-  const snap = useRef<{ path: string | null; time: number; playing: boolean; range: [number, number]; edits: TrackEdit[]; crop: Crop | null } | null>(null);
+  const snap = useRef<{ path: string | null; time: number; playing: boolean; range: [number, number]; edits: TrackEdit[]; crop: Crop | null; cuts: [number[], number[], number[], Record<number, number>, number[]] } | null>(null);
   const resume = useRef<{ path: string; time: number; playing: boolean } | null>(null);
   // Smooth scrubbing (scrub.rs): a clip with keyframes far apart plays from a copy
   // with one every half second. The original plays while the copy is made, then the
@@ -775,7 +786,13 @@ export function Studio({
   };
   const waitingPicture = !!path && smooth?.for === path && !!smooth.picture && !smooth.copy;
   const copyPct = useSmoothPct(smooth?.for === path && !smooth.copy ? smooth.pct : null);
-  const clipModified = (clips ?? []).find((c) => c.path === path)?.modified ?? 0;
+  const listed = (clips ?? []).find((c) => c.path === path)?.modified ?? 0;
+  // An auto clip just kept opens here a moment before it's in the list: the date it then
+  // gets is no change to the file, so the player doesn't load it again.
+  const late = useRef<{ path: string | null; same: number | null }>({ path: null, same: null });
+  if (late.current.path !== path) late.current = { path, same: listed ? -1 : null };
+  else if (late.current.same == null && listed) late.current.same = listed;
+  const clipModified = listed === late.current.same ? 0 : listed;
   // What the player plays: the clip, or its preview copy.
   const playSrc = path ? mediaSrc(smooth?.for === path && smooth.copy ? smooth.copy : path, `${clipModified}-${reload}`) : undefined;
   // A clip that loads very quickly has its first frame before React listens for it.
@@ -859,12 +876,12 @@ export function Studio({
     setResult(null);
     setTime(was?.time ?? 0);
     setRange(was?.range ?? [0, 0]);
-    setSplits([]);
-    setCutOut([]);
-    setFastOut([]);
-    setSpeedPick({});
-    setQuietOut([]);
-    cutHistory.current = [];
+    setSplits(was?.cuts[0] ?? []);
+    setCutOut(was?.cuts[1] ?? []);
+    setFastOut(was?.cuts[2] ?? []);
+    setSpeedPick(was?.cuts[3] ?? {});
+    setQuietOut(was?.cuts[4] ?? []);
+    if (!was) cutHistory.current = [];
     setDuration(0);
     setTracks(null);
     setAudioEdits(was?.edits ?? []);
@@ -923,8 +940,8 @@ export function Studio({
   }, [path, reload]);
   useEffect(() => {
     // Once the file is gone (freed up) the player has already reset: keep the last good place.
-    if (path && clips && !clips.some((c) => c.path === path)) return;
-    snap.current = { path, time: video.current?.currentTime ?? time, playing, range, edits: audioEdits, crop };
+    if (path && clips && !auto && !clips.some((c) => c.path === path)) return;
+    snap.current = { path, time: video.current?.currentTime ?? time, playing, range, edits: audioEdits, crop, cuts: [splits, cutOut, fastOut, speedPick, quietOut] };
   });
 
   // Seeking: one seek at a time, always to the newest spot. Setting currentTime
@@ -1274,12 +1291,50 @@ export function Studio({
     el.addEventListener("pointercancel", up);
   };
 
+  // Keep the auto clip that's open: it moves to Clips (its picture flies there), and you
+  // carry on where you were, trim and all. Returns where it is now.
+  const [keeping, setKeeping] = useState(false);
+  const [justKept, setJustKept] = useState<string | null>(null);
+  const keepAuto = async (): Promise<string> => {
+    if (!auto || !onKeepAuto) throw new Error("That clip isn't waiting in Auto clips any more.");
+    setKeeping(true);
+    try {
+      const still = canFly() ? stillOf(wrap.current) : null;
+      // The picture stays up while the player changes over to the moved file.
+      if (video.current) holdFrame(video.current);
+      const { kept, failed } = await onKeepAuto([auto]);
+      if (!kept.length) {
+        letGo();
+        throw new Error(failed || "Couldn't keep that clip.");
+      }
+      if (mounted.current && wrap.current) flyToClips(spotOf(wrap.current), still);
+      setJustKept(kept[0].path);
+      window.setTimeout(() => setJustKept((p) => (p === kept[0].path ? null : p)), 2600);
+      return kept[0].path;
+    } finally {
+      setKeeping(false);
+    }
+  };
+
   /** `mapTime`: where a moment of the clip is in the saved one (a trim starts later, a cut leaves parts out). */
-  const run = async (label: string, fn: () => Promise<string>, replaces = false, mapTime: (t: number) => number = (t) => t) => {
+  const run = async (label: string, fn: (path: string) => Promise<string>, replaces = false, mapTime: (t: number) => number = (t) => t) => {
+    if (!path) return;
     const id = ++jobSeq.current;
-    const from = path;
-    setJob({ id, for: from, label });
+    setJob({ id, for: path, label });
     setResult(null);
+    // Saving something from an auto clip keeps it: it moves to Clips first, and what you
+    // make is saved from (and next to) the clip there.
+    let from = path;
+    if (auto) {
+      try {
+        from = await keepAuto();
+      } catch (e) {
+        setJob((j) => (j && j.id === id ? null : j));
+        setResult({ text: errText(e), err: true });
+        return;
+      }
+      setJob({ id, for: from, label });
+    }
     // How far the save has got, from ffmpeg (see edit-progress in lib.rs).
     const un = listen<{ path: string; pct: number }>("edit-progress", (e) => {
       if (e.payload.path !== from) return;
@@ -1290,10 +1345,10 @@ export function Studio({
     // and you get a notice, instead of being taken back to it.
     const stillHere = () => mounted.current && openPath.current === from;
     // Its card in the library shimmers while this runs, and glows once when it's done.
-    if (from) started([from], jobLabel(label));
+    started([from], jobLabel(label));
     let made: string | null = null;
     try {
-      const out = await fn();
+      const out = await fn(from);
       made = out;
       // Saved: the button runs on to 100% (it's cleared a moment later, below).
       setJob((j) => (j && j.id === id ? { ...j, pct: 100 } : j));
@@ -1306,7 +1361,9 @@ export function Studio({
         // The edit now lives where the original was: show it, from the same moment you
         // were watching (in the saved clip), still playing if it was.
         const v = video.current;
-        if (v) resume.current = { path: out, time: Math.max(0, mapTime(v.currentTime)), playing: !v.paused };
+        // (A clip kept a moment ago may not have got back to its place yet.)
+        const at = resume.current?.path === from ? resume.current : v && { time: v.currentTime, playing: !v.paused };
+        if (at) resume.current = { path: out, time: Math.max(0, mapTime(at.time)), playing: at.playing };
         if (v) holdFrame(v);
         v?.pause();
         onOpen(out);
@@ -1321,13 +1378,13 @@ export function Studio({
       setResult({ text: `Saved ${out.split("\\").pop()}`, path: out });
     } catch (e) {
       if (stillHere()) setResult({ text: errText(e), err: true });
-      else onSavedElsewhere?.(`Couldn't save your edit of ${(from ?? "").split("\\").pop()}`, null, true);
+      else onSavedElsewhere?.(`Couldn't save your edit of ${from.split("\\").pop()}`, null, true);
     } finally {
       un.then((f) => f());
       const clear = () => setJob((j) => (j && j.id === id ? null : j));
       if (made) window.setTimeout(clear, 350);
       else clear();
-      if (from) finished([from], made ? [made] : []);
+      finished([from], made ? [made] : []);
     }
   };
 
@@ -1427,7 +1484,8 @@ export function Studio({
 
   const [a, b] = range;
   const pct = (t: number) => (duration ? `${Math.min(100, Math.max(0, (t / duration) * 100))}%` : "0%");
-  const busy = !!job;
+  const busy = !!job || keeping;
+  const autoLeft = auto ? ["Auto clip", daysLeft(auto.savedMs, settings?.autoDays ?? 7, Date.now())].filter(Boolean).join(", ") : "";
   const wholeFile = a <= 0.01 && duration - b <= 0.05;
   // The parts the splits make, which are cut out, and what's kept inside Start..End.
   const bounds = [0, ...splits, duration || 0];
@@ -1600,14 +1658,15 @@ export function Studio({
 
   return (
     <div className="studio studio-focus" ref={studioRef}>
-      <div className="studio-top">
+      <div className={`studio-top ${auto ? "has-auto" : ""}`}>
         <button className="btn back" onClick={onBack} title={`Back to ${backLabel} (Esc)`}>
           <ChevronLeft size={16} strokeWidth={2} aria-hidden="true" />
           {backLabel}
         </button>
         <div className="studio-title" style={{ flex: 1 }}>
-          <ClipTitle path={path} disabled={busy} />
+          <ClipTitle path={path} disabled={busy} fallback={auto?.title} />
         </div>
+        {auto && autoLeft && <span className="studio-auto-left muted">{autoLeft}</span>}
         {smooth?.for === path && !smooth.picture && (smooth.pct != null || smooth.copy || smooth.err) && (
           <span
             className={`studio-smooth ${smooth.err ? "bad" : ""}`}
@@ -1622,7 +1681,7 @@ export function Studio({
         <StudioNas clip={clips?.find((c) => c.path === path)} />
         {path && onSpoiler && (
           <button
-            className={`btn ${spoiler.marked ? "on" : ""}`}
+            className={`btn studio-slim ${spoiler.marked ? "on" : ""}`}
             aria-pressed={spoiler.marked}
             onClick={() => onSpoiler([path], !spoiler.marked)}
             title={spoiler.marked ? "Show it normally again" : "Blur it everywhere until clicked, and post it to Discord as a spoiler"}
@@ -1632,7 +1691,7 @@ export function Studio({
           </button>
         )}
         {path && (
-          <button className="btn studio-tags" onClick={(e) => openTagMenu([path], menuPoint(e))} title="Tag it (G): Aim, Good shot… to find it again in the library">
+          <button className="btn studio-tags studio-slim" onClick={(e) => openTagMenu([path], menuPoint(e))} title="Tag it (G): Aim, Good shot… to find it again in the library">
             {tagsHere.length ? (
               <span className="tag-dots inline" aria-hidden="true">
                 {tagsHere.map((t) => (
@@ -1647,7 +1706,7 @@ export function Studio({
           </button>
         )}
         {path && (
-          <button className="btn" onClick={() => setShortOpen(true)} disabled={busy} title="A vertical 9:16 copy for YouTube Shorts, TikTok and Reels">
+          <button className="btn studio-slim" onClick={() => setShortOpen(true)} disabled={busy} title="A vertical 9:16 copy for YouTube Shorts, TikTok and Reels">
             <Smartphone size={15} strokeWidth={2} aria-hidden="true" />
             Make a Short
           </button>
@@ -1665,23 +1724,38 @@ export function Studio({
           <span className="kbd">T</span>
         </button>
         </span>
+        {auto && (
+          <>
+            <button className="btn" disabled={busy} title="It goes to the Recycle Bin, and you can undo it" onClick={() => void onDeleteAuto?.([auto])}>
+              Delete
+            </button>
+            <button className="btn primary" disabled={busy} title="Move it to Clips (saving a trim does that too)" onClick={() => keepAuto().catch((e) => setResult({ text: errText(e), err: true }))}>
+              {keeping ? "Keeping…" : "Keep"}
+            </button>
+          </>
+        )}
+        {!auto && justKept === path && path && (
+          <span className="studio-kept" role="status">
+            <Check size={15} strokeWidth={2.4} aria-hidden="true" /> In Clips
+          </span>
+        )}
         <button
           ref={saveButton}
-          className={`btn primary ${job ? "saving" : ""}`}
+          className={`btn ${auto && !job ? "" : "primary"} ${job ? "saving" : ""}`}
           style={jobPct != null ? ({ "--pct": `${jobPct}%` } as React.CSSProperties) : undefined}
           disabled={busy || (wholeFile && !audioEdited && !cropped && !cutting && !joining) || (cutting && keptPieces.length === 0)}
           title="Cuts exactly at your start and end frames, with your audio changes. Only the moment before the first keyframe is re-encoded (under a second for Hindsight's clips); the rest of the video is copied untouched, so it's quick and keeps full quality."
           onClick={() =>
             cutting || joining
               ? cutting && saveApart
-                ? run("Saving parts…", () => api.cutClip(path, keptPieces, false, false, editsForSave, cropForSave).then((made) => made[0]))
+                ? run("Saving parts…", (p) => api.cutClip(p, keptPieces, false, false, editsForSave, cropForSave).then((made) => made[0]))
                 : run(
                     speeding ? "Speeding up parts…" : ramping ? "Making the speed ramps…" : "Cutting…",
-                    () => api.cutClip(path, keptPieces, true, replace, editsForSave, cropForSave, ramping ? joinStyle : null, speeding ? keptFast : undefined, speeding && keptQuiet.some(Boolean) ? keptQuiet : undefined).then((made) => made[0]),
+                    (p) => api.cutClip(p, keptPieces, true, replace, editsForSave, cropForSave, ramping ? joinStyle : null, speeding ? keptFast : undefined, speeding && keptQuiet.some(Boolean) ? keptQuiet : undefined).then((made) => made[0]),
                     replace,
                     cutTime(keptPieces, ramping ? joinStyle : "cut", keptFast),
                   )
-              : run(wholeFile ? (cropped ? "Saving crop…" : "Saving audio changes…") : "Saving trim…", () => api.trim(path, a, b, true, replace, editsForSave, cropForSave), replace, (t) => Math.min(Math.max(t - a, 0), b - a))
+              : run(wholeFile ? (cropped ? "Saving crop…" : "Saving audio changes…") : "Saving trim…", (p) => api.trim(p, a, b, true, replace, editsForSave, cropForSave), replace, (t) => Math.min(Math.max(t - a, 0), b - a))
           }
         >
           {job
@@ -1708,8 +1782,7 @@ export function Studio({
           onClose={() => setShortOpen(false)}
           onSave={(opts, trim, titlePic) => {
             setShortOpen(false);
-            const from = path;
-            run("Making the Short…", async () => {
+            run("Making the Short…", async (from) => {
               const png = titlePic ? await new Promise<Blob | null>((r) => titlePic.toBlob(r, "image/png")) : null;
               const title = png ? new Uint8Array(await png.arrayBuffer()) : undefined;
               return api.makeShort(from, opts, trim ?? undefined, editsForSave, title);
@@ -1997,7 +2070,7 @@ export function Studio({
                   >
                     Try again
                   </button>
-                  <button className="btn" disabled={busy} onClick={() => run("Exporting…", () => api.exportH264(path))}>
+                  <button className="btn" disabled={busy} onClick={() => run("Exporting…", (p) => api.exportH264(p))}>
                     Export H.264
                   </button>
                 </div>
@@ -2017,10 +2090,10 @@ export function Studio({
                   >
                     Try again
                   </button>
-                  <button className="btn" disabled={busy} onClick={() => run("Remuxing…", () => api.remuxMp4(path))}>
+                  <button className="btn" disabled={busy} onClick={() => run("Remuxing…", (p) => api.remuxMp4(p))}>
                     Remux to MP4
                   </button>
-                  <button className="btn" disabled={busy} onClick={() => run("Exporting…", () => api.exportH264(path))}>
+                  <button className="btn" disabled={busy} onClick={() => run("Exporting…", (p) => api.exportH264(p))}>
                     Export H.264
                   </button>
                 </div>
@@ -2336,7 +2409,7 @@ export function Studio({
             <span>Audio</span>
             <span>{info ? (info.audioTracks ? `${info.audioTracks} track(s)` : "None") : "…"}</span>
             <span>Size</span>
-            <span>{fmtSize(clips?.find((c) => c.path === path)?.size ?? 0)}</span>
+            <span>{fmtSize(clips?.find((c) => c.path === path)?.size ?? auto?.size ?? 0)}</span>
           </div>
           <StreamersPanel clip={clips?.find((c) => c.path === path)} duration={duration} settings={settings} />
           </div>
@@ -2425,7 +2498,7 @@ export function Studio({
           </div>
           <div className={group("share")}>
           <div className="label">Share</div>
-          <SharePanel path={path} size={(clips ?? []).find((c) => c.path === path)?.size} settings={settings} progress={uploads?.[path]} links={links?.[path]} onShare={(r) => onShare?.(r)} />
+          <SharePanel path={path} size={(clips ?? []).find((c) => c.path === path)?.size ?? auto?.size} settings={settings} progress={uploads?.[path]} links={links?.[path]} onShare={(r) => (auto ? keepAuto().then((p) => onShare?.({ ...r, path: p })).catch((e) => setResult({ text: errText(e), err: true })) : onShare?.(r))} />
           </div>
           <div className={group("save")}>
           <div className="label">This file only</div>
@@ -2435,7 +2508,7 @@ export function Studio({
                 className="btn block"
                 disabled={busy}
                 title="Same video and sound, just in an .mp4 file instead of .mkv. Instant and lossless, but the video stays AV1/HEVC, which some phones and older apps can't play."
-                onClick={() => run("Remuxing…", () => api.remuxMp4(path))}
+                onClick={() => run("Remuxing…", (p) => api.remuxMp4(p))}
               >
                 Change to .mp4 (instant, lossless)
               </button>
@@ -2444,7 +2517,7 @@ export function Studio({
               className="btn block"
               disabled={busy}
               title="Re-encodes the video as H.264 and mixes the audio into one track, so it plays on every phone, browser, editor and Discord. Slower and a little bigger, with your audio changes."
-              onClick={() => run("Exporting H.264…", () => api.exportH264(path, replace, editsForSave, cropForSave), replace)}
+              onClick={() => run("Exporting H.264…", (p) => api.exportH264(p, replace, editsForSave, cropForSave), replace)}
             >
               Export H.264 (plays everywhere)
             </button>
@@ -2457,7 +2530,7 @@ export function Studio({
                 onClick={() => {
                   const k = audioOnly === "all" ? null : Number(audioOnly);
                   const label = k == null ? "audio" : (trackTitles[k] ?? `track ${k + 1}`).replace(/ audio$/i, "");
-                  run("Exporting audio…", () => api.exportAudio(path, a, b, k, label, editsForSave));
+                  run("Exporting audio…", (p) => api.exportAudio(p, a, b, k, label, editsForSave));
                 }}
               >
                 Audio only (MP3)
@@ -2476,7 +2549,7 @@ export function Studio({
                 className="btn block"
                 style={{ flex: 1 }}
                 disabled={busy}
-                onClick={() => run(`Compressing to ${targetMb} MB…`, () => api.compress(path, targetMb, replace, editsForSave, cropForSave), replace)}
+                onClick={() => run(`Compressing to ${targetMb} MB…`, (p) => api.compress(p, targetMb, replace, editsForSave, cropForSave), replace)}
               >
                 Compress to
               </button>
@@ -2505,7 +2578,8 @@ export function Studio({
               disabled={busy}
               onClick={() => {
                 video.current?.pause();
-                onDelete([path]);
+                if (auto) void onDeleteAuto?.([auto]);
+                else onDelete([path]);
               }}
             >
               Delete this clip…

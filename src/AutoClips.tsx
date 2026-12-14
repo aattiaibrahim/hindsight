@@ -1,11 +1,14 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useState } from "react";
-import { api, AutoClip, errText, fmtDuration, fmtSize, Settings } from "./api";
+import { flushSync } from "react-dom";
+import { slide, snapshot } from "./activity";
+import { api, AutoClip, fmtDuration, fmtSize, Settings } from "./api";
 import { daysLeft } from "./autoClipDays";
-import { ClipPlayer, HoverPreview } from "./ClipPreview";
+import { HoverPreview } from "./ClipPreview";
+import { canFly, flyToClips, spotOf, stillOf } from "./flyToClips";
 import { Icon } from "./icons";
 import { SettingLabel } from "./SettingLabel";
-import { tagKey } from "./tags";
+import { useTitles } from "./titles";
 
 /** The auto clips waiting to be kept or deleted, newest first (null until first read). */
 export function useAutoClips() {
@@ -14,7 +17,13 @@ export function useAutoClips() {
     () =>
       api
         .autoClips()
-        .then(setList)
+        .then((l) => {
+          if (!document.querySelector(".auto-card")) return setList(l);
+          // The page is open: the clips that stay slide into place.
+          const before = snapshot();
+          flushSync(() => setList(l));
+          slide(before);
+        })
         .catch(() => setList((l) => l ?? [])),
     [],
   );
@@ -42,70 +51,56 @@ const when = (ms: number) => {
 
 type Toast = (text: string, err?: boolean, sub?: string, action?: { label: string; run: () => void }) => void;
 
+/** What became of the clips you kept: where each one is now, and why one couldn't be. */
+export type Kept = { kept: { clip: AutoClip; path: string }[]; failed: string };
+
 /** Clips saved by themselves: keep the good ones (they move to Clips), delete the rest. */
 export function AutoClipsPage({
   list,
-  refresh,
   settings,
-  update,
+  onKeep,
+  onDelete,
   onToast,
   onOpen,
   onSettings,
 }: {
   list: AutoClip[] | null;
-  refresh: () => Promise<void>;
   settings: Settings;
-  update: (p: Partial<Settings>) => void;
+  onKeep: (clips: AutoClip[]) => Promise<Kept>;
+  onDelete: (clips: AutoClip[]) => Promise<void>;
   onToast: Toast;
   onOpen: (path: string) => void;
   onSettings: () => void;
 }) {
-  const [playing, setPlaying] = useState<AutoClip | null>(null);
+  const titles = useTitles();
   const [busy, setBusy] = useState(false);
   const days = settings.autoDays ?? 7;
 
   const keep = async (clips: AutoClip[]) => {
     setBusy(true);
-    const titles: Record<string, string> = {};
-    let last = "";
-    let failed = "";
-    for (const c of clips) {
-      try {
-        last = await api.keepAutoClip(c.path);
-        titles[tagKey(last)] = c.title;
-      } catch (e) {
-        failed ||= errText(e);
-      }
-    }
-    const n = Object.keys(titles).length;
-    if (n) {
-      update({ clipTitles: { ...(settings.clipTitles ?? {}), ...titles } });
-      onToast(n === 1 ? "Kept: it's in Clips now" : `Kept ${n} clips: they're in Clips now`, false, undefined, n === 1 ? { label: "Trim", run: () => onOpen(last) } : undefined);
-    }
+    // The ones on screen (a few of them) fly into Clips once they're there.
+    const shown = canFly()
+      ? clips
+          .map((c) => ({ path: c.path, el: document.querySelector(`.auto-card[data-path="${CSS.escape(c.path)}"] .auto-thumb`) }))
+          .filter((x): x is { path: string; el: Element } => !!x.el)
+          .map((x) => ({ path: x.path, from: spotOf(x.el), el: x.el }))
+          .filter((x) => x.from.top < window.innerHeight && x.from.top + x.from.height > 0)
+          .slice(0, 6)
+          .map((x) => ({ path: x.path, from: x.from, picture: stillOf(x.el) }))
+      : [];
+    const { kept, failed } = await onKeep(clips);
+    const n = kept.length;
+    const flying = shown.filter((x) => kept.some((k) => k.clip.path === x.path));
+    const flew = flying.map((x, i) => flyToClips(x.from, x.picture, { plus: i === flying.length - 1 ? n : 0, delay: i * 70 }));
+    if (n && !flew.some(Boolean))
+      onToast(n === 1 ? "Kept: it's in Clips now" : `Kept ${n} clips: they're in Clips now`, false, undefined, n === 1 ? { label: "Open", run: () => onOpen(kept[0].path) } : undefined);
     if (failed) onToast("Couldn't keep every clip", true, failed);
-    await refresh();
     setBusy(false);
   };
 
   const remove = async (clips: AutoClip[]) => {
     setBusy(true);
-    try {
-      const res = await api.deleteAutoClips(clips.map((c) => c.path));
-      const n = res.deleted.length;
-      if (n)
-        onToast(`Deleted ${n} auto clip${n === 1 ? "" : "s"}`, false, undefined, {
-          label: "Undo",
-          run: () =>
-            void api
-              .restoreClips(res.deleted)
-              .then(() => refresh())
-              .catch((e) => onToast(errText(e), true)),
-        });
-      if (res.failed.length) onToast(`Couldn't delete ${res.failed.length} auto clip${res.failed.length === 1 ? "" : "s"}`, true, res.failed[0][1]);
-    } catch (e) {
-      onToast(errText(e), true);
-    }
-    await refresh();
+    await onDelete(clips);
     setBusy(false);
   };
 
@@ -139,10 +134,11 @@ export function AutoClipsPage({
       <div className="grid auto-grid">
         {list?.map((c) => {
           const left = daysLeft(c.savedMs, days, Date.now());
+          const title = titles.of(c.path) || c.title;
           return (
-            <div className="auto-card" key={c.path}>
+            <div className="auto-card" key={c.path} data-path={c.path}>
               <div className="auto-thumb">
-                <HoverPreview path={c.path} onOpen={() => setPlaying(c)} />
+                <HoverPreview path={c.path} onOpen={() => onOpen(c.path)} />
                 {c.seconds > 0 && <span className="auto-len">{fmtDuration(c.seconds)}</span>}
                 {c.seconds > 0 && (
                   <span className="auto-bar" aria-hidden="true">
@@ -152,8 +148,8 @@ export function AutoClipsPage({
                   </span>
                 )}
               </div>
-              <div className="card-title" title={c.title}>
-                {c.title}
+              <div className="card-title" title={title}>
+                {title}
               </div>
               <div className="card-meta">
                 {when(c.savedMs)} · {fmtSize(c.size)}
@@ -171,7 +167,6 @@ export function AutoClipsPage({
           );
         })}
       </div>
-      {playing && <ClipPlayer path={playing.path} title={playing.title} subtitle={`${playing.folder} · ${when(playing.savedMs)}`} onClose={() => setPlaying(null)} />}
     </div>
   );
 }

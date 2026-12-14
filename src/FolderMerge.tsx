@@ -91,6 +91,21 @@ export function MergeDialog({
   const [pick, setPick] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // Dealt with here: they leave the window right away, not once the folders are read again.
+  const [gone, setGone] = useState<string[]>([]);
+  const [far, setFar] = useState<[number, number] | null>(null);
+  const left = list.filter((s) => !gone.includes(s.key));
+  // Still in a fresh list (some files couldn't be moved, or Undo put it back): ask again.
+  const listNow = useRef(list);
+  useEffect(() => {
+    if (listNow.current === list) return;
+    listNow.current = list;
+    if (!busy) setGone([]);
+  }, [list, busy]);
+  useEffect(() => {
+    const un = listen<[number, number]>("merge-progress", (e) => setFar(e.payload));
+    return () => void un.then((f) => f());
+  }, []);
   const closeBtn = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     closeBtn.current?.focus();
@@ -99,15 +114,18 @@ export function MergeDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, busy]);
   useEffect(() => {
-    if (!list.length && !busy) onClose();
-  }, [list, busy, onClose]);
+    if (!left.length && !busy) onClose();
+  }, [left.length, busy, onClose]);
 
   const merge = async (s: SimilarFolders) => {
     const target = pick[s.key] ?? s.suggested;
     setBusy(s.key);
     setErr(null);
+    setFar(null);
     try {
-      onMerged(target, await api.mergeGameFolders(s.key, target));
+      const out = await api.mergeGameFolders(s.key, target);
+      if (!out.failed.length) setGone((g) => [...g, s.key]);
+      onMerged(target, out);
     } catch (e) {
       setErr(errText(e));
       onError(errText(e));
@@ -115,7 +133,11 @@ export function MergeDialog({
       setBusy(null);
     }
   };
-  const keep = (s: SimilarFolders) => api.keepFoldersSeparate(s.key).catch((e) => onError(errText(e)));
+  const keep = (s: SimilarFolders) =>
+    api
+      .keepFoldersSeparate(s.key)
+      .then(() => setGone((g) => [...g, s.key]))
+      .catch((e) => onError(errText(e)));
 
   return createPortal(
     <div className="modal-backdrop" onClick={() => !busy && onClose()}>
@@ -125,7 +147,7 @@ export function MergeDialog({
           Pick the name to keep. Hindsight moves the clips into that folder on this PC and on the NAS, and saves new clips there
           too. Nothing is overwritten, and Undo in Settings → Storage → Clips from other apps puts everything back.
         </p>
-        {list.map((s) => {
+        {left.map((s) => {
           const chosen = pick[s.key] ?? s.suggested;
           return (
             <div className="merge-game" key={s.key}>
@@ -149,7 +171,7 @@ export function MergeDialog({
                   Keep separate
                 </button>
                 <button className="btn small primary" style={{ whiteSpace: "pre" }} disabled={!!busy} onClick={() => merge(s)}>
-                  {busy === s.key ? "Merging…" : `Merge into “${chosen}”`}
+                  {busy === s.key ? (far && far[1] > 1 ? `Merging… ${far[0]} of ${far[1]}` : "Merging…") : `Merge into “${chosen}”`}
                 </button>
               </div>
             </div>

@@ -6,7 +6,7 @@ import { useHealth } from "./Health";
 import type { UploadHost, UploadProgress } from "./api";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
-import { api, ClipFile, DOWNLOAD_PAGE, errText, forDesktop, GameSuggestion, logUi } from "./api";
+import { AutoClip, api, ClipFile, DOWNLOAD_PAGE, errText, forDesktop, GameSuggestion, logUi } from "./api";
 import { finished, leave, started, stay, useJobs } from "./activity";
 import { bufferClusters } from "./trimRules";
 import { setTagActions, setTagState, tagKey } from "./tags";
@@ -17,7 +17,8 @@ import { Intro } from "./Intro";
 import { StatusBar } from "./StatusBar";
 import { LivePage, StreamSetupDialog, useStreamStatus } from "./Live";
 import { Icon, IconName } from "./icons";
-import { AutoClipsPage, useAutoClips } from "./AutoClips";
+import { AutoClipsPage, Kept, useAutoClips } from "./AutoClips";
+import { canFly, flyToClips } from "./flyToClips";
 import { Cleanup } from "./Cleanup";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { ConfirmUpdate, updateInterrupts } from "./ConfirmUpdate";
@@ -270,6 +271,109 @@ export default function App() {
     return () => cancelAnimationFrame(f);
   }, [view, studioPath]);
 
+  // Auto clips: kept (they move to Clips, with the name, tags and spoiler mark they have
+  // here) or deleted, from their page or with one open in Studio.
+  const studioNow = useRef(studioPath);
+  studioNow.current = studioPath;
+  const autoOpen = (studioPath && autoList?.find((c) => c.path === studioPath)) || null;
+  const keepAutos = useCallback(
+    async (list: AutoClip[]): Promise<Kept> => {
+      const out: Kept = { kept: [], failed: "" };
+      for (const clip of list) {
+        try {
+          out.kept.push({ clip, path: await api.keepAutoClip(clip.path) });
+        } catch (e) {
+          out.failed ||= errText(e);
+        }
+      }
+      if (out.kept.length) {
+        const s = settingsNow.current;
+        const clipTitles = { ...(s?.clipTitles ?? {}) };
+        const clipTags = { ...(s?.clipTags ?? {}) };
+        const spoilers = [...(s?.spoilers ?? [])];
+        let renamed = false;
+        for (const { clip, path } of out.kept) {
+          const [was, now] = [tagKey(clip.path), tagKey(path)];
+          clipTitles[now] = clipTitles[was] || clip.title;
+          if (was === now) continue;
+          // Its name was taken in the game's folder, so it got another one.
+          renamed = true;
+          if (clipTags[was]) clipTags[now] = clipTags[was];
+          if (spoilers.includes(was)) spoilers.push(now);
+        }
+        // Open in Studio (or the one you just left): carry on with the clip where it is now.
+        const open = out.kept.find((k) => k.clip.path === studioNow.current);
+        if (open) {
+          setMovedFrom({ from: open.clip.path, to: open.path });
+          setStudioPath(open.path);
+        }
+        await update(renamed ? { clipTitles, clipTags, spoilers } : { clipTitles }).catch((e) => toast(errText(e), true));
+      }
+      await refreshAuto();
+      return out;
+    },
+    [update, refreshAuto, toast],
+  );
+  const deleteAutos = useCallback(
+    async (list: AutoClip[]) => {
+      // Let go of one that's open in Studio, or Windows won't let it be moved.
+      if (list.some((c) => c.path === studioNow.current)) {
+        setStudioPath(null);
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      try {
+        const res = await api.deleteAutoClips(list.map((c) => c.path));
+        const n = res.deleted.length;
+        if (n)
+          toast(`Deleted ${n} auto clip${n === 1 ? "" : "s"}`, false, undefined, {
+            label: "Undo",
+            run: () =>
+              void api
+                .restoreClips(res.deleted)
+                .then(() => refreshAuto())
+                .catch((e) => toast(errText(e), true)),
+          });
+        if (res.failed.length) toast(`Couldn't delete ${res.failed.length} auto clip${res.failed.length === 1 ? "" : "s"}`, true, res.failed[0][1]);
+      } catch (e) {
+        toast(errText(e), true);
+      }
+      await refreshAuto();
+    },
+    [refreshAuto, toast],
+  );
+  // A clip just saved flies into Clips too, once it's in the list. Its picture is the one
+  // its card shows; while you play none is made for this, a plain tile flies instead.
+  const arriving = useRef<string[]>([]);
+  const [arrived, setArrived] = useState(0);
+  const gameNow = useRef(false);
+  gameNow.current = !!status?.game;
+  useEffect(() => {
+    const here = clips?.filter((c) => arriving.current.includes(c.path)) ?? [];
+    if (!here.length) return;
+    arriving.current = arriving.current.filter((p) => !here.some((c) => c.path === p));
+    if (!canFly()) return;
+    const { path, modified } = here[0];
+    const key = String(modified);
+    void (async () => {
+      let src = api.thumbNow(path, key);
+      if (!src && !gameNow.current) src = await Promise.race([api.thumbnail(path, key).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
+      for (let i = 0; !src && gameNow.current && i < 8; i++) {
+        await new Promise((r) => setTimeout(r, 250));
+        src = api.thumbNow(path, key);
+      }
+      const pic = src ? new Image() : null;
+      if (pic && src) {
+        pic.src = src;
+        await pic.decode().catch(() => {});
+      }
+      const at = document.querySelector(".toasts")?.getBoundingClientRect();
+      const width = 208;
+      const height = 117;
+      const bottom = at?.height ? at.top - 12 : window.innerHeight - 32;
+      flyToClips({ left: window.innerWidth - width - 20, top: Math.max(20, bottom - height), width, height }, pic, { appear: true, plus: here.length });
+    })();
+  }, [clips, arrived]);
+
   /** Ask first; resolves true if the clips were deleted. */
   const requestDelete = useCallback(
     (paths: string[]) => new Promise<boolean>((resolve) => setPendingDelete({ paths, resolve })),
@@ -326,9 +430,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const a = listen<string>("clip-saved", (e) =>
-      toast("Clip saved", false, e.payload.split("\\").pop(), { label: "Trim", run: () => openInStudio(e.payload) }),
-    );
+    const a = listen<string>("clip-saved", (e) => {
+      // Not shown later if the window is hidden now: only clips you see arrive.
+      if (canFly()) {
+        arriving.current.push(e.payload);
+        setArrived((n) => n + 1);
+      }
+      toast("Clip saved", false, e.payload.split("\\").pop(), { label: "Trim", run: () => openInStudio(e.payload) });
+    });
     const b = listen<string>("clip-error", (e) => toast(e.payload, true));
     // A League match just ended: how many auto clips it left.
     const ac = listen<number>("auto-clips-ready", (e) =>
@@ -967,6 +1076,7 @@ export default function App() {
               if (id === view && isList(id)) window.dispatchEvent(new Event("rewind-top"));
               else setView(id);
             }}
+            data-view={id}
             aria-label={label}
             aria-current={navOn(id) ? "page" : undefined}
           >
@@ -1061,7 +1171,7 @@ export default function App() {
         )}
         <Suspense fallback={null}>
         {view === "auto" && settings && (
-          <AutoClipsPage list={autoList} refresh={refreshAuto} settings={settings} update={update} onToast={toast} onOpen={openInStudio} onSettings={() => {
+          <AutoClipsPage list={autoList} settings={settings} onKeep={keepAutos} onDelete={deleteAutos} onToast={toast} onOpen={openInStudio} onSettings={() => {
               settingsGoTo("auto");
               setView("settings");
             }} />
@@ -1082,6 +1192,9 @@ export default function App() {
         {view === "studio" && (
           <Studio
             path={studioPath}
+            auto={autoOpen}
+            onKeepAuto={keepAutos}
+            onDeleteAuto={deleteAutos}
             movedFrom={movedFrom && movedFrom.to === studioPath ? movedFrom.from : null}
             clips={clips}
             onOpen={openInStudio}

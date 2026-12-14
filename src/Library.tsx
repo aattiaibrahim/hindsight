@@ -152,6 +152,8 @@ function ClipRow({
   );
 }
 
+const dayNames = new Map<string, string>();
+
 function dayLabel(ms: number) {
   const d = new Date(ms);
   const today = new Date();
@@ -160,12 +162,20 @@ function dayLabel(ms: number) {
   if (d.toDateString() === today.toDateString()) return "Today";
   if (d.toDateString() === y.toDateString()) return "Yesterday";
   // Immich-style: "Mon, Nov 3", with the year when it isn't this year.
-  return d.toLocaleDateString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: d.getFullYear() === today.getFullYear() ? undefined : "numeric",
-  });
+  // Written once per day, not once per clip: Windows takes a while over each, and with
+  // thousands of clips that froze the window whenever the list changed.
+  const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()} ${new Date().getFullYear()}`;
+  let label = dayNames.get(key);
+  if (!label) {
+    label = d.toLocaleDateString(undefined, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      year: d.getFullYear() === today.getFullYear() ? undefined : "numeric",
+    });
+    dayNames.set(key, label);
+  }
+  return label;
 }
 
 function containerLabel(path: string) {
