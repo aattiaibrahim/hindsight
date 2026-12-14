@@ -140,12 +140,20 @@ fn song_activity(song: &Song, brand: Brand, cover: Option<&Cover>) -> Value {
     if let Some(album) = album {
         assets["large_text"] = json!(fit(album));
     }
+    let link = crate::listening::link(song, cover.and_then(|c| c.link.as_deref()));
+    if let Some(link) = link.as_ref().filter(|_| assets.get("large_image").is_some()) {
+        assets["large_url"] = json!(link);
+    }
     let mut a = json!({
         "type": 2,
         "name": song.app,
         "details": fit(&song.title),
         "assets": assets,
     });
+    // Clicking the song's name (or its cover) opens it.
+    if let Some(link) = link {
+        a["details_url"] = json!(link);
+    }
     if brand != Brand::Nothing {
         a["buttons"] = json!([{ "label": "Get Hindsight", "url": SITE }]);
     }
@@ -371,7 +379,7 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
                         let song = crate::listening::now_playing()?;
                         // A new song waits a moment for its cover; a slow one comes up with
                         // the app's icon, and gets it at a later look.
-                        let cover = if covers { crate::covers::get(&song.title, &song.artist, &song.album, Duration::from_millis(2500)) } else { None };
+                        let cover = if covers { crate::covers::get(&song.title, &song.artist, &song.album, song.app == "Deezer", Duration::from_millis(2500)) } else { None };
                         let song = song.ending(cover.as_ref().and_then(|c| c.length), now_ms());
                         Some(Shown::Listening { song, brand, cover })
                     });
@@ -583,12 +591,14 @@ mod tests {
 
     #[test]
     fn a_found_cover_is_the_picture() {
-        let cover = Cover { url: "https://cdn-images.dzcdn.net/images/cover/1/500x500.jpg".into(), album: "Found Album".into(), length: None };
+        let cover = Cover { url: "https://cdn-images.dzcdn.net/images/cover/1/500x500.jpg".into(), album: "Found Album".into(), length: None, link: Some("https://music.apple.com/us/album/t/1?i=2".into()) };
         let song = Song { app: "Feishin", title: "T1".into(), artist: "A1".into(), album: String::new(), times: None };
         let show = |song: &Song, brand: Brand, cover: Option<Cover>| Shown::Listening { song: song.clone(), brand, cover };
         let a = activity(&show(&song, Brand::All, Some(cover.clone()))).unwrap();
         assert_eq!((a["assets"]["large_image"].as_str(), a["assets"]["large_text"].as_str()), (Some(cover.url.as_str()), Some("Found Album")));
         assert_eq!(a["assets"]["small_image"], BADGE);
+        assert_eq!((a["details_url"].as_str(), a["assets"]["large_url"].as_str()), (cover.link.as_deref(), cover.link.as_deref()), "a click opens the song");
+        assert!(activity(&show(&song, Brand::All, None)).unwrap().get("details_url").is_none());
         // Hindsight's logo off: the app's icon in the corner, and the app's own album name wins.
         let own = Song { album: "Own Album".into(), ..song.clone() };
         let b = activity(&show(&own, Brand::Nothing, Some(cover.clone()))).unwrap();
@@ -602,15 +612,23 @@ mod tests {
     #[test]
     #[ignore]
     fn live_song() {
-        let song = crate::listening::now_playing().expect("nothing is playing in a music app");
+        // Nothing playing: a song of its own, only for a second.
+        let now = crate::listening::now_playing();
+        let secs = if now.is_some() { 20 } else { 1 };
+        let song = now.unwrap_or(Song { app: "Feishin", title: "Around the World".into(), artist: "Daft Punk".into(), album: String::new(), times: None });
         let mut p = connect().expect("Discord isn't running");
         handshake(&mut p, DISCORD_APP_ID).unwrap();
         // As if the song had just come up, to see the progress bar.
-        let cover = crate::covers::get(&song.title, &song.artist, &song.album, Duration::from_secs(5));
+        let cover = crate::covers::get(&song.title, &song.artist, &song.album, song.app == "Deezer", Duration::from_secs(5));
         let song = Song { times: song.times.or(Some((now_ms(), None))), ..song }.ending(cover.as_ref().and_then(|c| c.length), now_ms());
         println!("cover: {}, bar: {}", cover.is_some(), song.times.is_some_and(|t| t.1.is_some()));
-        set_activity(&mut p, &Shown::Listening { song, brand: Brand::All, cover }, 1).unwrap();
-        std::thread::sleep(Duration::from_secs(20));
+        // Discord's answer is the status as it took it: is the link still there?
+        let shown = activity(&Shown::Listening { song, brand: Brand::All, cover }).unwrap();
+        p.write_all(&frame(OP_FRAME, &json!({ "cmd": "SET_ACTIVITY", "args": { "pid": std::process::id(), "activity": shown }, "nonce": "1" }))).unwrap();
+        let v = answer(&mut p).unwrap();
+        assert!(v["evt"] != "ERROR", "{}", v["data"]);
+        println!("sent a link: {}, Discord kept it: title {}, cover {}", shown.get("details_url").is_some(), v["data"]["details_url"] == shown["details_url"], v["data"]["assets"]["large_url"] == shown["assets"]["large_url"]);
+        std::thread::sleep(Duration::from_secs(secs));
         set_activity(&mut p, &Shown::Nothing, 2).unwrap();
     }
 

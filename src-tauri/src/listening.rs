@@ -52,6 +52,31 @@ pub fn icon(app: &str) -> Option<&'static str> {
     ICONS.iter().find(|(n, _)| *n == app).map(|(_, u)| *u)
 }
 
+/// Where each service searches for a song. They don't tell Windows which song of theirs
+/// is playing, only its name.
+const SEARCHES: &[(&str, &str)] = &[
+    ("Spotify", "https://open.spotify.com/search/"),
+    ("TIDAL", "https://tidal.com/search?q="),
+    ("YouTube Music", "https://music.youtube.com/search?q="),
+    ("Qobuz", "https://www.qobuz.com/us-en/search/tracks/"),
+    ("Amazon Music", "https://music.amazon.com/search/"),
+    ("SoundCloud", "https://soundcloud.com/search?q="),
+    ("Pandora", "https://www.pandora.com/search/"),
+];
+
+/// What clicking the song opens: a search in the service it plays on, or for the rest
+/// (Apple Music, Deezer, players of your own files) the page the cover's lookup found.
+pub fn link(song: &Song, found: Option<&str>) -> Option<String> {
+    let url = match SEARCHES.iter().find(|(n, _)| *n == song.app) {
+        Some((_, search)) => format!("{search}{}", crate::covers::words(&song.artist, &song.title)),
+        // Deezer's song on Apple Music is no use to someone with Deezer.
+        None if song.app == "Deezer" => found.filter(|l| l.contains("deezer.com/"))?.to_string(),
+        None => found?.to_string(),
+    };
+    // Discord takes no longer ones (and would turn the whole status down).
+    (url.len() <= 256).then_some(url)
+}
+
 /// The music app a Windows media ID belongs to; None for browsers, video players and the rest.
 pub fn app_name(id: &str) -> Option<&'static str> {
     let id = id.to_lowercase();
@@ -316,6 +341,20 @@ mod tests {
         assert_eq!(s(Some((1000, None))).ending(Some(127_000), 128_000).times, Some((1000, None)), "played past it");
         assert_eq!(s(Some((1000, Some(90_000)))).ending(Some(127_000), 5000).times, Some((1000, Some(90_000))), "the app knows better");
         assert_eq!(s(None).ending(Some(127_000), 5000).times, None, "no telling where it is");
+    }
+
+    #[test]
+    fn a_song_opens_in_its_own_service() {
+        let s = |app| Song { app, title: "T & U?".into(), artist: "A".into(), album: String::new(), times: None };
+        let apple = Some("https://music.apple.com/us/album/t/1?i=2");
+        assert_eq!(link(&s("Spotify"), apple).as_deref(), Some("https://open.spotify.com/search/A%20T%20%26%20U%3F"));
+        assert_eq!(link(&s("Spotify"), None), link(&s("Spotify"), apple), "a search needs no lookup");
+        assert_eq!(link(&s("Feishin"), apple).as_deref(), apple);
+        assert_eq!(link(&s("Feishin"), None), None);
+        assert_eq!(link(&s("Deezer"), apple), None);
+        assert!(link(&s("Deezer"), Some("https://www.deezer.com/track/1")).is_some());
+        assert_eq!(link(&Song { title: "夜".repeat(60), ..s("Spotify") }, None), None, "too long for Discord");
+        assert!(SEARCHES.iter().all(|(n, _)| APPS.iter().any(|(_, a)| a == n)));
     }
 
     #[test]

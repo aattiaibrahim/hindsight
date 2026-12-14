@@ -17,6 +17,8 @@ pub struct Cover {
     pub album: String,
     /// How long the song is (ms), if it's the very same name: another release's can differ.
     pub length: Option<i64>,
+    /// The song's own page on the service that had it.
+    pub link: Option<String>,
 }
 
 enum Looked {
@@ -31,10 +33,10 @@ static LOOKED: Mutex<Option<HashMap<String, Looked>>> = Mutex::new(None);
 
 /// The cover for a song. A song not seen before is looked up, waiting up to `wait` for it,
 /// so the status can come up with its cover rather than change a moment later. Not found
-/// by then: None, and a later call has it.
-pub fn get(title: &str, artist: &str, album: &str, wait: Duration) -> Option<Cover> {
+/// by then: None, and a later call has it. `deezer`: asks Deezer first, for its link.
+pub fn get(title: &str, artist: &str, album: &str, deezer: bool, wait: Duration) -> Option<Cover> {
     let until = Instant::now() + wait;
-    let (id, asked) = match ask(title, artist, album) {
+    let (id, asked) = match ask(title, artist, album, deezer) {
         Ok(known) => return known,
         Err(asked) => asked,
     };
@@ -51,12 +53,12 @@ pub fn get(title: &str, artist: &str, album: &str, wait: Duration) -> Option<Cov
 
 /// What's known of a song's cover, or Err with its place in LOOKED: being looked up, and
 /// whether this call is what started that.
-fn ask(title: &str, artist: &str, album: &str) -> Result<Option<Cover>, (String, bool)> {
+fn ask(title: &str, artist: &str, album: &str, deezer: bool) -> Result<Option<Cover>, (String, bool)> {
     let (t, a) = (key(title), key(artist));
     if t.is_empty() || a.is_empty() {
         return Ok(None);
     }
-    let id = format!("{t}\n{a}\n{}", key(album));
+    let id = format!("{t}\n{a}\n{}\n{deezer}", key(album));
     let mut looked = LOOKED.lock().unwrap_or_else(|e| e.into_inner());
     let map = looked.get_or_insert_with(HashMap::new);
     match map.get(&id) {
@@ -72,7 +74,7 @@ fn ask(title: &str, artist: &str, album: &str) -> Result<Option<Cover>, (String,
     let (title, artist, album) = (title.to_string(), artist.to_string(), album.to_string());
     let place = id.clone();
     std::thread::spawn(move || {
-        let result = match look_up(&title, &artist, &album) {
+        let result = match look_up(&title, &artist, &album, deezer) {
             Ok(c) => Looked::Done(c),
             Err(e) => {
                 crate::log!("[covers] {e}");
@@ -91,7 +93,7 @@ struct Found {
     cover: Cover,
 }
 
-fn look_up(title: &str, artist: &str, album: &str) -> Result<Option<Cover>, String> {
+fn look_up(title: &str, artist: &str, album: &str, deezer_first: bool) -> Result<Option<Cover>, String> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(8)).user_agent("Hindsight").build().map_err(|_| "couldn't start a lookup".to_string())?;
     // The error never carries the address: it has the song in it.
@@ -102,29 +104,37 @@ fn look_up(title: &str, artist: &str, album: &str) -> Result<Option<Cover>, Stri
         }
         r.json().map_err(|_| format!("{who}'s answer made no sense"))
     };
-    let words: String = format!("{artist} {title}").bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-    let apple = ask("Apple Music", &format!("https://itunes.apple.com/search?media=music&entity=song&limit=25&term={words}")).map(|j| apple_songs(&j));
-    if let Ok(songs) = &apple
+    let words = words(artist, title);
+    let apple = || ask("Apple Music", &format!("https://itunes.apple.com/search?media=music&entity=song&limit=25&term={words}")).map(|j| apple_songs(&j));
+    let deezer = || ask("Deezer", &format!("https://api.deezer.com/search?limit=25&q={words}")).map(|j| deezer_songs(&j));
+    let first = if deezer_first { deezer() } else { apple() };
+    if let Ok(songs) = &first
         && let Some(c) = best(songs, title, artist, album)
     {
         return Ok(Some(c));
     }
-    let deezer = ask("Deezer", &format!("https://api.deezer.com/search?limit=25&q={words}")).map(|j| deezer_songs(&j));
-    if let Ok(songs) = &deezer
+    let second = if deezer_first { apple() } else { deezer() };
+    if let Ok(songs) = &second
         && let Some(c) = best(songs, title, artist, album)
     {
         return Ok(Some(c));
     }
     // "No such song" only when both were really asked.
-    apple.and(deezer).map(|_| None)
+    first.and(second).map(|_| None)
+}
+
+/// "artist title" for a search address.
+pub fn words(artist: &str, title: &str) -> String {
+    format!("{artist} {title}").trim().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
-/// A picture's address, only from the two services' own picture hosts.
-fn picture(url: &str, host: &str) -> Option<String> {
+/// A picture's or song's address, only on the two services' own hosts, and no longer than
+/// Discord takes.
+fn address(url: &str, host: &str) -> Option<String> {
     let at = url.strip_prefix("https://")?.split('/').next()?;
     ((at == host || at.ends_with(&format!(".{host}"))) && url.len() <= 256).then(|| url.to_string())
 }
@@ -132,8 +142,8 @@ fn picture(url: &str, host: &str) -> Option<String> {
 fn apple_songs(j: &Value) -> Vec<Found> {
     let all = j["results"].as_array().into_iter().flatten();
     all.filter_map(|r| {
-        let url = picture(&text(&r["artworkUrl100"]).replace("/100x100bb.", "/512x512bb."), "mzstatic.com")?;
-        Some(Found { title: text(&r["trackName"]), artist: text(&r["artistName"]), cover: Cover { url, album: text(&r["collectionName"]), length: r["trackTimeMillis"].as_i64().filter(|l| *l > 0) } })
+        let url = address(&text(&r["artworkUrl100"]).replace("/100x100bb.", "/512x512bb."), "mzstatic.com")?;
+        Some(Found { title: text(&r["trackName"]), artist: text(&r["artistName"]), cover: Cover { url, album: text(&r["collectionName"]), length: r["trackTimeMillis"].as_i64().filter(|l| *l > 0), link: address(text(&r["trackViewUrl"]).trim_end_matches("&uo=4"), "music.apple.com") } })
     })
     .collect()
 }
@@ -141,8 +151,8 @@ fn apple_songs(j: &Value) -> Vec<Found> {
 fn deezer_songs(j: &Value) -> Vec<Found> {
     let all = j["data"].as_array().into_iter().flatten();
     all.filter_map(|r| {
-        let url = picture(&text(&r["album"]["cover_big"]), "dzcdn.net")?;
-        Some(Found { title: text(&r["title"]), artist: text(&r["artist"]["name"]), cover: Cover { url, album: text(&r["album"]["title"]), length: r["duration"].as_i64().filter(|l| *l > 0).map(|l| l * 1000) } })
+        let url = address(&text(&r["album"]["cover_big"]), "dzcdn.net")?;
+        Some(Found { title: text(&r["title"]), artist: text(&r["artist"]["name"]), cover: Cover { url, album: text(&r["album"]["title"]), length: r["duration"].as_i64().filter(|l| *l > 0).map(|l| l * 1000), link: address(&text(&r["link"]), "deezer.com") } })
     })
     .collect()
 }
@@ -233,7 +243,7 @@ mod tests {
     use super::*;
 
     fn found(title: &str, artist: &str, album: &str) -> Found {
-        Found { title: title.into(), artist: artist.into(), cover: Cover { url: format!("https://x/{title}/{album}"), album: album.into(), length: Some(200_000) } }
+        Found { title: title.into(), artist: artist.into(), cover: Cover { url: format!("https://x/{title}/{album}"), album: album.into(), length: Some(200_000), link: None } }
     }
 
     #[test]
@@ -278,15 +288,18 @@ mod tests {
     #[test]
     fn answers_are_read_and_only_the_services_own_pictures_used() {
         let j = serde_json::json!({ "results": [
-            { "trackName": "T", "artistName": "A", "collectionName": "L", "trackTimeMillis": 127_000, "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/a.jpg/100x100bb.jpg" },
+            { "trackName": "T", "artistName": "A", "collectionName": "L", "trackTimeMillis": 127_000, "trackViewUrl": "https://music.apple.com/us/album/t/1?i=2&uo=4", "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/a.jpg/100x100bb.jpg" },
             { "trackName": "T", "artistName": "A", "artworkUrl100": "https://mzstatic.com.evil.example/a.jpg" },
             { "trackName": "T", "artistName": "A" },
         ] });
         let s = apple_songs(&j);
         assert_eq!(s.len(), 1);
-        assert_eq!(s[0].cover, Cover { url: "https://is1-ssl.mzstatic.com/image/thumb/a.jpg/512x512bb.jpg".into(), album: "L".into(), length: Some(127_000) });
-        let d = serde_json::json!({ "data": [{ "title": "T", "duration": 127, "artist": { "name": "A" }, "album": { "title": "L", "cover_big": "https://cdn-images.dzcdn.net/images/cover/1/500x500.jpg" } }] });
+        assert_eq!(s[0].cover, Cover { url: "https://is1-ssl.mzstatic.com/image/thumb/a.jpg/512x512bb.jpg".into(), album: "L".into(), length: Some(127_000), link: Some("https://music.apple.com/us/album/t/1?i=2".into()) });
+        let d = serde_json::json!({ "data": [{ "title": "T", "duration": 127, "link": "https://www.deezer.com/track/1", "artist": { "name": "A" }, "album": { "title": "L", "cover_big": "https://cdn-images.dzcdn.net/images/cover/1/500x500.jpg" } }] });
         assert_eq!(deezer_songs(&d).len(), 1);
+        assert_eq!(deezer_songs(&d)[0].cover.link.as_deref(), Some("https://www.deezer.com/track/1"));
+        assert_eq!(address("https://deezer.com.evil.example/track/1", "deezer.com"), None);
+        assert_eq!(address("http://www.deezer.com/track/1", "deezer.com"), None);
         assert_eq!(deezer_songs(&d)[0].cover.length, Some(127_000), "seconds there");
         assert!(deezer_songs(&serde_json::json!({ "error": { "code": 4 } })).is_empty());
     }
@@ -307,9 +320,12 @@ mod tests {
             ("Not A Real Song Zzqx", "Nobody Qwv", false),
         ] {
             let from = Instant::now();
-            let c = get(t, a, "", Duration::from_secs(8));
-            println!("{t} / {a}: {} ms, {:?}", from.elapsed().as_millis(), c.as_ref().map(|c| (&c.album, c.length)));
+            let c = get(t, a, "", false, Duration::from_secs(8));
+            println!("{t} / {a}: {} ms, {:?}", from.elapsed().as_millis(), c.as_ref().map(|c| (&c.album, c.length, &c.link)));
             assert_eq!(c.is_some(), want, "{t}");
+            assert!(c.is_none_or(|c| c.link.is_some()), "{t}: no link");
         }
+        let d = get("Around the World", "Daft Punk", "", true, Duration::from_secs(8)).unwrap();
+        assert!(d.link.unwrap().contains("deezer.com/"), "Deezer's link for Deezer");
     }
 }
