@@ -236,6 +236,8 @@ export type Settings = {
   streamers?: boolean;
   /** Show what you're clipping as your Discord status */
   discordPresence?: boolean;
+  /** Show the song playing in a music app as your Discord status (off until turned on) */
+  discordListening?: boolean;
   /** Your Riot ID, "Name#TAG" */
   riotId?: string;
   riotRegion?: RiotRegion;

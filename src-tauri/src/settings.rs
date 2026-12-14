@@ -92,6 +92,8 @@ pub struct Settings {
     pub league_region: String,
     /// Show what you're clipping as your Discord status (Settings → Sharing): on unless turned off
     pub discord_presence: bool,
+    /// Show the song playing in a music app as your Discord status, when you're not in a game: off until turned on
+    pub discord_listening: bool,
     /// The sidebar's (and Settings') icons, in every theme: "plain" (no colour, like the
     /// text; the default), "color" (each page's colour), "tiles" (on a coloured tile, the
     /// old look) or "accent" (all in the accent colour).
@@ -327,6 +329,7 @@ impl Default for Settings {
             riot_region: "na".into(),
             league_region: String::new(),
             discord_presence: true,
+            discord_listening: false,
             icon_style: "plain".into(),
             save_sound: true,
             file_name_template: crate::naming::DEFAULT_TEMPLATE.into(),
@@ -656,6 +659,13 @@ mod tests {
         // Saved before the setting existed: on. Turned off: stays off.
         assert!(serde_json::from_str::<Settings>("{}").unwrap().discord_presence);
         assert!(!serde_json::from_str::<Settings>(r#"{"discordPresence":false}"#).unwrap().discord_presence);
+    }
+
+    #[test]
+    fn what_you_listen_to_is_shown_only_once_turned_on() {
+        assert!(!Settings::default().discord_listening);
+        assert!(!serde_json::from_str::<Settings>("{}").unwrap().discord_listening);
+        assert!(serde_json::from_str::<Settings>(r#"{"discordListening":true}"#).unwrap().discord_listening);
     }
 
     #[test]

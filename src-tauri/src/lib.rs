@@ -61,6 +61,7 @@ mod folder_merge;
 mod games;
 mod health;
 mod library;
+mod listening;
 mod medal;
 mod monitors;
 mod media_server;
@@ -138,7 +139,9 @@ fn output_path(s: &Settings, recording: bool) -> PathBuf {
 
 /// A spelling picked when merging this game's folders wins, so they don't split again.
 fn merged_name(s: &Settings, folder: String) -> String {
-    s.folder_names.get(&consolidate::game_key(&folder)).cloned().unwrap_or(folder)
+    // Merged under the game's full name too: a clip for "Tarkov" goes to "Escape From Tarkov".
+    let name = s.folder_names.get(&consolidate::game_key(&folder)).or_else(|| s.folder_names.get(&folder_merge::folder_key(&folder)));
+    name.cloned().unwrap_or(folder)
 }
 
 /// A clip's name saved now, from the template in Settings.
@@ -4121,7 +4124,8 @@ pub fn run() {
                 let h = handle.clone();
                 let h2 = h.clone();
                 let h3 = h.clone();
-                discord_rpc::start(move || settings_of(&h).discord_presence, move || settings_of(&h2).online_game_logos, move || last_shared_clip(&h3));
+                let h4 = h.clone();
+                discord_rpc::start(move || settings_of(&h).discord_presence, move || settings_of(&h4).discord_listening, move || settings_of(&h2).online_game_logos, move || last_shared_clip(&h3));
             }
             // Remember the game you're playing, so a clip saved while tabbed out still goes to it.
             thread::spawn(|| loop {

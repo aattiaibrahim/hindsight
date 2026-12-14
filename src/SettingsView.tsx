@@ -996,7 +996,7 @@ export function SettingsView({
           <section className="group" hidden={!shown("connections")}>
             <h2>Connections</h2>
             {row("share", s.uploadHost === "discord" ? "Discord" : hostLabel(s.uploadHost))}
-            {row("discord", s.discordPresence ? "Status on" : "Status off")}
+            {row("discord", s.discordPresence || s.discordListening ? "Status on" : "Status off")}
             {row("stream", s.liveEnabled ? "On" : "Off")}
             {row("streamers", s.streamers ? "On" : "Off")}
             {row("deck", "")}

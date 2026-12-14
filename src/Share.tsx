@@ -467,6 +467,16 @@ export function SharingSettings({
           <Toggle label="Show what you're clipping on Discord" checked={!!s.discordPresence} onChange={(v) => set({ discordPresence: v })} />
         </label>
       )}
+      {presence && (
+        <label className="setting">
+          <span>
+            <SettingLabel help={<>When you're not in a game, your Discord profile shows the app, song, artist and where in the song you are. Works with Spotify,
+              Apple Music, TIDAL, Qobuz, Deezer, Amazon Music and other music apps, never videos in your browser. If you already linked
+              Spotify to Discord, a song can show twice. Songs go only to the Discord app on this PC.</>}>Show what you're listening to on Discord</SettingLabel>
+          </span>
+          <Toggle label="Show what you're listening to on Discord" checked={!!s.discordListening} onChange={(v) => set({ discordListening: v })} />
+        </label>
+      )}
       <div className="setting stack-setting">
         <span>
           Channel webhook
