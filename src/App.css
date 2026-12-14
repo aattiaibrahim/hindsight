@@ -1856,7 +1856,7 @@ p.small { font-size: 12px; margin: 0; }
 /* Settings: recording area on a live preview of the screen. */
 .setting.stacked { flex-direction: column; align-items: stretch; gap: 12px; }
 .rec-area { display: flex; flex-direction: column; gap: 10px; }
-.rec-area-view { position: relative; width: 100%; max-width: 720px; border-radius: 10px; overflow: hidden; background: #000; user-select: none; }
+.rec-area-view { position: relative; width: 100%; max-width: 720px; border-radius: 14px; overflow: hidden; background: #000; user-select: none; }
 .rec-area-view img, .rec-area-blank, .rec-area-canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; display: block; }
 .rec-area-paused {
   position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 4;
@@ -1864,6 +1864,35 @@ p.small { font-size: 12px; margin: 0; }
   width: max-content; max-width: calc(100% - 24px); text-align: center; line-height: 1.4;
 }
 .rec-area-tools { max-width: 720px; flex-wrap: wrap; gap: 8px; }
+.rec-area-bottom { min-height: 38px; }
+.rec-area-top { max-width: 720px; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: -8px; }
+.rec-area-live { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rec-area-live i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+/* The box here: rounded like the picture, with curved corner marks and a grip on each
+   edge. Only drawn that way: what's recorded keeps its square corners. */
+.rec-area .crop-box { border-radius: 14px; outline: 0; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.35); }
+.rec-area .crop-layer.dragging .crop-box { box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.7); }
+.rec-area .crop-grid { border-radius: inherit; }
+.rec-area .crop-h svg { display: none; }
+.rec-area .crop-h::after { opacity: 1; }
+.rec-area :is(.crop-h.nw, .crop-h.ne, .crop-h.se, .crop-h.sw)::after {
+  content: ""; position: absolute; inset: 0 4px 4px 0; border: 0 solid var(--accent); border-width: 3px 0 0 3px; border-top-left-radius: 14px;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.7)); transition: filter var(--fast);
+}
+.rec-area .crop-h.ne::after { inset: 0 0 4px 4px; border-width: 3px 3px 0 0; border-radius: 0 14px 0 0; }
+.rec-area .crop-h.se::after { inset: 4px 0 0 4px; border-width: 0 3px 3px 0; border-radius: 0 0 14px 0; }
+.rec-area .crop-h.sw::after { inset: 4px 4px 0 0; border-width: 0 0 3px 3px; border-radius: 0 0 0 14px; }
+.rec-area :is(.crop-h.nw, .crop-h.ne, .crop-h.se, .crop-h.sw):hover::after { filter: drop-shadow(0 0 3px var(--accent)); }
+.rec-area :is(.crop-h.n, .crop-h.s)::after {
+  left: calc(50% - min(13px, 50%)); right: auto; width: min(26px, 100%); height: 4px; border-radius: 9px; background: #fff; box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+}
+.rec-area :is(.crop-h.e, .crop-h.w)::after {
+  top: calc(50% - min(13px, 50%)); bottom: auto; width: 4px; height: min(26px, 100%); border-radius: 9px; background: #fff; box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+}
+.rec-area .crop-h.n::after { top: 5px; } .rec-area .crop-h.s::after { bottom: 5px; }
+.rec-area .crop-h.e::after { right: 5px; } .rec-area .crop-h.w::after { left: 5px; }
+.rec-area :is(.crop-h.n, .crop-h.s, .crop-h.e, .crop-h.w):hover::after { background: var(--accent); }
+.rec-area .crop-size { bottom: 14px; padding: 5px 12px; font-family: inherit; font-weight: 500; font-variant-numeric: tabular-nums; }
 /* The camera on the recording preview: drag it, or snap it to a corner. */
 .cam-box { position: absolute; z-index: 3; cursor: grab; touch-action: none; display: flex; align-items: center; justify-content: center; }
 .cam-box.dragging { cursor: grabbing; }

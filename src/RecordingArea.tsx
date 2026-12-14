@@ -48,6 +48,18 @@ export function RecordingArea({
 
   return (
     <div className="rec-area">
+      <div className="rec-area-top">
+        <small>
+          Drag the box, then press Use this area.
+          {isWhole(area) ? "" : " Clips are the size of the area."}
+        </small>
+        {!off && fps > 0 && (
+          <span className="rec-area-live">
+            <i aria-hidden="true" />
+            Live preview · {fps} FPS
+          </span>
+        )}
+      </div>
       <div className="rec-area-view" style={{ aspectRatio: `${sw} / ${sh}` }}>
         <canvas ref={canvas} className="rec-area-canvas" style={{ visibility: shape && !off ? "visible" : "hidden" }} />
         {!shape && <div className="rec-area-blank" />}
@@ -55,16 +67,17 @@ export function RecordingArea({
         {camera && <CameraBox s={camera.s} set={camera.set} area={area ?? WHOLE} tools={camTools} />}
         {error && <div className="rec-area-paused">{error}</div>}
         {paused !== undefined && <PreviewPaused game={paused} onShow={showAnyway} compact />}
-        {!off && fps > 0 && <span className="capture-preview-fps">{fps} FPS preview</span>}
       </div>
       {camera && <div className="row rec-area-tools cam-tools" ref={setCamTools} />}
-      <div className="row rec-area-tools">
-        <span className="transport-pill crop-tools" role="group" aria-label="Area shape">
+      <div className="row rec-area-tools rec-area-bottom">
+        <div className="seg" role="radiogroup" aria-label="Area shape">
           {SHAPES.map(([name, r]) => (
             <button
               key={name}
-              className={`btn pill ${ratio === r ? "on" : ""}`}
-              aria-pressed={ratio === r}
+              type="button"
+              role="radio"
+              aria-checked={ratio === r}
+              className={ratio === r ? "on" : ""}
               onClick={() => {
                 setRatio(r);
                 if (r) setDraft(fitRatio(r, ar));
@@ -73,22 +86,26 @@ export function RecordingArea({
               {name}
             </button>
           ))}
-        </span>
+        </div>
         <span style={{ flex: 1 }} />
-        <button
-          className="btn"
-          disabled={isWhole(draft) && isWhole(area)}
-          onClick={() => {
-            setDraft(WHOLE);
-            setRatio(null);
-            onSave(null);
-          }}
-        >
-          Whole screen
-        </button>
-        <button className="btn primary" disabled={!changed} onClick={() => onSave(isWhole(draft) ? null : draft)}>
-          Use this area
-        </button>
+        {/* Only there when there's something to do. */}
+        {!(isWhole(draft) && isWhole(area)) && (
+          <button
+            className="btn"
+            onClick={() => {
+              setDraft(WHOLE);
+              setRatio(null);
+              onSave(null);
+            }}
+          >
+            Whole screen
+          </button>
+        )}
+        {changed && !isWhole(draft) && (
+          <button className="btn primary" onClick={() => onSave(draft)}>
+            Use this area
+          </button>
+        )}
       </div>
     </div>
   );

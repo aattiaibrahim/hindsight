@@ -855,10 +855,6 @@ export function SettingsView({
           <div className="setting stacked">
             <span>
               <SettingLabel help="Record only part of the screen, like OBS. The preview only runs on this page.">Recording area</SettingLabel>
-              <small>
-                Drag the box on the preview, then press Use this area.
-                {s.captureArea ? " Clips are the size of the area." : ""}
-              </small>
             </span>
             {place === "area" && !searching && (
               <RecordingArea
