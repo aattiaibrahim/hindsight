@@ -290,6 +290,20 @@ fn connect() -> Option<std::fs::File> {
     None
 }
 
+/// Discord takes 5 status changes in 20 seconds and may drop the rest, which could leave
+/// an old song up: past that, the next one waits, and by then it's the latest.
+#[derive(Default)]
+struct Pace(std::collections::VecDeque<Instant>);
+
+impl Pace {
+    fn full(&mut self, now: Instant) -> bool {
+        while self.0.front().is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(20)) {
+            self.0.pop_front();
+        }
+        self.0.len() >= 5
+    }
+}
+
 /// Runs for as long as Hindsight does; `enabled` reads the setting.
 /// `listening`: the setting to show the song playing in a music app, with how much of
 /// Hindsight to put on it and whether to look up album covers (None: off); works on its own too.
@@ -311,8 +325,12 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
         let mut logo_tried: Option<Instant> = None;
         let mut nonce = 0u64;
         let mut said: Option<String> = None;
+        let mut pace = Pace::default();
         loop {
-            std::thread::sleep(Duration::from_secs(4));
+            // A song that's playing is looked at every second, so the next one comes up
+            // quickly. Never in a game: songs aren't shown (or looked for) then.
+            let quick = matches!(sent, Some(Shown::Listening { .. }));
+            std::thread::sleep(Duration::from_secs(if quick { 1 } else { 4 }));
             let (clipping, look) = (enabled(), listening());
             let songs = look.is_some();
             if !clipping && !songs {
@@ -351,8 +369,10 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
                     crate::game_icons::discord_games_refresh(online_logos());
                     let song = look.and_then(|(brand, covers)| {
                         let song = crate::listening::now_playing()?;
-                        // Not known yet: the app's icon now, and the cover a few seconds later.
-                        let cover = if covers { crate::covers::get(&song.title, &song.artist, &song.album) } else { None };
+                        // A new song waits a moment for its cover; a slow one comes up with
+                        // the app's icon, and gets it at a later look.
+                        let cover = if covers { crate::covers::get(&song.title, &song.artist, &song.album, Duration::from_millis(2500)) } else { None };
+                        let song = song.ending(cover.as_ref().and_then(|c| c.length), now_ms());
                         Some(Shown::Listening { song, brand, cover })
                     });
                     let window = *WINDOW.lock().unwrap_or_else(|e| e.into_inner());
@@ -388,6 +408,10 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
                 }
                 pipe = Some(p);
             }
+            if pace.full(Instant::now()) {
+                continue;
+            }
+            pace.0.push_back(Instant::now());
             nonce += 1;
             match set_activity(pipe.as_mut().unwrap(), &want, nonce) {
                 Ok(()) => sent = Some(want),
@@ -547,8 +571,19 @@ mod tests {
     }
 
     #[test]
+    fn no_more_than_five_changes_in_twenty_seconds() {
+        let (mut p, t) = (Pace::default(), Instant::now());
+        for i in 0..5 {
+            assert!(!p.full(t + Duration::from_secs(i)));
+            p.0.push_back(t + Duration::from_secs(i));
+        }
+        assert!(p.full(t + Duration::from_secs(5)) && p.full(t + Duration::from_secs(19)));
+        assert!(!p.full(t + Duration::from_secs(20)), "the first one is 20 seconds old");
+    }
+
+    #[test]
     fn a_found_cover_is_the_picture() {
-        let cover = Cover { url: "https://cdn-images.dzcdn.net/images/cover/1/500x500.jpg".into(), album: "Found Album".into() };
+        let cover = Cover { url: "https://cdn-images.dzcdn.net/images/cover/1/500x500.jpg".into(), album: "Found Album".into(), length: None };
         let song = Song { app: "Feishin", title: "T1".into(), artist: "A1".into(), album: String::new(), times: None };
         let show = |song: &Song, brand: Brand, cover: Option<Cover>| Shown::Listening { song: song.clone(), brand, cover };
         let a = activity(&show(&song, Brand::All, Some(cover.clone()))).unwrap();
@@ -570,7 +605,11 @@ mod tests {
         let song = crate::listening::now_playing().expect("nothing is playing in a music app");
         let mut p = connect().expect("Discord isn't running");
         handshake(&mut p, DISCORD_APP_ID).unwrap();
-        set_activity(&mut p, &Shown::Listening { song, brand: Brand::All, cover: None }, 1).unwrap();
+        // As if the song had just come up, to see the progress bar.
+        let cover = crate::covers::get(&song.title, &song.artist, &song.album, Duration::from_secs(5));
+        let song = Song { times: song.times.or(Some((now_ms(), None))), ..song }.ending(cover.as_ref().and_then(|c| c.length), now_ms());
+        println!("cover: {}, bar: {}", cover.is_some(), song.times.is_some_and(|t| t.1.is_some()));
+        set_activity(&mut p, &Shown::Listening { song, brand: Brand::All, cover }, 1).unwrap();
         std::thread::sleep(Duration::from_secs(20));
         set_activity(&mut p, &Shown::Nothing, 2).unwrap();
     }

@@ -486,8 +486,8 @@ export function SharingSettings({
         <label className="setting">
           <span>
             <SettingLabel help={<>When you're not in a game, your Discord profile shows the app, song, artist and where in the song you are. Works with Spotify,
-              Apple Music, TIDAL, Qobuz, Deezer, Amazon Music and other music apps, never videos in your browser. Feishin shows how long the song has played; for a full progress bar, turn on "Enable media session" in Feishin. If you already linked
-              Spotify to Discord, a song can show twice. Songs go only to the Discord app on this PC, unless you turn on album covers.</>}>Show what you're listening to on Discord</SettingLabel>
+              Apple Music, TIDAL, Qobuz, Deezer, Amazon Music and other music apps, never videos in your browser. Feishin shows how long the song has played, and a progress bar if you turn on album covers. If your music app has its own Discord status, turn that off there, or a song can show twice: the same goes if you linked
+              Spotify to Discord. Songs go only to the Discord app on this PC, unless you turn on album covers.</>}>Show what you're listening to on Discord</SettingLabel>
           </span>
           <Toggle label="Show what you're listening to on Discord" checked={!!s.discordListening} onChange={(v) => set({ discordListening: v })} />
         </label>
@@ -495,7 +495,7 @@ export function SharingSettings({
       {presence && s.discordListening && (
         <label className="setting sub">
           <span>
-            <SettingLabel help="Looks each song up on Apple Music and Deezer, and shows the cover they have. Only its name and artist are sent. Songs they don't have show the app's icon.">Find album covers online</SettingLabel>
+            <SettingLabel help="Looks each song up on Apple Music and Deezer, and shows the cover they have. Their song length gives Feishin a progress bar, which can be off after you pause or skip around in a song. Only its name and artist are sent. Songs they don't have show the app's icon.">Find album covers online</SettingLabel>
           </span>
           <Toggle label="Find album covers online" checked={!!s.discordListeningCovers} onChange={(v) => set({ discordListeningCovers: v })} />
         </label>

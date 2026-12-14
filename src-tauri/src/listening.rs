@@ -94,6 +94,20 @@ impl Song {
     }
 }
 
+impl Song {
+    /// A song timed from when it came up (Feishin's) has no end: `length` from its lookup
+    /// gives it one, for the progress bar. Played past that, the length was another
+    /// version's, and it only counts up again. A length the app itself gives is never changed.
+    pub fn ending(mut self, length: Option<i64>, now: i64) -> Song {
+        if let (Some((start, None)), Some(length)) = (self.times, length)
+            && start + length > now
+        {
+            self.times = Some((start, Some(start + length)));
+        }
+        self
+    }
+}
+
 /// Apple Music puts the album after the artist ("Artist — Album") and leaves the album empty.
 fn artist_album(artist: &str, album: &str) -> (String, String) {
     match artist.split_once(" — ") {
@@ -150,7 +164,7 @@ struct Timed {
 }
 
 impl Timed {
-    /// Looks are 4 seconds apart; longer without one (a game was on), and where the song
+    /// Looks are 1 to 4 seconds apart; longer without one (a game was on), and where the song
     /// is now is anyone's guess.
     const GAP: i64 = 15_000;
 
@@ -295,6 +309,16 @@ mod tests {
     }
 
     #[test]
+    fn a_looked_up_length_only_fills_in_a_missing_end() {
+        let s = |times| Song { app: "Feishin", title: "T".into(), artist: "A".into(), album: String::new(), times };
+        assert_eq!(s(Some((1000, None))).ending(Some(127_000), 5000).times, Some((1000, Some(128_000))));
+        assert_eq!(s(Some((1000, None))).ending(None, 5000).times, Some((1000, None)));
+        assert_eq!(s(Some((1000, None))).ending(Some(127_000), 128_000).times, Some((1000, None)), "played past it");
+        assert_eq!(s(Some((1000, Some(90_000)))).ending(Some(127_000), 5000).times, Some((1000, Some(90_000))), "the app knows better");
+        assert_eq!(s(None).ending(Some(127_000), 5000).times, None, "no telling where it is");
+    }
+
+    #[test]
     fn feishins_title_says_the_song_only_while_it_plays() {
         assert_eq!(feishin_title("(1 / 1) Around The World — Skeler — Feishin"), Some(("Around The World", "Skeler")));
         assert_eq!(feishin_title("(3 / 120) A — B — C (Live) — Someone — Feishin"), Some(("A — B — C (Live)", "Someone")));
@@ -335,5 +359,11 @@ mod tests {
             Some(s) => println!("{}: title {} letters, artist {}, album {}, times {:?}", s.app, s.title.len(), s.artist.len(), s.album.len(), s.times),
             None => println!("nothing playing in a music app"),
         }
+        // A look happens every second while a song plays: it has to cost next to nothing.
+        let from = std::time::Instant::now();
+        for _ in 0..50 {
+            let _ = (crate::games::running_game(), now_playing());
+        }
+        println!("one look: {:.1} ms", from.elapsed().as_secs_f64() * 20.0);
     }
 }

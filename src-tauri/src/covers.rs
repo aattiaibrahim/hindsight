@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 pub struct Cover {
     pub url: String,
     pub album: String,
+    /// How long the song is (ms), if it's the very same name: another release's can differ.
+    pub length: Option<i64>,
 }
 
 enum Looked {
@@ -27,19 +29,40 @@ enum Looked {
 
 static LOOKED: Mutex<Option<HashMap<String, Looked>>> = Mutex::new(None);
 
-/// The cover for a song if it's known; otherwise starts looking and says None for now.
-pub fn get(title: &str, artist: &str, album: &str) -> Option<Cover> {
+/// The cover for a song. A song not seen before is looked up, waiting up to `wait` for it,
+/// so the status can come up with its cover rather than change a moment later. Not found
+/// by then: None, and a later call has it.
+pub fn get(title: &str, artist: &str, album: &str, wait: Duration) -> Option<Cover> {
+    let until = Instant::now() + wait;
+    let (id, asked) = match ask(title, artist, album) {
+        Ok(known) => return known,
+        Err(asked) => asked,
+    };
+    while asked && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+        match LOOKED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&id)) {
+            Some(Looked::Asking) => {}
+            Some(Looked::Done(c)) => return c.clone(),
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// What's known of a song's cover, or Err with its place in LOOKED: being looked up, and
+/// whether this call is what started that.
+fn ask(title: &str, artist: &str, album: &str) -> Result<Option<Cover>, (String, bool)> {
     let (t, a) = (key(title), key(artist));
     if t.is_empty() || a.is_empty() {
-        return None;
+        return Ok(None);
     }
     let id = format!("{t}\n{a}\n{}", key(album));
     let mut looked = LOOKED.lock().unwrap_or_else(|e| e.into_inner());
     let map = looked.get_or_insert_with(HashMap::new);
     match map.get(&id) {
-        Some(Looked::Done(c)) => return c.clone(),
-        Some(Looked::Asking) => return None,
-        Some(Looked::Failed(at)) if at.elapsed() < Duration::from_secs(60) => return None,
+        Some(Looked::Done(c)) => return Ok(c.clone()),
+        Some(Looked::Asking) => return Err((id, false)),
+        Some(Looked::Failed(at)) if at.elapsed() < Duration::from_secs(60) => return Ok(None),
         _ => {}
     }
     if map.len() > 500 {
@@ -47,6 +70,7 @@ pub fn get(title: &str, artist: &str, album: &str) -> Option<Cover> {
     }
     map.insert(id.clone(), Looked::Asking);
     let (title, artist, album) = (title.to_string(), artist.to_string(), album.to_string());
+    let place = id.clone();
     std::thread::spawn(move || {
         let result = match look_up(&title, &artist, &album) {
             Ok(c) => Looked::Done(c),
@@ -55,9 +79,9 @@ pub fn get(title: &str, artist: &str, album: &str) -> Option<Cover> {
                 Looked::Failed(Instant::now())
             }
         };
-        LOOKED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(id, result);
+        LOOKED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(place, result);
     });
-    None
+    Err((id, true))
 }
 
 /// One search result.
@@ -109,7 +133,7 @@ fn apple_songs(j: &Value) -> Vec<Found> {
     let all = j["results"].as_array().into_iter().flatten();
     all.filter_map(|r| {
         let url = picture(&text(&r["artworkUrl100"]).replace("/100x100bb.", "/512x512bb."), "mzstatic.com")?;
-        Some(Found { title: text(&r["trackName"]), artist: text(&r["artistName"]), cover: Cover { url, album: text(&r["collectionName"]) } })
+        Some(Found { title: text(&r["trackName"]), artist: text(&r["artistName"]), cover: Cover { url, album: text(&r["collectionName"]), length: r["trackTimeMillis"].as_i64().filter(|l| *l > 0) } })
     })
     .collect()
 }
@@ -118,7 +142,7 @@ fn deezer_songs(j: &Value) -> Vec<Found> {
     let all = j["data"].as_array().into_iter().flatten();
     all.filter_map(|r| {
         let url = picture(&text(&r["album"]["cover_big"]), "dzcdn.net")?;
-        Some(Found { title: text(&r["title"]), artist: text(&r["artist"]["name"]), cover: Cover { url, album: text(&r["album"]["title"]) } })
+        Some(Found { title: text(&r["title"]), artist: text(&r["artist"]["name"]), cover: Cover { url, album: text(&r["album"]["title"]), length: r["duration"].as_i64().filter(|l| *l > 0).map(|l| l * 1000) } })
     })
     .collect()
 }
@@ -136,7 +160,7 @@ fn best(songs: &[Found], title: &str, artist: &str, album: &str) -> Option<Cover
             Some(((other_album, name), f))
         })
         .min_by_key(|(rank, _)| *rank)
-        .map(|(_, f)| f.cover.clone())
+        .map(|((_, name), f)| Cover { length: f.cover.length.filter(|_| name == 0), ..f.cover.clone() })
 }
 
 /// Letters and numbers only, lowercase, without accents ("Cafuné" is "cafune").
@@ -209,7 +233,7 @@ mod tests {
     use super::*;
 
     fn found(title: &str, artist: &str, album: &str) -> Found {
-        Found { title: title.into(), artist: artist.into(), cover: Cover { url: format!("https://x/{title}/{album}"), album: album.into() } }
+        Found { title: title.into(), artist: artist.into(), cover: Cover { url: format!("https://x/{title}/{album}"), album: album.into(), length: Some(200_000) } }
     }
 
     #[test]
@@ -245,21 +269,25 @@ mod tests {
         assert_eq!(best(&songs, "Song", "A", "").unwrap().album, "Single");
         assert_eq!(best(&songs, "Song", "A", "The Album").unwrap().album, "The Album");
         assert!(best(&songs, "Song", "C", "").is_none());
+        // A length only from the very same name: "Song (Bonus)" may well be longer.
+        assert_eq!(best(&songs, "Song", "A", "").unwrap().length, Some(200_000));
+        assert_eq!(best(&songs[..1], "Song", "A", "").unwrap().length, None);
         assert!(best(&songs, "Another", "A", "").is_none());
     }
 
     #[test]
     fn answers_are_read_and_only_the_services_own_pictures_used() {
         let j = serde_json::json!({ "results": [
-            { "trackName": "T", "artistName": "A", "collectionName": "L", "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/a.jpg/100x100bb.jpg" },
+            { "trackName": "T", "artistName": "A", "collectionName": "L", "trackTimeMillis": 127_000, "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/a.jpg/100x100bb.jpg" },
             { "trackName": "T", "artistName": "A", "artworkUrl100": "https://mzstatic.com.evil.example/a.jpg" },
             { "trackName": "T", "artistName": "A" },
         ] });
         let s = apple_songs(&j);
         assert_eq!(s.len(), 1);
-        assert_eq!(s[0].cover, Cover { url: "https://is1-ssl.mzstatic.com/image/thumb/a.jpg/512x512bb.jpg".into(), album: "L".into() });
-        let d = serde_json::json!({ "data": [{ "title": "T", "artist": { "name": "A" }, "album": { "title": "L", "cover_big": "https://cdn-images.dzcdn.net/images/cover/1/500x500.jpg" } }] });
+        assert_eq!(s[0].cover, Cover { url: "https://is1-ssl.mzstatic.com/image/thumb/a.jpg/512x512bb.jpg".into(), album: "L".into(), length: Some(127_000) });
+        let d = serde_json::json!({ "data": [{ "title": "T", "duration": 127, "artist": { "name": "A" }, "album": { "title": "L", "cover_big": "https://cdn-images.dzcdn.net/images/cover/1/500x500.jpg" } }] });
         assert_eq!(deezer_songs(&d).len(), 1);
+        assert_eq!(deezer_songs(&d)[0].cover.length, Some(127_000), "seconds there");
         assert!(deezer_songs(&serde_json::json!({ "error": { "code": 4 } })).is_empty());
     }
 
@@ -275,10 +303,12 @@ mod tests {
             ("Midnight City", "M83", true),
             ("Tokyo Drift", "Teriyaki Boyz", true),
             ("Tek It", "Cafuné", true),
+            ("Dishonored 2 Main Theme", "Daniel Licht", true),
             ("Not A Real Song Zzqx", "Nobody Qwv", false),
         ] {
-            let c = look_up(t, a, "").unwrap();
-            println!("{t} / {a}: {c:?}");
+            let from = Instant::now();
+            let c = get(t, a, "", Duration::from_secs(8));
+            println!("{t} / {a}: {} ms, {:?}", from.elapsed().as_millis(), c.as_ref().map(|c| (&c.album, c.length)));
             assert_eq!(c.is_some(), want, "{t}");
         }
     }
