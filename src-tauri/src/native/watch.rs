@@ -7,9 +7,11 @@
 //! there before it, and nothing noticed.
 //!
 //! So: while a game fills the recorded screen and suspiciously few new pictures come,
-//! take a short look with a second, fresh capture. Only if that one plainly sees
-//! something else is the capture method changed. A game that records well is never
-//! looked at twice, so it costs nothing.
+//! first start the capture again, which can't be seen. If that doesn't bring pictures,
+//! take a short look with a second, fresh capture (Windows can show its yellow border
+//! for that second). Only if that one plainly sees something else, also after starting
+//! again, is the capture method changed. A game that records well is left alone, so it
+//! costs nothing.
 //!
 //! This also keeps what the diagnostics report tells about the picture: what was in
 //! front, and how many new pictures came in each second.
@@ -37,6 +39,17 @@ const STUCK: u32 = 5;
 const SAME: f64 = 0.99;
 const FIRST_WAIT: Duration = Duration::from_secs(5);
 const MOST_WAIT: Duration = Duration::from_secs(60);
+/// Starting Desktop Duplication again is cheap, so it can be done more often...
+const MOST_RENEW_WAIT: Duration = Duration::from_secs(15);
+/// ...and is done this often before a second look: quickly while a game has just come up,
+/// patiently once it has recorded well (then it's nearly always a still menu).
+const RENEW_FIRST: u32 = 2;
+const RENEW_PROVEN: u32 = 8;
+/// A game that came up and changes slowly, all this time, could be a desktop behind it.
+const SLOW_FOR: Duration = Duration::from_secs(13);
+/// Between second looks next to Desktop Duplication, twice as long each time.
+const LOOK_WAIT: Duration = Duration::from_secs(60);
+const MOST_LOOK_WAIT: Duration = Duration::from_secs(16 * 60);
 
 // ---------- What the recorder got, second by second ----------
 
@@ -61,6 +74,7 @@ static FRONT: AtomicU8 = AtomicU8::new(NO_GAME);
 static FRONT_TEXT: Mutex<String> = Mutex::new(String::new());
 static LOOKS: AtomicU32 = AtomicU32::new(0);
 static LAST_LOOK: Mutex<String> = Mutex::new(String::new());
+static RENEWS: AtomicU32 = AtomicU32::new(0);
 
 /// The recorder's counting, kept on its own thread.
 pub struct Counter {
@@ -152,13 +166,14 @@ pub fn report() -> String {
         if s.is_empty() { none.to_string() } else { s }
     };
     format!(
-        "Method: {}{}\nInterruptions by Windows this run: {}\nIn front now: {}\nLast minute: {}\nLast 10 minutes: {}\nSecond looks this run: {} (last: {})",
+        "Method: {}{}\nInterruptions by Windows this run: {}\nIn front now: {}\nLast minute: {}\nLast 10 minutes: {}\nStarted again to be sure, this run: {}\nSecond looks this run: {} (last: {})",
         super::capture::method(),
         if duplication::given_up() { " (Desktop Duplication was given up on, see the history)" } else { "" },
         duplication::losses(),
         or(&FRONT_TEXT, "unknown"),
         recent(60),
         recent(600),
+        RENEWS.load(Ordering::Relaxed),
         LOOKS.load(Ordering::Relaxed),
         or(&LAST_LOOK, "none needed"),
     )
@@ -166,8 +181,25 @@ pub fn report() -> String {
 
 // ---------- Deciding when to look ----------
 
-/// When a second look is due. No Windows in here, so it can be tested.
+/// What to do about a suspicious recording.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Step {
+    /// Start Desktop Duplication again.
+    Renew,
+    /// A second look.
+    Look,
+}
+
+/// When something is due. No Windows in here, so it can be tested.
 struct Tracker {
+    /// Recording with Desktop Duplication, which can be started again first.
+    renewable: bool,
+    /// Started again this often without the pictures coming back.
+    renewed: u32,
+    looked_at: bool,
+    slow_since: Option<Instant>,
+    next_look: Instant,
+    look_wait: Duration,
     filling_since: Option<Instant>,
     losses: u64,
     /// Good pictures were seen since the game came up.
@@ -180,26 +212,42 @@ struct Tracker {
 }
 
 impl Tracker {
-    fn new(now: Instant, fps: u32) -> Tracker {
-        // Desktops rarely change this often; games nearly always do.
-        let plenty = (fps * 2 / 3).clamp(STUCK, 40);
-        Tracker { filling_since: None, losses: 0, proven: false, next: now, wait: FIRST_WAIT, counts: VecDeque::new(), plenty }
+    fn new(now: Instant, fps: u32, renewable: bool) -> Tracker {
+        // Desktops rarely change this often; games nearly always do, also at 30 fps.
+        let plenty = (fps * 2 / 3).clamp(STUCK, 25);
+        Tracker {
+            renewable,
+            renewed: 0,
+            looked_at: false,
+            slow_since: None,
+            next_look: now,
+            look_wait: LOOK_WAIT,
+            filling_since: None,
+            losses: 0,
+            proven: false,
+            next: now,
+            wait: FIRST_WAIT,
+            counts: VecDeque::new(),
+            plenty,
+        }
     }
 
     fn start_over(&mut self, now: Instant) {
         self.proven = false;
         self.next = now;
         self.wait = FIRST_WAIT;
+        (self.renewed, self.looked_at, self.slow_since) = (0, false, None);
+        (self.next_look, self.look_wait) = (now, LOOK_WAIT);
         self.counts.clear();
     }
 
     /// Once a tick: does a game fill the recorded screen, new pictures so far, and
-    /// interruptions so far. True = look now.
-    fn due(&mut self, now: Instant, fills: bool, pictures: u64, losses: u64) -> bool {
+    /// interruptions so far. What to do now, if anything.
+    fn due(&mut self, now: Instant, fills: bool, pictures: u64, losses: u64) -> Option<Step> {
         if !fills {
             self.filling_since = None;
             self.losses = losses;
-            return false;
+            return None;
         }
         // A game came up, or the capture was started over behind it.
         if self.filling_since.is_none() || losses != self.losses {
@@ -212,28 +260,61 @@ impl Tracker {
             self.counts.pop_front();
         }
         if self.filling_since.is_some_and(|t| now - t < SETTLE) {
-            return false;
+            return None;
         }
         let (at, had) = self.counts[0];
         let span = (now - at).as_secs_f64();
         if span < COUNT_OVER.as_secs_f64() * 0.75 {
-            return false;
+            return None;
         }
         let rate = pictures.saturating_sub(had) as f64 / span;
         if rate >= self.plenty as f64 {
             self.proven = true;
             self.wait = FIRST_WAIT;
-            return false;
+            (self.renewed, self.slow_since) = (0, None);
+            return None;
         }
-        let enough = if self.proven { STUCK } else { self.plenty };
-        rate < enough as f64 && now >= self.next
+        let quiet = rate < STUCK as f64;
+        if quiet {
+            self.slow_since = None;
+        } else if self.proven {
+            self.renewed = 0;
+            return None;
+        }
+        if now < self.next {
+            return None;
+        }
+        if !self.renewable {
+            return Some(Step::Look);
+        }
+        let may_look = now >= self.next_look;
+        if !quiet {
+            // Pictures do come, so starting again would tell nothing.
+            let since = *self.slow_since.get_or_insert(now);
+            return (may_look && now - since >= SLOW_FOR).then_some(Step::Look);
+        }
+        let first = if self.proven || self.looked_at { RENEW_PROVEN } else { RENEW_FIRST };
+        Some(if may_look && self.renewed >= first { Step::Look } else { Step::Renew })
+    }
+
+    /// Desktop Duplication was started again: are there pictures now?
+    fn started_again(&mut self, now: Instant) {
+        self.renewed += 1;
+        if self.proven || self.looked_at {
+            self.next = now + self.wait;
+            self.wait = (self.wait * 2).min(MOST_RENEW_WAIT);
+        }
+        self.counts.clear();
     }
 
     /// After a look that didn't change anything: not again for a while.
     fn looked(&mut self, now: Instant, verdict: &Verdict) {
         self.proven |= *verdict == Verdict::Right;
         self.next = now + self.wait;
-        self.wait = (self.wait * 2).min(MOST_WAIT);
+        self.wait = (self.wait * 2).min(if self.renewable { MOST_RENEW_WAIT } else { MOST_WAIT });
+        self.next_look = now + self.look_wait;
+        self.look_wait = (self.look_wait * 2).min(MOST_LOOK_WAIT);
+        (self.renewed, self.looked_at, self.slow_since) = (0, true, None);
         self.counts.clear();
     }
 }
@@ -251,15 +332,17 @@ enum Verdict {
 /// `fresh` and `ours`: new pictures during the look, from the second capture and the
 /// recorder's. `alike`: how alike their pictures were (1 = the same), None = too plain to tell.
 fn judge(fresh: u32, ours: u32, alike: &[Option<f64>]) -> Verdict {
+    let same = alike.len() >= 3 && alike.iter().all(|a| a.is_some_and(|a| a >= SAME));
     if fresh < 20 {
-        return Verdict::Unknown;
+        // A slow game, and the recorder has all of it.
+        return if same && ours >= STUCK { Verdict::Right } else { Verdict::Unknown };
     }
     if ours < STUCK {
         // But it has the same picture: nothing is lost, only something small moved (a
         // music app's lyrics). Were it stuck, the game would soon look different, and
         // the next look sees that. Changing the method for this put Windows' yellow
         // border on a friend's screen.
-        if alike.len() >= 3 && alike.iter().all(|a| a.is_some_and(|a| a >= SAME)) {
+        if same {
             return Verdict::Unknown;
         }
         return Verdict::Wrong("no new pictures while the screen was changing");
@@ -309,7 +392,7 @@ pub fn start(w: Watched, stop: Arc<AtomicBool>) {
 }
 
 fn watch(w: &Watched, stop: &AtomicBool) {
-    let mut t = Tracker::new(Instant::now(), w.fps);
+    let mut t = Tracker::new(Instant::now(), w.fps, w.duplication.is_some());
     let mut said = String::new();
     loop {
         std::thread::sleep(Duration::from_millis(500));
@@ -331,10 +414,24 @@ fn watch(w: &Watched, stop: &AtomicBool) {
             *FRONT_TEXT.lock().unwrap_or_else(|e| e.into_inner()) = text.clone();
             said = text;
         }
-        if !t.due(Instant::now(), front == GAME_FILLS, pictures, duplication::losses()) {
+        let tried = t.renewed;
+        let step = t.due(Instant::now(), front == GAME_FILLS, pictures, duplication::losses());
+        if tried > 0 && t.renewed == 0 && front == GAME_FILLS {
+            event("new pictures are coming again");
+        }
+        let Some(step) = step else { continue };
+        let dup = w.duplication.as_ref().and_then(Weak::upgrade);
+        if step == Step::Renew
+            && let Some(d) = &dup
+        {
+            if t.renewed == 0 {
+                event("hardly any new pictures from the game: starting Desktop Duplication again to be sure");
+            }
+            RENEWS.fetch_add(1, Ordering::Relaxed);
+            d.renew();
+            t.started_again(Instant::now());
             continue;
         }
-        let dup = w.duplication.as_ref().and_then(Weak::upgrade);
         let looked = look(&w.monitor, &latest, dup.as_deref());
         // It may have been stopped or changed meanwhile: then there's nothing to judge.
         if stop.load(Ordering::Relaxed) || latest.lock().unwrap_or_else(|e| e.into_inner()).size_changed {
@@ -360,6 +457,14 @@ fn watch(w: &Watched, stop: &AtomicBool) {
             && in_front(&w.monitor).0 == GAME_FILLS
         {
             match &dup {
+                // Only for good once starting again didn't help either.
+                Some(d) if t.renewed < RENEW_FIRST => {
+                    event("starting Desktop Duplication again");
+                    RENEWS.fetch_add(1, Ordering::Relaxed);
+                    d.renew();
+                    t.started_again(Instant::now());
+                    continue;
+                }
                 Some(d) => {
                     d.wrong(why);
                     return;
@@ -475,16 +580,20 @@ fn look(monitor: &str, ours: &Mutex<Latest>, dup: Option<&Duplication>) -> Resul
 mod tests {
     use super::*;
 
-    /// Runs the tracker at `rate` new pictures a second for `secs`; when it asked for a look.
+    /// Runs the tracker at `rate` new pictures a second for `secs`; when it asked for a second look.
     fn run(t: &mut Tracker, now: &mut Instant, pics: &mut u64, rate: u64, secs: u64, fills: bool, losses: u64) -> Vec<f64> {
         let start = *now;
         let mut asked = Vec::new();
         for _ in 0..secs * 2 {
             *now += Duration::from_millis(500);
             *pics += rate / 2;
-            if t.due(*now, fills, *pics, losses) {
-                asked.push((*now - start).as_secs_f64());
-                t.looked(*now, &Verdict::Unknown);
+            match t.due(*now, fills, *pics, losses) {
+                Some(Step::Look) => {
+                    asked.push((*now - start).as_secs_f64());
+                    t.looked(*now, &Verdict::Unknown);
+                }
+                Some(Step::Renew) => t.started_again(*now),
+                None => {}
             }
         }
         asked
@@ -492,29 +601,65 @@ mod tests {
 
     #[test]
     fn a_game_stuck_on_the_desktop_is_looked_at_within_seconds() {
+        for (renewable, within) in [(false, 4.0), (true, 10.0)] {
+            let (mut now, mut pics) = (Instant::now(), 0);
+            let mut t = Tracker::new(now, 60, renewable);
+            assert!(run(&mut t, &mut now, &mut pics, 0, 60, false, 0).is_empty(), "a still desktop is fine");
+            // The friend's clip: VALORANT comes up, Windows interrupts, then nothing new.
+            let asked = run(&mut t, &mut now, &mut pics, 0, 300, true, 1);
+            assert!(asked[0] <= within, "{asked:?}");
+            assert!(asked.len() < if renewable { 4 } else { 12 }, "and not over and over: {asked:?}");
+        }
+    }
+
+    #[test]
+    fn starting_again_comes_before_a_second_look() {
+        let mut now = Instant::now();
+        let mut t = Tracker::new(now, 60, true);
+        let mut step = |t: &mut Tracker, pics: u64| loop {
+            now += Duration::from_millis(500);
+            if let Some(s) = t.due(now, true, pics, 1) {
+                return (s, now);
+            }
+        };
+        for _ in 0..RENEW_FIRST {
+            let (s, at) = step(&mut t, 0);
+            assert_eq!(s, Step::Renew);
+            t.started_again(at);
+        }
+        assert_eq!(step(&mut t, 0).0, Step::Look);
+        assert!(t.renewed >= RENEW_FIRST, "a wrong picture now means the other way");
+    }
+
+    #[test]
+    fn a_still_menu_is_started_again_but_hardly_looked_at() {
         let (mut now, mut pics) = (Instant::now(), 0);
-        let mut t = Tracker::new(now, 60);
-        assert!(run(&mut t, &mut now, &mut pics, 0, 60, false, 0).is_empty(), "a still desktop is fine");
-        // The friend's clip: VALORANT comes up, Windows interrupts, then nothing new.
-        let asked = run(&mut t, &mut now, &mut pics, 0, 300, true, 1);
-        assert!(asked[0] <= 4.0, "{asked:?}");
-        assert!(asked.len() < 12, "and not over and over: {asked:?}");
+        let mut t = Tracker::new(now, 60, true);
+        run(&mut t, &mut now, &mut pics, 60, 10, true, 0);
+        assert!(run(&mut t, &mut now, &mut pics, 0, 60, true, 0).is_empty(), "a minute's pause");
+        assert_eq!(run(&mut t, &mut now, &mut pics, 0, 120, true, 0).len(), 1, "but not stuck forever");
+        // A game at 30 fps needs no look, and neither does a slow start.
+        let (mut t, mut pics) = (Tracker::new(now, 60, true), 0);
+        assert!(run(&mut t, &mut now, &mut pics, 10, 12, true, 0).is_empty(), "loading");
+        assert!(run(&mut t, &mut now, &mut pics, 30, 600, true, 0).is_empty());
     }
 
     #[test]
     fn a_game_that_records_well_is_never_looked_at() {
         let (mut now, mut pics) = (Instant::now(), 0);
-        let mut t = Tracker::new(now, 60);
+        let mut t = Tracker::new(now, 60, false);
         assert!(run(&mut t, &mut now, &mut pics, 60, 600, true, 0).is_empty());
         // Slower for a while (a menu) is fine once it has proven itself...
         assert!(run(&mut t, &mut now, &mut pics, 20, 60, true, 0).is_empty());
         // ...stopping isn't, and neither is the same slow picture after an interruption.
         assert!(!run(&mut t, &mut now, &mut pics, 0, 10, true, 0).is_empty());
-        let (mut t, mut pics) = (Tracker::new(now, 60), 0);
-        run(&mut t, &mut now, &mut pics, 60, 10, true, 0);
-        assert!(!run(&mut t, &mut now, &mut pics, 20, 10, true, 1).is_empty());
+        for renewable in [false, true] {
+            let (mut t, mut pics) = (Tracker::new(now, 60, renewable), 0);
+            run(&mut t, &mut now, &mut pics, 60, 10, true, 0);
+            assert!(!run(&mut t, &mut now, &mut pics, 20, 20, true, 1).is_empty());
+        }
         // 30 fps recording can't get more than 30.
-        let (mut t, mut pics) = (Tracker::new(now, 30), 0);
+        let (mut t, mut pics) = (Tracker::new(now, 30, true), 0);
         assert!(run(&mut t, &mut now, &mut pics, 30, 60, true, 0).is_empty());
     }
 
@@ -532,6 +677,7 @@ mod tests {
         assert_eq!(judge(90, 60, &same), Verdict::Right);
         assert_eq!(judge(90, 60, &[Some(0.1), Some(0.9), Some(0.1)]), Verdict::Right, "cuts");
         assert_eq!(judge(90, 60, &[None, None, None]), Verdict::Right, "a black loading screen");
+        assert_eq!(judge(10, 10, &[Some(1.0), Some(1.0), Some(0.99)]), Verdict::Right, "a slow game, recorded well");
         assert_eq!(judge(3, 60, &other), Verdict::Unknown, "the second look is the stuck one");
     }
 

@@ -24,13 +24,16 @@ use super::blend::{Blend, Blender};
 use super::capture::Latest;
 use super::gpu::{self, Gpu};
 
-/// Losing the picture this often, this fast, means it doesn't work on this PC right now
-/// (an AMD card did every 10-60 s while gaming): capture the other way for now.
-const MAX_LOSSES: usize = 10;
+/// Losing the picture this often, this fast, means it doesn't work on this PC right now:
+/// capture the other way for now. Fewer is fine: it's back within a frame or two, and the
+/// other way can show a yellow border.
+const MAX_LOSSES: usize = 60;
 const LOSS_WINDOW: Duration = Duration::from_secs(60);
 /// How long to keep trying to get it back before doing the same.
-const GIVE_UP_AFTER: Duration = Duration::from_secs(5);
+const GIVE_UP_AFTER: Duration = Duration::from_secs(10);
 const TRY_AGAIN: Duration = Duration::from_millis(100);
+/// How long to try for the first one: a screen that's just changing says no for a moment.
+const OPEN_WITHIN: Duration = Duration::from_secs(2);
 
 static GIVEN_UP: AtomicBool = AtomicBool::new(false);
 static OPEN: Mutex<Vec<Weak<Duplication>>> = Mutex::new(Vec::new());
@@ -103,7 +106,15 @@ impl Duplication {
         }
         let (adapter, _, name) = gpu::find_output(monitor).ok_or("Monitor not found on any GPU")?;
         let gpu = Gpu::new(&adapter, name).map_err(|e| format!("GPU: {e}"))?;
-        let (dup, width, height) = duplicate(&gpu, monitor).map_err(|e| e.to_string())?;
+        let first = Instant::now();
+        let (dup, width, height) = loop {
+            match duplicate(&gpu, monitor) {
+                Ok(d) => break d,
+                // This one can't change its mind (a screen turned on its side).
+                Err(e) if e.code() == DXGI_ERROR_UNSUPPORTED || first.elapsed() > OPEN_WITHIN => return Err(e.to_string()),
+                Err(_) => std::thread::sleep(TRY_AGAIN),
+            }
+        };
         let make = || -> windows::core::Result<_> {
             let desc = D3D11_TEXTURE2D_DESC {
                 Width: width,
@@ -299,6 +310,15 @@ impl Duplication {
         }
     }
 
+    /// Maybe it's stuck: let go of the screen and take it again, at the next `refresh`.
+    /// The recording goes on meanwhile. It's no loss, so it isn't counted as one.
+    pub fn renew(&self) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if st.dup.take().is_some() {
+            (st.try_at, st.lost_at) = (Instant::now(), None);
+        }
+    }
+
     fn start_again(&self, st: &mut State) -> bool {
         let now = Instant::now();
         if now < st.try_at {
@@ -332,7 +352,8 @@ impl Duplication {
                 false
             }
             Err(e) => {
-                if st.lost_at.is_some_and(|t| t.elapsed() > GIVE_UP_AFTER) {
+                // (After `renew` this is the first sign of trouble.)
+                if st.lost_at.get_or_insert(now).elapsed() > GIVE_UP_AFTER {
                     self.give_up(&e.to_string());
                 }
                 false
@@ -454,6 +475,45 @@ mod tests {
         assert_eq!(n[..16], [0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(i[..16], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255]);
         assert!(i[16..].iter().all(|b| *b == 0));
+    }
+
+    /// Starting again on every real screen, also a still one: how long until the picture
+    /// is back, and that it counts as no loss. Never while a game is open.
+    /// cargo test --lib renew_live -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs an interactive Windows desktop"]
+    fn renew_live() {
+        for m in crate::monitors::list() {
+            let d = match Duplication::open(&m.name, true) {
+                Ok(d) => d,
+                Err(e) => {
+                    println!("{}: {e}", m.name);
+                    continue;
+                }
+            };
+            let pictures = || d.latest.lock().unwrap().pictures;
+            let before = losses();
+            let mut took = Vec::new();
+            for _ in 0..10 {
+                for _ in 0..30 {
+                    d.refresh();
+                    std::thread::sleep(Duration::from_millis(16));
+                }
+                d.renew();
+                let (had, t) = (pictures(), Instant::now());
+                let mut longest = Duration::ZERO;
+                while pictures() == had && t.elapsed() < Duration::from_secs(3) {
+                    let r = Instant::now();
+                    d.refresh();
+                    longest = longest.max(r.elapsed());
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                took.push((t.elapsed().as_millis(), longest.as_millis()));
+            }
+            println!("{}: picture back after (ms, longest refresh ms) {took:?}", m.name);
+            assert!(took.iter().all(|t| t.0 < 1000), "{took:?}");
+            assert!(losses() == before && !given_up());
+        }
     }
 
     /// The real screen: the same picture as Windows Graphics Capture's, shared by the
