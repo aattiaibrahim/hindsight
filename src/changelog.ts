@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.234",
+    title: "A bionic arm for clip buttons, and a yellow border fix",
+    tag: "improved",
+    date: "2026-12-14T08:43:02Z",
+    notes: "Rest your mouse on a clip and a bionic arm brings out its buttons. Turn it off in Settings, Look, Bionic arm on clips. Fixed: a yellow border could appear around the screen and stay until you restarted Hindsight, after a music app like Apple Music was open full screen. On your Discord music status, a song without a cover shows the artist picture when Find album covers online is on, and a song on repeat keeps its progress bar in Feishin. New switch, off until you turn it on: upload covers that are not online. It puts the cover picture on Litterbox for 3 days, where anyone with its link can open it.",
+  },
+  {
     version: "0.1.233",
     title: "Open songs from your Discord status, with faster covers",
     tag: "improved",
