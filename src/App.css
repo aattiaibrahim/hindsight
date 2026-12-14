@@ -2681,7 +2681,7 @@ h2 + .page-row::before { display: none; }
 /* Tags: coloured dots on the picture (top right; the card's buttons take that place on hover). */
 .tag-dots { position: absolute; right: 9px; top: 9px; z-index: 2; display: flex; gap: 4px; padding: 3px; border-radius: 99px; background: rgba(14, 16, 20, 0.55); transition: opacity var(--fast); }
 .tag-dots > span { width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); }
-.card:hover .tag-dots, .card:focus-within .tag-dots { opacity: 0; }
+.card:hover .tag-dots, .card:focus-within .tag-dots, .card:has(.card-more.open) .tag-dots { opacity: 0; }
 .tag-dots.inline { position: static; background: none; padding: 0; }
 .studio-tags { max-width: 220px; }
 .studio-tags { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
