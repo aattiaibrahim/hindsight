@@ -3,6 +3,7 @@
 
 mod blend;
 pub mod capture;
+pub mod comeback;
 mod duplication;
 pub mod window;
 pub mod preview;

@@ -899,6 +899,23 @@ fn supervise_native(
         }
     }
 
+    // On the backup capture, and the game that needed it is over: start over the normal way.
+    // Never while recording, streaming or saving a clip. The buffers stay (`runs`).
+    #[cfg(windows)]
+    if window.is_none() && want && let Some(m) = picked {
+        let (running, recording) = {
+            let n = native.lock().unwrap_or_else(|e| e.into_inner());
+            (n.run.is_some(), n.rec.is_some())
+        };
+        let busy = recording || crate::stream::hub().wanted().is_some() || saves_in_progress() > 0;
+        if running && native::comeback::step(&m.name, busy) {
+            let mut n = native.lock().unwrap_or_else(|e| e.into_inner());
+            let run = if n.rec.is_none() { n.run.take() } else { None };
+            drop(n);
+            drop(run);
+        }
+    }
+
     // 2. Start one if needed.
     let need_start = want && Instant::now() >= *retry_at && native.lock().unwrap_or_else(|e| e.into_inner()).run.is_none();
     if need_start && let Some(m) = picked {

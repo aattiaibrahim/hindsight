@@ -9,7 +9,7 @@
 //! The mouse pointer isn't in the picture: it's drawn on top here, on the GPU.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{E_ACCESSDENIED, HANDLE};
@@ -25,7 +25,7 @@ use super::capture::Latest;
 use super::gpu::{self, Gpu};
 
 /// Losing the picture this often, this fast, means it doesn't work on this PC right now
-/// (an AMD card did every 10-60 s while gaming): capture the other way until a restart.
+/// (an AMD card did every 10-60 s while gaming): capture the other way for now.
 const MAX_LOSSES: usize = 10;
 const LOSS_WINDOW: Duration = Duration::from_secs(60);
 /// How long to keep trying to get it back before doing the same.
@@ -42,23 +42,15 @@ pub fn losses() -> u64 {
     LOSSES.load(Ordering::Relaxed)
 }
 
-/// It stopped working during this run, or showed a wrong picture on this PC before:
-/// use Windows Graphics Capture.
+/// It stopped working or showed a wrong picture: use Windows Graphics Capture, until
+/// the game is over (comeback.rs). Not remembered past a restart of Hindsight.
 pub fn given_up() -> bool {
-    static BEFORE: OnceLock<()> = OnceLock::new();
-    BEFORE.get_or_init(|| {
-        if wrong_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|v| v.trim() == env!("CARGO_PKG_VERSION")) {
-            crate::diag::event("Desktop Duplication showed a wrong picture on this PC before: using Windows Graphics Capture");
-            GIVEN_UP.store(true, Ordering::Relaxed);
-        }
-    });
     GIVEN_UP.load(Ordering::Relaxed)
 }
 
-/// Remembers a wrong picture past a restart, so it can't happen again at the start of
-/// every session. Holds the version it happened in: a new version tries again.
-fn wrong_file() -> Option<std::path::PathBuf> {
-    if cfg!(test) { None } else { crate::startup::logs_dir().map(|d| d.join("wrong-picture.txt")) }
+/// Try it again from now on.
+pub fn forgive() {
+    GIVEN_UP.store(false, Ordering::Relaxed);
 }
 
 pub struct Duplication {
@@ -349,7 +341,7 @@ impl Duplication {
     }
 
     fn give_up(&self, why: &str) {
-        crate::diag::event(&format!("Desktop Duplication doesn't hold on this PC ({why}): using Windows Graphics Capture until Hindsight restarts"));
+        crate::diag::event(&format!("Desktop Duplication doesn't hold on this PC ({why}): using Windows Graphics Capture until the game is over"));
         GIVEN_UP.store(true, Ordering::Relaxed);
         self.end();
     }
@@ -362,9 +354,6 @@ impl Duplication {
             return;
         }
         st.dup = None; // let go of the screen
-        if let Some(f) = wrong_file() {
-            let _ = std::fs::write(f, env!("CARGO_PKG_VERSION"));
-        }
         // Given up first: whoever sees the end starts over right away.
         GIVEN_UP.store(true, Ordering::Relaxed);
         super::capture::end_wrong(&self.latest);

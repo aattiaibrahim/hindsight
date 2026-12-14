@@ -228,6 +228,15 @@ pub fn front() -> Option<Front> {
     }
 }
 
+/// The process of a game covering a whole screen right now. Not a music app's: it counts
+/// as a game when it's full screen, but nothing has to wait for it.
+#[cfg(windows)]
+pub fn filling_pid() -> Option<u32> {
+    let (path, title, fullscreen, pid) = foreground_info()?;
+    let game = if fullscreen { detect(&path, &title, true)? } else { return None };
+    (!crate::listening::is_music_app(&game)).then_some(pid)
+}
+
 /// `classify`, but a Steam or Epic game gets the name its store shows
 /// ("Counter-Strike 2", not the install folder's "Counter-Strike Global Offensive").
 pub fn detect(exe_path: &str, title: &str, fullscreen: bool) -> Option<String> {
@@ -258,7 +267,7 @@ pub fn observe() {
 }
 
 #[cfg(windows)]
-fn still_running(pid: u32) -> bool {
+pub fn still_running(pid: u32) -> bool {
     use windows::Win32::System::Threading::GetExitCodeProcess;
     unsafe {
         let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };

@@ -39,6 +39,13 @@ pub fn method() -> String {
     if m.is_empty() { "not capturing".into() } else { m }
 }
 
+/// The recorder's screen capture is Windows Graphics Capture, the backup.
+static BACKUP: AtomicBool = AtomicBool::new(false);
+
+pub fn on_backup() -> bool {
+    BACKUP.load(Ordering::Relaxed)
+}
+
 /// The last capture ended because it showed something else than the screen (watch.rs).
 static WRONG: AtomicBool = AtomicBool::new(false);
 
@@ -136,11 +143,13 @@ impl Capture {
     /// Capture a monitor for recording, and the GPU it's on.
     pub fn open_screen(monitor: &str, cursor: bool) -> std::result::Result<(Gpu, Capture), String> {
         if let Some(d) = Self::duplicated(monitor, cursor) {
+            BACKUP.store(false, Ordering::Relaxed);
             return Ok((d.gpu.clone(), Self::of(d)));
         }
         let (adapter, hmon, name) = gpu::find_output(monitor).ok_or("Monitor not found on any GPU")?;
         let g = Gpu::new(&adapter, name).map_err(|e| format!("GPU: {e}"))?;
         let cap = Self::start(&g, hmon, cursor).map_err(|e| format!("Screen capture: {e}"))?;
+        BACKUP.store(true, Ordering::Relaxed);
         Ok((g, cap))
     }
 
