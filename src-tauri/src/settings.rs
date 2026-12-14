@@ -99,6 +99,8 @@ pub struct Settings {
     pub discord_listening_brand: String,
     /// Look up that song's album cover online, by its name and artist (see `covers`): off until turned on
     pub discord_listening_covers: bool,
+    /// Upload the music app's own cover for a song that isn't online (see `own_cover`): off until turned on
+    pub discord_listening_own_covers: bool,
     /// The clip button on your Discord status in a game: "none" (until you choose),
     /// "favorite" (`discord_clip_url`, one of your shared links) or "newest" (the last one shared).
     pub discord_clip: String,
@@ -341,6 +343,7 @@ impl Default for Settings {
             discord_listening: false,
             discord_listening_brand: "all".into(),
             discord_listening_covers: false,
+            discord_listening_own_covers: false,
             discord_clip: "none".into(),
             discord_clip_url: String::new(),
             icon_style: "plain".into(),
@@ -686,6 +689,7 @@ mod tests {
         assert!(!serde_json::from_str::<Settings>("{}").unwrap().discord_listening);
         assert!(serde_json::from_str::<Settings>(r#"{"discordListening":true}"#).unwrap().discord_listening);
         assert!(!serde_json::from_str::<Settings>(r#"{"discordListening":true}"#).unwrap().discord_listening_covers, "songs aren't looked up unless asked");
+        assert!(!serde_json::from_str::<Settings>(r#"{"discordListening":true,"discordListeningCovers":true}"#).unwrap().discord_listening_own_covers, "nothing is uploaded unless asked");
         // Hindsight's logo and button stay unless taken off.
         let brand = |v: &str| Settings { discord_listening_brand: v.into(), ..Settings::default() }.sanitized().discord_listening_brand;
         assert_eq!(serde_json::from_str::<Settings>("{}").unwrap().discord_listening_brand, "all");

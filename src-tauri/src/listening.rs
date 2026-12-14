@@ -157,7 +157,7 @@ fn times(position: i64, length: i64, at: i64, now: i64) -> Option<(i64, Option<i
     (start + length > now).then_some((start, Some(start + length)))
 }
 
-fn now_ms() -> i64 {
+pub fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
@@ -178,17 +178,26 @@ fn feishin_title(title: &str) -> Option<(&str, &str)> {
     (!song.is_empty()).then_some((song, artist))
 }
 
-/// How long Feishin's song has been playing: the title doesn't say, so it's timed from
-/// when the song came up. Known only if Hindsight was looking then.
+/// How long Feishin's song has been playing when only its title says what's on: timed from
+/// when the song came up, known only if Hindsight was looking then.
+///
+/// With its media session on, Feishin gives Windows the exact place and length, but stops
+/// when a song repeats (it plays on, and Windows hears nothing more). So what it said is
+/// kept, and the song carried on from there, over again each time it ends.
 #[derive(Default)]
 struct Timed {
+    /// As its title has it.
     song: (String, String),
+    /// What Windows was told about this song.
+    heard: Option<Song>,
     start: Option<i64>,
     /// Played so far when it was last seen playing (ms).
     played: i64,
     playing: bool,
     /// Last look with Feishin open (ms since 1970).
     seen: i64,
+    /// Exact lengths heard (ms).
+    lengths: std::collections::HashMap<(String, String), i64>,
 }
 
 impl Timed {
@@ -196,10 +205,30 @@ impl Timed {
     /// is now is anyone's guess.
     const GAP: i64 = 15_000;
 
+    /// What Feishin told Windows, with the place worked out here when it leaves that out
+    /// (as it does between a song's end and its start over).
+    fn hear(&mut self, titles: &[String], song: Song, now: i64) -> Song {
+        let Some((start, Some(end))) = song.times else {
+            let times = self.look(titles, now).filter(|s| s.title == song.title).and_then(|s| s.times);
+            return Song { times, ..song };
+        };
+        // The title changes at its own moment: only when both have the same song.
+        if let Some((title, artist)) = titles.iter().find_map(|t| feishin_title(t)).filter(|t| t.0 == song.title) {
+            self.song = (title.to_string(), artist.to_string());
+            if self.lengths.len() > 500 {
+                self.lengths.clear();
+            }
+            self.lengths.insert(self.song.clone(), end - start);
+            (self.start, self.played, self.playing, self.seen) = (Some(start), now - start, true, now);
+            self.heard = Some(song.clone());
+        }
+        song
+    }
+
     fn look(&mut self, titles: &[String], now: i64) -> Option<Song> {
         let watched = now - self.seen < Self::GAP && now >= self.seen;
         if titles.is_empty() {
-            *self = Timed::default();
+            *self = Timed { lengths: std::mem::take(&mut self.lengths), ..Timed::default() };
             return None;
         }
         self.seen = now;
@@ -209,6 +238,7 @@ impl Timed {
         };
         if (self.song.0.as_str(), self.song.1.as_str()) != (title, artist) {
             self.song = (title.to_string(), artist.to_string());
+            self.heard = None;
             self.start = watched.then_some(now);
         } else if !watched {
             self.start = None;
@@ -216,17 +246,33 @@ impl Timed {
             // Played on after a pause.
             self.start = self.start.map(|_| now - self.played);
         }
+        let length = self.lengths.get(&self.song).copied().filter(|l| *l > 0);
+        // Still playing past its end: it's on repeat.
+        if let (Some(start), Some(length)) = (self.start, length)
+            && now >= start + length
+        {
+            self.start = Some(start + (now - start) / length * length);
+        }
         self.playing = true;
         self.played = self.start.map_or(0, |s| now - s);
-        Some(Song { app: "Feishin", title: title.into(), artist: artist.into(), album: String::new(), times: self.start.map(|s| (s, None)) })
+        let times = self.start.map(|s| (s, length.map(|l| s + l)));
+        Some(match &self.heard {
+            Some(song) => Song { times, ..song.clone() },
+            None => Song { app: "Feishin", title: title.into(), artist: artist.into(), album: String::new(), times },
+        })
     }
 }
 
-/// The song in Feishin's window title.
-fn feishin() -> Option<Song> {
+/// The song playing in Feishin: what Windows was told (`heard`), or else its window's title.
+fn feishin(heard: Option<Song>) -> Option<Song> {
     static TIMED: std::sync::Mutex<Option<Timed>> = std::sync::Mutex::new(None);
     let titles = crate::games::window_titles_of("feishin");
-    TIMED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Timed::default).look(&titles, now_ms())
+    let mut timed = TIMED.lock().unwrap_or_else(|e| e.into_inner());
+    let timed = timed.get_or_insert_with(Timed::default);
+    match heard {
+        Some(song) => Some(timed.hear(&titles, song, now_ms())),
+        None => timed.look(&titles, now_ms()),
+    }
 }
 
 /// `playing`, given up on after 3 seconds (a music app that hangs mustn't hold up the
@@ -239,11 +285,43 @@ pub fn now_playing() -> Option<Song> {
     }
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let song = playing().or_else(feishin);
+        let song = match playing() {
+            Some(s) if s.app != "Feishin" => Some(s),
+            heard => feishin(heard),
+        };
         ASKING.store(false, Ordering::SeqCst);
         let _ = tx.send(song);
     });
     rx.recv_timeout(std::time::Duration::from_secs(3)).ok().flatten()
+}
+
+/// The picture the song's app gave Windows for it, if that song is still the one there.
+#[cfg(windows)]
+pub fn picture(song: &Song) -> Option<Vec<u8>> {
+    use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as Manager;
+    use windows::Storage::Streams::DataReader;
+    let sessions = Manager::RequestAsync().ok()?.get().ok()?.GetSessions().ok()?;
+    for s in sessions {
+        if s.SourceAppUserModelId().ok().and_then(|id| app_name(&id.to_string_lossy())) != Some(song.app) {
+            continue;
+        }
+        let Some(p) = s.TryGetMediaPropertiesAsync().ok().and_then(|o| o.get().ok()) else { continue };
+        if p.Title().ok()?.to_string_lossy().trim() != song.title {
+            continue;
+        }
+        let stream = p.Thumbnail().ok()?.OpenReadAsync().ok()?.get().ok()?;
+        let size = u32::try_from(stream.Size().ok()?).ok().filter(|s| (1..=8_000_000).contains(s))?;
+        let reader = DataReader::CreateDataReader(&stream).ok()?;
+        let got = reader.LoadAsync(size).ok()?.get().ok()?;
+        let mut bytes = vec![0u8; got as usize];
+        reader.ReadBytes(&mut bytes).ok()?;
+        return Some(bytes);
+    }
+    None
+}
+#[cfg(not(windows))]
+pub fn picture(_song: &Song) -> Option<Vec<u8>> {
+    None
 }
 
 /// The song playing right now in a music app. Paused or stopped: None.
@@ -392,6 +470,31 @@ mod tests {
         // Closed and opened again.
         assert!(t.look(&[], n + 904_000).is_none());
         assert_eq!(start(t.look(&playing("Two"), n + 908_000)), None);
+    }
+
+    #[test]
+    fn a_song_on_repeat_starts_its_bar_over() {
+        let titles = |s: &str| vec![format!("(1 / 1) {s} — B, C — Feishin")];
+        let n = 1_000_000_000;
+        let heard = Song { app: "Feishin", title: "One".into(), artist: "B".into(), album: "L".into(), times: Some((n - 60_000, Some(n + 40_000))) };
+        let mut t = Timed::default();
+        // Opened in the middle of the song: Feishin told Windows where it is.
+        assert_eq!(t.hear(&titles("One"), heard.clone(), n), heard);
+        // It stops telling before the end: carried on, with the artist and album it gave.
+        assert_eq!(t.look(&titles("One"), n + 10_000), Some(heard.clone()));
+        // Between the end and the start over, it says nothing of the place.
+        t.seen = n + 35_000;
+        let over = t.hear(&titles("One"), Song { times: None, ..heard.clone() }, n + 41_000);
+        assert_eq!(over.times, Some((n + 40_000, Some(n + 140_000))));
+        // Twice more round, then a pause of 5 s.
+        t.seen = n + 249_000;
+        assert_eq!(t.look(&titles("One"), n + 250_000).unwrap().times, Some((n + 240_000, Some(n + 340_000))));
+        assert!(t.look(&["(Paused) (1 / 1) One — B, C — Feishin".into()], n + 251_000).is_none());
+        assert_eq!(t.look(&titles("One"), n + 255_000).unwrap().times, Some((n + 245_000, Some(n + 345_000))));
+        // Another song: nothing of the old one stays. Back to the first: its length is known.
+        let two = t.look(&titles("Two"), n + 256_000).unwrap();
+        assert_eq!((two.artist.as_str(), two.album.as_str(), two.times), ("B, C", "", Some((n + 256_000, None))));
+        assert_eq!(t.look(&titles("One"), n + 260_000).unwrap().times, Some((n + 260_000, Some(n + 360_000))));
     }
 
     /// What's playing on this PC now (lengths only, no names):

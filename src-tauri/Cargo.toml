@@ -69,6 +69,7 @@ features = [
   "Foundation",
   "Media",
   "Media_Control",
+  "Storage_Streams",
   "Graphics",
   "Graphics_Capture",
   "Graphics_DirectX",

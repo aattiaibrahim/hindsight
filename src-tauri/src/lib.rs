@@ -54,6 +54,7 @@ mod bench;
 mod bench;
 mod consolidate;
 mod covers;
+mod own_cover;
 mod control;
 mod drives;
 mod engine;
@@ -4164,7 +4165,7 @@ pub fn run() {
                 let h2 = h.clone();
                 let h3 = h.clone();
                 let h4 = h.clone();
-                discord_rpc::start(move || settings_of(&h).discord_presence, move || Some(settings_of(&h4)).filter(|s| s.discord_listening).map(|s| (discord_rpc::Brand::of(&s.discord_listening_brand), s.discord_listening_covers)), move || settings_of(&h2).online_game_logos, move || discord_clip(&h3));
+                discord_rpc::start(move || settings_of(&h).discord_presence, move || Some(settings_of(&h4)).filter(|s| s.discord_listening).map(|s| (discord_rpc::Brand::of(&s.discord_listening_brand), discord_rpc::Pictures { online: s.discord_listening_covers, own: s.discord_listening_covers && s.discord_listening_own_covers })), move || settings_of(&h2).online_game_logos, move || discord_clip(&h3));
             }
             // Remember the game you're playing, so a clip saved while tabbed out still goes to it.
             thread::spawn(|| loop {

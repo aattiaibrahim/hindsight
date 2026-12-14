@@ -20,6 +20,8 @@ pub struct Cover {
     pub length: Option<i64>,
     /// The song's own page on the service that had it.
     pub link: Option<String>,
+    /// It's only the artist's picture: the song's cover wasn't found.
+    pub artist: bool,
 }
 
 enum Looked {
@@ -52,14 +54,23 @@ pub fn get(title: &str, artist: &str, album: &str, deezer: bool, wait: Duration)
     None
 }
 
+/// The song was looked up, so no cover means there's none to find (not that it's still
+/// being looked for, or that nobody answered).
+pub fn looked_up(title: &str, artist: &str, album: &str, deezer: bool) -> bool {
+    key(title).is_empty() || key(artist).is_empty() || matches!(LOOKED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&place(title, artist, album, deezer))), Some(Looked::Done(_)))
+}
+
+fn place(title: &str, artist: &str, album: &str, deezer: bool) -> String {
+    format!("{}\n{}\n{}\n{deezer}", key(title), key(artist), key(album))
+}
+
 /// What's known of a song's cover, or Err with its place in LOOKED: being looked up, and
 /// whether this call is what started that.
 fn ask(title: &str, artist: &str, album: &str, deezer: bool) -> Result<Option<Cover>, (String, bool)> {
-    let (t, a) = (key(title), key(artist));
-    if t.is_empty() || a.is_empty() {
+    if key(title).is_empty() || key(artist).is_empty() {
         return Ok(None);
     }
-    let id = format!("{t}\n{a}\n{}\n{deezer}", key(album));
+    let id = place(title, artist, album, deezer);
     let mut looked = LOOKED.lock().unwrap_or_else(|e| e.into_inner());
     let map = looked.get_or_insert_with(HashMap::new);
     match map.get(&id) {
@@ -139,7 +150,7 @@ fn artist_picture(j: &Value, artist: &str) -> Option<Cover> {
             Some((a["nb_fan"].as_i64().unwrap_or(0), url))
         })
         .max_by_key(|(fans, _)| *fans)
-        .map(|(_, url)| Cover { url, album: String::new(), length: None, link: None })
+        .map(|(_, url)| Cover { url, album: String::new(), length: None, link: None, artist: true })
 }
 
 /// "artist title" for a search address.
@@ -162,7 +173,7 @@ fn apple_songs(j: &Value) -> Vec<Found> {
     let all = j["results"].as_array().into_iter().flatten();
     all.filter_map(|r| {
         let url = address(&text(&r["artworkUrl100"]).replace("/100x100bb.", "/512x512bb."), "mzstatic.com")?;
-        Some(Found { title: text(&r["trackName"]), artist: text(&r["artistName"]), cover: Cover { url, album: text(&r["collectionName"]), length: r["trackTimeMillis"].as_i64().filter(|l| *l > 0), link: address(text(&r["trackViewUrl"]).trim_end_matches("&uo=4"), "music.apple.com") } })
+        Some(Found { title: text(&r["trackName"]), artist: text(&r["artistName"]), cover: Cover { url, album: text(&r["collectionName"]), length: r["trackTimeMillis"].as_i64().filter(|l| *l > 0), link: address(text(&r["trackViewUrl"]).trim_end_matches("&uo=4"), "music.apple.com"), artist: false } })
     })
     .collect()
 }
@@ -171,7 +182,7 @@ fn deezer_songs(j: &Value) -> Vec<Found> {
     let all = j["data"].as_array().into_iter().flatten();
     all.filter_map(|r| {
         let url = address(&text(&r["album"]["cover_big"]), "dzcdn.net")?;
-        Some(Found { title: text(&r["title"]), artist: text(&r["artist"]["name"]), cover: Cover { url, album: text(&r["album"]["title"]), length: r["duration"].as_i64().filter(|l| *l > 0).map(|l| l * 1000), link: address(&text(&r["link"]), "deezer.com") } })
+        Some(Found { title: text(&r["title"]), artist: text(&r["artist"]["name"]), cover: Cover { url, album: text(&r["album"]["title"]), length: r["duration"].as_i64().filter(|l| *l > 0).map(|l| l * 1000), link: address(&text(&r["link"]), "deezer.com"), artist: false } })
     })
     .collect()
 }
@@ -262,7 +273,7 @@ mod tests {
     use super::*;
 
     fn found(title: &str, artist: &str, album: &str) -> Found {
-        Found { title: title.into(), artist: artist.into(), cover: Cover { url: format!("https://x/{title}/{album}"), album: album.into(), length: Some(200_000), link: None } }
+        Found { title: title.into(), artist: artist.into(), cover: Cover { url: format!("https://x/{title}/{album}"), album: album.into(), length: Some(200_000), link: None, artist: false } }
     }
 
     #[test]
@@ -313,7 +324,7 @@ mod tests {
         ] });
         let s = apple_songs(&j);
         assert_eq!(s.len(), 1);
-        assert_eq!(s[0].cover, Cover { url: "https://is1-ssl.mzstatic.com/image/thumb/a.jpg/512x512bb.jpg".into(), album: "L".into(), length: Some(127_000), link: Some("https://music.apple.com/us/album/t/1?i=2".into()) });
+        assert_eq!(s[0].cover, Cover { url: "https://is1-ssl.mzstatic.com/image/thumb/a.jpg/512x512bb.jpg".into(), album: "L".into(), length: Some(127_000), link: Some("https://music.apple.com/us/album/t/1?i=2".into()), artist: false });
         let d = serde_json::json!({ "data": [{ "title": "T", "duration": 127, "link": "https://www.deezer.com/track/1", "artist": { "name": "A" }, "album": { "title": "L", "cover_big": "https://cdn-images.dzcdn.net/images/cover/1/500x500.jpg" } }] });
         assert_eq!(deezer_songs(&d).len(), 1);
         assert_eq!(deezer_songs(&d)[0].cover.link.as_deref(), Some("https://www.deezer.com/track/1"));

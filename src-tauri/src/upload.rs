@@ -244,6 +244,28 @@ fn client() -> Result<reqwest::blocking::Client, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Puts a small picture (`kind`: png, jpg or webp) on Litterbox for 3 days: its address,
+/// once it really opens.
+pub fn send_picture(picture: Vec<u8>, kind: &str, ep: &Endpoints) -> Result<String, String> {
+    use reqwest::blocking::multipart::{Form, Part};
+    let len = picture.len() as u64;
+    let mime = if kind == "jpg" { "image/jpeg".to_string() } else { format!("image/{kind}") };
+    let part = Part::bytes(picture).file_name(format!("cover.{kind}")).mime_str(&mime).map_err(|e| e.to_string())?;
+    let form = Form::new().text("reqtype", "fileupload").text("time", "72h").part("fileToUpload", part);
+    let res = client()?.post(&ep.litterbox).timeout(Duration::from_secs(30)).multipart(form).send().map_err(|_| "Litterbox didn't take a cover: couldn't connect".to_string())?;
+    let status = res.status();
+    let url = res.text().unwrap_or_default().trim().to_string();
+    if !status.is_success() {
+        return Err(format!("Litterbox didn't take a cover (error {})", status.as_u16()));
+    }
+    // Discord takes addresses up to 256 characters.
+    if !url.starts_with("http") || url.len() > 256 {
+        return Err("Litterbox didn't send back a link for a cover".into());
+    }
+    check_link_waiting(Host::Litterbox, &url, len, Duration::from_secs(1)).map_err(|_| "Litterbox took a cover, but its link doesn't open".to_string())?;
+    Ok(url)
+}
+
 fn friendly(host: Host, status: reqwest::StatusCode, body: &str) -> String {
     let what = match status.as_u16() {
         401 | 403 => "it refused the login or webhook address",
@@ -732,6 +754,17 @@ Max 200MB");
         assert_eq!(link, "https://litter.catbox.moe/xyz.mp4");
         let body = String::from_utf8_lossy(&rx.recv().unwrap().1).to_string();
         assert!(body.contains("name=\"time\"\r\n\r\n24h"), "{body}");
+    }
+
+    #[test]
+    fn a_cover_goes_to_litterbox_with_no_name_for_3_days() {
+        // The fake's answer isn't a link that opens, so it's not handed back.
+        let (url, rx) = fake(200, "nope");
+        assert!(send_picture(vec![7; 50], "jpg", &eps(&url)).is_err());
+        let body = String::from_utf8_lossy(&rx.recv().unwrap().1).to_string();
+        assert!(body.contains("name=\"time\"\r\n\r\n72h") && body.contains("filename=\"cover.jpg\"") && body.contains("image/jpeg"), "{body}");
+        let (url, _rx) = fake(500, "<html>");
+        assert!(send_picture(vec![7; 50], "png", &eps(&url)).unwrap_err().contains("500"));
     }
 
     #[test]

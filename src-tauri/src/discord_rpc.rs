@@ -72,6 +72,29 @@ impl Brand {
     }
 }
 
+/// Where a song's picture may come from (neither: the app's icon).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Pictures {
+    /// Looked up by the song's name (see `covers`).
+    pub online: bool,
+    /// The app's own, uploaded when it isn't online (see `own_cover`).
+    pub own: bool,
+}
+
+/// The song's cover. A new song waits a moment for it; a slower one gets it at a later look.
+/// The artist's picture only stands in until (or unless) the app's own cover is up.
+fn cover_of(song: &Song, from: Pictures, wait: Duration) -> Option<Cover> {
+    if !from.online {
+        return None;
+    }
+    let deezer = song.app == "Deezer";
+    let found = crate::covers::get(&song.title, &song.artist, &song.album, deezer, wait);
+    if !from.own || found.as_ref().is_some_and(|c| !c.artist) || !crate::covers::looked_up(&song.title, &song.artist, &song.album, deezer) {
+        return found;
+    }
+    crate::own_cover::get(song).map(|url| Cover { url, album: String::new(), length: None, link: None, artist: false }).or(found)
+}
+
 /// The clip linked on your status in a game.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Clip {
@@ -314,10 +337,10 @@ impl Pace {
 
 /// Runs for as long as Hindsight does; `enabled` reads the setting.
 /// `listening`: the setting to show the song playing in a music app, with how much of
-/// Hindsight to put on it and whether to look up album covers (None: off); works on its own too.
+/// Hindsight to put on it and where its picture may come from (None: off); works on its own too.
 /// `online_logos`: Settings' Online game logos, which lets a game's logo be looked up for the badge.
 /// `linked_clip`: the clip to link in a game, if there's one to show.
-pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -> Option<(Brand, bool)> + Send + 'static, online_logos: impl Fn() -> bool + Send + 'static, linked_clip: impl Fn() -> Option<Clip> + Send + 'static) {
+pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -> Option<(Brand, Pictures)> + Send + 'static, online_logos: impl Fn() -> bool + Send + 'static, linked_clip: impl Fn() -> Option<Clip> + Send + 'static) {
     if DISCORD_APP_ID.is_empty() {
         return;
     }
@@ -375,11 +398,9 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
                     session = None;
                     // Discord's game icons, for games with no logo on the web (once a month).
                     crate::game_icons::discord_games_refresh(online_logos());
-                    let song = look.and_then(|(brand, covers)| {
+                    let song = look.and_then(|(brand, pictures)| {
                         let song = crate::listening::now_playing()?;
-                        // A new song waits a moment for its cover; a slow one comes up with
-                        // the app's icon, and gets it at a later look.
-                        let cover = if covers { crate::covers::get(&song.title, &song.artist, &song.album, song.app == "Deezer", Duration::from_millis(2500)) } else { None };
+                        let cover = cover_of(&song, pictures, Duration::from_millis(2500));
                         let song = song.ending(cover.as_ref().and_then(|c| c.length), now_ms());
                         Some(Shown::Listening { song, brand, cover })
                     });
@@ -591,7 +612,7 @@ mod tests {
 
     #[test]
     fn a_found_cover_is_the_picture() {
-        let cover = Cover { url: "https://cdn-images.dzcdn.net/images/cover/1/500x500.jpg".into(), album: "Found Album".into(), length: None, link: Some("https://music.apple.com/us/album/t/1?i=2".into()) };
+        let cover = Cover { url: "https://cdn-images.dzcdn.net/images/cover/1/500x500.jpg".into(), album: "Found Album".into(), length: None, link: Some("https://music.apple.com/us/album/t/1?i=2".into()), artist: false };
         let song = Song { app: "Feishin", title: "T1".into(), artist: "A1".into(), album: String::new(), times: None };
         let show = |song: &Song, brand: Brand, cover: Option<Cover>| Shown::Listening { song: song.clone(), brand, cover };
         let a = activity(&show(&song, Brand::All, Some(cover.clone()))).unwrap();
@@ -619,7 +640,14 @@ mod tests {
         let mut p = connect().expect("Discord isn't running");
         handshake(&mut p, DISCORD_APP_ID).unwrap();
         // As if the song had just come up, to see the progress bar.
-        let cover = crate::covers::get(&song.title, &song.artist, &song.album, song.app == "Deezer", Duration::from_secs(5));
+        let both = Pictures { online: true, own: true };
+        let mut cover = cover_of(&song, both, Duration::from_secs(5));
+        let from = Instant::now();
+        while secs > 1 && cover.as_ref().is_none_or(|c| c.artist) && from.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_secs(1));
+            cover = cover_of(&song, both, Duration::ZERO);
+        }
+        println!("picture after {} ms: {:?}", from.elapsed().as_millis(), cover.as_ref().map(|c| &c.url));
         let song = Song { times: song.times.or(Some((now_ms(), None))), ..song }.ending(cover.as_ref().and_then(|c| c.length), now_ms());
         println!("cover: {}, bar: {}", cover.is_some(), song.times.is_some_and(|t| t.1.is_some()));
         // Discord's answer is the status as it took it: is the link still there?
@@ -627,6 +655,7 @@ mod tests {
         p.write_all(&frame(OP_FRAME, &json!({ "cmd": "SET_ACTIVITY", "args": { "pid": std::process::id(), "activity": shown }, "nonce": "1" }))).unwrap();
         let v = answer(&mut p).unwrap();
         assert!(v["evt"] != "ERROR", "{}", v["data"]);
+        println!("Discord's picture: {}", v["data"]["assets"]["large_image"]);
         println!("sent a link: {}, Discord kept it: title {}, cover {}", shown.get("details_url").is_some(), v["data"]["details_url"] == shown["details_url"], v["data"]["assets"]["large_url"] == shown["assets"]["large_url"]);
         std::thread::sleep(Duration::from_secs(secs));
         set_activity(&mut p, &Shown::Nothing, 2).unwrap();

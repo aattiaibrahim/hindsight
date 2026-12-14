@@ -500,6 +500,14 @@ export function SharingSettings({
           <Toggle label="Find album covers online" checked={!!s.discordListeningCovers} onChange={(v) => set({ discordListeningCovers: v })} />
         </label>
       )}
+      {presence && s.discordListening && s.discordListeningCovers && (
+        <label className="setting sub">
+          <span>
+            <SettingLabel help="For songs Apple Music and Deezer don't have: the cover your music app shows is uploaded to Litterbox, where anyone with its link can open it for 3 days. Only the picture is sent, never the song or its name. The first time, it can take a few seconds to show.">Upload covers that aren't online</SettingLabel>
+          </span>
+          <Toggle label="Upload covers that aren't online" checked={!!s.discordListeningOwnCovers} onChange={(v) => set({ discordListeningOwnCovers: v })} />
+        </label>
+      )}
       {presence && s.discordListening && (
         <label className="setting sub">
           <span>

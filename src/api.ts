@@ -242,6 +242,8 @@ export type Settings = {
   discordListeningBrand?: "all" | "button" | "none";
   /** Look up the song's album cover online by its name and artist (off until turned on) */
   discordListeningCovers?: boolean;
+  /** Upload the music app's own cover to Litterbox when the song isn't online (off until turned on) */
+  discordListeningOwnCovers?: boolean;
   /** The clip button on your Discord status in a game: none until chosen, a favorite (its link in discordClipUrl) or the newest shared */
   discordClip?: "none" | "favorite" | "newest";
   discordClipUrl?: string;
