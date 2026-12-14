@@ -30,7 +30,7 @@ const fadeIn = (e: React.SyntheticEvent<HTMLImageElement>) => e.currentTarget.cl
 import { AudioLines, Check, Minus, Pause, Play, Plus, Twitch, Eye, EyeOff, FolderOpen, Share2, Tag as TagIcon, Trash2 } from "lucide-react";
 import { menuPoint, openTagMenu, tagIdsOf, useTags } from "./tags";
 import { ClipName } from "./ClipName";
-import { CardMenu, enteredAt } from "./ArmMenu";
+import { CardMenu } from "./CardMenu";
 import { titleOf, useTitles } from "./titles";
 
 /** Where each list (all clips, damaged clips) was scrolled to, kept while you're in Studio (the page itself unmounts). */
@@ -282,13 +282,7 @@ function ClipCard({
   return (
     <button
       ref={cardRef}
-      onPointerEnter={
-        wake &&
-        ((e) => {
-          enteredAt(e);
-          wake();
-        })
-      }
+      onPointerEnter={wake}
       onFocus={wake}
       className={`card ${selected ? "selected" : ""} ${act ? `act-${act}` : ""} ${spoiler.hidden ? "spoiler-hidden" : ""}`}
       aria-busy={act === "busy" || undefined}
@@ -350,12 +344,12 @@ function ClipCard({
         )}
         {live && !tiny && (
         <CardMenu
+          of={title || clip.name}
           // No one-click MP4 here: it sat next to the checkbox and was easy to hit by mistake. It's in Studio.
           actions={[
             {
               key: "explorer",
               name: "Show in Explorer",
-              short: "Explorer",
               label: "Show in Explorer",
               icon: <FolderOpen size={15} strokeWidth={2} aria-hidden="true" />,
               run: () => void api.reveal(clip.path).catch((err) => onToast(errText(err), true)),
@@ -371,8 +365,7 @@ function ClipCard({
               ? [
                   {
                     key: "spoiler" as const,
-                    name: spoiler.marked ? "Not a spoiler" : "Spoiler",
-                    short: spoiler.marked ? "Unmark" : "Spoiler",
+                    name: spoiler.marked ? "Not a spoiler" : "Mark as spoiler",
                     label: spoiler.marked ? "Not a spoiler: show it normally again" : "Spoiler: blur it everywhere until clicked, and post it to Discord as a spoiler",
                     icon: spoiler.marked ? <Eye size={15} strokeWidth={2} aria-hidden="true" /> : <EyeOff size={15} strokeWidth={2} aria-hidden="true" />,
                     run: () => onSpoiler(!spoiler.marked),
@@ -383,7 +376,7 @@ function ClipCard({
               ? [
                   {
                     key: "tags" as const,
-                    name: "Tags",
+                    name: "Tags…",
                     label: "Tags: tag it (Aim, Good shot…) to find it again",
                     icon: <TagIcon size={15} strokeWidth={2} aria-hidden="true" />,
                     run: (e: React.MouseEvent) => onTags(menuPoint(e)),
@@ -406,11 +399,10 @@ function ClipCard({
               ? [
                   {
                     key: "delete" as const,
-                    name: "Delete",
+                    name: deleteCount > 1 ? `Delete ${deleteCount} clips` : "Delete",
                     label: deleteCount > 1 ? `Delete: move the ${deleteCount} selected clips to the Recycle Bin` : "Delete: move to the Recycle Bin",
                     icon: <Trash2 size={15} strokeWidth={2} aria-hidden="true" />,
                     danger: true,
-                    count: deleteCount,
                     run: onDelete,
                   },
                 ]
@@ -618,7 +610,7 @@ function AudioCard({ clip, from, tiny, onDelete, onToast }: { tiny: boolean; cli
         {length != null && <span className="badge br">{fmtDuration(length)}</span>}
         {!tiny && (
         <CardMenu
-          plain // its play button is where the arm would be
+          of={clip.name}
           actions={[
             {
               key: "explorer",

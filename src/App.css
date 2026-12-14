@@ -293,62 +293,36 @@ h1 { margin: 0; font-family: var(--display); font-size: 28px; font-weight: 600; 
 .streamer-who { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12px; }
 .streamer-who > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge.br { right: 8px; bottom: 8px; color: #e8ebf0; font-size: 11px; }
-/* The plain buttons over a clip's picture: a small group in its top right corner, clear of the
-   select box (CardStrip.tsx). Always dark, whatever the theme or the picture. */
-.card-actions {
-  position: absolute; z-index: 4; top: 6px; right: 6px; max-width: calc(100% - 46px); height: 28px; padding: 2px; display: flex; border-radius: 8px; background: rgba(16, 19, 24, 0.92);
-  opacity: 0; transform: translateY(-4px); pointer-events: none;
-  transition: opacity var(--fast) var(--ease), transform var(--med) var(--ease);
+/* The ⋮ over a clip's picture, and its menu (CardMenu.tsx). The ⋮ is always dark, whatever the
+   theme or the picture; the menu looks like the app's other ones. */
+.card-more {
+  position: absolute; z-index: 6; top: 6px; right: 6px; width: 28px; height: 28px; display: grid; place-items: center;
+  border-radius: 7px; background: rgba(16, 19, 24, 0.92); color: #f1f3f6; outline: none;
+  opacity: 0; pointer-events: none; transition: opacity var(--fast) var(--ease), background-color var(--fast) var(--ease);
 }
-.audio-card .card-actions { max-width: calc(100% - 12px); }
-.card:hover .card-actions, .card:focus-within .card-actions { opacity: 1; transform: none; pointer-events: auto; }
-.card-actions > span {
-  flex: 0 1 auto; width: 27px; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 3px; border-radius: 6px;
-  font-size: 11px; color: #f1f3f6; white-space: nowrap; outline: none;
+/* Easier to hit than it looks: the whole corner counts. */
+.card-more::after { content: ""; position: absolute; inset: -6px -6px -4px -4px; }
+.card:hover .card-more, .card:focus-within .card-more, .card-more.open { opacity: 1; pointer-events: auto; }
+.card-more:hover, .card-more.open { background: #3a414c; color: #fff; }
+.card-more:focus-visible { box-shadow: 0 0 0 2px #fff; }
+.card-menu-back { position: fixed; inset: 0; z-index: 399; }
+.card-menu {
+  position: fixed; z-index: 400; min-width: 170px; padding: 5px; border-radius: 10px; outline: none;
+  background: var(--float); border: 1px solid var(--float-line); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
 }
-.card-actions > span:has(b) { width: auto; padding: 0 6px; }
-.card-actions > span svg { flex: none; }
-.card-actions > span:hover, .card-actions > span:focus-visible { background: rgba(255, 255, 255, 0.2); color: #fff; }
-.card-actions > span.danger:hover, .card-actions > span.danger:focus-visible { background: #d93036; color: #fff; }
-.card-actions > span b { font-weight: 600; }
-/* The name of the button you point at. */
-.card-tip {
-  position: absolute; z-index: 5; top: 37px; left: 4px; padding: 2px 7px; border-radius: 6px; background: rgba(16, 19, 24, 0.92); color: #f1f3f6;
-  font-size: 11.5px; font-weight: 600; line-height: 16px; white-space: nowrap; pointer-events: none; visibility: hidden;
+.card-menu button {
+  position: relative; width: 100%; height: 32px; padding: 0 12px 0 9px; display: flex; align-items: center; gap: 10px;
+  border: 0; border-radius: 7px; background: none; color: var(--text); font-size: 13px; text-align: left; white-space: nowrap; cursor: pointer;
 }
-.card-tip.on { visibility: visible; }
-.card-tip.danger { background: #d93036; color: #fff; }
-
-/* The bionic arm (ArmMenu.tsx moves everything here itself). */
-.arm-menu { position: absolute; inset: 0; z-index: 6; pointer-events: none; visibility: hidden; }
-.arm-menu.on { visibility: visible; }
-.arm-menu > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.arm-veil { position: absolute; inset: 0; background: #0d324f; opacity: 0; }
-.arm-btn {
-  position: absolute; left: 0; top: 0; height: var(--arm-size, 28px); padding: 0 9px; display: flex; align-items: center; justify-content: center; gap: 6px;
-  border-radius: 6px; background: rgba(13, 43, 66, 0.8); box-shadow: inset 0 0 0 1.5px rgba(217, 239, 255, 0.66); color: #fff;
-  font-size: 12px; white-space: nowrap; opacity: 0; outline: none; cursor: pointer; will-change: transform;
+.card-menu button svg { flex: none; }
+.card-menu button.danger { color: var(--danger); }
+.card-menu button.danger.at { color: #fff; }
+/* What you point at: it slides from one to the next. */
+.card-menu-at {
+  position: absolute; left: 5px; right: 5px; top: 5px; height: 32px; border-radius: 7px; background: color-mix(in srgb, var(--text) 10%, transparent);
+  transition: transform 0.13s var(--ease), opacity 0.1s;
 }
-.arm-btn svg { flex: none; }
-.arm-btn .count { font-weight: 600; }
-.arm-menu.on.ready .arm-btn { pointer-events: auto; }
-.arm-btn.hot { background: #164365; box-shadow: inset 0 0 0 1.5px #fff; z-index: 1; }
-.arm-btn.danger.hot { background: #b3282e; box-shadow: inset 0 0 0 1.5px #ffc2c2; }
-.arm-btn .short, [data-names="short"] .arm-btn .full { display: none; }
-[data-names="short"] .arm-btn .short { display: inline; }
-[data-names="short"] .arm-btn { font-size: 11.5px; gap: 5px; padding: 0 8px; }
-[data-names="none"] .arm-btn { min-width: var(--arm-size); padding: 0; border-radius: 99px; }
-[data-names="none"] .arm-btn > .full, [data-names="none"] .arm-btn > .short { display: none; }
-[data-names="none"] .arm-btn:has(.count) { padding: 0 6px; gap: 3px; font-size: 11px; }
-[data-names="none"] .arm-btn svg { width: 13px; height: 13px; }
-.arm-tip {
-  position: absolute; left: 0; top: 0; z-index: 2; padding: 1px 6px; border-radius: 5px; background: rgba(9, 27, 42, 0.95); color: #fff;
-  font-size: 11px; font-weight: 600; line-height: 15px; white-space: nowrap; visibility: hidden;
-}
-.arm-menu.on .arm-tip.on { visibility: visible; }
-/* What's usually on the picture makes room for it; the select box stays. */
-.card[data-arm] .thumb > :is(.badge, .card-game, .card-tags, .card-nas, .tag-dots) { opacity: 0; }
-.card[data-arm] .thumb > .check { z-index: 7; }
+.card-menu-at.danger { background: #d93036; }
 .card-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-meta { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-file { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
@@ -677,7 +651,7 @@ table.bench td.verdict.dim { color: var(--muted); }
    Only opacity, colour and transform animate (cheap for the GPU); nothing
    runs while the window is hidden. "Reduce motion" in Settings, or the
    Windows setting, turns it all off. */
-.btn, .chip, .nav-item, .round, .vid-btn, .select, .text-input, .search, .card-actions span,
+.btn, .chip, .nav-item, .round, .vid-btn, .select, .text-input, .search,
 .mini-clip, .thumb, .card, .group, .tl-range, .toast {
   transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease), color var(--fast) var(--ease),
     opacity var(--med) var(--ease), filter var(--fast) var(--ease), box-shadow var(--med) var(--ease), transform var(--med) var(--ease);
@@ -1078,7 +1052,7 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 /* Cards build these the moment they're first pointed at, already hovered: start them
    hidden so they still fade in. */
 @starting-style {
-  .card:hover .card-actions, .card:focus-within .card-actions { opacity: 0; transform: translateY(-3px); }
+  .card:hover .card-more, .card:focus-within .card-more { opacity: 0; }
   .lib .card:hover .card-over, .lib .card:focus-visible .card-over { opacity: 0; }
 }
 .card-over .card-title { color: #fff !important; font-size: 12.5px; }

@@ -334,7 +334,6 @@ export function useAppearance(settings: Settings | null) {
       accent: settings.accent ?? "theme",
       motion: mode === "off" ? "reduce" : mode === "on" ? "on" : "full",
       icons: settings.iconStyle ?? "plain",
-      arm: settings.clipArm === false ? "off" : "on",
     };
     applyAppearance(look);
     try {
@@ -342,7 +341,7 @@ export function useAppearance(settings: Settings | null) {
     } catch {
       /* only a start-up nicety */
     }
-  }, [settings?.theme, settings?.accent, settings?.reduceMotion, settings?.animations, settings?.iconStyle, settings?.clipArm]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [settings?.theme, settings?.accent, settings?.reduceMotion, settings?.animations, settings?.iconStyle]); // eslint-disable-line react-hooks/exhaustive-deps
   // "Follow Windows": Windows' accent, checked again whenever Hindsight comes back to the front.
   useEffect(() => {
     if (settings?.accent !== "system") return;
@@ -365,13 +364,12 @@ export function useAppearance(settings: Settings | null) {
   }, [settings?.accent]);
 }
 
-export function applyAppearance(look: { theme: string; accent: string; motion: string; icons?: string; arm?: string }) {
+export function applyAppearance(look: { theme: string; accent: string; motion: string; icons?: string }) {
   const el = document.documentElement;
   el.dataset.theme = look.theme;
   el.dataset.accent = look.accent;
   el.dataset.motion = look.motion;
   el.dataset.icons = look.icons ?? "plain";
-  el.dataset.arm = look.arm ?? "on";
 }
 
 /** Paint in the last-used theme before anything loads. */

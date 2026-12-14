@@ -1082,12 +1082,6 @@ export function SettingsView({
             </span>
             <Seg label="Clip size" value={clipSizeOf(s.clipSize).id} options={CLIP_SIZES.map((c) => [c.id, c.label] as const)} onPick={(clipSize) => set({ clipSize })} />
           </div>
-          <Switch
-            label="Bionic arm on clips"
-            help={`Rest your mouse on a clip and an arm comes out with its buttons, then looks at the one you point at. It moves even when Windows has its animations off. Off: small plain buttons in the clip's corner.${motion === "off" ? " Animations are off in Hindsight, so you get the plain buttons now." : ""}`}
-            checked={s.clipArm !== false}
-            onChange={(clipArm) => set({ clipArm })}
-          />
           <MoreOptions id="look" searching={searching}>
             <div className="setting">
               <span>
