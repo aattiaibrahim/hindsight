@@ -4,6 +4,9 @@
 // text on it read as before.
 
 const PICTURES = ".card .thumb, .auto-card .auto-thumb";
+// Pointing at a clip (picture or name) fades every other clip on the page a little
+// (App.css, "[data-pointing]"); the gaps between clips and the headings don't.
+const CARDS = ".lib .card, .auto-card";
 
 /** The CSS conic angle (0 at the top, clockwise) from the picture's middle to the point. */
 function angleTo(el: HTMLElement, x: number, y: number) {
@@ -20,6 +23,23 @@ let installed = false;
 export function installBorderSweep() {
   if (installed) return;
   installed = true;
+  document.addEventListener(
+    "pointerover",
+    (e) => {
+      const card = (e.target as Element | null)?.closest?.<HTMLElement>(CARDS);
+      card?.closest(".page")?.setAttribute("data-pointing", "");
+    },
+    true,
+  );
+  document.addEventListener(
+    "pointerout",
+    (e) => {
+      const card = (e.target as Element | null)?.closest?.<HTMLElement>(CARDS);
+      if (!card || (e.relatedTarget instanceof Node && card.contains(e.relatedTarget))) return;
+      card.closest(".page")?.removeAttribute("data-pointing");
+    },
+    true,
+  );
   document.addEventListener(
     "pointerover",
     (e) => {

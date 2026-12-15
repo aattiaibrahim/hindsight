@@ -1041,7 +1041,12 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .lib .card { gap: 0; }
 .lib .thumb { border-radius: 8px; border-color: transparent; box-shadow: none; }
 .lib .card:hover .thumb { transform: none; }
-.lib .grid:hover .card:not(:hover):not(.selected) { opacity: 0.82; }
+/* Pointing at a clip fades every other clip on the page (not just its day), never the
+   selected ones or On this day; the gaps between clips don't count (borderSweep.ts). */
+.lib .grid:hover .card:not(:hover):not(.selected) { opacity: 1; }
+.lib .page[data-pointing] .grid .card:not(:hover):not(.selected),
+.page[data-pointing] .auto-grid .auto-card:not(:hover) { opacity: 0.7; }
+.lib .card, .auto-card { transition: opacity var(--fast); }
 /* A smooth fade over the whole picture (no hard top edge), clipped to its corners. */
 .card-over {
   position: absolute; inset: 0; padding: 10px 10px 8px; border-radius: inherit;
