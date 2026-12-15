@@ -561,7 +561,8 @@ input.slider::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-ra
 /* Easier to hit than it looks: the whole corner counts. */
 .check::after { content: ""; position: absolute; inset: -6px -5px -4px -7px; }
 .check.on { background: var(--accent); border-color: var(--accent); }
-.card.selected .thumb { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+/* Selected: the same edge as pointing, all the way round (one border, not two). */
+.card.selected .thumb::before { --sweep: 180.5deg; }
 .badge.bl { left: 8px; bottom: 8px; }
 /* A clip marked as a spoiler: its (blurred) picture covered until clicked. */
 .spoiler-cover {
@@ -786,6 +787,8 @@ h1 { letter-spacing: -0.02em; }
 }
 .select, .text-input { border-radius: var(--r-sm); }
 .search:focus-within, .select:focus, .text-input:focus { box-shadow: 0 0 0 2px var(--accent); }
+/* That glow is their focus ring: not the page-wide outline as well (two rings). */
+.select:focus-visible, .text-input:focus-visible { outline: none; }
 
 /* Settings tabs: plain pills, the open one white. */
 .tabs { display: inline-flex; flex-wrap: wrap; gap: 6px; padding: 0; align-self: flex-start; border-radius: 0; background: none; box-shadow: none; }
@@ -2269,6 +2272,8 @@ button.clip-title { flex-shrink: 0.2; min-width: 110px; }
 @media (max-width: 620px) { .modal.short-sheet { flex-direction: column; align-items: center; } }
 .new-game-name { display: flex; flex-direction: column; gap: 6px; }
 .new-game-name .text-input { width: 100%; max-width: none; min-width: 0; font-size: 14px; padding: 9px 11px; }
+/* No ring while typing the name: the window is all about this one box. */
+.new-game-name .text-input:focus { box-shadow: none; outline: none; }
 .new-game-name .name-hint { font-size: 11.5px; }
 .new-game-name .name-list { display: flex; flex-direction: column; max-height: 240px; overflow-y: auto; padding: 4px; border-radius: 10px; background: var(--raised); }
 .new-game-name .name-list .name-item { border-radius: 7px; }
