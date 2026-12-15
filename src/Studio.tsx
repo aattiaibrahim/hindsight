@@ -4,8 +4,9 @@ import { JoinStyle, RAMPS, SPEEDS as PART_SPEEDS, autoSpeed, outLen, segmentsLen
 import { useSpoiler } from "./spoiler";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AudioLines,
   Check,
   ArrowLeftFromLine,
   ArrowRightFromLine,
@@ -296,6 +297,28 @@ function TrackMeter({ wave, time }: { wave?: Waveform; time: number }) {
   );
 }
 
+/** An MP3 has no picture: its sound drawn big instead, the part played so far brighter. */
+function StageWave({ wave, time, duration }: { wave?: Waveform; time: number; duration: number }) {
+  const BARS = 120;
+  const bars = useMemo(() => {
+    if (!wave || !wave.levels.length) return null;
+    const per = wave.levels.length / BARS;
+    return Array.from({ length: BARS }, (_, i) => {
+      let m = 0;
+      for (let j = Math.floor(i * per); j < Math.max(Math.floor((i + 1) * per), Math.floor(i * per) + 1) && j < wave.levels.length; j++) m = Math.max(m, wave.levels[j]);
+      return Math.max(0.04, m / 255);
+    });
+  }, [wave]);
+  const played = duration > 0 ? (time / duration) * BARS : 0;
+  return (
+    <div className="stage-wave" aria-hidden="true">
+      {bars
+        ? bars.map((h, i) => <i key={i} className={i < played ? "on" : ""} style={{ transform: `scaleY(${h})` }} />)
+        : <AudioLines size={48} strokeWidth={1.4} />}
+    </div>
+  );
+}
+
 /** The mouse has stopped: now the exact frame (ms). */
 const PREVIEW_REST = 140;
 /** A drag that stops for this long (ms) has the player itself go there. */
@@ -555,6 +578,8 @@ export function Studio({
     return () => ro.disconnect();
   });
   const group = (id: SideTab) => `side-group ${narrow && sideTab !== id ? "off" : ""}`;
+  // An MP3: no picture, so no crop, Short, speed changes, seek pictures, sharing or video exports.
+  const soundFile = !!path && /\.mp3$/i.test(path);
   useEffect(() => {
     try {
       localStorage.removeItem("rewind.theater");
@@ -1000,7 +1025,7 @@ export function Studio({
   const frames = framesFor && framesFor.path === path ? framesFor.frames : null;
   useEffect(() => {
     setFramesFor(null);
-    if (!path) return;
+    if (!path || /\.mp3$/i.test(path)) return;
     let alive = true;
     const t = window.setTimeout(() => {
       loadFrames(path)
@@ -1330,7 +1355,7 @@ export function Studio({
         e.preventDefault();
         openTagMenu([path], r ? { x: r.left, y: r.bottom + 4 } : { x: 200, y: 120 });
       }
-      else if ((e.key === "c" || e.key === "C") && !e.ctrlKey && !e.altKey && !fullscreen) setCropping((v) => !v);
+      else if ((e.key === "c" || e.key === "C") && !e.ctrlKey && !e.altKey && !fullscreen && !soundFile) setCropping((v) => !v);
       else if ((e.key === "s" || e.key === "S") && !e.ctrlKey && !e.altKey && !e.metaKey) cutKeys.current.split(v.currentTime);
       else if ((e.key === "Delete" || e.key === "Backspace") && !document.querySelector(".modal-backdrop")) cutKeys.current.toggle();
       else if ((e.key === "z" || e.key === "Z") && (e.ctrlKey || e.metaKey) && !e.shiftKey) cutKeys.current.undo();
@@ -1339,7 +1364,7 @@ export function Studio({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [path, tapToggle, seek, nudgeVolume, toggleMute, toggleFullscreen, toggleTheater, fullscreen, onBack, cropping, stepSpeed]);
+  }, [path, tapToggle, seek, nudgeVolume, toggleMute, toggleFullscreen, toggleTheater, fullscreen, onBack, cropping, stepSpeed, soundFile]);
 
   // Dragging on the timeline: handles move in/out, anywhere else scrubs.
   const drag = (kind: "in" | "out" | "seek") => (e: React.PointerEvent) => {
@@ -1756,7 +1781,7 @@ export function Studio({
   };
   const hasPreviewAudio = !!tracks && (tracks.extra.length > 0 || (info?.audioTracks ?? 0) > 0);
   const trackTitles = Array.from({ length: info?.audioTracks ?? 0 }, (_, i) =>
-    i === 0 ? (tracks?.firstTitle ?? "Game audio") : (tracks?.extra[i - 1]?.title ?? (i === 1 ? "Microphone" : `Track ${i + 1}`)),
+    i === 0 ? (soundFile ? "Sound" : (tracks?.firstTitle ?? "Game audio")) : (tracks?.extra[i - 1]?.title ?? (i === 1 ? "Microphone" : `Track ${i + 1}`)),
   );
   // The tracks listed on the audio bar (a track that is the others already mixed is never shown).
   const shownTracks = trackTitles.filter((_, i) => i !== tracks?.mix);
@@ -1831,7 +1856,7 @@ export function Studio({
             <kbd className="key-hint">G</kbd>
           </button>
         )}
-        {path && (
+        {path && !soundFile && (
           <button className="btn studio-slim" onClick={() => setShortOpen(true)} disabled={busy} title="A vertical 9:16 copy for YouTube Shorts, TikTok and Reels">
             <Smartphone size={15} strokeWidth={2} aria-hidden="true" />
             Make a Short
@@ -1870,7 +1895,7 @@ export function Studio({
           className={`btn ${auto && !job ? "" : "primary"} ${job ? "saving" : ""}`}
           style={jobPct != null ? ({ "--pct": `${jobPct}%` } as React.CSSProperties) : undefined}
           disabled={busy || (wholeFile && !audioEdited && !cropped && !cutting && !joining) || (cutting && keptPieces.length === 0)}
-          title="Cuts exactly at your start and end frames, with your audio changes. Only the moment before the first keyframe is re-encoded (under a second for Hindsight's clips); the rest of the video is copied untouched, so it's quick and keeps full quality."
+          title={soundFile ? "Saves the parts you kept as an MP3, with your volume changes and muted stretches." : "Cuts exactly at your start and end frames, with your audio changes. Only the moment before the first keyframe is re-encoded (under a second for Hindsight's clips); the rest of the video is copied untouched, so it's quick and keeps full quality."}
           onClick={() =>
             cutting || joining
               ? cutting && saveApart
@@ -1945,6 +1970,7 @@ export function Studio({
               </button>
             )}
             {crop?.fit?.blur && !playError && <FitBlur video={video} ratio={crop.fit.ratio} />}
+            {soundFile && <StageWave wave={waves?.[0]} time={time} duration={duration} />}
             <video
               key={`${path}#${reload}`}
               ref={video}
@@ -2102,7 +2128,7 @@ export function Studio({
                         <div className="fs-knob" style={{ left: duration ? `${(time / duration) * 100}%` : 0 }} />
                         {seekHover != null && duration > 0 && (
                           <div className="fs-tip mono" style={{ left: `clamp(86px, ${seekHover * 100}%, calc(100% - 86px))` }}>
-                            {!spoiler.hidden && !waitingPicture && !playError && (
+                            {!spoiler.hidden && !waitingPicture && !playError && !soundFile && (
                               <HoverFrame frames={frames} src={playSrc} crossOrigin={mediaCors(mediaSrc(path))} at={seekHover * duration} held={held} />
                             )}
                             <span>{fmtTime(seekHover * duration)}</span>
@@ -2270,6 +2296,8 @@ export function Studio({
               </span>
             ) : (
               <span className="transport-pill">
+              {!soundFile && (
+              <>
               <button
                 className={`btn pill ${cropped ? "on" : ""}`}
                 aria-label={cropped ? (crop?.fit ? `Fit ${fitName}` : "Cropped") : "Crop"}
@@ -2285,6 +2313,8 @@ export function Studio({
                 <span className="pill-label always">{cropped ? (crop?.fit ? `Fit ${fitName}` : "Cropped") : "Crop"} <kbd className="key-hint">C</kbd></span>
               </button>
               <span className="pill-divider" aria-hidden="true" />
+              </>
+              )}
               <button
                 className={`btn pill ${razor ? "on" : ""}`}
                 aria-label="Split"
@@ -2363,7 +2393,7 @@ export function Studio({
                 still waiting for their picture). With the split tool, to the tenth of a second. */}
             {tlHover != null && duration > 0 && (
               <div className="tl-preview mono" style={{ left: `clamp(68px, ${pct(tlHover)}, calc(100% - 68px))` }}>
-                {!spoiler.hidden && !waitingPicture && !playError && (
+                {!spoiler.hidden && !waitingPicture && !playError && !soundFile && (
                   <HoverFrame frames={frames} src={playSrc} crossOrigin={mediaCors(mediaSrc(path))} at={tlHover} held={held} />
                 )}
                 <span>{fmtTime(tlHover, razor)}</span>
@@ -2440,7 +2470,7 @@ export function Studio({
                 part={currentPart}
                 left={`clamp(150px, calc((${pct(currentPart.s)} + ${pct(currentPart.e)}) / 2), calc(100% - 150px))`}
                 onCut={toggleCut}
-                onFast={toggleFast}
+                onFast={soundFile ? undefined : toggleFast}
                 onSpeed={pickSpeed}
                 onQuiet={toggleQuiet}
                 onHold={(on) => setMenuHold(on ? { i: currentPart.i, of: parts.length } : null)}
@@ -2468,7 +2498,7 @@ export function Studio({
                   </button>
                 </span>
               )}
-              {keptPieces.length > 1 && !(cutting && saveApart) && (
+              {keptPieces.length > 1 && !(cutting && saveApart) && !soundFile && (
                 <Select
                   className="select"
                   value={joinStyle}
@@ -2549,7 +2579,7 @@ export function Studio({
         <aside className="side" ref={sideRef}>
           {narrow && (
             <div className="side-tabs" role="tablist" aria-label="Editing tools">
-              {SIDE_TABS.filter(([id]) => id !== "audio" || hasPreviewAudio).map(([id, label]) => (
+              {SIDE_TABS.filter(([id]) => (id !== "audio" || hasPreviewAudio) && !(soundFile && (id === "share" || id === "save"))).map(([id, label]) => (
                 <button key={id} role="tab" aria-selected={sideTab === id} className={`tab ${sideTab === id ? "on" : ""}`} onClick={() => setSideTab(id)}>
                   {label}
                 </button>
@@ -2653,6 +2683,8 @@ export function Studio({
             />
           )}
           </div>
+          {!soundFile && (
+          <>
           <div className={group("share")}>
           <div className="label">Share</div>
           <SharePanel path={path} size={(clips ?? []).find((c) => c.path === path)?.size ?? auto?.size} settings={settings} progress={uploads?.[path]} links={links?.[path]} onShare={(r) => (auto ? keepAuto().then((p) => onShare?.({ ...r, path: p })).catch((e) => setResult({ text: errText(e), err: true })) : onShare?.(r))} />
@@ -2762,6 +2794,8 @@ export function Studio({
               : "The original is kept. Edits are saved as new files next to it."}
           </span>
           </div>
+          </>
+          )}
           {job && (
             <div className="result job-progress">
               {job.label.replace("…", "")}
@@ -2799,7 +2833,8 @@ function PartMenu({ part, left, onCut, onFast, onSpeed, onQuiet, onHold }: {
   part: { s: number; e: number; cut: boolean; fast: boolean; speed: number; quiet: boolean };
   left: string;
   onCut: () => void;
-  onFast: () => void;
+  /** Missing for an MP3 (no speeding through). */
+  onFast?: () => void;
   onSpeed: (x: number) => void;
   onQuiet: () => void;
   /** The mouse is over it (or left) */
@@ -2849,10 +2884,12 @@ function PartMenu({ part, left, onCut, onFast, onSpeed, onQuiet, onHold }: {
             <Eraser size={14} strokeWidth={2} aria-hidden="true" />
             Cut out <kbd className="key-hint">Del</kbd>
           </button>
-          <button className="btn pill" onClick={onFast} disabled={len < 1} title={len < 1 ? "Too short to speed up" : "Speed through this part instead of cutting it out: it speeds up smoothly, then slows back down"}>
-            <FastForward size={14} strokeWidth={2} aria-hidden="true" />
-            Speed up · {autoSpeed(len)}×
-          </button>
+          {onFast && (
+            <button className="btn pill" onClick={onFast} disabled={len < 1} title={len < 1 ? "Too short to speed up" : "Speed through this part instead of cutting it out: it speeds up smoothly, then slows back down"}>
+              <FastForward size={14} strokeWidth={2} aria-hidden="true" />
+              Speed up · {autoSpeed(len)}×
+            </button>
+          )}
         </>
       )}
     </div>

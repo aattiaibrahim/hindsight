@@ -2277,6 +2277,43 @@ pub fn export_audio(path: &str, start: f64, end: f64, track: Option<usize>, labe
     finish(args, out)
 }
 
+/// An MP3 edited in Studio: the parts kept (seconds of the original), joined, with
+/// its volume and muted stretches, as a new MP3 next to it ("… (trim).mp3").
+pub fn edit_mp3(path: &str, pieces: &[(f64, f64)], audio: &AudioEdit, suffix: &str) -> Result<String, String> {
+    let info = probe(path)?;
+    if info.audio_tracks == 0 {
+        return Err("This file has no sound.".into());
+    }
+    let pieces: Vec<(f64, f64)> = pieces.iter().map(|&(a, b)| (a.max(0.0), b.min(if info.duration > 0.0 { info.duration } else { b }))).filter(|(a, b)| b - a > 0.05).collect();
+    if pieces.is_empty() {
+        return Err("Nothing is left to save.".into());
+    }
+    let out = unique(Path::new(path), suffix, "mp3");
+    let mut args = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-i"]);
+    args.push(path.into());
+    args.extend(ffmpeg::args(&["-filter_complex", &mp3_graph(&pieces, audio), "-map", "[out]", "-vn", "-c:a", "libmp3lame", "-b:a", "256k"]));
+    args.push(out.clone().into());
+    finish(args, out)
+}
+
+/// The sound's edit (on the whole file, so mute times stay as they are), then each
+/// kept piece, joined.
+fn mp3_graph(pieces: &[(f64, f64)], audio: &AudioEdit) -> String {
+    let n = pieces.len();
+    let mut g = audio.chain(0, 0.0);
+    if n == 1 {
+        let (a, b) = pieces[0];
+        g.push_str(&format!("atrim={a:.3}:{b:.3},asetpts=PTS-STARTPTS[out]"));
+        return g;
+    }
+    g.push_str(&format!("asplit={n}{}", (0..n).map(|i| format!("[s{i}]")).collect::<String>()));
+    for (i, (a, b)) in pieces.iter().enumerate() {
+        g.push_str(&format!(";[s{i}]atrim={a:.3}:{b:.3},asetpts=PTS-STARTPTS[p{i}]"));
+    }
+    g.push_str(&format!(";{}concat=n={n}:v=0:a=1[out]", (0..n).map(|i| format!("[p{i}]")).collect::<String>()));
+    g
+}
+
 /// Fit under `target_mb` (e.g. Discord's limit). Drops to 720p when the bitrate gets low.
 pub fn compress(path: &str, target_mb: u32, audio: &AudioEdit, crop: Option<Crop>) -> Result<String, String> {
     compress_vf(path, target_mb, unique(Path::new(path), &format!(" ({target_mb} MB)"), "mp4"), audio, crop)
@@ -2697,6 +2734,38 @@ mod tests {
         assert_eq!(track_titles(&p), vec!["Desktop audio", "Microphone"]);
         assert!(probe(&p).unwrap().duration > 2.5);
         assert!(!part_of(&clip).exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// An MP3 edited in Studio: a trim, and two kept parts joined, come out as MP3s of
+    /// the kept length, with a muted stretch, next to the original (which is untouched).
+    #[test]
+    fn an_mp3_trims_and_cuts_into_an_mp3() {
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("rewind-mp3edit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let song = d.join("song.mp3");
+        let mut a = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100", "-t", "6", "-c:a", "libmp3lame", "-b:a", "128k"]);
+        a.push(song.clone().into());
+        ffmpeg::run("ffmpeg", &a).unwrap();
+        let p = song.to_string_lossy().into_owned();
+        let before = fs::metadata(&song).unwrap().len();
+        let muted = AudioEdit(vec![crate::audio_edit::TrackEdit { gain_db: -6.0, mutes: vec![[1.0, 1.5]] }]);
+        let trim = edit_mp3(&p, &[(1.0, 3.0)], &muted, " (trim)").unwrap();
+        assert!(trim.ends_with("song (trim).mp3"), "{trim}");
+        let len = probe(&trim).unwrap().duration;
+        assert!((len - 2.0).abs() < 0.15, "trim is {len} s");
+        let cut = edit_mp3(&p, &[(0.5, 1.5), (4.0, 5.0)], &AudioEdit::default(), " (cut)").unwrap();
+        assert!(cut.ends_with("song (cut).mp3"), "{cut}");
+        let len = probe(&cut).unwrap().duration;
+        assert!((len - 2.0).abs() < 0.15, "cut is {len} s");
+        assert_eq!(probe(&cut).unwrap().width, 0);
+        assert!(edit_mp3(&p, &[(7.0, 9.0)], &AudioEdit::default(), " (x)").is_err(), "nothing left past the end");
+        assert_eq!(fs::metadata(&song).unwrap().len(), before);
         let _ = fs::remove_dir_all(&d);
     }
 

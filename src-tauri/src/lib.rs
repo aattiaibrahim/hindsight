@@ -2692,6 +2692,10 @@ async fn trim_clip(
     crop: Option<library::Crop>,
 ) -> Result<String, String> {
     let audio = audio.unwrap_or_default();
+    // An MP3: its sound only, saved as an MP3.
+    if is_mp3(&path) {
+        return edit(app, path, replace, Some(end - start), move |p| library::edit_mp3(p, &[(start, end)], &audio, " (trim)")).await;
+    }
     // Muted stretches or volume changes are in the separate tracks; the All audio
     // track other players use is rebuilt from them so it has the change too.
     let changed = !audio.is_empty();
@@ -2705,6 +2709,10 @@ async fn trim_clip(
         Some(c) => edit(app, path, replace, Some(end - start), move |p| library::trim_cropped(p, start, end, &audio, c).and_then(remix)).await,
         None => edit(app, path, replace, Some(end - start), move |p| library::trim(p, start, end, exact, &audio).and_then(remix)).await,
     }
+}
+
+fn is_mp3(path: &str) -> bool {
+    library::ext_of(std::path::Path::new(path)) == "mp3"
 }
 
 /// Cut parts out of a clip: `pieces` are the parts kept (seconds of the original).
@@ -2726,6 +2734,20 @@ async fn cut_clip(
 ) -> Result<Vec<String>, String> {
     let audio = audio.unwrap_or_default();
     let total: f64 = pieces.iter().map(|(a, b)| (b - a).max(0.0)).sum();
+    // An MP3: the pieces joined (no speed changes: there's no picture to speed through),
+    // or each saved on its own.
+    if is_mp3(&path) {
+        if join {
+            let out = edit(app, path, replace, Some(total), move |p| library::edit_mp3(p, &pieces, &audio, " (cut)")).await?;
+            return Ok(vec![out]);
+        }
+        let mut made = Vec::new();
+        for (i, piece) in pieces.into_iter().enumerate() {
+            let a = audio.clone();
+            made.push(edit(app.clone(), path.clone(), false, Some(piece.1 - piece.0), move |p| library::edit_mp3(p, &[piece], &a, &format!(" (part {})", i + 1))).await?);
+        }
+        return Ok(made);
+    }
     // Some parts sped through instead of played normally (with or without ramps at the
     // cuts): each piece's top speed, 0 for normal.
     let fast = fast.unwrap_or_default();

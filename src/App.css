@@ -2944,3 +2944,8 @@ h2 + .page-row::before { display: none; }
 /* To trim and Damaged: the short note at the top, shown whether or not the list is empty. */
 .check-note.page-note { margin: 0 0 12px; font-size: 12.5px; line-height: 1.5; }
 .damaged-status .check-note.page-note { margin: 0; }
+
+/* Studio, an MP3: its sound drawn where the picture would be, the part played so far in the accent colour. */
+.stage-wave { position: absolute; inset: 14% 5%; display: flex; align-items: center; justify-content: center; gap: 2px; pointer-events: none; color: var(--muted); }
+.stage-wave i { flex: 1; height: 100%; min-width: 1px; border-radius: 2px; background: color-mix(in srgb, var(--text) 28%, transparent); transform-origin: center; transition: background var(--fast); }
+.stage-wave i.on { background: var(--accent); }

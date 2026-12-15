@@ -27,7 +27,7 @@ import { useSmoothPct } from "./smoothPct";
 
 /** A thumbnail fades in once its picture has loaded (not before, which looked like a pop). */
 const fadeIn = (e: React.SyntheticEvent<HTMLImageElement>) => e.currentTarget.classList.add("in");
-import { AudioLines, Check, Minus, Pause, Play, Plus, Twitch, Eye, EyeOff, FolderOpen, Share2, Tag as TagIcon, Trash2 } from "lucide-react";
+import { AudioLines, Check, Minus, Pause, Play, Plus, Scissors, Twitch, Eye, EyeOff, FolderOpen, Share2, Tag as TagIcon, Trash2 } from "lucide-react";
 import { menuPoint, openTagMenu, tagIdsOf, useTags } from "./tags";
 import { ClipName } from "./ClipName";
 import { CardMenu } from "./CardMenu";
@@ -551,7 +551,7 @@ function parentsOf(audio: ClipFile[], clips: ClipFile[] | null) {
 }
 
 /** An MP3 saved from Studio: plays right on the card (click again to pause). */
-function AudioCard({ clip, from, tiny, onDelete, onToast }: { tiny: boolean; clip: ClipFile; from?: string; onDelete: () => void; onToast: (t: string, err?: boolean) => void }) {
+function AudioCard({ clip, from, tiny, onDelete, onEdit, onToast }: { tiny: boolean; clip: ClipFile; from?: string; onDelete: () => void; onEdit: () => void; onToast: (t: string, err?: boolean) => void }) {
   const [cardRef, near] = useNearView<HTMLButtonElement>();
   const act = useActivity(clip.path);
   const [length, setLength] = useState<number | null>(null);
@@ -652,6 +652,17 @@ function AudioCard({ clip, from, tiny, onDelete, onToast }: { tiny: boolean; cli
               label: "Show in Explorer",
               icon: <FolderOpen size={15} strokeWidth={2} aria-hidden="true" />,
               run: () => void api.reveal(clip.path).catch((err) => onToast(errText(err), true)),
+            },
+            {
+              // Trim, split, fades and volume, saved as an MP3 (a press on the card plays it).
+              key: "edit",
+              name: "Edit in Studio",
+              label: "Edit in Studio",
+              icon: <Scissors size={15} strokeWidth={2} aria-hidden="true" />,
+              run: () => {
+                audio.current?.pause();
+                onEdit();
+              },
             },
             clip.external
               ? {
@@ -1425,10 +1436,9 @@ function LibraryView({
     const paths = Array.isArray(picked) ? picked : [picked];
     try {
       await api.addExternal(paths);
-      // An MP3 plays on its card in Clips; a video opens in the Studio.
-      const mp3s = paths.filter((p) => /\.mp3$/i.test(p)).length;
-      if (paths.length === 1 && !mp3s) onOpen(paths[0]);
-      else if (mp3s) onToast(mp3s === 1 && paths.length === 1 ? "Added to Clips. Press its card to play it." : `Added to Clips (${paths.length}).`);
+      // One file opens in the Studio (an MP3 too); several are added to Clips.
+      if (paths.length === 1) onOpen(paths[0]);
+      else onToast(`Added to Clips (${paths.length}).`);
     } catch (e) {
       onToast(errText(e), true);
     }
@@ -1522,7 +1532,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
                 <div className={`grid size-${size.id} ${tiny ? "" : "named"}`} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${CARD_MIN}px, 100%), 1fr))` }}>
                   {built.map((c) =>
                     audioPaths.has(c.path) ? (
-                      <AudioCard key={c.path} tiny={tiny} clip={c} from={parentOf.get(c.path)?.name} onDelete={() => onDelete([c.path])} onToast={onToast} />
+                      <AudioCard key={c.path} tiny={tiny} clip={c} from={parentOf.get(c.path)?.name} onDelete={() => onDelete([c.path])} onEdit={() => onOpen(c.path)} onToast={onToast} />
                     ) : (
                     <StableCard
                       streamers={streamerBadges[c.path]}
