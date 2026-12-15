@@ -682,9 +682,9 @@ table.bench td.verdict.dim { color: var(--muted); }
 }
 .nav-item.on::before { opacity: 1; transform: none; }
 
-/* The card under the mouse gets a ring (its picture doesn't grow: a picture being scaled is drawn
-   rougher until it stops, so it flickered soft and sharp); the other cards fade back so the one under the mouse stands out. */
-.card:hover .thumb { box-shadow: 0 0 0 2px var(--accent); }
+/* The card under the mouse gets the edge that runs round from where the mouse came in (its
+   picture doesn't grow: a picture being scaled is drawn rougher until it stops, so it flickered
+   soft and sharp); the other cards fade back so the one under the mouse stands out. */
 .grid:hover .card:not(:hover):not(.selected) { opacity: 0.6; }
 .card-title { transition: color var(--fast) var(--ease); }
 .card:hover .card-title { color: var(--accent-ink); }
@@ -777,7 +777,7 @@ h1 { letter-spacing: -0.02em; }
 /* Surfaces: plain fills on the panel. */
 .group, .buffer-card { border-radius: var(--r-lg); background: var(--panel); border-color: transparent; box-shadow: none; }
 .thumb { border-radius: var(--r-md); box-shadow: none; }
-.card:hover .thumb { box-shadow: 0 0 0 2px var(--accent); transform: none; }
+.card:hover .thumb { transform: none; }
 .modal { border-radius: var(--r-lg); box-shadow: var(--elev-3); }
 .modal-list { border-radius: var(--r-sm); }
 .toast { border-radius: var(--r-md); box-shadow: var(--elev-3); }
@@ -1042,7 +1042,7 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 /* The picture stays clear; its name and details are under it (Tiny: over it, on hover). */
 .lib .card { gap: 0; }
 .lib .thumb { border-radius: 8px; border-color: transparent; box-shadow: none; }
-.lib .card:hover .thumb { transform: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent); }
+.lib .card:hover .thumb { transform: none; }
 .lib .grid:hover .card:not(:hover):not(.selected) { opacity: 0.82; }
 /* A smooth fade over the whole picture (no hard top edge), clipped to its corners. */
 .card-over {
