@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.248",
+    title: "What's new shows what to try, and an easier way back in Settings",
+    tag: "new",
+    date: "2026-12-15T21:13:15Z",
+    notes: "What's new is always one click away in Notifications: the newest things to try, each with a Show me button that opens Settings at that exact setting and makes it glow, a line of what's being worked on, and past updates where each change is ticked and a fix that didn't hold is crossed out with the version that really fixed it. Inside a Settings section like Auto clips, the tabs stay at the top and a row shows where you are with a clear way back; Esc and your mouse's back button work too. Pointing at a clip no longer shows its file path over the picture. When Hindsight updates itself, the installer now says Updating instead of Installing.",
+  },
+  {
     version: "0.1.247",
     title: "Clips open with their picture, and one border at a time",
     tag: "new",
