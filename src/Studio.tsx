@@ -2023,8 +2023,12 @@ export function Studio({
                 syncExtra();
               }}
               onLoadedData={(e) => {
-                if (e.currentTarget.videoWidth) setDrawn(`${path}#${reload}`);
+                const v = e.currentTarget;
+                if (v.videoWidth) setDrawn(`${path}#${reload}`);
                 if (!holdUntilSeek.current) letGo();
+                // WebView2 loads the first frame but leaves the player black until it moves:
+                // a step a millisecond in paints it, so a paused clip shows its picture.
+                if (!holdUntilSeek.current && v.paused && v.currentTime === 0 && pendingSeek.current == null) v.currentTime = 0.001;
               }}
               onSeeked={() => {
                 if (holdUntilSeek.current) letGo();
