@@ -554,7 +554,7 @@ let mockAiEpoch = 0;
           p("Wukong OTP", "EUW", "Wukong", false, [2, 3, 1]),
         ];
         const hit = (l: (typeof lobby)[number], login: string, killAt: number | null, youKilled: boolean) => ({ name: l.name, agent: l.agent, ally: l.ally, login, display: login === "caedrel" ? "Caedrel" : "ThebausffsTV", vod: "https://www.twitch.tv/videos/3?t=1h12m40s", killAt, youKilled, how: login === "caedrel" ? "same" : "likely", player: l.player });
-        const streamers = [hit(lobby[5], "caedrel", 12, true), hit(lobby[1], "thebausffs", null, false)].filter((s) => !mockDismissed.has(`${s.player}|${s.login}`));
+        const streamers = [hit(lobby[5], "caedrel", 12, true), hit(lobby[1], "thebausffs", null, false), { ...hit(lobby[3], "sneakylol", 31, false), display: "Sneaky", how: "same", vod: "https://kick.com/sneakylol/videos/01a2?t=4352", platform: "kick" }].filter((s) => !mockDismissed.has(`${s.player}|${s.login}`));
         const unfound = lobby.filter((l) => !l.me && !streamers.some((s) => s.player === l.player)).map((l) => ({ player: l.player, name: l.name, agent: l.agent, ally: l.ally }));
         return { matchId: "league:1", map: "Summoner's Rift", others: unfound.length, twitchNeeded: !secrets.twitch_tokens, streamers: secrets.twitch_tokens ? streamers : [], unfound, lobby, score: null };
       }

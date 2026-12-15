@@ -85,8 +85,8 @@ const howLabel = (p: StreamerHit) =>
   p.how === "linked" ? "Linked by you" : p.how === "same" ? "Same name" : p.how === "stripped" ? (/ttv|twitch/i.test(p.name) ? "Name without TTV" : "Same name, Twitch spelling") : "Likely";
 const howTitle: Record<StreamerHit["how"], string> = {
   linked: "You linked this player to this channel.",
-  same: "Their game name is this Twitch channel.",
-  stripped: "Their game name is this channel's, once \"TTV\" or characters Twitch doesn't allow are taken out.",
+  same: "Their game name is this channel.",
+  stripped: "Their game name is this channel's, once \"TTV\" or characters the site doesn't allow are taken out.",
   likely: "A channel with a similar name that was streaming this game at this moment. A good guess, not certain.",
 };
 
@@ -258,6 +258,14 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
           </button>
         )}
       </div>
+      <label className="setting" data-off={!s.streamers || undefined}>
+        <span>
+          <SettingLabel help={<>Players whose game name (or the same name without "TTV") is a Kick channel, streaming the same game at that
+            moment. Kick is checked after you close the game, and needs no sign-in. Kick doesn't officially offer this, so if it stops answering,
+            Hindsight skips Kick and Twitch works as before.</>}>Check Kick too</SettingLabel>
+        </span>
+        <Toggle label="Check Kick too" checked={s.kickStreamers !== false} onChange={(v) => set({ kickStreamers: v })} />
+      </label>
       <h3 className="streamer-game">Valorant</h3>
       <div className="setting" data-off={!s.streamers || undefined}>
         <span>
@@ -519,16 +527,17 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
                       </span>
                       {p && (
                         <small className="muted streamer-how">
+                          <span className={`how-tag site ${p.platform === "kick" ? "kick" : "twitch"}`}>{p.platform === "kick" ? "Kick" : "Twitch"}</span>
                           <span className={`how-tag ${p.how}`} title={howTitle[p.how]}>
                             {howLabel(p)}
                           </span>
-                          {p.how !== "same" && <span>twitch.tv/{p.login}</span>}
+                          {p.how !== "same" && <span>{p.platform === "kick" ? "kick.com" : "twitch.tv"}/{p.login}</span>}
                           {p.killAt != null && <span>{p.youKilled ? `You killed them at ${fmt(p.killAt)}` : `They killed you at ${fmt(p.killAt)}`}</span>}
                         </small>
                       )}
                     </span>
                     {p?.vod ? (
-                      <button className="btn small" onClick={() => openUrl(p.vod!).catch(() => {})} title={`Opens ${p.display}'s past broadcast on Twitch at this moment`}>
+                      <button className="btn small" onClick={() => openUrl(p.vod!).catch(() => {})} title={`Opens ${p.display}'s past broadcast on ${p.platform === "kick" ? "Kick" : "Twitch"} at this moment`}>
                         <Icon name="live" size={13} /> {p.killAt != null ? fmt(p.killAt) : "Their view"}
                       </button>
                     ) : (

@@ -2811,6 +2811,9 @@ h2 + .page-row::before { display: none; }
 .how-tag { display: inline-block; white-space: nowrap; font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 99px; vertical-align: 1px; }
 .how-tag.same, .how-tag.stripped, .how-tag.linked { color: #5fd69a; background: color-mix(in srgb, #2bd576 15%, transparent); }
 .how-tag.likely { color: #f0a35a; background: color-mix(in srgb, #f0a35a 15%, transparent); }
+/* Where they stream, in each site's colour. */
+.how-tag.site.twitch { color: #bf9bff; background: color-mix(in srgb, #9146ff 22%, transparent); }
+.how-tag.site.kick { color: #6ee83f; background: color-mix(in srgb, #53fc18 16%, transparent); }
 .link-players { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); }
 .link-player { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .link-player > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

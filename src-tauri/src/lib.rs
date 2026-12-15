@@ -2066,6 +2066,7 @@ fn streamer_who(app: &AppHandle) -> Result<streamers::Who, String> {
 /// League clip (`league`) in the games noted while League ran.
 #[tauri::command]
 async fn streamers_for_clip(app: AppHandle, start_ms: i64, end_ms: i64, network: bool, siege: Option<bool>, league: Option<bool>) -> Result<Option<streamers::Found>, String> {
+    streamers::set_kick(settings_of(&app).kick_streamers);
     if league == Some(true) {
         if !settings_of(&app).streamers {
             return Err("Streamers is off (Settings → Connections).".into());
@@ -2103,6 +2104,7 @@ async fn streamer_badges(
     siege_clips: Option<Vec<(String, i64, i64)>>,
     league_clips: Option<Vec<(String, i64, i64)>>,
 ) -> Result<std::collections::BTreeMap<String, Vec<String>>, String> {
+    streamers::set_kick(settings_of(&app).kick_streamers);
     let who = streamer_who(&app).ok();
     let siege_clips = siege_clips.filter(|c| !c.is_empty() && settings_of(&app).streamers).unwrap_or_default();
     let league_clips = league_clips.filter(|c| !c.is_empty() && settings_of(&app).streamers).unwrap_or_default();
@@ -2123,6 +2125,7 @@ async fn streamer_badges(
 /// Check recent clips (start, end) for streamers, for the clip lists' badges.
 #[tauri::command]
 async fn streamers_refresh(app: AppHandle, clips: Vec<(i64, i64)>, siege_clips: Option<Vec<(i64, i64)>>, league_clips: Option<Vec<(i64, i64)>>) -> Result<(), String> {
+    streamers::set_kick(settings_of(&app).kick_streamers);
     let who = streamer_who(&app).ok();
     let siege_clips = siege_clips.filter(|c| !c.is_empty() && settings_of(&app).streamers).unwrap_or_default();
     let league_clips = league_clips.filter(|c| !c.is_empty() && settings_of(&app).streamers).unwrap_or_default();

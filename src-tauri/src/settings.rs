@@ -84,6 +84,8 @@ pub struct Settings {
     pub clip_size: String,
     /// Streamers in your Valorant matches (Settings → Streamers): off until set up
     pub streamers: bool,
+    /// Also look for the players on Kick (Settings → Streamers → Check Kick too)
+    pub kick_streamers: bool,
     /// Your Riot ID, "Name#TAG", for looking up your matches
     pub riot_id: String,
     /// Your Valorant region for HenrikDev: "na" | "eu" | "ap" | "kr" | "br" | "latam"
@@ -340,6 +342,7 @@ impl Default for Settings {
             sidebar: "names".into(),
             clip_size: "medium".into(),
             streamers: false,
+            kick_streamers: true,
             riot_id: String::new(),
             riot_region: "na".into(),
             league_region: String::new(),

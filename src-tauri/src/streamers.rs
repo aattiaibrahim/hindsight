@@ -15,6 +15,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// Hindsight's Twitch application (a public client: there is no secret to keep).
@@ -82,6 +83,9 @@ pub struct Vod {
     pub id: String,
     pub created_ms: i64,
     pub duration_s: i64,
+    /// What it was streaming (Kick's past broadcasts say; Twitch's don't)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub category: String,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -230,6 +234,8 @@ pub struct Streamer {
     pub how: How,
     /// Their key, for "not them"
     pub player: String,
+    /// Where they stream: "twitch" | "kick"
+    pub platform: &'static str,
 }
 
 static LOCK: Mutex<()> = Mutex::new(());
@@ -497,7 +503,7 @@ pub fn parse_vods(body: &Value) -> Vec<Vod> {
         .map(|a| {
             a.iter()
                 .filter_map(|v| {
-                    Some(Vod { id: s(v, &["id"]), created_ms: ms_of(&s(v, &["created_at"]))?, duration_s: duration_s(&s(v, &["duration"]))? })
+                    Some(Vod { id: s(v, &["id"]), created_ms: ms_of(&s(v, &["created_at"]))?, duration_s: duration_s(&s(v, &["duration"]))?, category: String::new() })
                 })
                 .filter(|v| !v.id.is_empty())
                 .collect()
@@ -556,12 +562,15 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
         let at = kill.map(|x| x.at_ms).unwrap_or(start_ms);
         // The most sure channel that has a broadcast saved for this moment. One with the
         // name but nothing saved then is probably someone else.
-        let hit = candidates(game, p, kn).into_iter().find_map(|(l, how)| {
-            let user = kn.users.get(&l).and_then(|(_, u)| u.clone())?;
-            let vod = kn.vods.get(&user.id).and_then(|(_, v)| vod_at(v, at)).map(|(v, o)| vod_link(&v.id, o))?;
-            Some((user, vod, how))
-        });
-        let Some((user, vod, how)) = hit else {
+        let hit = candidates(game, p, kn)
+            .into_iter()
+            .find_map(|(l, how)| {
+                let user = kn.users.get(&l).and_then(|(_, u)| u.clone())?;
+                let vod = kn.vods.get(&user.id).and_then(|(_, v)| vod_at(v, at)).map(|(v, o)| vod_link(&v.id, o))?;
+                Some((user, vod, how, "twitch"))
+            })
+            .or_else(|| kick_hit(game, p, kn, at));
+        let Some((user, vod, how, platform)) = hit else {
             out.others += 1;
             if !p.name.trim().is_empty() {
                 out.unfound.push(Unfound { player: player_key(game, p), name: p.name.clone(), agent: p.agent.clone(), ally: !my_team.is_empty() && p.team == my_team });
@@ -580,6 +589,7 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
             vod,
             kill_at: kill.map(|x| (x.at_ms - start_ms) as f64 / 1000.0),
             you_killed: kill.is_some_and(|x| x.killer == me),
+            platform,
         });
     }
     out
@@ -832,6 +842,12 @@ fn fill(c: &mut Cache, who: &Who, secrets: &Path, start_ms: i64, end_ms: i64, he
 /// Ask Twitch about a match's players: which names are channels, and those channels'
 /// saved broadcasts (kept, so a match asks once).
 fn check_twitch(c: &mut Cache, m: &Match, me: &str, secrets: &Path, start_ms: i64, links: &Links) -> Result<(), String> {
+    // Kick first, and on its own: it never stops Twitch, and Twitch never stops it.
+    check_kick(c, m, me, start_ms, links);
+    check_twitch_only(c, m, me, secrets, start_ms, links)
+}
+
+fn check_twitch_only(c: &mut Cache, m: &Match, me: &str, secrets: &Path, start_ms: i64, links: &Links) -> Result<(), String> {
     if !signed_in(secrets) || TWITCH_CLIENT_ID.is_empty() {
         return Ok(());
     }
@@ -950,6 +966,145 @@ pub fn refresh(dir: &Path, secrets: &Path, who: &Who, clips: &[(i64, i64)]) -> R
     }
     save(&file, &c);
     r
+}
+
+// ---------- Kick ----------
+//
+// Kick's public API has no past broadcasts, so this asks kick.com's own channel pages
+// (no sign-in), the way its site does. It's unofficial: if Kick stops answering or
+// changes it, Kick is skipped quietly and Twitch carries on as before.
+
+static KICK: AtomicBool = AtomicBool::new(true);
+
+/// Settings → Streamers → "Check Kick too".
+pub fn set_kick(on: bool) {
+    KICK.store(on, Ordering::Relaxed);
+}
+
+fn kick_on() -> bool {
+    KICK.load(Ordering::Relaxed)
+}
+
+/// Kick entries share the cache with Twitch's, under keys starting with this.
+const KICK_KEY: &str = "kick:";
+
+/// The Kick addresses a channel name could be: Kick has channels with underscores and
+/// others with dashes for them (ice_poseidon and ice-poseidon are different people).
+pub fn kick_slugs(login: &str) -> Vec<String> {
+    let mut v = vec![login.to_string()];
+    if login.contains('_') {
+        v.push(login.replace('_', "-"));
+    }
+    v
+}
+
+/// A player's possible Kick channels: their game name and its variants (not Twitch's
+/// search guesses, and not your links, which are to Twitch channels).
+fn kick_candidates(game: &str, p: &Player, k: &Known) -> Vec<(String, How)> {
+    let mut out: Vec<(String, How)> = Vec::new();
+    for (l, how) in candidates(game, p, k) {
+        if matches!(how, How::Same | How::Stripped) {
+            for slug in kick_slugs(&l) {
+                if !out.iter().any(|(x, _)| *x == slug) {
+                    out.push((slug, how));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Kick's time ("2026-12-13 19:07:57", UTC) in ms.
+fn kick_ms(t: &str) -> Option<i64> {
+    chrono::NaiveDateTime::parse_from_str(t.trim(), "%Y-%m-%d %H:%M:%S").ok().map(|d| d.and_utc().timestamp_millis())
+}
+
+/// A channel's past broadcasts from kick.com/api/v2/channels/{slug}/videos.
+pub fn parse_kick_vods(body: &Value) -> Vec<Vod> {
+    body.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| {
+                    let id = s(v, &["video", "uuid"]);
+                    let duration_s = v["duration"].as_i64()? / 1000;
+                    let category = v["categories"].as_array().and_then(|c| c.first()).map(|c| s(c, &["name"])).unwrap_or_default();
+                    (!id.is_empty() && duration_s > 0).then_some(Vod { id, created_ms: kick_ms(&s(v, &["start_time"]))?, duration_s, category })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub fn kick_link(slug: &str, uuid: &str, offset_s: i64) -> String {
+    format!("https://kick.com/{slug}/videos/{uuid}?t={}", offset_s.max(0))
+}
+
+/// A player's Kick broadcast at `at`, if one of their possible channels was streaming
+/// this game then. The game has to match: a Kick channel with the same name as a
+/// player is often someone else.
+fn kick_hit(game: &str, p: &Player, kn: &Known, at: i64) -> Option<(TwitchUser, String, How, &'static str)> {
+    if !kick_on() {
+        return None;
+    }
+    kick_candidates(game, p, kn).into_iter().find_map(|(slug, how)| {
+        let key = format!("{KICK_KEY}{slug}");
+        let user = kn.users.get(&key).and_then(|(_, u)| u.clone())?;
+        let (v, o) = kn.vods.get(&key).and_then(|(_, v)| vod_at(v, at))?;
+        plays(&v.category, game).then(|| (user, kick_link(&slug, &v.id, o), how, "kick"))
+    })
+}
+
+/// Ask Kick about a match's players: which names are channels, and their past
+/// broadcasts (kept, like Twitch's). Errors are skipped: Kick is a bonus.
+fn check_kick(c: &mut Cache, m: &Match, me: &str, start_ms: i64, links: &Links) {
+    if !kick_on() {
+        return;
+    }
+    let game = game_of(m);
+    let mut slugs: Vec<String> =
+        m.players.iter().filter(|p| key_of(&p.name, &p.tag) != *me).flat_map(|p| kick_candidates(game, p, &known(c, links))).map(|(l, _)| l).collect();
+    slugs.sort();
+    slugs.dedup();
+    let recent = m.started_ms > now_ms() - 2 * 24 * 3600 * 1000;
+    let Ok(http) = client() else { return };
+    let mut asked = 0;
+    for slug in slugs {
+        let key = format!("{KICK_KEY}{slug}");
+        let known_user = c.users.get(&key).cloned();
+        if known_user.as_ref().is_some_and(|(t, u)| u.is_none() && *t > now_ms() - USER_TTL_MS) {
+            continue; // no such channel, asked this week
+        }
+        if known_user.as_ref().is_some_and(|(_, u)| u.is_some()) {
+            let have = c.vods.get(&key);
+            let covered = have.is_some_and(|(_, v)| vod_at(v, start_ms).is_some());
+            let fresh = have.is_some_and(|(t, _)| !recent || *t > now_ms() - VOD_TTL_MS || *t > m.started_ms + m.length_ms + 6 * 3600 * 1000);
+            if covered || fresh {
+                continue;
+            }
+        }
+        if asked > 0 {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        asked += 1;
+        let get = |path: String| http.get(format!("https://kick.com/api/v2/channels/{path}")).header("Accept", "application/json").send();
+        let Ok(r) = get(format!("{slug}/videos")) else { return };
+        if r.status() == reqwest::StatusCode::NOT_FOUND {
+            c.users.insert(key, (now_ms(), None));
+            continue;
+        }
+        if !r.status().is_success() {
+            return; // busy, blocked or changed: try again another time
+        }
+        let Ok(body) = r.json::<Value>() else { return };
+        let vods = parse_kick_vods(&body);
+        // Their name as they write it, asked once.
+        let display = match known_user.and_then(|(_, u)| u) {
+            Some(u) => u.display,
+            None => get(slug.clone()).ok().and_then(|r| r.json::<Value>().ok()).map(|b| s(&b, &["user", "username"])).filter(|n| !n.is_empty()).unwrap_or_else(|| slug.clone()),
+        };
+        c.users.insert(key.clone(), (now_ms(), Some(TwitchUser { id: key.clone(), login: slug.clone(), display })));
+        c.vods.insert(key, (now_ms(), vods));
+    }
 }
 
 // ---------- Rainbow Six Siege: the match from its replays on this PC ----------
@@ -1217,8 +1372,8 @@ mod tests {
         users.insert("kyedae".to_string(), (0, Some(TwitchUser { id: "8".into(), login: "kyedae".into(), display: "Kyedae".into() })));
         let mut vods = BTreeMap::new();
         // tarik's broadcast started an hour before the match; kyedae saved nothing that day.
-        vods.insert("9".to_string(), (0, vec![Vod { id: "v9".into(), created_ms: start - 3_600_000, duration_s: 4 * 3600 }]));
-        vods.insert("8".to_string(), (0, vec![Vod { id: "v8".into(), created_ms: start - 30 * 3_600_000, duration_s: 3600 }]));
+        vods.insert("9".to_string(), (0, vec![Vod { id: "v9".into(), created_ms: start - 3_600_000, duration_s: 4 * 3600, category: String::new() }]));
+        vods.insert("8".to_string(), (0, vec![Vod { id: "v8".into(), created_ms: start - 30 * 3_600_000, duration_s: 3600, category: String::new() }]));
         let f = found(&m[0], "me here#na1", a, b, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default() });
         assert_eq!(f.streamers.len(), 1, "{f:?}");
         let t = &f.streamers[0];
@@ -1231,6 +1386,55 @@ mod tests {
         // A clip with no kill between you: their broadcast at the clip's start.
         let f = found(&m[0], "me here#na1", start + 100_000, start + 130_000, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default() });
         assert_eq!((f.streamers[0].kill_at, f.streamers[0].vod.as_deref()), (None, Some("https://www.twitch.tv/videos/v9?t=1h1m40s")));
+    }
+
+    #[test]
+    fn kick_past_broadcasts_and_spellings() {
+        // Shaped like kick.com/api/v2/channels/{slug}/videos (trimmed).
+        let body = serde_json::json!([
+            { "start_time": "2026-12-13 19:07:57", "duration": 41929000, "categories": [{ "name": "VALORANT" }], "video": { "uuid": "01a2-aa" } },
+            { "start_time": "2026-12-14 02:00:00", "duration": 0, "categories": [], "video": { "uuid": "01a2-live" } },
+            { "start_time": "not a time", "duration": 5000, "video": { "uuid": "x" } }
+        ]);
+        let v = parse_kick_vods(&body);
+        assert_eq!(v.len(), 1, "a live one (no length yet) and a broken one are skipped: {v:?}");
+        assert_eq!((v[0].id.as_str(), v[0].duration_s, v[0].category.as_str()), ("01a2-aa", 41929, "VALORANT"));
+        assert_eq!(v[0].created_ms, chrono::DateTime::parse_from_rfc3339("2026-12-13T19:07:57Z").unwrap().timestamp_millis(), "Kick's times are UTC");
+        assert!(parse_kick_vods(&serde_json::json!({ "message": "Channel not found." })).is_empty());
+        assert_eq!(kick_slugs("ice_poseidon"), ["ice_poseidon", "ice-poseidon"]);
+        assert_eq!(kick_slugs("tarik"), ["tarik"]);
+        assert_eq!(kick_link("tarik", "01a2-aa", 600), "https://kick.com/tarik/videos/01a2-aa?t=600");
+    }
+
+    #[test]
+    fn a_kick_streamer_counts_only_streaming_the_same_game() {
+        let m = parse_matches(&sample());
+        let start = m[0].started_ms;
+        let (a, b) = (start + 590_000, start + 620_000);
+        let kick = |category: &str| {
+            let mut users = BTreeMap::new();
+            users.insert("kick:tarik".to_string(), (0, Some(TwitchUser { id: "kick:tarik".into(), login: "tarik".into(), display: "Tarik".into() })));
+            let mut vods = BTreeMap::new();
+            vods.insert("kick:tarik".to_string(), (0, vec![Vod { id: "u1".into(), created_ms: start - 600_000, duration_s: 7200, category: category.into() }]));
+            (users, vods)
+        };
+        let (users, vods) = kick("VALORANT");
+        let f = found(&m[0], "me here#na1", a, b, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default() });
+        assert_eq!(f.streamers.len(), 1, "{f:?}");
+        let t = &f.streamers[0];
+        assert_eq!((t.platform, t.display.as_str(), t.how), ("kick", "Tarik", How::Same));
+        // At the kill (10 min in) their broadcast is 20 min in.
+        assert_eq!(t.vod.as_deref(), Some("https://kick.com/tarik/videos/u1?t=1200"));
+        // Same name on Kick, but streaming something else: probably someone else.
+        let (users, vods) = kick("Just Chatting");
+        let f = found(&m[0], "me here#na1", a, b, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default() });
+        assert!(f.streamers.is_empty(), "{f:?}");
+        // With Check Kick too off, Kick isn't used.
+        let (users, vods) = kick("VALORANT");
+        set_kick(false);
+        let f = found(&m[0], "me here#na1", a, b, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default() });
+        set_kick(true);
+        assert!(f.streamers.is_empty());
     }
 
     #[test]
@@ -1265,7 +1469,7 @@ mod tests {
         users.insert("hiddenguy".to_string(), user("4", "hiddenguy"));
         let mut vods = BTreeMap::new();
         for id in ["1", "2", "3"] {
-            vods.insert(id.to_string(), (0, vec![Vod { id: format!("v{id}"), created_ms: t - 600_000, duration_s: 7200 }]));
+            vods.insert(id.to_string(), (0, vec![Vod { id: format!("v{id}"), created_ms: t - 600_000, duration_s: 7200, category: String::new() }]));
         }
         // hiddenguy's channel exists but saved nothing then: not them.
         vods.insert("4".to_string(), (0, vec![]));

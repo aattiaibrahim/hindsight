@@ -238,6 +238,8 @@ export type Settings = {
   clipSize?: ClipSize;
   /** Streamers in your Valorant matches (Settings → Streamers) */
   streamers?: boolean;
+  /** Also look for the players on Kick (on unless turned off) */
+  kickStreamers?: boolean;
   /** Show what you're clipping as your Discord status */
   discordPresence?: boolean;
   /** Show the song playing in a music app as your Discord status (off until turned on) */
@@ -525,7 +527,7 @@ export type RiotRegion = "na" | "eu" | "ap" | "kr" | "br" | "latam";
 /** How a player was matched to a channel: your link, the same name, the name without "TTV"
  *  (and Twitch's spelling), or a similar channel streaming that game then. */
 export type StreamerHow = "linked" | "same" | "stripped" | "likely";
-export type StreamerHit = { name: string; agent: string; ally: boolean; login: string; display: string; vod: string | null; killAt: number | null; youKilled: boolean; how: StreamerHow; player: string };
+export type StreamerHit = { name: string; agent: string; ally: boolean; login: string; display: string; vod: string | null; killAt: number | null; youKilled: boolean; how: StreamerHow; player: string; platform?: "twitch" | "kick" };
 /** A player not found on Twitch, to link by hand (`player` is their key). */
 export type StreamerUnfound = { player: string; name: string; agent: string; ally: boolean };
 /** Everyone in a clip's match, your team first and you at its top. `kda`: Valorant only. */
