@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.247",
+    title: "Clips open with their picture, and one border at a time",
+    tag: "new",
+    date: "2026-12-15T19:33:16Z",
+    notes: "Opening a clip in the Studio shows its first frame instead of a black screen. A selected clip now has one border instead of two, the New game window's name box shows no border while you type, and other text boxes show one ring instead of two.",
+  },
+  {
     version: "0.1.246",
     title: "MP3s in the Studio, apps on their own tracks, and HDR screens",
     tag: "new",
