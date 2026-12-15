@@ -1067,18 +1067,18 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 
 /* The clip you came back to flickers for a moment (flash.ts): an accent ring that
    blinks twice and fades. On a card it's the picture; anywhere else the row itself. */
-.card[data-returned] .thumb, [data-returned]:not(.card) { animation: clip-flicker 1.3s linear; }
+.card[data-returned] .thumb, .auto-card[data-returned] .auto-thumb, [data-returned]:not(.card):not(.auto-card) { animation: clip-flicker 1.3s linear; }
 @keyframes clip-flicker {
   0%, 14%, 30%, 46% { box-shadow: 0 0 0 3px var(--accent); background-color: color-mix(in srgb, var(--accent) 14%, transparent); }
   7%, 22%, 38% { box-shadow: 0 0 0 3px transparent; background-color: transparent; }
   100% { box-shadow: 0 0 0 3px transparent; background-color: transparent; }
 }
 /* No flicker with animations off: a steady ring for the same moment. */
-:root[data-motion="reduce"] .card[data-returned] .thumb, :root[data-motion="reduce"] [data-returned]:not(.card) {
+:root[data-motion="reduce"] .card[data-returned] .thumb, :root[data-motion="reduce"] .auto-card[data-returned] .auto-thumb, :root[data-motion="reduce"] [data-returned]:not(.card):not(.auto-card) {
   animation: none; box-shadow: 0 0 0 3px var(--accent);
 }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="on"]) .card[data-returned] .thumb, :root:not([data-motion="on"]) [data-returned]:not(.card) {
+  :root:not([data-motion="on"]) .card[data-returned] .thumb, :root:not([data-motion="on"]) .auto-card[data-returned] .auto-thumb, :root:not([data-motion="on"]) [data-returned]:not(.card):not(.auto-card) {
     animation: none; box-shadow: 0 0 0 3px var(--accent);
   }
 }
