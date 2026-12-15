@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Setup guides · Hindsight</title>
+  <meta name="description" content="Step by step: the HenrikDev key and Riot ID for Valorant lobbies, Twitch sign-in, a Discord webhook, Streamable, and stream keys for going live.">
+  <meta name="theme-color" content="#000000">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
+  <link rel="alternate icon" href="favicon.ico">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preload" href="fonts/archivo-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="home.css">
+  <style>
+    .guides-toc { margin-top: 40px; display: flex; flex-wrap: wrap; gap: 8px; }
+    .guides-toc a { border: 1px solid var(--rule); border-radius: 999px; padding: 6px 14px; text-decoration: none; color: var(--text-2); font-size: 14px; }
+    .guides-toc a:hover { color: var(--text); border-color: #444; }
+    .guide { display: grid; grid-template-columns: 260px 1fr; gap: 32px; border-top: 1px solid var(--rule); padding: 28px 0 32px; margin-top: 40px; }
+    .guide + .guide { margin-top: 0; }
+    .guide h2 { margin: 0; font-family: var(--head); font-size: 20px; line-height: 1.3; }
+    .guide .why { color: var(--text-2); margin: 8px 0 0; font-size: 14px; }
+    .guide ol { margin: 0; padding-left: 22px; display: grid; gap: 10px; }
+    .guide li::marker { color: var(--muted); font-family: var(--mono); font-size: 13px; }
+    .guide .where { font-family: var(--mono); font-size: 13px; color: var(--text); background: #161616; border: 1px solid var(--rule); border-radius: 6px; padding: 1px 6px; }
+    .guide .note { margin: 16px 0 0; color: var(--text-2); font-size: 14px; border-left: 2px solid var(--rule); padding-left: 12px; }
+    .guide h3 { margin: 20px 0 10px; font-size: 15px; }
+    .guide h3:first-child { margin-top: 0; }
+    .safe { margin-top: 40px; border: 1px solid var(--rule); border-radius: 12px; padding: 18px 20px; color: var(--text-2); }
+    .safe b { color: var(--text); }
+    @media (max-width: 760px) { .guide { grid-template-columns: 1fr; gap: 16px; } }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the content</a>
+  <header>
+    <div class="wrap">
+      <a class="brand" href="./"><img src="logo.svg" width="22" height="22" alt="">Hindsight</a>
+      <nav aria-label="Site">
+        <a href="./#features">Features</a>
+        <a href="./#compare">Compare</a>
+        <a href="guides.html" aria-current="page">Guides</a>
+        <a href="changelog.html">Changelog</a>
+        <a href="./#faq">FAQ</a>
+        <a href="https://github.com/aattiaibrahim/hindsight">GitHub</a>
+      </nav>
+      <span class="sp"></span>
+      <span class="ver mono" id="nav-version"></span>
+      <a class="btn solid sm" href="https://github.com/aattiaibrahim/hindsight/releases/latest">Download</a>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <div class="page-head">
+      <h1>Setup guides</h1>
+      <p>Hindsight records and saves clips with no setup at all. These are only for the extras that need a key or a sign-in from another service.</p>
+    </div>
+
+    <nav class="guides-toc" aria-label="Guides">
+      <a href="#valorant">Valorant lobbies (HenrikDev key)</a>
+      <a href="#twitch">Twitch sign-in</a>
+      <a href="#kick">Kick</a>
+      <a href="#discord">Discord webhook</a>
+      <a href="#streamable">Streamable</a>
+      <a href="#live">Stream keys for going live</a>
+    </nav>
+
+    <div class="safe">
+      <b>Your keys stay on your PC.</b> Hindsight saves keys, passwords and webhooks encrypted with Windows, so only your Windows account can read them. They're only ever sent to the service they belong to. Never paste a key into a chat or a screenshot: anyone who has it can use it.
+    </div>
+
+    <section class="guide" id="valorant">
+      <div>
+        <h2>Valorant lobbies: Riot ID and HenrikDev key</h2>
+        <p class="why">Shows who was in your match, their agents and K/D/A, and which of them were streaming. The match data comes from HenrikDev's free Valorant API (unofficial, not made by Riot).</p>
+      </div>
+      <div>
+        <h3>1. Turn it on</h3>
+        <ol>
+          <li>In Hindsight, open <span class="where">Settings → Streamers</span>.</li>
+          <li>Turn on <b>Find streamers in your matches</b>.</li>
+        </ol>
+        <h3>2. Your Riot ID</h3>
+        <ol>
+          <li>Under <b>Valorant</b>, type your Riot ID as it shows in the game, with the tag: <span class="where">Name#TAG</span>.</li>
+          <li>Pick your region next to it.</li>
+        </ol>
+        <h3>3. A HenrikDev API key</h3>
+        <ol>
+          <li>Press <b>Get a key</b> next to the HenrikDev API key box. It opens <a href="https://api.henrikdev.xyz/dashboard/">HenrikDev's dashboard</a>.</li>
+          <li>HenrikDev gives keys to members of its Discord server: join it from the dashboard and sign in with Discord.</li>
+          <li>In the dashboard, choose <b>API Keys</b>, then <b>Generate New Key</b>.</li>
+          <li>Copy the key. It starts with <span class="where">HDEV-</span>.</li>
+          <li>Back in Hindsight, paste it into the box and press <b>Save</b>. It then shows <b>Key saved</b>.</li>
+        </ol>
+        <p class="note">Below the boxes, Hindsight lists anything still missing for Valorant, like "Twitch sign-in". When that line is gone, you're set.</p>
+      </div>
+    </section>
+
+    <section class="guide" id="twitch">
+      <div>
+        <h2>Twitch sign-in</h2>
+        <p class="why">Lets Hindsight look up past broadcasts, so a player who was streaming gets a button that opens their stream at that moment.</p>
+      </div>
+      <div>
+        <ol>
+          <li>Open <span class="where">Settings → Streamers</span>.</li>
+          <li>Press <b>Sign in with Twitch</b>. Hindsight shows a short code, and your browser opens Twitch.</li>
+          <li>Sign in to Twitch if it asks, type the code (Hindsight's <b>Copy</b> button copies it) and allow Hindsight.</li>
+          <li>Come back to Hindsight: it notices by itself, and the button turns into <b>Sign out</b>.</li>
+        </ol>
+        <p class="note">Hindsight asks Twitch for no permissions on your account: it can only look up public channels and videos, never post, chat or change anything. You don't need to stream yourself; any Twitch account works.</p>
+      </div>
+    </section>
+
+    <section class="guide" id="kick">
+      <div>
+        <h2>Kick</h2>
+        <p class="why">Players streaming on Kick get a Kick button, like Twitch ones.</p>
+      </div>
+      <div>
+        <ol>
+          <li>Nothing to set up: there's no key or sign-in.</li>
+          <li>It's on by default. To turn it off, use <b>Check Kick too</b> in <span class="where">Settings → Streamers</span>.</li>
+        </ol>
+        <p class="note">Kick doesn't officially offer this, so if Kick stops answering, Hindsight skips it and Twitch keeps working.</p>
+      </div>
+    </section>
+
+    <section class="guide" id="discord">
+      <div>
+        <h2>Discord webhook</h2>
+        <p class="why">Drops your clips straight into one channel of your Discord server. A webhook is a private posting address for that channel: no bot and no login.</p>
+      </div>
+      <div>
+        <ol>
+          <li>In Discord, right-click the channel and choose <b>Edit Channel</b>. You need the Manage Webhooks permission in that server.</li>
+          <li>Go to <b>Integrations</b> → <b>Webhooks</b> → <b>New Webhook</b>.</li>
+          <li>Optionally give it a name and picture, then press <b>Copy Webhook URL</b>.</li>
+          <li>In Hindsight, open <span class="where">Settings → Connections → Discord</span>.</li>
+          <li>Paste it into <b>Channel webhook</b> and press <b>Check &amp; save</b>. It shows <b>Connected</b> with the webhook's name.</li>
+        </ol>
+        <p class="note">Anyone with the webhook address can post in that channel. If it ever leaks, delete it in Discord and make a new one.</p>
+      </div>
+    </section>
+
+    <section class="guide" id="streamable">
+      <div>
+        <h2>Streamable</h2>
+        <p class="why">Uploads clips to your Streamable account and copies a link that plays inside Discord.</p>
+      </div>
+      <div>
+        <ol>
+          <li>Make a free account at <a href="https://streamable.com/">streamable.com</a> if you don't have one.</li>
+          <li>In Hindsight, open <span class="where">Settings → Connections → Share links</span> and choose <b>Streamable</b>.</li>
+          <li>Type your Streamable email and password and press <b>Save</b>. It then shows who you're signed in as.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="guide" id="live">
+      <div>
+        <h2>Stream keys for going live</h2>
+        <p class="why">The Live page streams from the capture Hindsight is already running. It needs your stream key once.</p>
+      </div>
+      <div>
+        <ol>
+          <li>In Hindsight, open <span class="where">Settings → Connections → Live streaming</span>, or just press Go live on the Live page the first time.</li>
+          <li>Pick where you stream, then copy your key from that site:</li>
+        </ol>
+        <h3>Twitch</h3>
+        <ol><li><span class="where">Creator Dashboard → Settings → Stream → Primary Stream key → Copy</span></li></ol>
+        <h3>YouTube</h3>
+        <ol><li><span class="where">YouTube Studio → Create → Go live → Stream → Stream key → Copy</span></li></ol>
+        <h3>Kick</h3>
+        <ol><li><span class="where">Dashboard → Settings → Stream URL &amp; Key</span>. Copy both: the Stream URL goes in the address box, the key in Stream key.</li></ol>
+        <h3>Any other server (Custom RTMP)</h3>
+        <ol><li>Put your server's address in the address box, and its key (if it has one) in Stream key.</li></ol>
+        <p class="note">A stream key lets anyone stream to your channel. If it leaks, reset it on the site and paste the new one into Hindsight.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Hindsight · free and open source, in beta</span>
+      <span class="sp"></span>
+      <a href="https://github.com/aattiaibrahim/hindsight">GitHub</a>
+      <a href="changelog.html">Changelog</a>
+      <a href="https://github.com/aattiaibrahim/hindsight/issues/new?template=bug_report.yml">Report a bug</a>
+      <a href="./#privacy">What it sends online</a>
+      <a href="https://github.com/aattiaibrahim/hindsight/blob/main/THIRD_PARTY_NOTICES.md">Licences</a>
+    </div>
+  </footer>
+  <script src="site.js"></script>
+</body>
+</html>
