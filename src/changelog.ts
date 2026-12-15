@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.244",
+    title: "Your own save sound, Kick streamers, MP3s, and a smoother library",
+    tag: "new",
+    date: "2026-12-15T15:25:04Z",
+    notes: "New save sound, Warp blink, and you can upload your own: pick any sound or video file and choose up to 2 seconds of it, like a soundboard (Settings, Recording, more options). Clicking Play quickly now plays every time. Streamers: players streaming the same game on Kick show too, with a button to that moment. Open any video now opens MP3s. Library: a blue edge runs around a clip from where your mouse comes in, an easier game picker with an All games grid, a clearer New game window, and On this day can come back after Hide for today. To trim and Damaged explain what they can and can't tell, and Heal is now Cut out the damage. The first clip you open shows that renaming it doesn't change its file name. Auto clip cards no longer flash all over when you come back to them.",
+  },
+  {
     version: "0.1.243",
     title: "Pick your save sound, kills on auto clip cards, and your song in games on Discord",
     tag: "new",
