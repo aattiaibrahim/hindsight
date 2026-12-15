@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.245",
+    title: "One clean edge on the clip you point at",
+    tag: "new",
+    date: "2026-12-15T15:38:44Z",
+    notes: "Pointing at a clip now shows just the blue edge that runs round its picture: the old outer ring is gone, and the clip's name no longer turns blue.",
+  },
+  {
     version: "0.1.244",
     title: "Your own save sound, Kick streamers, MP3s, and a smoother library",
     tag: "new",
