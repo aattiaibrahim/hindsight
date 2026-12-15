@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.242",
+    title: "Kills on the timeline of auto clips",
+    tag: "new",
+    date: "2026-12-15T02:53:52Z",
+    notes: "New: auto clips show their kills in the Studio. Each kill is a numbered pin on the timeline, a red band covers the fight, and Kill 1, Kill 2 and so on buttons jump to a second before each one. A clip you keep keeps its kills too (from this version on); a trimmed copy doesn't show them.",
+  },
+  {
     version: "0.1.241",
     title: "The timeline keeps up with your mouse",
     tag: "fixed",
