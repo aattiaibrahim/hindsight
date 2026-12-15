@@ -7,7 +7,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import { StreamerSettings } from "./Streamers";
-import { Accent, api, bufferEstimateMb, CLIP_SIZES, clipSizeOf, DOWNLOAD_PAGE, errText, estimateMbps, fmtDb, fmtReplayLength, GpuEncoders, Monitor, monitorLabel, Settings, Theme } from "./api";
+import { Accent, api, bufferEstimateMb, CLIP_SIZES, clipSizeOf, DOWNLOAD_PAGE, errText, estimateMbps, fmtDb, fmtReplayLength, GpuEncoders, Monitor, monitorLabel, SAVE_SOUNDS, Settings, Theme } from "./api";
 import { ConfirmDialog } from "./ConfirmUpdate";
 import { BehindTheScenes, LibrarySettings } from "./LibrarySettings";
 import { hostLabel, SharingSettings } from "./Share";
@@ -838,6 +838,31 @@ export function SettingsView({
               checked={s.saveSound}
               onChange={(v) => set({ saveSound: v })}
             />
+            {s.saveSound && (
+              <div className="setting sub">
+                <span>Sound</span>
+                <div className="row">
+                  <Select
+                    className="select"
+                    aria-label="Saved sound"
+                    value={s.saveSoundKind || "rise"}
+                    onChange={(e) => {
+                      set({ saveSoundKind: e.target.value });
+                      api.previewSaveSound(e.target.value).catch(() => {});
+                    }}
+                  >
+                    {SAVE_SOUNDS.map(([id, name]) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </Select>
+                  <button className="btn small" title="Hear it" onClick={() => api.previewSaveSound(s.saveSoundKind || "rise").catch(() => {})}>
+                    Play
+                  </button>
+                </div>
+              </div>
+            )}
             <Switch
               label="Pause previews while a game is open"
               help="The Live and recording-area previews stop while a game runs, even behind Hindsight, so the game gets your graphics card. Show anyway turns one back on. Turn this off to always show them."

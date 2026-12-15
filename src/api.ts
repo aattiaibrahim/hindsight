@@ -111,6 +111,8 @@ export type Settings = {
   /** Get new versions from the test feed first (for testing before they go public) */
   testUpdates?: boolean;
   saveSound: boolean;
+  /** Which sound (SAVE_SOUNDS) */
+  saveSoundKind: string;
   /** New clips' file names: "{game} {date} {time}" by default (see naming.rs for the tokens) */
   fileNameTemplate: string;
   /** Add this PC's name to new clips' names */
@@ -783,6 +785,9 @@ export type CfaStatus = { on: boolean; protectedFolder: boolean; allowed: boolea
 /** A file of small JPEGs of a clip, `step` seconds apart; `starts`: where each begins, then the end (scrub.rs). */
 export type TimelineFrames = { file: string; starts: number[]; step: number };
 
+/** The sounds a save can make: [id, name], as in sound.rs's SOUNDS. */
+export const SAVE_SOUNDS: [string, string][] = [["chime", "Chime"], ["pop", "Bubble pop"], ["shutter", "Shutter"], ["rise", "Three-note rise"], ["glass", "Glass ding"], ["marimba", "Marimba"], ["whoosh", "Whoosh in"], ["sparkle", "Sparkle"], ["lockin", "Lock-in"], ["pluck", "Pluck"], ["blip", "Game blip"]];
+
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   setSettings: (settings: Settings) => invoke<void>("set_settings", { settings }),
@@ -916,6 +921,8 @@ export const api = {
     }),
   /** The big moments in a clip by sound, its save and marks (Montage). */
   /** Where the kills are in a kept auto clip, in seconds from the start (none for other clips). */
+  /** Play a save sound (SAVE_SOUNDS), to hear it. */
+  previewSaveSound: (kind: string) => invoke<void>("preview_save_sound", { kind }),
   clipKills: (path: string) => invoke<number[]>("clip_kills", { path }),
   clipMoments: (path: string) => invoke<import("./montageMoments").Moment[]>("clip_moments", { path }),
   clipWaveforms: (path: string) => invoke<Waveform[]>("clip_waveforms", { path }),

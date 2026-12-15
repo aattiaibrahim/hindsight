@@ -222,7 +222,7 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
         Err(e) => diag::event(&format!("clip NOT saved after {:.1} s: {e}", asked.elapsed().as_secs_f64())),
     }
     if s.save_sound {
-        if saved.is_ok() { sound::saved() } else { sound::failed() }
+        if saved.is_ok() { sound::saved(&s.save_sound_kind) } else { sound::failed() }
     }
     saved?;
     let marks = take_marks(&mut MARKS.lock().unwrap_or_else(|e| e.into_inner()), asked, secs);
@@ -259,7 +259,7 @@ fn save_moment(app: &AppHandle, m: &autoclip::Moment) -> Result<(), String> {
     let now = chrono::Utc::now().timestamp_millis();
     app.state::<AppState>().engine.save_clip(m.seconds(now, s.auto_lead, s.buffer_seconds), &out).map_err(ffmpeg::explain_own_block)?;
     if s.auto_sound {
-        sound::saved();
+        sound::saved(&s.save_sound_kind);
     }
     let entry = autoclip::Entry {
         file: out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
@@ -437,8 +437,9 @@ fn toggle_record_now(app: &AppHandle) -> Result<Option<String>, String> {
     }
     if st.engine.is_recording() {
         let stopped = st.engine.stop_recording();
-        if settings_of(app).save_sound {
-            if stopped.is_ok() { sound::saved() } else { sound::failed() }
+        let s = settings_of(app);
+        if s.save_sound {
+            if stopped.is_ok() { sound::saved(&s.save_sound_kind) } else { sound::failed() }
         }
         let files = stopped?;
         #[cfg(windows)]
@@ -2827,6 +2828,12 @@ async fn clip_kills(path: String) -> Result<Vec<f64>, String> {
     .await
 }
 
+/// Plays a saved sound, to hear it before picking it in Settings.
+#[tauri::command]
+fn preview_save_sound(kind: String) {
+    sound::saved(&kind);
+}
+
 /// Loudness over time for each audio track, for Studio's audio lanes.
 #[tauri::command]
 async fn clip_waveforms(app: AppHandle, path: String) -> Result<Vec<audio_edit::Waveform>, String> {
@@ -4449,6 +4456,7 @@ pub fn run() {
             cfa_status,
             clip_moments,
             clip_kills,
+            preview_save_sound,
             allow_cfa,
             #[cfg(windows)]
             montage_ai::montage_prompt,
