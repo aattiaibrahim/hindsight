@@ -530,13 +530,19 @@ let mockAiEpoch = 0;
       return null;
     },
     streamer_links: () => ({ ...mockLinks }),
-    // A stand-in icon per agent (the real ones are downloaded).
-    agent_icons: (a) =>
+    // Each agent's icon from public/agent-<game>-<name>.png (local only, copied from the
+    // real app's cache) when there is one, else a stand-in. Vite answers a missing file
+    // with the page, so only an image counts.
+    agent_icons: async (a) =>
       Object.fromEntries(
-        (a.names as string[]).map((n, i) => [
-          n,
-          `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="${a.game === "siege" ? "black" : `hsl(${i * 47} 70% 60%)`}"/></svg>`)}`,
-        ]),
+        await Promise.all(
+          (a.names as string[]).map(async (n, i) => {
+            const url = `/agent-${a.game}-${n.toLowerCase().replace(/[^a-z0-9]/g, "")}.png`;
+            const r = await fetch(url, { method: "HEAD" }).catch(() => null);
+            if (r?.ok && r.headers.get("content-type")?.startsWith("image/")) return [n, url];
+            return [n, `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="${a.game === "siege" ? "black" : `hsl(${i * 47} 70% 60%)`}"/></svg>`)}`];
+          }),
+        ),
       ),
     streamers_for_clip: async (a) => {
       await new Promise((r) => setTimeout(r, a.network ? 700 : 50));
@@ -613,8 +619,8 @@ let mockAiEpoch = 0;
           { player: "valorant:tarik#na1", name: "tarik", tag: "NA1", agent: "Jett", ally: false, me: false, kda: [19, 15, 3] },
           { player: "valorant:pixel#ttv", name: "pixel", tag: "TTV", agent: "Raze", ally: false, me: false, kda: [18, 13, 2] },
           { player: "valorant:rattt#0420", name: "rattt", tag: "0420", agent: "Cypher", ally: false, me: false, kda: [10, 14, 5] },
-          { player: "valorant:bravosix#r6", name: "BravoSix", tag: "R6", agent: "Breach", ally: false, me: false, kda: [8, 15, 9] },
-          { player: "valorant:snowy#eu1", name: "snowy", tag: "EU1", agent: "Viper", ally: false, me: false, kda: [6, 17, 7] },
+          { player: "valorant:bravosix#r6", name: "BravoSix", tag: "R6", agent: "Fade", ally: false, me: false, kda: [8, 15, 9] },
+          { player: "valorant:snowy#eu1", name: "snowy", tag: "EU1", agent: "Clove", ally: false, me: false, kda: [6, 17, 7] },
         ],
         streamers: [
           { name: "tarik", agent: "Jett", ally: false, login: "tarik", display: "tarik", vod: "https://www.twitch.tv/videos/1?t=1h10m14s", killAt: 14, youKilled: true, how: "same", player: "valorant:tarik#na1" },

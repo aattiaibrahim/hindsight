@@ -44,6 +44,8 @@ public/thumb-*.jpg
 # Preview-only game logos (copied from the app's icon cache, %LOCALAPPDATA%\com.rewind.app\icons)
 public/icon-*.jpg
 public/icon-*.png
+# Preview-only agent icons (copied from the app's cache, %LOCALAPPDATA%\com.rewind.app\agent_icons)
+public/agent-*.png
 readme-thumbnail-picks.jpg
 
 # Notes for Claude sessions: kept on this PC only, never pushed

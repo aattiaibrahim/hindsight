@@ -1,4 +1,5 @@
-// Screenshots of the app (dev mock, sample clips only) for the website and README, at 2000x1175.
+// Screenshots of the app (dev mock, sample clips only) for the website and README, at
+// 2800x1644: twice the page's size, so they stay sharp on high-resolution screens.
 // Start the dev mock first (Vite: `npx vite --port 1430`), then:
 //   node scripts/screenshots.mjs <outDir> [baseUrl]
 // The browser is Chrome if it's installed, else Playwright's headless Chromium
@@ -37,7 +38,7 @@ const launch = async () => {
     "--headless=new",
     "--remote-debugging-port=9339",
     "--window-size=1400,822",
-    "--force-device-scale-factor=1.4286",
+    "--force-device-scale-factor=2",
     "--hide-scrollbars",
     "--mute-audio",
     `--user-data-dir=${out}/../snap-profile`,
@@ -93,7 +94,7 @@ const newTab = async () => {
   const list = await launch();
   await connect(list.find((t) => t.type === "page").webSocketDebuggerUrl);
   await send("Page.enable");
-  await send("Emulation.setDeviceMetricsOverride", { width: 1400, height: 822, deviceScaleFactor: 1.4286, mobile: false });
+  await send("Emulation.setDeviceMetricsOverride", { width: 1400, height: 822, deviceScaleFactor: 2, mobile: false });
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await send("Emulation.setTimezoneOverride", { timezoneId: evening });
 };
@@ -103,7 +104,7 @@ const open = async (query) => {
   await sleep(3500);
 };
 await send("Page.enable");
-await send("Emulation.setDeviceMetricsOverride", { width: 1400, height: 822, deviceScaleFactor: 1.4286, mobile: false });
+await send("Emulation.setDeviceMetricsOverride", { width: 1400, height: 822, deviceScaleFactor: 2, mobile: false });
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
 await send("Emulation.setTimezoneOverride", { timezoneId: evening });
 await open("?mp4&tags");
@@ -113,7 +114,7 @@ await open("?mp4&tags");
 const nav = (label) => js(`(() => { const b=[...document.querySelectorAll('.nav-item')].find(b=>b.textContent.trim().startsWith(${JSON.stringify(label)})); b && b.click(); return !!b })()`);
 const shot = async (name) => {
   await sleep(1800);
-  const r = await send("Page.captureScreenshot", { format: "jpeg", quality: 88 });
+  const r = await send("Page.captureScreenshot", { format: "jpeg", quality: 92 });
   writeFileSync(`${out}/${name}.jpg`, Buffer.from(r.result.data, "base64"));
   console.log("saved", name);
 };
@@ -121,8 +122,18 @@ const shot = async (name) => {
 // Library (tags on a few clips)
 await nav("Clips"); await sleep(800); await js(`document.querySelector(".lib-page") && (document.querySelector(".lib-page").scrollTop = 0)`);
 await shot("library");
-// Tags: the tag menu on a clip
-await js(`(() => { const b=[...document.querySelectorAll('.card [aria-label^="Tags"]')][1]; b && b.click(); return !!b })()`);
+// Tags: the tag menu on a clip (the second video clip; a card shows its ⋮ menu once pointed at; React hears that as pointerover)
+await js(`(async () => {
+  const c = [...document.querySelectorAll(".lib .card")].filter((c) => !c.classList.contains("audio-card"))[1];
+  if (!c) return false;
+  c.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "pen" }));
+  await new Promise((r) => setTimeout(r, 400));
+  c.querySelector(".card-more")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 500));
+  const t = [...document.querySelectorAll("[role=menuitem]")].find((b) => b.textContent.includes("Tags"));
+  t?.click();
+  return { more: !!c.querySelector(".card-more"), tags: !!t };
+})()`).then((r) => console.log("tag menu:", JSON.stringify(r)));
 await shot("tags");
 await js(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
 await js(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
@@ -146,13 +157,13 @@ await nav("Live");
 await shot("live");
 await newTab();
 // Streamers: a Valorant clip's lobby in Studio's side panel. The test app's players get
-// made-up names (no real streamers on the website), and agents show as initials.
+// made-up names (no real streamers on the website). Agents show their icons when the
+// dev mock has them (public/agent-*.png).
 await open("?mp4&tags");
 await js(`(() => {
   const t = window.__TAURI_INTERNALS__, real = t.invoke.bind(t);
   const names = ["Me", "mosswick", "Ferro", "lumen", "quietfox", "vyrel", "Halcyon", "drift", "okto", "sable"];
   t.invoke = async (cmd, args, opts) => {
-    if (cmd === "agent_icons") return {};
     const r = await real(cmd, args, opts);
     if (cmd !== "streamers_for_clip" || !r || !r.lobby) return r;
     const rename = new Map(r.lobby.map((l, i) => [l.player, names[i] ?? l.name]));
@@ -180,8 +191,9 @@ await js(`(() => { const b=[...document.querySelectorAll("button")].find(b=>b.te
 await sleep(2500);
 {
   // The right half: some of the video, and the whole lobby.
+  await js(`(async () => { const v = document.querySelector("video"); if (!v) return; v.currentTime = 2; await new Promise((r) => { v.addEventListener("seeked", r, { once: true }); setTimeout(r, 3000); }); })()`);
   await sleep(800);
-  const r = await send("Page.captureScreenshot", { format: "jpeg", quality: 90, clip: { x: 560, y: 0, width: 840, height: 640, scale: 1.4286 } });
+  const r = await send("Page.captureScreenshot", { format: "jpeg", quality: 92, clip: { x: 560, y: 0, width: 840, height: 640, scale: 1 } });
   writeFileSync(`${out}/lobby.jpg`, Buffer.from(r.result.data, "base64"));
   console.log("saved lobby");
 }
@@ -193,6 +205,8 @@ for (let i = 0; i < 6; i++) {
   await sleep(1200);
   await js(`(() => { const b=[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Got it"); b && b.click(); })()`);
 }
+// Headless Chrome may not draw a paused video's first frame: show one from 2 s in.
+await js(`(async () => { const v = document.querySelector("video"); if (!v) return; v.currentTime = 2; await new Promise((r) => { v.addEventListener("seeked", r, { once: true }); setTimeout(r, 3000); }); })()`);
 await shot("studio");
 ws.close();
 chrome.kill();
