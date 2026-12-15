@@ -135,7 +135,7 @@ function ClipRow({
   const time = new Date(clip.modified).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const act = useActivity(clip.path) ?? (copying === clip.path ? "busy" : null);
   return (
-    <button ref={rowRef} className={`clip-row ${selected ? "selected" : ""} ${act ? `act-${act}` : ""}`} onClick={onClick} title={clip.path} data-path={clip.path}>
+    <button ref={rowRef} className={`clip-row ${selected ? "selected" : ""} ${act ? `act-${act}` : ""}`} onClick={onClick} data-path={clip.path}>
       <div className={`clip-row-thumb ${loading ? "loading" : ""}`}>{thumb && <img src={thumb} alt="" decoding="async" className="fade" onLoad={fadeIn} />}</div>
       <div className="clip-row-main">
         <ClipName clip={clip} />
@@ -323,7 +323,6 @@ function ClipCard({
           onClick(e);
         }
       }}
-      title={clip.path}
       data-path={clip.path}
     >
       <div className={`thumb ${nasState ? "has-nas" : ""} ${clip.folder ? "has-game" : ""} ${loading && !soundOnly ? "loading" : ""} ${soundOnly ? "sound-only" : ""}`}>
@@ -630,7 +629,6 @@ function AudioCard({ clip, from, tiny, onDelete, onEdit, onToast }: { tiny: bool
       aria-busy={act === "busy" || undefined}
       onClick={toggle}
       aria-label={`${state === "playing" ? "Pause" : "Play"} ${clip.name} (MP3)`}
-      title={clip.path}
       data-path={clip.path}
     >
       <div className={`thumb sound-only ${clip.folder ? "has-game" : ""}`}>
