@@ -661,6 +661,7 @@ pub fn report(version: &str, extra: &[(&str, String)], clip: Option<&str>) -> St
     #[cfg(windows)]
     {
         let _ = writeln!(out, "Yellow capture border: {}", crate::native::capture::border_report());
+        let _ = writeln!(out, "HDR on the recorded screen: {}", crate::native::capture::hdr_report());
         let _ = writeln!(out, "Programs using Windows screen capture: {}", capturing_apps());
     }
     section(&mut out, "Audio");

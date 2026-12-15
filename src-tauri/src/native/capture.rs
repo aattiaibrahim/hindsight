@@ -28,6 +28,14 @@ use super::gpu::{self, Gpu};
 static METHOD: Mutex<String> = Mutex::new(String::new());
 static PERMISSION: Mutex<String> = Mutex::new(String::new());
 static BORDER: Mutex<String> = Mutex::new(String::new());
+/// Whether the recorded screen has HDR on, and how its picture is converted (hdr.rs).
+static HDR: Mutex<String> = Mutex::new(String::new());
+
+/// For the diagnostics report: HDR on the recorded screen, and what's done about it.
+pub fn hdr_report() -> String {
+    let h = HDR.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if h.is_empty() { "not known (Desktop Duplication: HDR off)".into() } else { h }
+}
 
 fn note(slot: &Mutex<String>, text: String) {
     *slot.lock().unwrap_or_else(|e| e.into_inner()) = text;
@@ -240,14 +248,14 @@ impl Capture {
     pub fn start(gpu: &Gpu, monitor: HMONITOR, cursor: bool) -> Result<Capture> {
         let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
         let item: GraphicsCaptureItem = unsafe { interop.CreateForMonitor(monitor)? };
-        Self::start_item(gpu, item, cursor, false)
+        Self::start_item(gpu, item, cursor, false, super::hdr::white_of_monitor(monitor))
     }
 
     /// A short second look at a monitor, next to the recorder's own capture (watch.rs).
     pub fn start_second(gpu: &Gpu, monitor: HMONITOR) -> Result<Capture> {
         let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
         let item: GraphicsCaptureItem = unsafe { interop.CreateForMonitor(monitor)? };
-        Self::start_item(gpu, item, false, true)
+        Self::start_item(gpu, item, false, true, super::hdr::white_of_monitor(monitor))
     }
 
     pub fn start_window(gpu: &Gpu, window: super::window::WindowId, cursor: bool) -> Result<Capture> {
@@ -256,7 +264,7 @@ impl Capture {
             return Err(windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL));
         }
         let item: GraphicsCaptureItem = unsafe { interop.CreateForWindow(window.hwnd())? };
-        Self::start_item(gpu, item, cursor, false)
+        Self::start_item(gpu, item, cursor, false, super::hdr::white_of_window(window.hwnd()))
     }
 
     /// `gpu` is the preview's own device: reading its picture back never holds up the recorder.
@@ -273,10 +281,16 @@ impl Capture {
                 None => interop.CreateForMonitor(monitor)?,
             }
         };
-        Self::start_item(gpu, item, cursor, true)
+        let hdr = match window {
+            Some(id) => super::hdr::white_of_window(id.hwnd()),
+            None => super::hdr::white_of_monitor(monitor),
+        };
+        Self::start_item(gpu, item, cursor, true, hdr)
     }
 
-    fn start_item(gpu: &Gpu, item: GraphicsCaptureItem, cursor: bool, preview: bool) -> Result<Capture> {
+    /// `hdr`: the screen has HDR on, with this SDR white (hdr.rs): its frames are taken
+    /// in 16 bits and turned into the normal picture instead of copied.
+    fn start_item(gpu: &Gpu, item: GraphicsCaptureItem, cursor: bool, preview: bool, hdr: Option<f32>) -> Result<Capture> {
         let size = item.Size()?;
         if size.Width <= 0 || size.Height <= 0 {
             return Err(windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL));
@@ -288,9 +302,17 @@ impl Capture {
 
         let dxgi: IDXGIDevice = gpu.device.cast()?;
         let winrt_device: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi)? }.cast()?;
+        // An HDR screen: its frames as they are, turned into the normal picture below.
+        let tone = hdr.and_then(|white| match super::hdr::ToneMap::new(gpu, white) {
+            Ok(t) => Some(t),
+            Err(e) => {
+                crate::log!("[rewind] HDR screen, but its picture can't be converted ({e}): recording it as Windows gives it");
+                None
+            }
+        });
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
             &winrt_device,
-            DirectXPixelFormat::B8G8R8A8UIntNormalized,
+            if tone.is_some() { DirectXPixelFormat::R16G16B16A16Float } else { DirectXPixelFormat::B8G8R8A8UIntNormalized },
             2,
             size,
         )?;
@@ -314,6 +336,22 @@ impl Capture {
 
         // The video processor needs its input to be render-target capable.
         let texture = gpu.texture(w, h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET)?;
+        let tone = match tone {
+            Some(t) => {
+                let mut rtv = None;
+                unsafe { gpu.device.CreateRenderTargetView(&texture, None, Some(&mut rtv))? };
+                if !preview {
+                    note(&HDR, format!("on: converted to normal colours (SDR white {:.0} nits)", t.white * 80.0));
+                }
+                rtv.map(|rtv| (t, rtv, gpu.clone()))
+            }
+            None => {
+                if !preview {
+                    note(&HDR, "off".into());
+                }
+                None
+            }
+        };
         let latest = Arc::new(Mutex::new(Latest { texture, width: w, height: h, captured_at: None, frames: 0, pictures: 0, size_changed: false }));
 
         let arrived = Arc::new(Condvar::new());
@@ -332,7 +370,13 @@ impl Capture {
                 latest.size_changed = true;
                 return Ok(());
             }
-            unsafe { ctx.CopyResource(&latest.texture, &tex) };
+            match &tone {
+                Some((t, rtv, g)) => {
+                    let _turn = g.turn();
+                    t.draw(g, &tex, rtv, w, h)?;
+                }
+                None => unsafe { ctx.CopyResource(&latest.texture, &tex) },
+            }
             latest.captured_at = Some(now);
             latest.frames += 1;
             latest.pictures += 1;

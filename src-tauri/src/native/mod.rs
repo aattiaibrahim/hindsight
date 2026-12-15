@@ -8,6 +8,7 @@ mod duplication;
 pub mod window;
 pub mod preview;
 pub mod gpu;
+pub mod hdr;
 pub mod nvenc;
 pub mod pipeline;
 pub mod watch;
