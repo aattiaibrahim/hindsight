@@ -78,3 +78,33 @@ export function onSettingsGoTo(f: (p: Place) => void): () => void {
   window.addEventListener(CHANGED, on);
   return () => window.removeEventListener(CHANGED, on);
 }
+
+/**
+ * Open Settings at `p` and make the setting whose label says `label` glow (What's new's
+ * "Show me"). A setting folded away under "more options" is unfolded first.
+ */
+export function settingsShowSetting(p: Place, label: string) {
+  settingsGoTo(p);
+  window.dispatchEvent(new CustomEvent("hindsight-go", { detail: "settings" }));
+  const started = Date.now();
+  const look = () => {
+    const rows = Array.from(document.querySelectorAll<HTMLElement>(".settings-grid section.group:not([hidden]) .setting, .settings-grid section.group:not([hidden]) .page-row"));
+    const row = rows.find((r) => r.textContent?.includes(label));
+    if (!row) {
+      if (Date.now() - started < 2000) window.setTimeout(look, 80);
+      return;
+    }
+    const folded = row.closest<HTMLElement>(".more-options-body[hidden]");
+    if (folded) {
+      folded.parentElement?.querySelector<HTMLButtonElement>(".more-options-btn")?.click();
+      window.setTimeout(look, 80);
+      return;
+    }
+    row.scrollIntoView({ block: "center", behavior: "smooth" });
+    row.classList.remove("glow");
+    void row.offsetWidth;
+    row.classList.add("glow");
+    window.setTimeout(() => row.classList.remove("glow"), 2600);
+  };
+  window.setTimeout(look, 60);
+}

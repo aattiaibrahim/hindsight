@@ -14,9 +14,25 @@ export type ChangelogEntry = {
   tag?: "new" | "improved" | "fixed";
   /** New features to show off in What's new, a card each (the notes fold away under them) */
   features?: Feature[];
+  /** The notes as separate changes, each ticked; one that didn't hold is crossed out and
+   *  says which version really fixed it. Without these, the notes show as they are. */
+  items?: { text: string; reallyFixedIn?: string }[];
 };
 /** A new feature's card: an icon on a coloured tile, its name, one line, and where "Try it" goes. */
-export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys"; color: string; title: string; text: string; go?: string; button?: string };
+export type Feature = {
+  icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys" | "tracks" | "music" | "screen" | "sound" | "stream";
+  color: string;
+  title: string;
+  text: string;
+  /** A page to open (App's view) … */
+  go?: string;
+  /** … or a setting: its place in Settings and the words of its label, which glows when you get there. */
+  setting?: { place: string; label: string; where: string };
+  button?: string;
+};
+
+/** What's being worked on or planned, for What's new's "On the list" line. Edit with each release. */
+export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Intel graphics", "Shared streamer links", "Per-game settings"];
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
@@ -30,6 +46,17 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "0.1.246",
     title: "MP3s in the Studio, apps on their own tracks, and HDR screens",
     tag: "new",
+    features: [
+      { icon: "tracks", color: "#7b61ff", title: "Apps on their own tracks", text: "While you play, the game, your music and your browser each get a track you can turn up or down.", setting: { place: "sound", label: "Split apps onto their own tracks", where: "Settings › Sound" }, button: "Show me" },
+      { icon: "music", color: "#2f86e6", title: "MP3s in the Studio", text: "Trim, cut and fade an MP3: Open any video, then Edit in Studio from its menu.", go: "clips", button: "Open Clips" },
+      { icon: "screen", color: "#e08e1a", title: "HDR screens", text: "Clips look like your screen instead of washed out. Nothing to turn on: it works when Windows HDR is on." },
+    ],
+    items: [
+      { text: "MP3s open in the Studio: trim, cut, volume and fades." },
+      { text: "Pointing at a clip fades every other clip on the page." },
+      { text: "Split apps onto their own tracks (Settings › Sound, NVIDIA only for now)." },
+      { text: "Screens with Windows HDR on are recorded in normal colours." },
+    ],
     date: "2026-12-15T17:27:16Z",
     notes: "MP3s you open with Open any video can now be edited in the Studio: trim them, cut parts out, change the volume and fades, and save a new MP3 or replace the original. Pointing at a clip now fades every other clip on the page, not just that day's. New in Settings → Recording → Audio: Split apps onto their own tracks puts the game, your music, your browser and other apps on tracks of their own while you play, so you can turn each one up or down in the Studio (NVIDIA only for now, off until you turn it on). Screens with Windows HDR on are now recorded in normal colours instead of washed out. The website has new, sharper screenshots and a Setup guides page for keys and sign-ins.",
   },
@@ -44,6 +71,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "0.1.244",
     title: "Your own save sound, Kick streamers, MP3s, and a smoother library",
     tag: "new",
+    features: [
+      { icon: "sound", color: "#e24b4a", title: "Your own save sound", text: "Pick a sound for saved clips, or upload up to 2 seconds of your own.", setting: { place: "recording", label: "Play a sound when a clip is saved", where: "Settings › Recording" }, button: "Show me" },
+      { icon: "stream", color: "#53fc18", title: "Kick streamers", text: "Players streaming on Kick get a button to their broadcast at that moment.", setting: { place: "streamers", label: "Check Kick too", where: "Settings › Connections › Streamers" }, button: "Show me" },
+    ],
     date: "2026-12-15T15:25:04Z",
     notes: "New save sound, Warp blink, and you can upload your own: pick any sound or video file and choose up to 2 seconds of it, like a soundboard (Settings, Recording, more options). Clicking Play quickly now plays every time. Streamers: players streaming the same game on Kick show too, with a button to that moment. Open any video now opens MP3s. Library: a blue edge runs around a clip from where your mouse comes in, an easier game picker with an All games grid, a clearer New game window, and On this day can come back after Hide for today. To trim and Damaged explain what they can and can't tell, and Heal is now Cut out the damage. The first clip you open shows that renaming it doesn't change its file name. Auto clip cards no longer flash all over when you come back to them.",
   },
@@ -79,6 +110,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "0.1.239",
     title: "No more freezing when you move over the timeline",
     tag: "fixed",
+    items: [
+      { text: "Moving your mouse over the timeline no longer freezes the clip.", reallyFixedIn: "0.1.241" },
+      { text: "The small preview picture keeps up with your mouse better.", reallyFixedIn: "0.1.241" },
+    ],
     date: "2026-12-14T14:21:35Z",
     notes: "Fixed: moving your mouse over the timeline made the clip you were watching freeze for a moment. The small preview picture there also keeps up with your mouse better now.",
   },

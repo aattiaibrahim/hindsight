@@ -3,11 +3,12 @@ import type { ClipFile, NasState } from "./api";
 import { Activity, ActivityKind, FEED_DAYS, clipActivity, dayHeading, feed, mergeNasLog, nasActivity, noteVersion, updateActivity } from "./activityFeed";
 import { useNearView, useThumb } from "./hooks";
 import pkg from "../package.json";
-import { CHANGELOG, ChangelogEntry, Feature } from "./changelog";
-import { Bookmark, ChevronDown, Keyboard, Play, Radio, Scissors, Tag } from "lucide-react";
+import { CHANGELOG, ChangelogEntry, Feature, ON_THE_LIST } from "./changelog";
+import { AudioLines, Bookmark, Check, ChevronDown, Keyboard, MonitorSmartphone, Music, Play, Radio, Scissors, Tag, Tv, Volume2, X } from "lucide-react";
+import { Place, settingsShowSetting } from "./settingsPages";
 import "./Notifications.css";
 
-const FEATURE_ICONS = { tag: Tag, kept: Bookmark, trim: Scissors, live: Radio, intro: Play, keys: Keyboard };
+const FEATURE_ICONS = { tag: Tag, kept: Bookmark, trim: Scissors, live: Radio, intro: Play, keys: Keyboard, tracks: AudioLines, music: Music, screen: MonitorSmartphone, sound: Volume2, stream: Tv };
 
 /** A new feature's card in What's new; its button opens the page (App listens for "hindsight-go"). */
 function FeatureCard({ f }: { f: Feature }) {
@@ -19,10 +20,17 @@ function FeatureCard({ f }: { f: Feature }) {
       </span>
       <b>{f.title}</b>
       <span className="feat-text">{f.text}</span>
-      {f.go && (
-        <button className="btn small" onClick={() => window.dispatchEvent(new CustomEvent("hindsight-go", { detail: f.go }))}>
-          {f.button ?? "Try it"}
+      {f.setting ? (
+        <button className="btn small feat-go" onClick={() => settingsShowSetting(f.setting!.place as Place, f.setting!.label)}>
+          {f.button ?? "Show me"}
+          <small>{f.setting.where}</small>
         </button>
+      ) : (
+        f.go && (
+          <button className="btn small" onClick={() => window.dispatchEvent(new CustomEvent("hindsight-go", { detail: f.go }))}>
+            {f.button ?? "Try it"}
+          </button>
+        )
       )}
     </div>
   );
@@ -153,8 +161,26 @@ function WhatsNewList({ version, readUpTo }: { version: string; readUpTo: string
   const all = CHANGELOG.filter((e) => compareVersions(e.version, version) <= 0).sort((a, b) => compareVersions(b.version, a.version));
   const [count, setCount] = useState(25);
   const [open, setOpen] = useState<string | null>(null);
+  // The newest things to try: the cards of the latest versions that have any, up to three.
+  const tries = all.flatMap((e) => e.features ?? []).slice(0, 3);
   return (
     <div className="wn-list">
+      {tries.length > 0 && (
+        <section className="wn-try" aria-label="Try these">
+          <h3 className="wn-sec">Try these</h3>
+          <div className="feat-grid">
+            {tries.map((f) => (
+              <FeatureCard key={f.title} f={f} />
+            ))}
+          </div>
+        </section>
+      )}
+      {ON_THE_LIST.length > 0 && (
+        <p className="wn-next">
+          <span>On the list:</span> {ON_THE_LIST.join(" · ")}
+        </p>
+      )}
+      <h3 className="wn-sec">Past updates</h3>
       {all.slice(0, count).map((e) => {
         const unread = unreadVersion(e.version, readUpTo, version);
         const isOpen = open === e.version;
@@ -185,11 +211,30 @@ function WhatsNewList({ version, readUpTo }: { version: string; readUpTo: string
                     ))}
                   </div>
                 )}
-                <ul>
-                  {noteLines(e.notes).map((l, i) => (
-                    <li key={i}>{l}</li>
-                  ))}
-                </ul>
+                {e.items?.length ? (
+                  <ul className="wn-items">
+                    {e.items.map((it, i) =>
+                      it.reallyFixedIn ? (
+                        <li key={i} className="didnt-hold">
+                          <X size={13} aria-hidden="true" />
+                          <s>{it.text}</s>
+                          <span className="wn-later">Didn't hold: really fixed in {it.reallyFixedIn}</span>
+                        </li>
+                      ) : (
+                        <li key={i} className="held">
+                          <Check size={13} aria-hidden="true" />
+                          {it.text}
+                        </li>
+                      ),
+                    )}
+                  </ul>
+                ) : (
+                  <ul>
+                    {noteLines(e.notes).map((l, i) => (
+                      <li key={i}>{l}</li>
+                    ))}
+                  </ul>
+                )}
               </div>
             )}
           </div>
@@ -423,6 +468,18 @@ export function NotificationsPage({
             <small>
               See what's new{unreadCount > 1 ? `, with ${unreadCount - 1} more update${unreadCount > 2 ? "s" : ""} since you last looked` : ""} →
             </small>
+          </span>
+        </button>
+      )}
+      {group !== "whatsnew" && !(unreadCount > 0 && latestNews) && (
+        // Always a way in, also once everything is read.
+        <button className="news-card quiet" onClick={() => setGroup("whatsnew")}>
+          <span className="news-card-icon" aria-hidden="true">
+            <Icon name="download" size={16} />
+          </span>
+          <span className="news-card-text">
+            <strong>What's new</strong>
+            <small>Things to try, what's on the list, and every past update →</small>
           </span>
         </button>
       )}

@@ -525,6 +525,28 @@ export function SettingsView({
   useEffect(() => onSettingsGoTo(show), [show]);
   const page = isPage(place) ? PAGES[place] : null;
   const searching = query.trim() !== "";
+  // Inside a page: Esc (outside a text box or open menu) or the mouse's back button goes up.
+  const up = page && !searching ? page.in : null;
+  useEffect(() => {
+    if (!up) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest("input, textarea, select, [contenteditable], dialog, [role=menu], [role=dialog]") || document.querySelector("dialog[open]")) return;
+      go(up);
+    };
+    const mouse = (e: MouseEvent) => {
+      if (e.button !== 3) return;
+      e.preventDefault();
+      go(up);
+    };
+    window.addEventListener("keydown", key);
+    window.addEventListener("mouseup", mouse);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("mouseup", mouse);
+    };
+  });
   const shown = (p: Place) => searching || place === p;
   const gridRef = useRef<HTMLDivElement>(null);
   const [hits, setHits] = useState(0);
@@ -615,16 +637,7 @@ export function SettingsView({
   return (
     <div className="page settings-page" ref={top}>
       <div className="settings-head">
-        {page && !searching ? (
-          <>
-            <button className="btn settings-back" onClick={() => go(page.in)} aria-label={`Back to ${TABS.find(([id]) => id === page.in)?.[1]}`}>
-              <Icon name="back" size={16} />
-            </button>
-            <h1>{page.title}</h1>
-          </>
-        ) : (
-          <h1>Settings</h1>
-        )}
+        <h1>Settings</h1>
         <label className="search settings-search">
           <Icon name="search" size={15} className="muted" />
           <input
@@ -641,14 +654,33 @@ export function SettingsView({
           )}
         </label>
       </div>
-      {!page && !searching && (
+      {!searching && (
         <div className="settings-tabs" role="tablist" aria-label="Settings sections">
           <SlidingPill glideFar />
-          {TABS.map(([id, label]) => (
-            <button key={id} role="tab" aria-selected={place === id} className={`settings-tab ${place === id ? "on" : ""}`} onClick={() => go(id)}>
-              {label}
+          {TABS.map(([id, label]) => {
+            // Inside a page, its tab stays lit: that's where you are.
+            const on = place === id || page?.in === id;
+            return (
+              <button key={id} role="tab" aria-selected={on} className={`settings-tab ${on ? "on" : ""}`} onClick={() => go(id)}>
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {page && !searching && (
+        <div className="settings-crumb">
+          <button className="btn small settings-back" onClick={() => go(page.in)}>
+            <Icon name="back" size={15} />
+            {TABS.find(([id]) => id === page.in)?.[1]}
+          </button>
+          <span className="settings-path" aria-label="You are here">
+            <button className="settings-path-up" onClick={() => go(page.in)}>
+              {TABS.find(([id]) => id === page.in)?.[1]}
             </button>
-          ))}
+            <span aria-hidden="true">›</span>
+            <b>{page.title}</b>
+          </span>
         </div>
       )}
       {searching && hits === 0 && <p className="muted settings-none">No setting matches “{query.trim()}”.</p>}

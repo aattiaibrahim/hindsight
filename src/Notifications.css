@@ -56,3 +56,20 @@
 .feed-notes { all: unset; cursor: pointer; display: block; margin: 18px auto 8px; font-size: 12px; color: var(--muted); }
 .feed-notes:hover { color: var(--text); text-decoration: underline; }
 .feed-notes:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+
+/* What's new: the newest things to try, what's on the list, then every version. */
+.wn-sec { margin: 4px 0 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.wn-try { margin-bottom: 10px; }
+.feat-go { display: inline-flex; align-items: baseline; gap: 6px; }
+.feat-go small { color: var(--muted); font-size: 11px; }
+.wn-next { margin: 0 0 18px; padding: 9px 12px; border-radius: 10px; background: var(--raised); font-size: 12.5px; color: var(--text-2, var(--text)); }
+.wn-next span { color: var(--muted); }
+.wn-items { list-style: none; padding-left: 0; }
+.wn-items li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.wn-items li svg { flex: none; position: relative; top: 2px; }
+.wn-items .held svg { color: var(--good, #4fd18b); }
+.wn-items .didnt-hold { color: var(--muted); }
+.wn-items .didnt-hold svg { color: var(--bad, #ff6b63); }
+.wn-items .didnt-hold s { text-decoration-color: var(--bad, #ff6b63); }
+.wn-later { font-size: 11.5px; color: #ffb36b; }
+.news-card.quiet { background: var(--raised); }

@@ -2434,7 +2434,13 @@ button.clip-title { flex-shrink: 0.2; min-width: 110px; }
 .settings-page > * { width: 100%; max-width: 760px; margin-inline: auto; }
 .settings-head { display: flex; align-items: center; gap: 12px; min-height: 38px; }
 .settings-head h1 { margin: 0; }
-.settings-back { width: 34px; height: 34px; padding: 0; flex: none; }
+/* Inside a page: the tabs stay, and a row says where you are and goes back. */
+.settings-crumb { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.settings-back { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.settings-path { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; min-width: 0; }
+.settings-path b { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-path-up { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.settings-path-up:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .search.settings-search { margin-left: auto; width: 230px; }
 .settings-tabs { position: relative; display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: -4px; }
 .settings-tabs > .slide-pill { background: var(--raised); }
@@ -2954,3 +2960,7 @@ h2 + .page-row::before { display: none; }
 .stage-wave { position: absolute; inset: 14% 5%; display: flex; align-items: center; justify-content: center; gap: 2px; pointer-events: none; color: var(--muted); }
 .stage-wave i { flex: 1; height: 100%; min-width: 1px; border-radius: 2px; background: color-mix(in srgb, var(--text) 28%, transparent); transform-origin: center; transition: background var(--fast); }
 .stage-wave i.on { background: var(--accent); }
+/* What's new's "Show me": the setting it opened glows for a moment. */
+.setting.glow, .page-row.glow { border-radius: 10px; box-shadow: 0 0 0 2px var(--accent); animation: setting-glow 1.3s ease-out 2; }
+@keyframes setting-glow { from { box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent) 45%, transparent); } to { box-shadow: 0 0 0 2px var(--accent); } }
+:root[data-motion="reduce"] .setting.glow, :root[data-motion="reduce"] .page-row.glow { animation: none; }
