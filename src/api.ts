@@ -219,6 +219,8 @@ export type Settings = {
   desktopAudio: boolean;
   /** Discord on its own track, left out of desktop audio */
   discordTrack: boolean;
+  /** While a game runs: the game alone on desktop audio, other apps on tracks of their own */
+  splitApps?: boolean;
   micEnabled: boolean;
   micMono: boolean;
   micDevice: string;

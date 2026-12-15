@@ -930,6 +930,14 @@ export function SettingsView({
                 onChange={(v) => set({ discordTrack: v })}
               />
             )}
+            {s.desktopAudio && (
+              <Switch
+                label="Split apps onto their own tracks"
+                help="While you play, desktop audio is just the game, and other apps playing sound (Spotify, your browser…) each get a track, so in the Studio you can turn the music down and keep the game. The 3 apps that play the longest get a track each; any more share Other apps, so nothing is lost. Windows' own sounds (notifications) aren't recorded while this is on, and each app track adds about 1 MB per minute of clip. Needs an NVIDIA graphics card for now."
+                checked={!!s.splitApps}
+                onChange={(splitApps) => set({ splitApps })}
+              />
+            )}
             {s.micEnabled && (
               <Switch label="Mono microphone" help="Your voice in both ears instead of one side." checked={s.micMono} onChange={(v) => set({ micMono: v })} />
             )}

@@ -1,5 +1,7 @@
 #[cfg(windows)]
 mod app_audio;
+#[cfg(windows)]
+mod app_split;
 // Linux and macOS: stand-ins with the same functions (docs/platforms-plan.md).
 #[cfg(not(windows))]
 #[path = "portable/app_audio.rs"]

@@ -76,6 +76,11 @@ pub enum Source {
     DesktopNoDiscord,
     /// Only Discord
     Discord,
+    /// One program and its child processes (apps on their own tracks)
+    App(u32),
+    /// Apps on their own tracks: the game alone while one runs, else everything (but
+    /// Discord when `no_discord`)
+    GameElseAll { no_discord: bool },
     Mic { device: String, mono: bool },
 }
 
@@ -138,13 +143,15 @@ fn open(src: Source, chunks: Option<Chunks>) -> Result<Opened, String> {
     let per_app = match &src {
         Source::DesktopNoDiscord => Some(crate::app_audio::Target::AllButDiscord),
         Source::Discord => Some(crate::app_audio::Target::Discord),
+        Source::App(pid) => Some(crate::app_audio::Target::App(*pid)),
+        Source::GameElseAll { no_discord } => Some(crate::app_audio::Target::GameElseAll { no_discord: *no_discord }),
         _ => None,
     };
     if let Some(target) = per_app {
         match open_per_app(target, stop.clone(), queue.clone(), chunks.clone()) {
             Ok(name) => return Ok((stop, queue, crate::app_audio::RATE, crate::app_audio::CHANNELS, name)),
             // Older Windows: desktop audio still works, just with Discord in it.
-            Err(e) if target == crate::app_audio::Target::AllButDiscord => {
+            Err(e) if matches!(target, crate::app_audio::Target::AllButDiscord | crate::app_audio::Target::GameElseAll { .. }) => {
                 crate::log!("[rewind] desktop audio without Discord isn't available ({e}); using all desktop audio");
                 return open(Source::Desktop, chunks);
             }
@@ -202,6 +209,8 @@ fn open_per_app(target: crate::app_audio::Target, stop: Arc<AtomicBool>, q: Queu
     Ok(match target {
         crate::app_audio::Target::AllButDiscord => "everything except Discord".into(),
         crate::app_audio::Target::Discord => "Discord".into(),
+        crate::app_audio::Target::App(pid) => format!("process {pid}"),
+        crate::app_audio::Target::GameElseAll { .. } => "the game, else everything".into(),
     })
 }
 
@@ -209,7 +218,7 @@ fn open_stream(src: &Source, q: Queue, chunks: Option<Chunks>) -> Result<(cpal::
     let host = cpal::default_host();
     let is_mic = matches!(src, Source::Mic { .. });
     let (dev, cfg, mono) = match src {
-        Source::Desktop | Source::DesktopNoDiscord | Source::Discord => {
+        Source::Desktop | Source::DesktopNoDiscord | Source::Discord | Source::App(_) | Source::GameElseAll { .. } => {
             let d = host.default_output_device().ok_or("No speakers or headphones found.")?;
             let c = d.default_output_config().map_err(|e| e.to_string())?;
             (d, c, false)
@@ -389,6 +398,27 @@ impl AudioRing {
     fn push(&mut self, frames: &[f32]) {
         self.data.extend(frames.iter().copied());
         self.trim();
+    }
+    /// `frames` of silence, held as nothing at all while the ring is empty (an app track
+    /// with no app yet costs no memory).
+    pub(crate) fn skip(&mut self, frames: usize) {
+        if self.data.is_empty() {
+            self.base += frames as u64;
+        } else {
+            self.push_silence(frames);
+        }
+    }
+    /// Let go of everything held (it was all silence): the timeline carries on.
+    pub(crate) fn forget(&mut self) {
+        self.base = self.head() as u64;
+        self.data.clear();
+    }
+    pub(crate) fn push_mixed(&mut self, frames: &[f32]) {
+        self.push(frames);
+    }
+    /// An empty ring starting now, for a track mixed from others.
+    pub(crate) fn empty(rate: u32, channels: u16, seconds: u32) -> AudioRing {
+        AudioRing { rate, channels, start: Instant::now(), base: 0, data: VecDeque::new(), max_frames: rate as usize * seconds as usize }
     }
     fn push_silence(&mut self, frames: usize) {
         self.data.resize(self.data.len() + frames * self.channels as usize, 0.0);

@@ -52,6 +52,9 @@ pub struct Settings {
     pub desktop_audio: bool,
     /// Record Discord on its own track (and leave it out of desktop audio)
     pub discord_track: bool,
+    /// While a game runs: the game alone on the desktop track, and other apps playing
+    /// sound on tracks of their own (app_split). Off until turned on.
+    pub split_apps: bool,
     pub mic_enabled: bool,
     pub mic_mono: bool,
     /// "" = Windows default microphone
@@ -328,6 +331,7 @@ impl Default for Settings {
             external_files: Vec::new(),
             desktop_audio: true,
             discord_track: true,
+            split_apps: false,
             mic_enabled: true,
             mic_mono: true,
             mic_device: String::new(),

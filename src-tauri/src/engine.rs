@@ -1074,7 +1074,7 @@ fn supervise(
         let devices = if s.desktop_audio || s.mic_enabled { audio::default_devices() } else { (None, None) };
         // Anything in here changing means "restart capture" (incl. a new default headset).
         let sig = format!(
-            "{}|{:?}|{:?}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{:?}|{:?}",
+            "{}|{:?}|{:?}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{:?}|{:?}|{}",
             s.buffer_in_ram,
             mons,
             picked.as_ref().map(|m| m.index),
@@ -1090,6 +1090,7 @@ fn supervise(
             s.mic_device,
             devices,
             s.capture_area,
+            s.split_apps,
         );
         // Compatibility capture draws the camera with FFmpeg at a fixed place: a new
         // place or size (or the camera opening, which gives its shape) starts it afresh.

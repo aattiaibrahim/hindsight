@@ -34,6 +34,11 @@ pub enum Target {
     AllButDiscord,
     /// Only Discord
     Discord,
+    /// One program (with its child processes), e.g. Spotify while you play
+    App(u32),
+    /// Apps on their own tracks: while a game runs, only the game; otherwise everything
+    /// (except Discord when `no_discord`, which then has its own track)
+    GameElseAll { no_discord: bool },
 }
 
 /// Discord's executables (stable, PTB, Canary, and Vesktop).
@@ -51,7 +56,7 @@ pub fn discord_root_of(procs: &[(u32, u32, String)]) -> Option<u32> {
     discord.iter().filter(|p| !parent_is_discord(p.1)).map(|p| p.0).min()
 }
 
-fn processes() -> Vec<(u32, u32, String)> {
+pub(crate) fn processes() -> Vec<(u32, u32, String)> {
     let mut out = Vec::new();
     unsafe {
         let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
@@ -225,13 +230,22 @@ pub fn run(target: Target, stop: Arc<AtomicBool>, ready: mpsc::Sender<Result<(),
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
     let me = std::process::id();
-    // Who to include or exclude: Discord's root, or (no Discord) ourselves.
-    let pick = |d: Option<u32>| match target {
-        Target::AllButDiscord => Some(d.unwrap_or(me)),
-        Target::Discord => d,
+    // Which process tree to take (true) or leave out (false): Discord's root, the game,
+    // one app, or (none of those) everything except ourselves.
+    let pick = |d: Option<u32>| -> Option<(u32, bool)> {
+        match target {
+            Target::AllButDiscord => Some((d.unwrap_or(me), false)),
+            Target::Discord => d.map(|p| (p, true)),
+            Target::App(pid) => Some((pid, true)),
+            Target::GameElseAll { no_discord } => match crate::games::game_pid() {
+                Some(g) => Some((g, true)),
+                None if no_discord => Some((d.unwrap_or(me), false)),
+                None => Some((me, false)),
+            },
+        }
     };
-    let mut discord = discord_pid();
-    let mut stream = match pick(discord).map(|pid| open(pid, target == Target::Discord)) {
+    let mut want = pick(discord_pid());
+    let mut stream = match want.map(|(pid, include)| open(pid, include)) {
         Some(Err(e)) => {
             let _ = ready.send(Err(e));
             unsafe { CoUninitialize() };
@@ -256,12 +270,12 @@ pub fn run(target: Target, stop: Arc<AtomicBool>, ready: mpsc::Sender<Result<(),
         }
         if last_check.elapsed() >= Duration::from_secs(2) {
             last_check = Instant::now();
-            let now = discord_pid();
-            if now != discord || stream.is_none() {
-                discord = now;
+            let now_want = pick(discord_pid());
+            if now_want != want || stream.is_none() {
+                want = now_want;
                 stream = None;
-                if let Some(pid) = pick(discord) {
-                    match open(pid, target == Target::Discord) {
+                if let Some((pid, include)) = want {
+                    match open(pid, include) {
                         Ok(s) => stream = Some(s),
                         Err(e) => crate::log!("[rewind] per-app audio ({target:?}): {e}"),
                     }

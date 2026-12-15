@@ -63,6 +63,9 @@ pub struct AudioTrack {
     pub title: &'static str,
     pub bitrate: &'static str,
     pub ring: Arc<Mutex<AudioRing>>,
+    /// An app track (app_split): who was heard on it, for a clip's track name. A clip
+    /// leaves the track out if nobody was.
+    pub heard: Option<Arc<crate::app_split::Heard>>,
 }
 
 /// What one capture run holds. Kept after the run stops, so clips can reach
@@ -103,6 +106,7 @@ pub struct Pipeline {
     thread: Option<JoinHandle<()>>,
     pub buffers: Arc<Buffers>,
     _audio: Vec<audio::Capture>,
+    _apps: Option<crate::app_split::Split>,
     pub last_frame: Arc<Mutex<Instant>>,
     pub error: Arc<Mutex<Option<String>>>,
     pub labels: Vec<String>,
@@ -127,12 +131,20 @@ impl Pipeline {
         let mut tracks = Vec::new();
         let mut labels = Vec::new();
         let mut errors = Vec::new();
-        let desktop = if s.desktop_audio && s.discord_track { audio::Source::DesktopNoDiscord } else { audio::Source::Desktop };
+        // Apps on their own tracks: while a game runs, the desktop track is just the game.
+        let split = s.desktop_audio && s.split_apps;
+        let desktop = if split {
+            audio::Source::GameElseAll { no_discord: s.discord_track }
+        } else if s.desktop_audio && s.discord_track {
+            audio::Source::DesktopNoDiscord
+        } else {
+            audio::Source::Desktop
+        };
         if s.desktop_audio {
             match audio::start_ring(desktop, keep_secs) {
                 Ok((c, ring)) => {
                     labels.push(format!("Desktop: {}", c.device));
-                    tracks.push(AudioTrack { title: "Desktop audio", bitrate: "192k", ring });
+                    tracks.push(AudioTrack { title: "Desktop audio", bitrate: "192k", ring, heard: None });
                     caps.push(c);
                 }
                 Err(e) => errors.push(format!("Desktop audio: {e}")),
@@ -142,7 +154,7 @@ impl Pipeline {
             match audio::start_ring(audio::Source::Mic { device: s.mic_device.clone(), mono: s.mic_mono }, keep_secs) {
                 Ok((c, ring)) => {
                     labels.push(format!("Mic{}: {}", if c.channels == 1 { " (mono)" } else { "" }, c.device));
-                    tracks.push(AudioTrack { title: "Microphone", bitrate: "128k", ring });
+                    tracks.push(AudioTrack { title: "Microphone", bitrate: "128k", ring, heard: None });
                     caps.push(c);
                 }
                 Err(e) => errors.push(format!("Mic: {e}")),
@@ -152,12 +164,20 @@ impl Pipeline {
             match audio::start_ring(audio::Source::Discord, keep_secs) {
                 Ok((c, ring)) => {
                     labels.push("Discord (own track)".into());
-                    tracks.push(AudioTrack { title: "Discord audio", bitrate: "160k", ring });
+                    tracks.push(AudioTrack { title: "Discord audio", bitrate: "160k", ring, heard: None });
                     caps.push(c);
                 }
                 Err(e) => errors.push(format!("Discord: {e}")),
             }
         }
+        let apps = split.then(|| {
+            let (handle, slots) = crate::app_split::start(keep_secs, s.discord_track);
+            for (title, slot) in crate::app_split::TITLES.iter().zip(slots) {
+                tracks.push(AudioTrack { title, bitrate: "160k", ring: slot.ring, heard: Some(slot.heard) });
+            }
+            labels.push("Apps on their own tracks".into());
+            handle
+        });
 
         let stop = Arc::new(AtomicBool::new(false));
         let last_frame = Arc::new(Mutex::new(Instant::now()));
@@ -296,6 +316,7 @@ impl Pipeline {
             thread: Some(thread),
             buffers,
             _audio: caps,
+            _apps: apps,
             last_frame,
             error,
             labels,
@@ -701,12 +722,20 @@ fn mux_span(s: &Span, out: &Path, staging: &Path, resumable: bool) -> Result<(),
     let secs = frames as f64 / fps as f64;
     let mut tracks = Vec::new();
     for (i, t) in s.buffers.audio.iter().enumerate() {
+        // An app track is named after the apps heard in this clip, and left out if none were.
+        let title = match &t.heard {
+            Some(h) => match crate::app_split::track_title(t.title, &h.names(start, start + Duration::from_secs_f64(secs))) {
+                Some(name) => name,
+                None => continue,
+            },
+            None => t.title.to_string(),
+        };
         let ring = t.ring.lock().unwrap_or_else(|e| e.into_inner());
         let pcm = ring.slice(start, (secs * ring.rate as f64).round() as usize);
         let path = staging.join(format!("a{i}.raw"));
         let bytes: Vec<u8> = pcm.iter().flat_map(|x| x.to_le_bytes()).collect();
         fs::write(&path, bytes).map_err(|e| e.to_string())?;
-        tracks.push((path, TrackMeta { title: t.title.into(), bitrate: t.bitrate.into(), rate: ring.rate, channels: ring.channels }));
+        tracks.push((path, TrackMeta { title, bitrate: t.bitrate.into(), rate: ring.rate, channels: ring.channels }));
     }
     if resumable {
         let meta = SaveMeta { out: out.to_path_buf(), format: format.to_string(), fps, tracks: tracks.iter().map(|(_, t)| t.clone()).collect() };

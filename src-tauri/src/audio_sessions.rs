@@ -49,6 +49,37 @@ pub fn outputs() -> Vec<Output> {
     .unwrap_or_default()
 }
 
+/// The processes playing sound right now, on any output device (not Windows' own
+/// sounds). The calling thread must have COM set up.
+pub fn playing_pids() -> Vec<u32> {
+    unsafe { playing().unwrap_or_default() }
+}
+
+unsafe fn playing() -> windows::core::Result<Vec<u32>> {
+    unsafe {
+        let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let all = en.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+        let mut out = Vec::new();
+        for i in 0..all.GetCount()? {
+            let Ok(d) = all.Item(i) else { continue };
+            let Ok(mgr) = d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
+            let Ok(sessions) = mgr.GetSessionEnumerator() else { continue };
+            for j in 0..sessions.GetCount().unwrap_or(0) {
+                let Ok(c) = sessions.GetSession(j) else { continue };
+                if c.GetState().map(|s| s != AudioSessionStateActive).unwrap_or(true) {
+                    continue;
+                }
+                let Ok(c2) = c.cast::<IAudioSessionControl2>() else { continue };
+                let pid = c2.GetProcessId().unwrap_or(0);
+                if pid != 0 && !out.contains(&pid) {
+                    out.push(pid);
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
 unsafe fn id_of(d: &IMMDevice) -> Option<String> {
     unsafe {
         let p = d.GetId().ok()?;

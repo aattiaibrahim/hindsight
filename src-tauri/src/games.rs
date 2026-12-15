@@ -335,6 +335,18 @@ const NOT_GAME_FOLDERS: &[&str] = &[
     "directx", "redist", "_commonredist",
 ];
 
+/// The process of the game being played: the one in front, or the last one played if
+/// it's still open (you tabbed out). For giving the game its own sound track.
+pub fn game_pid() -> Option<u32> {
+    if let Some((path, title, fullscreen, pid)) = foreground_info()
+        && detect(&path, &title, fullscreen).is_some()
+    {
+        return Some(pid);
+    }
+    let last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    last.as_ref().filter(|s| still_running(s.pid)).map(|s| s.pid)
+}
+
 /// The game a running program belongs to, for `open_game`: like `classify` with no
 /// window, minus programs that run without a game being played.
 pub fn open_game_of(exe_path: &str) -> Option<String> {
