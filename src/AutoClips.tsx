@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { Swords } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { slide, snapshot } from "./activity";
@@ -52,6 +53,9 @@ const when = (ms: number) => {
 type Toast = (text: string, err?: boolean, sub?: string, action?: { label: string; run: () => void }) => void;
 
 /** What became of the clips you kept: where each one is now, and why one couldn't be. */
+/** Where a moment is along a card's picture, kept clear of its edges for the pin. */
+const at = (t: number, len: number) => `${Math.min(96, Math.max(4, (t / len) * 100))}%`;
+
 export type Kept = { kept: { clip: AutoClip; path: string }[]; failed: string };
 
 /** Clips saved by themselves: keep the good ones (they move to Clips), delete the rest. */
@@ -140,10 +144,22 @@ export function AutoClipsPage({
               <div className="auto-thumb">
                 <HoverPreview path={c.path} onOpen={() => onOpen(c.path)} />
                 {c.seconds > 0 && <span className="auto-len">{fmtDuration(c.seconds)}</span>}
+                {c.kills.length > 0 && (
+                  <span className="auto-kills-count">
+                    <Swords size={12} strokeWidth={2} aria-hidden="true" />
+                    {c.kills.length === 1 ? "1 kill" : `${c.kills.length} kills`}
+                  </span>
+                )}
+                {/* Each kill, numbered, and the fight between the first and last: as on Studio's timeline. */}
                 {c.seconds > 0 && (
                   <span className="auto-bar" aria-hidden="true">
-                    {c.kills.map((k, i) => (
-                      <i key={i} style={{ left: `${Math.min(99, (k / c.seconds) * 100)}%` }} />
+                    {c.kills.length > 1 && (
+                      <b style={{ left: at(c.kills[0], c.seconds), width: `calc(${at(c.kills[c.kills.length - 1], c.seconds)} - ${at(c.kills[0], c.seconds)})` }} />
+                    )}
+                    {[...c.kills].sort((x, y) => x - y).map((k, i) => (
+                      <i key={i} style={{ left: at(k, c.seconds) }}>
+                        <em>{i + 1}</em>
+                      </i>
                     ))}
                   </span>
                 )}

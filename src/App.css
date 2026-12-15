@@ -2848,9 +2848,12 @@ h2 + .page-row::before { display: none; }
 .auto-card { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
 .auto-thumb { position: relative; aspect-ratio: 16 / 9; border-radius: var(--r-md, 10px); overflow: hidden; background: var(--raised); }
 .auto-thumb .hover-preview { position: absolute; inset: 0; width: 100%; height: 100%; }
-.auto-len { position: absolute; right: 8px; bottom: 12px; padding: 2px 7px; border-radius: 6px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 11.5px; font-weight: 600; pointer-events: none; }
-.auto-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(0, 0, 0, 0.6); pointer-events: none; }
-.auto-bar i { position: absolute; top: 0; bottom: 0; width: 4px; background: var(--accent); }
+.auto-len { position: absolute; right: 8px; top: 8px; padding: 2px 7px; border-radius: 6px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 11.5px; font-weight: 600; pointer-events: none; }
+.auto-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: rgba(0, 0, 0, 0.6); pointer-events: none; }
+.auto-bar b { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--kill) 55%, transparent); }
+.auto-bar i { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--kill); }
+.auto-bar em { position: absolute; bottom: 9px; left: 50%; transform: translateX(-50%); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--kill); color: #fff; font-size: 11px; font-weight: 600; font-style: normal; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.4); }
+.auto-kills-count { position: absolute; left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 6px; background: var(--kill); color: #fff; font-size: 11.5px; font-weight: 600; pointer-events: none; }
 .auto-warn { margin: 4px 0 8px; display: flex; align-items: center; gap: 6px; }
 
 /* A clip on its way into Clips (flyToClips.ts): only transform and opacity move. */
