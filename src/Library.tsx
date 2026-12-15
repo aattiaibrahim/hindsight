@@ -1773,6 +1773,12 @@ clips === null ? null : clips.length === 0 && trimMode ? (
         </div>
       )}
       {damagedMode && <DamagedStatus count={clips?.length ?? 0} />}
+      {trimMode && (
+        <p className="check-note page-note">
+          <strong>Check before you trim.</strong> Hindsight can't tell whether a clip is already the right length, and spotting clips you
+          trimmed into a separate file isn't perfect. Watch each clip first, then trim it or keep it whole.
+        </p>
+      )}
       {trimMode && !!clips?.length && <TrimStatus clips={clips} />}
       {mode === "clips" && viewMode === "gallery" && !selecting && !query && folder === "All" && activeFilters === 0 && clips && (
         <OnThisDay clips={clips} onOpenClip={onOpen} />
@@ -1962,11 +1968,6 @@ function TrimStatus({ clips }: { clips: ClipFile[] }) {
           ? "Working out how much trimming would save…"
           : `Trimming each to its best 30 seconds would free about ${fmtSize(freed * (clips.length / known))}${known < clips.length ? " (estimate so far)" : ""}.`}{" "}
         Open one to trim it, or choose “Keep whole” on clips that are fine as they are.
-      </span>
-      <span className="check-note">
-        <strong>Check before you trim.</strong> This list is every clip you haven't trimmed or marked Keep whole. Hindsight can't tell
-        whether a clip is already the right length, and spotting clips you trimmed into a separate file isn't perfect. Watch each
-        clip, then trim it or keep it whole.
       </span>
       {matching && (
         <span className="muted">

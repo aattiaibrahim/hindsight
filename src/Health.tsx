@@ -117,16 +117,12 @@ export function DamagedStatus({ count }: { count: number }) {
   const p = useHealthProgress();
   return (
     <div className="damaged-status">
-      {count > 0 && (
-        <p className="check-note bad">
-          <strong>How damage is found, and what Hindsight can do.</strong> While you're away from the PC, Hindsight plays each clip
-          through in the background, 10 seconds at a time, and counts the errors the video decoder hits. A stretch with lots of
-          errors marks the clip as damaged. The broken part can't be truly fixed: Cut out the damage keeps the part that plays
-          cleanly and cuts the rest, without re-encoding (the original goes to the Recycle Bin). Try repair keeps the whole clip
-          as a new copy, with the broken frames guessed from the ones around them, so that moment looks smeared. The check can
-          miss damage, or flag a clip that plays fine, so watch each clip before you cut it.
-        </p>
-      )}
+      <p className="check-note bad page-note">
+        <strong>How it works.</strong> While you're away from the PC, Hindsight plays each clip in the background and counts video
+        errors. A damaged part can't be truly repaired: Cut out the damage keeps the part that plays cleanly (the original goes to the
+        Recycle Bin), and Try repair keeps the whole clip, with the broken moment smeared. The check isn't perfect, so watch a clip
+        before you cut it.
+      </p>
       <p className="muted" style={{ margin: 0 }}>
         {count > 0 ? "" : "Hindsight checks your clips in the background, one at a time, only while you're not using the PC. "}
         <span className="damaged-progress">{statusText(p)}</span>

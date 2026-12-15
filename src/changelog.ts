@@ -24,7 +24,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "One clean edge on the clip you point at",
     tag: "new",
     date: "2026-12-15T15:38:44Z",
-    notes: "Pointing at a clip now shows just the blue edge that runs round its picture: the old outer ring is gone, and the clip's name no longer turns blue.",
+    notes: "Pointing at a clip now shows just the blue edge that runs round its picture: the old outer ring is gone, and the clip's name no longer turns blue. To trim and Damaged always show a short note at the top on what they can and can't tell, even when the list is empty.",
   },
   {
     version: "0.1.244",

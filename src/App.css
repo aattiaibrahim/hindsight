@@ -2935,3 +2935,7 @@ h2 + .page-row::before { display: none; }
 .sound-pick { color: var(--accent); font-weight: 600; }
 .sound-volume { gap: 10px; flex-wrap: nowrap; }
 .sound-cutter .error-text, .setting .error-text { color: var(--kill); margin: 0; font-size: 12.5px; }
+
+/* To trim and Damaged: the short note at the top, shown whether or not the list is empty. */
+.check-note.page-note { margin: 0 0 12px; font-size: 12.5px; line-height: 1.5; }
+.damaged-status .check-note.page-note { margin: 0; }
