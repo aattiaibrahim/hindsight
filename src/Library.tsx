@@ -653,17 +653,29 @@ function AudioCard({ clip, from, tiny, onDelete, onToast }: { tiny: boolean; cli
               icon: <FolderOpen size={15} strokeWidth={2} aria-hidden="true" />,
               run: () => void api.reveal(clip.path).catch((err) => onToast(errText(err), true)),
             },
-            {
-              key: "delete",
-              name: "Delete",
-              label: "Delete: move to the Recycle Bin",
-              icon: <Trash2 size={15} strokeWidth={2} aria-hidden="true" />,
-              danger: true,
-              run: () => {
-                audio.current?.pause();
-                onDelete();
-              },
-            },
+            clip.external
+              ? {
+                  // An MP3 you opened from elsewhere: off the list, the file stays where it is.
+                  key: "remove",
+                  name: "Remove from Clips",
+                  label: "Remove from Clips (the file stays where it is)",
+                  icon: <Trash2 size={15} strokeWidth={2} aria-hidden="true" />,
+                  run: () => {
+                    audio.current?.pause();
+                    api.removeExternal(clip.path).catch((err) => onToast(errText(err), true));
+                  },
+                }
+              : {
+                  key: "delete",
+                  name: "Delete",
+                  label: "Delete: move to the Recycle Bin",
+                  icon: <Trash2 size={15} strokeWidth={2} aria-hidden="true" />,
+                  danger: true,
+                  run: () => {
+                    audio.current?.pause();
+                    onDelete();
+                  },
+                },
           ]}
         />
         )}
@@ -1406,14 +1418,17 @@ function LibraryView({
   const openAny = async () => {
     const picked = await open({
       multiple: true,
-      title: "Open videos from anywhere",
-      filters: [{ name: "Videos", extensions: VIDEO_EXTENSIONS }],
+      title: "Open videos or MP3s from anywhere",
+      filters: [{ name: "Videos and MP3s", extensions: [...VIDEO_EXTENSIONS, "mp3"] }],
     });
     if (!picked) return;
     const paths = Array.isArray(picked) ? picked : [picked];
     try {
       await api.addExternal(paths);
-      if (paths.length === 1) onOpen(paths[0]);
+      // An MP3 plays on its card in Clips; a video opens in the Studio.
+      const mp3s = paths.filter((p) => /\.mp3$/i.test(p)).length;
+      if (paths.length === 1 && !mp3s) onOpen(paths[0]);
+      else if (mp3s) onToast(mp3s === 1 && paths.length === 1 ? "Added to Clips. Press its card to play it." : `Added to Clips (${paths.length}).`);
     } catch (e) {
       onToast(errText(e), true);
     }

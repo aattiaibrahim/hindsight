@@ -1108,7 +1108,7 @@ async fn list_clips(app: AppHandle) -> Result<Vec<library::ClipFile>, String> {
 #[tauri::command]
 async fn list_audio(app: AppHandle) -> Result<Vec<library::ClipFile>, String> {
     let s = settings_of(&app);
-    blocking(move || Ok(library::scan_audio(PathBuf::from(&s.clips_dir).as_path()))).await
+    blocking(move || Ok(library::scan_audio(PathBuf::from(&s.clips_dir).as_path(), &s.external_files))).await
 }
 
 /// Linked folders with a label: the recorder's name if it's that recorder's folder.

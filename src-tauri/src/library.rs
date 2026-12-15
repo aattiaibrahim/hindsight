@@ -247,7 +247,7 @@ pub(crate) fn is_saved_audio(p: &Path) -> bool {
 /// The MP3s in the clips folder, found the way `scan` finds clips (game folders up to
 /// three deep). Kept apart from the clip list: only the Clips page shows them, so
 /// To trim, Cleanup, the NAS copying and the health check never see them.
-pub fn scan_audio(clips_dir: &Path) -> Vec<ClipFile> {
+pub fn scan_audio(clips_dir: &Path, external: &[String]) -> Vec<ClipFile> {
     fn walk(dir: &Path, folder: &str, depth: u32, out: &mut Vec<ClipFile>) {
         let Ok(inner) = fs::read_dir(dir) else { return };
         for f in inner.flatten() {
@@ -275,6 +275,13 @@ pub fn scan_audio(clips_dir: &Path) -> Vec<ClipFile> {
             }
         } else if is_saved_audio(&p) {
             out.extend(clip_file(&p, "Other".into(), false));
+        }
+    }
+    // MP3s opened from elsewhere ("Open any video…").
+    for ext in external {
+        let p = Path::new(ext);
+        if !p.starts_with(clips_dir) && is_saved_audio(p) {
+            out.extend(clip_file(p, "Imported".into(), true));
         }
     }
     out.sort_by(|a, b| b.modified.cmp(&a.modified));
@@ -317,7 +324,8 @@ pub fn scan(clips_dir: &Path, external: &[String]) -> Vec<ClipFile> {
     }
     for ext in external {
         let p = Path::new(ext);
-        if p.starts_with(clips_dir) {
+        // MP3s you opened are on the audio list (scan_audio), not with the clips.
+        if p.starts_with(clips_dir) || is_saved_audio(p) {
             continue;
         }
         out.extend(clip_file(p, "Imported".into(), true));
@@ -3399,7 +3407,7 @@ mod tests {
             fs::write(f, b"x").unwrap();
         }
         let s = |p: &PathBuf| p.to_string_lossy().into_owned();
-        let found = scan_audio(&clips);
+        let found = scan_audio(&clips, &[]);
         let mut names: Vec<(String, String)> = found.iter().map(|c| (c.folder.clone(), c.name.clone())).collect();
         names.sort();
         assert_eq!(
@@ -3409,6 +3417,10 @@ mod tests {
         assert!(found.iter().all(|c| c.location == "local" && !c.external));
         // The clip list itself is unchanged: no MP3s in it.
         assert!(scan(&clips, &[]).iter().all(|c| !c.path.to_lowercase().ends_with(".mp3")));
+        // An MP3 opened from elsewhere is on the audio list (marked as opened), never the clip list.
+        let opened = scan_audio(&clips, &[s(&outside)]);
+        assert!(opened.iter().any(|c| c.path == s(&outside) && c.external && c.folder == "Imported"), "the opened MP3 is on the audio list");
+        assert!(scan(&clips, &[s(&outside)]).iter().all(|c| c.path != s(&outside)));
         // An MP3 outside the clips folder isn't deleted, even if it was "opened" or in a linked folder.
         let r = delete_clips(&[s(&mp3), s(&outside)], &clips, &[s(&outside)], &[s(&d)], "");
         assert_eq!(r.deleted, vec![s(&mp3)], "{:?}", r.failed);
