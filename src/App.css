@@ -276,7 +276,17 @@ h1 { margin: 0; font-family: var(--display); font-size: 28px; font-weight: 600; 
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 /* The sharper thumbnail of a big card, over the usual one (which stays until it has loaded). */
 .thumb img.sharp { position: absolute; inset: 0; }
-.card:hover .thumb { border-color: var(--accent); }
+/* Pointing at a clip: the accent edge runs round from where the mouse came in (borderSweep.ts). */
+@property --sweep { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.card .thumb::before, .auto-card .auto-thumb::before {
+  content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; padding: 2px; pointer-events: none;
+  background: conic-gradient(from var(--sweep-from, 0deg), var(--accent) var(--sweep), transparent var(--sweep) calc(360deg - var(--sweep)), var(--accent) calc(360deg - var(--sweep)));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  --sweep: 0deg; transition: --sweep 0.42s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+.card .thumb[data-swept]::before, .auto-card .auto-thumb[data-swept]::before { --sweep: 180.5deg; }
+/* With animations off: the whole edge at once, as before. */
+:root[data-motion="reduce"] .card .thumb::before, :root[data-motion="reduce"] .auto-card .auto-thumb::before { transition: none; }
 .badge {
   position: absolute; font-size: 10px; font-weight: 600; padding: 3px 6px; border-radius: 4px;
   background: rgba(14, 16, 20, 0.88); color: #c4cad4; /* always on top of video, whatever the theme */
@@ -1185,7 +1195,11 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
   margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-grid; place-items: center;
   background: #ff5c5c; color: #1a0505; font-size: 11px; font-weight: 700;
 }
-.damaged-status { margin: 0 0 12px; font-size: 13px; line-height: 1.6; max-width: 760px; }
+.damaged-status { margin: 0 0 12px; font-size: 13px; line-height: 1.6; max-width: 760px; display: grid; gap: 8px; }
+/* A plain-words caution: To trim and Damaged. */
+.check-note { display: block; margin: 0; padding: 9px 12px; border-left: 3px solid var(--warn, #f5a623); border-radius: 8px; background: color-mix(in srgb, var(--warn, #f5a623) 8%, var(--raised)); color: var(--text); font-size: 13px; line-height: 1.55; }
+.check-note.bad { border-left-color: var(--kill); background: color-mix(in srgb, var(--kill) 8%, var(--raised)); }
+.check-note strong { font-weight: 600; }
 .damaged-progress { color: var(--text-2); }
 
 /* Delete preview slideshow */
@@ -2250,8 +2264,12 @@ button.clip-title { flex-shrink: 0.2; min-width: 110px; }
 .short-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
 .short-out { align-self: flex-start; }
 @media (max-width: 620px) { .modal.short-sheet { flex-direction: column; align-items: center; } }
-.new-game-name { gap: 8px; }
-.new-game-name .text-input { flex: 1; min-width: 0; }
+.new-game-name { display: flex; flex-direction: column; gap: 6px; }
+.new-game-name .text-input { width: 100%; max-width: none; min-width: 0; font-size: 14px; padding: 9px 11px; }
+.new-game-name .name-hint { font-size: 11.5px; }
+.new-game-name .name-list { display: flex; flex-direction: column; max-height: 240px; overflow-y: auto; padding: 4px; border-radius: 10px; background: var(--raised); }
+.new-game-name .name-list .name-item { border-radius: 7px; }
+.new-game-name > .row { margin-top: 8px; gap: 8px; }
 /* Picking the clips for a new game. */
 .pick-bar { gap: 10px; border-color: var(--accent); }
 .pick-bar .pick-text { min-width: 0; font-size: 13px; }
@@ -2625,6 +2643,13 @@ h2 + .page-row::before { display: none; }
 .tip::after { content: ""; position: absolute; width: 10px; height: 10px; background: #1b1b1b; border: 1px solid var(--accent); transform: rotate(45deg); }
 .tip-below { top: calc(100% + 12px); right: 0; }
 .tip-below::after { top: -6px; right: 34px; border-right: 0; border-bottom: 0; }
+.tip-below-left { top: calc(100% + 12px); left: 0; }
+.tip-below-left::after { top: -6px; left: 26px; border-right: 0; border-bottom: 0; }
+/* The rename tip hangs below the name: the name box lets it out (its text still ends in …). */
+.studio-top > .studio-title { overflow: visible; }
+.title-tip { display: flex; min-width: 0; max-width: 100%; }
+.title-tip > .tip { font-family: "Geist Variable", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; font-weight: 400; white-space: normal; }
+.title-tip > .tip-ring { border-radius: 8px; }
 .tip-above { bottom: calc(100% + 12px); left: 10px; }
 .tip-above::after { bottom: -6px; left: 26px; border-left: 0; border-top: 0; }
 .tip-picture { top: 14px; left: 50%; transform: translateX(-50%); }
@@ -2883,3 +2908,13 @@ h2 + .page-row::before { display: none; }
 .tl-fight { position: absolute; bottom: 0; height: 5px; background: color-mix(in srgb, var(--kill) 45%, transparent); border-radius: 0 0 6px 6px; pointer-events: none; z-index: 1; }
 .tl-kill { position: absolute; top: 4px; transform: translateX(-50%); z-index: 4; min-width: 18px; height: 18px; padding: 0 5px; border: 0; border-radius: 999px; background: var(--kill); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; cursor: pointer; box-shadow: 0 0 0 2px var(--panel); }
 .tl-kill:hover { transform: translateX(-50%) scale(1.15); }
+
+/* On this day, hidden for today: a slim line to bring it back. */
+.memories-hidden { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 14px; padding: 6px 6px 6px 12px; border-radius: 10px; background: var(--raised); font-size: 13px; }
+
+/* All games: a grid of every game, each once, instead of a long list. */
+.more-menu.more-grid { width: min(560px, calc(100vw - 32px)); }
+.more-grid .more-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 4px; align-content: start; }
+.more-grid .more-list > p { grid-column: 1 / -1; }
+.more-grid .more-item { min-width: 0; }
+.more-grid .more-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

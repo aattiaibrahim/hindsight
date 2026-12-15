@@ -21,23 +21,26 @@ export function NewGameDialog({
 }) {
   return createPortal(
     <div className="modal-backdrop" onClick={onCancel}>
-      <div className="modal new-game" role="dialog" aria-modal="true" aria-labelledby="new-game-title" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal new-game"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-game-title"
+        onClick={(e) => e.stopPropagation()}
+      >
         <h2 id="new-game-title">New game</h2>
         <p className="muted" style={{ margin: 0 }}>
           {selected
-            ? `Type the game's name. The ${selected === 1 ? "selected clip moves" : `${selected} selected clips move`} into its folder, on this PC and the NAS.`
-            : "Type the game's name. Next you pick the clips that go in it; its folder is made when they move in."}
+            ? `Name the game. The ${selected === 1 ? "selected clip moves" : `${selected} selected clips move`} into its folder.`
+            : "Name the game, then pick the clips that go in it."}
         </p>
-        <div className="row new-game-name">
-          <GameNameInput games={folders} onPick={onPick} onCancel={onCancel} />
-        </div>
-        <p className="muted small" style={{ margin: 0 }}>
-          Its logo is found on its own. Pick a Steam suggestion for the right spelling.
-        </p>
-        <div className="row" style={{ justifyContent: "flex-end" }}>
-          <button className="btn" onClick={onCancel}>
-            Cancel
-          </button>
+        <div className="new-game-name">
+          <GameNameInput
+            games={folders}
+            onPick={onPick}
+            onCancel={onCancel}
+            action={selected ? "Move into folder" : "Create folder"}
+          />
         </div>
       </div>
     </div>,

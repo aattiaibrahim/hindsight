@@ -103,7 +103,7 @@ export function HealReview({
       const next = list.findIndex((c, k) => k > i && !healed.has(c.path));
       if (next >= 0) setI(next);
       else if (left <= 1) {
-        onToast(`Healed ${healed.size + 1} clip${healed.size === 0 ? "" : "s"}. The originals are in the Recycle Bin.`);
+        onToast(`Cut the damage out of ${healed.size + 1} clip${healed.size === 0 ? "" : "s"}. The originals are in the Recycle Bin.`);
         onClose();
       }
     } catch (e) {
@@ -115,9 +115,9 @@ export function HealReview({
 
   return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal del-preview" role="dialog" aria-modal="true" aria-label="Heal damaged clips" onClick={(e) => e.stopPropagation()}>
+      <div className="modal del-preview" role="dialog" aria-modal="true" aria-label="Cut damage out of clips" onClick={(e) => e.stopPropagation()}>
         <div className="row" style={{ alignItems: "baseline" }}>
-          <h2 style={{ flex: 1 }}>Heal damaged clips</h2>
+          <h2 style={{ flex: 1 }}>Cut damage out of clips</h2>
           <span className="muted mono" style={{ fontSize: 12 }}>
             {i + 1} / {n}
           </span>
@@ -135,7 +135,7 @@ export function HealReview({
           }}
         >
           <Slide key={clip.path} clip={clip} range={h.best} onSeen={() => setSeen((s) => (s.has(clip.path) ? s : new Set(s).add(clip.path)))} />
-          {done && <span className="heal-done with-icon"><Icon name="check" size={15} />Healed</span>}
+          {done && <span className="heal-done with-icon"><Icon name="check" size={15} />Cut</span>}
           <button className="del-nav prev round" aria-label="Previous clip (←)" disabled={i === 0} onClick={() => go(-1)}>
             ‹
           </button>
@@ -151,9 +151,9 @@ export function HealReview({
             </strong>
             <small className="muted">
               {done
-                ? "Healed. The original is in the Recycle Bin."
+                ? "Damage cut out. The original is in the Recycle Bin."
                 : remote
-                  ? "This clip is on the NAS, which has no Recycle Bin, so it can't be healed in place. Open it and use “Save the good part as a copy”."
+                  ? "This clip is on the NAS, which has no Recycle Bin, so it can't be cut in place. Open it and use “Save the good part as a copy”."
                   : healText(h)}
             </small>
           </span>
@@ -170,7 +170,7 @@ export function HealReview({
           <span className="muted" style={{ fontSize: 12, marginRight: "auto" }}>
             {seen.has(clip.path) || done
               ? "The preview plays the part that's kept. ← → or swipe to move."
-              : "Watch the part that's kept first: Heal unlocks after a few seconds."}
+              : "Watch the part that's kept first: Cut unlocks after a few seconds."}
           </span>
           <button className="btn" onClick={onClose}>
             {healed.size ? "Done" : "Close"}
@@ -198,7 +198,7 @@ export function HealReview({
             {repairing ? `Repairing… ${repairPct ?? 0}%` : repaired[clip.path] ? "Repaired copy saved" : "Try repair (keep it all)"}
           </button>
           <button className="btn primary" disabled={busy || done || remote || !h.best || !seen.has(clip.path)} onClick={heal}>
-            {busy ? `Healing… ${healPct ?? 0}%` : "Heal this clip"}
+            {busy ? `Cutting… ${healPct ?? 0}%` : "Cut out the damage"}
           </button>
         </div>
       </div>

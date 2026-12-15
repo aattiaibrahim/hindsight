@@ -77,7 +77,7 @@ export function HealthNotice({
           onClick={onHeal}
           title="Shows the part that would be kept. After you've watched it you can cut the clip down to it (nothing is re-encoded; the original goes to the Recycle Bin)."
         >
-          Review and heal…
+          Review and cut…
         </button>
       )}
       {best && (
@@ -116,12 +116,22 @@ function useHealthProgress() {
 export function DamagedStatus({ count }: { count: number }) {
   const p = useHealthProgress();
   return (
-    <p className="muted damaged-status">
-      {count > 0
-        ? "These clips won't play properly all the way through. Review and heal shows each one's good part so you can decide, one clip at a time, whether to cut it down to that part (nothing is re-encoded, originals go to the Recycle Bin)."
-        : "Hindsight checks your clips in the background, one at a time, only while you're not using the PC."}{" "}
-      <span className="damaged-progress">{statusText(p)}</span>
-    </p>
+    <div className="damaged-status">
+      {count > 0 && (
+        <p className="check-note bad">
+          <strong>How damage is found, and what Hindsight can do.</strong> While you're away from the PC, Hindsight plays each clip
+          through in the background, 10 seconds at a time, and counts the errors the video decoder hits. A stretch with lots of
+          errors marks the clip as damaged. The broken part can't be truly fixed: Cut out the damage keeps the part that plays
+          cleanly and cuts the rest, without re-encoding (the original goes to the Recycle Bin). Try repair keeps the whole clip
+          as a new copy, with the broken frames guessed from the ones around them, so that moment looks smeared. The check can
+          miss damage, or flag a clip that plays fine, so watch each clip before you cut it.
+        </p>
+      )}
+      <p className="muted" style={{ margin: 0 }}>
+        {count > 0 ? "" : "Hindsight checks your clips in the background, one at a time, only while you're not using the PC. "}
+        <span className="damaged-progress">{statusText(p)}</span>
+      </p>
+    </div>
   );
 }
 
@@ -145,8 +155,8 @@ export function HealthSetting({
         <SettingLabel
           help={
             <>
-              Finds clips that won't play properly and offers to heal them.{" "}
-          Heal keeps only the good part. By itself it runs only after 5 minutes without you using the PC, one clip at a time, and
+              Finds clips that won't play properly and offers to cut the damaged part out.{" "}
+          Cutting keeps only the good part. By itself it runs only after 5 minutes without you using the PC, one clip at a time, and
           stops when you're back or a game starts. Check now starts it right away, along with Cleanup's other checks (even with this off). Clips only on the NAS aren't checked, since that would read them over the network.
             </>
           }

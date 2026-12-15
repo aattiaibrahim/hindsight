@@ -9,6 +9,7 @@ import "./App.css";
 import { Flyout } from "./Flyout";
 import { applyCachedAppearance } from "./hooks";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { installBorderSweep } from "./borderSweep";
 
 function FlyoutRoot() {
   useEscapeToHide();
@@ -17,6 +18,7 @@ function FlyoutRoot() {
 
 async function start() {
   applyCachedAppearance();
+  installBorderSweep();
   // In a plain browser during development, use fake sample data.
   if (import.meta.env.DEV) (await import("./devMock")).installDevMock();
   const isFlyout = getCurrentWindow().label === "flyout";

@@ -227,7 +227,27 @@ export function OnThisDay({ clips, onOpenClip }: { clips: ClipFile[]; onOpenClip
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, close]);
-  if (hidden || memories.length === 0) return null;
+  if (memories.length === 0) return null;
+  // Hidden for today: one slim line, to bring it back.
+  if (hidden)
+    return (
+      <div className="memories-hidden">
+        <span className="muted">On this day is hidden for today</span>
+        <button
+          className="btn small ghost"
+          onClick={() => {
+            setHidden(false);
+            try {
+              localStorage.removeItem("rewind.memoriesHidden");
+            } catch {
+              /* shown for this visit */
+            }
+          }}
+        >
+          Show
+        </button>
+      </div>
+    );
   return (
     <section ref={section} className="memories" aria-label="On this day">
       <div className="memories-head">

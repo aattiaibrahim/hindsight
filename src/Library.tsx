@@ -1624,8 +1624,8 @@ clips === null ? null : clips.length === 0 && trimMode ? (
           </button>
         )}
         {damagedMode && !!clips?.length && (
-          <button className="btn primary" onClick={() => setHealing(true)} title="Go through them one by one: watch what's kept, then heal or skip each">
-            Review and heal ({clips.length})…
+          <button className="btn primary" onClick={() => setHealing(true)} title="Go through them one by one: watch what's kept, then cut the damage out or skip each">
+            Review and cut ({clips.length})…
           </button>
         )}
       </div>
@@ -1947,6 +1947,11 @@ function TrimStatus({ clips }: { clips: ClipFile[] }) {
           ? "Working out how much trimming would save…"
           : `Trimming each to its best 30 seconds would free about ${fmtSize(freed * (clips.length / known))}${known < clips.length ? " (estimate so far)" : ""}.`}{" "}
         Open one to trim it, or choose “Keep whole” on clips that are fine as they are.
+      </span>
+      <span className="check-note">
+        <strong>Check before you trim.</strong> This list is every clip you haven't trimmed or marked Keep whole. Hindsight can't tell
+        whether a clip is already the right length, and spotting clips you trimmed into a separate file isn't perfect. Watch each
+        clip, then trim it or keep it whole.
       </span>
       {matching && (
         <span className="muted">

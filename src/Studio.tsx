@@ -176,7 +176,7 @@ let lastSpeed = 1;
  * uses the Web Animations API, which the "reduce motion" CSS doesn't switch off: a tip
  * nobody notices is no use.
  */
-function Tip({ place, title, onDone, children }: { place: "below" | "above" | "picture"; title: string; onDone: () => void; children: React.ReactNode }) {
+function Tip({ place, title, onDone, children }: { place: "below" | "below-left" | "above" | "picture"; title: string; onDone: () => void; children: React.ReactNode }) {
   const card = useRef<HTMLDivElement>(null);
   const ring = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -1761,9 +1761,11 @@ export function Studio({
   // The tracks listed on the audio bar (a track that is the others already mixed is never shown).
   const shownTracks = trackTitles.filter((_, i) => i !== tracks?.mix);
   // Which one-time tip shows now, if any (see markTip).
-  const tip: "tools" | "audio" | "hold" | null =
+  const tip: "rename" | "tools" | "audio" | "hold" | null =
     !tipsReady || cropping || fullscreen || playError
       ? null
+      : path && !tipSeen("rename")
+        ? "rename"
       : theater && !tipSeen("tools")
         ? "tools"
         : shownTracks.length > 1 && !audioEditingOpen && !tipSeen("audio")
@@ -1780,7 +1782,15 @@ export function Studio({
           {backLabel}
         </button>
         <div className="studio-title" style={{ flex: 1 }}>
-          <ClipTitle path={path} disabled={busy} fallback={auto?.title} />
+          {/* The first clip you open: the name here is Hindsight's, not the file's. */}
+          <span className="tip-anchor title-tip">
+            <ClipTitle path={path} disabled={busy} fallback={auto?.title} />
+            {tip === "rename" && (
+              <Tip place="below-left" title="Rename your clip here" onDone={() => markTip("rename")}>
+                Click the name to change it. It only changes the name Hindsight shows; the file on your PC and NAS keeps its name.
+              </Tip>
+            )}
+          </span>
         </div>
         {auto && autoLeft && <span className="studio-auto-left muted">{autoLeft}</span>}
         {smooth?.for === path && !smooth.picture && (smooth.pct != null || smooth.copy || smooth.err) && (

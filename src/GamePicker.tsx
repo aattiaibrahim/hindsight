@@ -4,9 +4,8 @@ import { GameIcon } from "./GameIcon";
 import { SlidingPill } from "./SlidingPill";
 import { Check } from "lucide-react";
 
-const TOP = 8;
-/** Recently clipped games at the top of the "More games" menu (when not searching). */
-const MENU_RECENT = 5;
+/** Chips for your most-clipped games; the rest are one click away in "All games". */
+const TOP = 4;
 
 /** Same game, any spelling: "VALORANT" and "Valorant". */
 export const gameKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -14,9 +13,9 @@ export const gameKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 type Game = { name: string; key: string; count: number; latest: number };
 
 /**
- * Choosing a game without a wall of chips: "All", the games you've clipped
- * most recently, and "More games" for a searchable list of every game with
- * its logo and clip count. The chosen game always shows as a chip.
+ * Choosing a game without a wall of chips: one row with "All", your most-clipped
+ * games, and "All games" for a searchable grid of every game with its logo and
+ * clip count. The chosen game always shows as a chip.
  */
 export function GamePicker({
   clips,
@@ -43,7 +42,7 @@ export function GamePicker({
     }
     return [...by.values()];
   }, [clips]);
-  const recent = useMemo(() => [...games].sort((a, b) => b.latest - a.latest).slice(0, TOP), [games]);
+  const recent = useMemo(() => [...games].sort((a, b) => b.count - a.count || b.latest - a.latest).slice(0, TOP), [games]);
   const chosen = folder !== "All" && !recent.some((g) => g.key === gameKey(folder)) ? games.find((g) => g.key === gameKey(folder)) : undefined;
   const chips = chosen ? [...recent, chosen] : recent;
   const [open, setOpen] = useState(false);
@@ -64,7 +63,14 @@ export function GamePicker({
   const [menuLeft,setMenuLeft] = useState(0);
   useLayoutEffect(() => {
     if (!open) return;
-    const position = () => { const rect=box.current?.getBoundingClientRect(); if(rect) setMenuLeft(Math.min(0,window.innerWidth-16-rect.left-Math.min(360,window.innerWidth-32))); };
+    const position = () => {
+      // Kept inside the page it's on (not just the window), so nothing is cut off.
+      const rect = box.current?.getBoundingClientRect();
+      const page = box.current?.closest(".page, .lib-scroll, main")?.getBoundingClientRect();
+      const right = Math.min(window.innerWidth, page?.right ?? window.innerWidth) - 16;
+      const width = menu.current?.offsetWidth ?? Math.min(560, window.innerWidth - 32);
+      if (rect) setMenuLeft(Math.min(0, right - rect.left - width));
+    };
     position(); window.addEventListener("resize",position);
     return () => window.removeEventListener("resize",position);
   },[open]);
@@ -116,15 +122,15 @@ export function GamePicker({
           {g.name}
         </button>
       ))}
-      {games.length > chips.length && (
+      {games.length > 1 && (
         <div className="more-games" ref={box}>
           <button className={`chip more-chip ${open ? "open" : ""}`} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-            More games ({games.length - chips.length}) ▾
+            All games ({games.length}) ▾
           </button>
           {open && (
-            <div ref={menu} className="more-menu" style={{left:menuLeft}} role="dialog" aria-label="Choose a game">
-              {/* Search first (Enter picks the top match), then your recently clipped games,
-                  then every game A–Z with its clip count; the chosen one is ticked. */}
+            <div ref={menu} className="more-menu more-grid" style={{left:menuLeft}} role="dialog" aria-label="Choose a game">
+              {/* Search first (Enter picks the top match), then every game A–Z with its
+                  logo and clip count, each once; the chosen one is ticked. */}
               <input
                 ref={input}
                 className="text-input"
@@ -137,13 +143,6 @@ export function GamePicker({
                 }}
               />
               <div ref={listBox} className={`more-list ${more.above ? "more-above" : ""} ${more.below ? "more-below" : ""}`} onScroll={edges}>
-                {!searching && (
-                  <>
-                    <div className="more-section">Recently clipped</div>
-                    {recent.slice(0, MENU_RECENT).map((g) => row(g, "r-"))}
-                    <div className="more-section">All games</div>
-                  </>
-                )}
                 {list.map((g) => row(g, "a-"))}
                 {!list.length && <p className="muted" style={{ margin: 8 }}>No game matches “{q.trim()}”.</p>}
               </div>
