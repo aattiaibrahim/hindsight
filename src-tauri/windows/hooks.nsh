@@ -1,6 +1,23 @@
 ; Runs inside Hindsight's installer (also during auto-updates).
 
+; The install page's "done" heading: "Installation Complete", or for an update
+; "Hindsight is updated" (set in the pre-install hook below; the page reads it when done).
+Var HsDoneTitle
+Var HsDoneText
+!define MUI_INSTFILESPAGE_FINISHHEADER_TEXT "$HsDoneTitle"
+!define MUI_INSTFILESPAGE_FINISHHEADER_SUBTEXT "$HsDoneText"
+
 !macro NSIS_HOOK_PREINSTALL
+  ; An update (Hindsight starts the installer with /UPDATE) says so, instead of
+  ; "Installing", on the page and in the window's title.
+  StrCpy $HsDoneTitle "$(MUI_TEXT_FINISH_TITLE)"
+  StrCpy $HsDoneText "$(MUI_TEXT_FINISH_SUBTITLE)"
+  ${If} $UpdateMode = 1
+    !insertmacro MUI_HEADER_TEXT "Updating ${PRODUCTNAME}" "Please wait while ${PRODUCTNAME} updates to ${VERSION}."
+    SendMessage $HWNDPARENT ${WM_SETTEXT} 0 "STR:Updating ${PRODUCTNAME}"
+    StrCpy $HsDoneTitle "${PRODUCTNAME} is updated"
+    StrCpy $HsDoneText "Version ${VERSION} is ready."
+  ${EndIf}
   ; Stop Hindsight's helper tools still running from this folder (for example an
   ; ffmpeg left behind by a crash, or one still making a scrub copy as the app
   ; closed), or their files can't be replaced and the update fails halfway with
