@@ -686,8 +686,6 @@ table.bench td.verdict.dim { color: var(--muted); }
    picture doesn't grow: a picture being scaled is drawn rougher until it stops, so it flickered
    soft and sharp); the other cards fade back so the one under the mouse stands out. */
 .grid:hover .card:not(:hover):not(.selected) { opacity: 0.6; }
-.card-title { transition: color var(--fast) var(--ease); }
-.card:hover .card-title { color: var(--accent-ink); }
 .group:hover { border-color: var(--line-2); }
 .mini-clip:hover .mini-thumb { border-color: var(--accent); }
 
