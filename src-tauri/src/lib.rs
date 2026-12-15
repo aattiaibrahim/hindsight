@@ -2837,6 +2837,36 @@ fn preview_save_sound(kind: String) {
     sound::saved(&kind);
 }
 
+/// For Upload your own…: a file's length (s) and loudness along it, to pick 2 seconds of.
+#[tauri::command]
+async fn save_sound_peaks(path: String) -> Result<(f64, Vec<f32>), String> {
+    blocking(move || sound::peaks(Path::new(&path))).await
+}
+
+/// Hear a part of a file (`start` s, `length` s, 2 at most) at `volume` (0..1).
+#[tauri::command]
+async fn preview_save_sound_part(path: String, start: f64, length: f64, volume: f64) -> Result<(), String> {
+    blocking(move || sound::preview_cut(Path::new(&path), start, length, volume)).await
+}
+
+/// Keep a part of a file as your own save sound; its id ("custom:name").
+#[tauri::command]
+async fn add_save_sound(path: String, start: f64, length: f64, volume: f64) -> Result<String, String> {
+    blocking(move || sound::add_own(Path::new(&path), start, length, volume)).await
+}
+
+/// Your own save sounds: (id, name).
+#[tauri::command]
+fn own_save_sounds() -> Vec<(String, String)> {
+    sound::own_sounds()
+}
+
+/// Delete one of your own save sounds.
+#[tauri::command]
+fn remove_save_sound(kind: String) -> Result<(), String> {
+    sound::remove_own(&kind)
+}
+
 /// Loudness over time for each audio track, for Studio's audio lanes.
 #[tauri::command]
 async fn clip_waveforms(app: AppHandle, path: String) -> Result<Vec<audio_edit::Waveform>, String> {
@@ -4163,6 +4193,9 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             ffmpeg::init(app.path().resource_dir().ok());
+            if let Ok(d) = app.path().app_data_dir() {
+                sound::set_dir(d.join("sounds"));
+            }
 
             let cfg_dir = app.path().app_config_dir()?;
             std::fs::create_dir_all(&cfg_dir)?;
@@ -4460,6 +4493,11 @@ pub fn run() {
             clip_moments,
             clip_kills,
             preview_save_sound,
+            save_sound_peaks,
+            preview_save_sound_part,
+            add_save_sound,
+            own_save_sounds,
+            remove_save_sound,
             allow_cfa,
             #[cfg(windows)]
             montage_ai::montage_prompt,

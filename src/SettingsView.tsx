@@ -7,7 +7,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import { StreamerSettings } from "./Streamers";
-import { Accent, api, bufferEstimateMb, CLIP_SIZES, clipSizeOf, DOWNLOAD_PAGE, errText, estimateMbps, fmtDb, fmtReplayLength, GpuEncoders, Monitor, monitorLabel, SAVE_SOUNDS, Settings, Theme } from "./api";
+import { Accent, api, bufferEstimateMb, CLIP_SIZES, clipSizeOf, DOWNLOAD_PAGE, errText, estimateMbps, fmtDb, fmtReplayLength, GpuEncoders, Monitor, monitorLabel, DEFAULT_SAVE_SOUND, Settings, Theme } from "./api";
 import { ConfirmDialog } from "./ConfirmUpdate";
 import { BehindTheScenes, LibrarySettings } from "./LibrarySettings";
 import { hostLabel, SharingSettings } from "./Share";
@@ -19,6 +19,7 @@ import { About } from "./About";
 import { AutoClipsSettings } from "./AutoClips";
 import { FileNamePc, FileNameSetting } from "./FileNameSetting";
 import { SettingLabel } from "./SettingLabel";
+import { SaveSoundPicker } from "./SoundCutter";
 import { isPage, lastPlace, onSettingsGoTo, PageId, PAGES, Place, rememberPlace, TABS } from "./settingsPages";
 import { StreamSetup } from "./Live";
 
@@ -841,26 +842,7 @@ export function SettingsView({
             {s.saveSound && (
               <div className="setting sub">
                 <span>Sound</span>
-                <div className="row">
-                  <Select
-                    className="select"
-                    aria-label="Saved sound"
-                    value={s.saveSoundKind || "rise"}
-                    onChange={(e) => {
-                      set({ saveSoundKind: e.target.value });
-                      api.previewSaveSound(e.target.value).catch(() => {});
-                    }}
-                  >
-                    {SAVE_SOUNDS.map(([id, name]) => (
-                      <option key={id} value={id}>
-                        {name}
-                      </option>
-                    ))}
-                  </Select>
-                  <button className="btn small" title="Hear it" onClick={() => api.previewSaveSound(s.saveSoundKind || "rise").catch(() => {})}>
-                    Play
-                  </button>
-                </div>
+                <SaveSoundPicker value={s.saveSoundKind || DEFAULT_SAVE_SOUND} onPick={(kind) => set({ saveSoundKind: kind })} />
               </div>
             )}
             <Switch

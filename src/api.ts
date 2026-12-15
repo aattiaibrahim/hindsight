@@ -788,7 +788,9 @@ export type CfaStatus = { on: boolean; protectedFolder: boolean; allowed: boolea
 export type TimelineFrames = { file: string; starts: number[]; step: number };
 
 /** The sounds a save can make: [id, name], as in sound.rs's SOUNDS. */
-export const SAVE_SOUNDS: [string, string][] = [["chime", "Chime"], ["pop", "Bubble pop"], ["shutter", "Shutter"], ["rise", "Three-note rise"], ["glass", "Glass ding"], ["marimba", "Marimba"], ["whoosh", "Whoosh in"], ["sparkle", "Sparkle"], ["lockin", "Lock-in"], ["pluck", "Pluck"], ["blip", "Game blip"]];
+/** New installs' save sound (sound.rs DEFAULT). */
+export const DEFAULT_SAVE_SOUND = "warp";
+export const SAVE_SOUNDS: [string, string][] = [["warp", "Warp blink"], ["chime", "Chime"], ["pop", "Bubble pop"], ["shutter", "Shutter"], ["rise", "Three-note rise"], ["glass", "Glass ding"], ["marimba", "Marimba"], ["whoosh", "Whoosh in"], ["sparkle", "Sparkle"], ["lockin", "Lock-in"], ["pluck", "Pluck"], ["blip", "Game blip"]];
 
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
@@ -925,6 +927,13 @@ export const api = {
   /** Where the kills are in a kept auto clip, in seconds from the start (none for other clips). */
   /** Play a save sound (SAVE_SOUNDS), to hear it. */
   previewSaveSound: (kind: string) => invoke<void>("preview_save_sound", { kind }),
+  /** Upload your own…: a file's length (s) and loudness along it (0..1). */
+  saveSoundPeaks: (path: string) => invoke<[number, number[]]>("save_sound_peaks", { path }),
+  previewSaveSoundPart: (path: string, start: number, length: number, volume: number) => invoke<void>("preview_save_sound_part", { path, start, length, volume }),
+  /** Keeps a part (2 s at most) as your own sound; its id. */
+  addSaveSound: (path: string, start: number, length: number, volume: number) => invoke<string>("add_save_sound", { path, start, length, volume }),
+  ownSaveSounds: () => invoke<[string, string][]>("own_save_sounds"),
+  removeSaveSound: (kind: string) => invoke<void>("remove_save_sound", { kind }),
   clipKills: (path: string) => invoke<number[]>("clip_kills", { path }),
   clipMoments: (path: string) => invoke<import("./montageMoments").Moment[]>("clip_moments", { path }),
   clipWaveforms: (path: string) => invoke<Waveform[]>("clip_waveforms", { path }),

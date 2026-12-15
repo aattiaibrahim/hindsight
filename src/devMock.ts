@@ -8,6 +8,7 @@ type Clip = {
   location: string; onNas: boolean; source: string;
 };
 
+let mockOwnSounds: [string, string][] = [];
 export function installDevMock() {
   const w = window as unknown as Record<string, unknown>;
   if (w.__TAURI_INTERNALS__) return; // real app
@@ -841,6 +842,18 @@ let mockAiEpoch = 0;
     camera_note: () => null,
     // ?kills: every clip is a kept auto clip with three kills.
     preview_save_sound: () => null,
+    save_sound_peaks: () => [6.4, Array.from({ length: 240 }, (_, i) => Math.min(1, 0.15 + Math.abs(Math.sin(i * 0.11) * Math.cos(i * 0.031)) + (i > 50 && i < 110 ? 0.3 : 0)))],
+    preview_save_sound_part: () => null,
+    add_save_sound: (a) => {
+      const n = String(a.path).split(/[\\/]/).pop()!.replace(/\.[^.]+$/, "");
+      mockOwnSounds.push([`custom:${n}`, n]);
+      return `custom:${n}`;
+    },
+    own_save_sounds: () => mockOwnSounds,
+    remove_save_sound: (a) => {
+      mockOwnSounds = mockOwnSounds.filter(([k]) => k !== a.kind);
+      return null;
+    },
     clip_kills: () => (new URLSearchParams(location.search).has("kills") ? [6.2, 11.8, 15.4] : []),
     clip_moments: async (a: Record<string, unknown>) => { await new Promise((r) => setTimeout(r, 250)); const n = [...String(a.path)].reduce((x, c) => x + c.charCodeAt(0), 0); const kinds = [["gunfire"], ["mic", "gunfire"], ["explosion"], ["friends"]]; const list = [0, 1].slice(0, 1 + (n % 2)).map((i) => { const at = 8 + i * 15 + (n % 7); return { at, start: at - 4, end: at + 3, reasons: kinds[(n + i) % 4], score: 4 + ((n + i) % 9) }; }); return [...list, { at: 43.5, start: 39.5, end: 45, reasons: ["saved"], score: 3 }]; },
     cfa_status: () => ({ on: q.has("cfa"), protectedFolder: q.has("cfa"), allowed: false, blocked: false, managed: false, needsAllow: q.has("cfa") }),
