@@ -377,11 +377,15 @@ async fn keep_auto_clip(app: AppHandle, path: String) -> Result<String, String> 
     blocking(move || {
         let c = autoclip::find(&autoclip::roots(&data, &s.clips_dir), &path).ok_or("That clip isn't waiting in Auto clips any more.")?;
         let from = PathBuf::from(&c.path);
-        // The kills become marked moments, for Montage's Find highlights. The clip is fine without.
+        // The kills become marked moments, for Montage's Find highlights, and stay on Studio's
+        // timeline. The clip is fine without.
         if !c.kills.is_empty() {
             let dates = library::dates_of(&from);
             let marks = c.kills.iter().map(|k| format!("{:.1}", c.seconds - k)).collect::<Vec<_>>().join(",");
-            match library::set_format_tag(&from, MARKS_TAG, &marks) {
+            // From its end, as the kills were found: the file may be a little longer or shorter than planned.
+            let len = library::probe(&c.path).map(|p| p.duration).unwrap_or(c.seconds);
+            let kills = autoclip::kills_tag(len, &c.kills.iter().map(|k| len - (c.seconds - k)).filter(|k| *k >= 0.0).collect::<Vec<_>>());
+            match library::set_format_tags(&from, &[(MARKS_TAG, &marks), (autoclip::KILLS_TAG, &kills)]) {
                 Ok(()) => {
                     if let Some(d) = dates {
                         library::set_dates(&from, d);
@@ -2810,6 +2814,19 @@ async fn clip_moments(app: AppHandle, path: String) -> Result<Vec<montage_moment
     .await
 }
 
+/// Where the kills are in a kept auto clip (seconds from the start), for Studio's timeline.
+#[tauri::command]
+async fn clip_kills(path: String) -> Result<Vec<f64>, String> {
+    blocking(move || {
+        let tag = library::format_tag(&path, autoclip::KILLS_TAG);
+        if tag.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(autoclip::parse_kills(&tag, library::probe(&path)?.duration))
+    })
+    .await
+}
+
 /// Loudness over time for each audio track, for Studio's audio lanes.
 #[tauri::command]
 async fn clip_waveforms(app: AppHandle, path: String) -> Result<Vec<audio_edit::Waveform>, String> {
@@ -4431,6 +4448,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             cfa_status,
             clip_moments,
+            clip_kills,
             allow_cfa,
             #[cfg(windows)]
             montage_ai::montage_prompt,

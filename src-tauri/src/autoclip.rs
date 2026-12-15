@@ -366,6 +366,27 @@ pub fn too_old(roots: &[PathBuf], days: u32, now_ms: i64) -> Vec<PathBuf> {
     list(roots).into_iter().filter(|c| c.saved_ms > 0 && c.saved_ms < before).map(|c| PathBuf::from(c.path)).collect()
 }
 
+/// The tag a kept auto clip keeps its kills in: its length, then each kill in seconds
+/// from the start ("29.5:9.9,15.9,19.9"). The length is there because an edit copies the
+/// tag to its new file, where the kills are no longer in those places.
+pub const KILLS_TAG: &str = "HINDSIGHT_KILLS";
+
+pub fn kills_tag(seconds: f64, kills: &[f64]) -> String {
+    format!("{seconds:.2}:{}", kills.iter().map(|k| format!("{k:.2}")).collect::<Vec<_>>().join(","))
+}
+
+/// The kills in a clip `duration` long, from its tag: none when the tag was written for
+/// a clip of another length (an edit of it).
+pub fn parse_kills(tag: &str, duration: f64) -> Vec<f64> {
+    let Some((len, list)) = tag.split_once(':') else { return Vec::new() };
+    match len.trim().parse::<f64>() {
+        Ok(len) if (len - duration).abs() <= 0.5 => {
+            list.split(',').filter_map(|k| k.trim().parse::<f64>().ok()).filter(|k| k.is_finite() && *k >= 0.0 && *k <= duration).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -419,6 +440,38 @@ mod tests {
         let mut spectating = body();
         spectating["activePlayer"] = json!({ "error": "Spectator mode doesn't currently support this feature" });
         assert_eq!(Me::from(&spectating), None);
+    }
+
+    /// Keep writes the kills into the file next to the marks, and Studio reads them back.
+    #[test]
+    fn kills_go_into_the_kept_file() {
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("hs-kills-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let clip = d.join("auto.mkv");
+        let mut a = crate::ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30", "-t", "4", "-c:v", "mpeg4"]);
+        a.push(clip.clone().into());
+        crate::ffmpeg::run("ffmpeg", &a).unwrap();
+        let len = library::probe(&clip.to_string_lossy()).unwrap().duration;
+        library::set_format_tags(&clip, &[("HINDSIGHT_MARKS", "2.0"), (KILLS_TAG, &kills_tag(len, &[1.0, 2.5]))]).unwrap();
+        let p = clip.to_string_lossy();
+        assert_eq!(library::format_tag(&p, "HINDSIGHT_MARKS"), "2.0");
+        assert_eq!(parse_kills(&library::format_tag(&p, KILLS_TAG), len), [1.0, 2.5]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn kills_stay_with_the_clip_but_not_its_edits() {
+        let tag = kills_tag(29.505, &[9.9, 15.94, 19.9]);
+        assert_eq!(tag, "29.50:9.90,15.94,19.90");
+        assert_eq!(parse_kills(&tag, 29.52), [9.9, 15.94, 19.9]);
+        assert!(parse_kills(&tag, 12.0).is_empty(), "a trim of it");
+        assert!(parse_kills("", 30.0).is_empty());
+        assert!(parse_kills("junk", 30.0).is_empty());
+        assert_eq!(parse_kills("10:2,x,40,-1", 10.0), [2.0]);
     }
 
     #[test]

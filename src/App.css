@@ -2868,3 +2868,15 @@ h2 + .page-row::before { display: none; }
 @container (max-width: 1180px) { .studio-auto-left { display: none; } }
 /* Keep and Delete need the room: the others show only their icon (the name on hover). */
 @container (max-width: 1080px) { .has-auto > .studio-slim { font-size: 0; gap: 0; padding: 0 12px; } }
+
+/* An auto clip's kills (Studio): buttons to jump to each, and numbered pins on the timeline. */
+.kill-jumps { display: flex; gap: 4px; min-width: 0; overflow: hidden; flex: 0 1 auto; }
+.kill-jump { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border-radius: 999px; border: 0; background: var(--panel); color: var(--text); font-size: 12px; white-space: nowrap; cursor: pointer; flex-shrink: 0; }
+.kill-jump:hover { background: color-mix(in srgb, var(--kill) 16%, var(--panel)); }
+.kill-jump svg { color: var(--kill); }
+.kill-jump .mono { color: var(--muted); font-size: 11px; }
+@container (max-width: 1080px) { .kill-jump .mono { display: none; } }
+:root { --kill: #e5484d; }
+.tl-fight { position: absolute; bottom: 0; height: 5px; background: color-mix(in srgb, var(--kill) 45%, transparent); border-radius: 0 0 6px 6px; pointer-events: none; z-index: 1; }
+.tl-kill { position: absolute; top: 4px; transform: translateX(-50%); z-index: 4; min-width: 18px; height: 18px; padding: 0 5px; border: 0; border-radius: 999px; background: var(--kill); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; cursor: pointer; box-shadow: 0 0 0 2px var(--panel); }
+.tl-kill:hover { transform: translateX(-50%) scale(1.15); }

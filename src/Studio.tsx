@@ -21,6 +21,7 @@ import {
   RotateCcw,
   RotateCw,
   Scissors,
+  Swords,
   Undo2,
   Volume1,
   Volume2,
@@ -975,6 +976,25 @@ export function Studio({
   const pendingSeek = useRef<number | null>(null);
   const scrubbing = useRef(false);
   const resumeAfterScrub = useRef(false);
+  // An auto clip's kills: from Auto clips while it waits there, and from the file once
+  // it's kept (autoclip.rs's KILLS_TAG).
+  const [killsFor, setKillsFor] = useState<{ path: string; kills: number[] } | null>(null);
+  const autoKills = auto?.kills;
+  useEffect(() => {
+    if (!path) return;
+    if (autoKills) {
+      setKillsFor({ path, kills: autoKills });
+      return;
+    }
+    let alive = true;
+    api
+      .clipKills(path)
+      .then((kills) => alive && setKillsFor({ path, kills }))
+      .catch(() => alive && setKillsFor({ path, kills: [] }));
+    return () => {
+      alive = false;
+    };
+  }, [path, autoKills, clipModified]);
   // The clip's ready-made frames, once it has had a moment to start (clipFrames.ts).
   const [framesFor, setFramesFor] = useState<{ path: string; frames: ClipFrames } | null>(null);
   const frames = framesFor && framesFor.path === path ? framesFor.frames : null;
@@ -1574,6 +1594,11 @@ export function Studio({
   }
 
   const [a, b] = range;
+  const kills = killsFor && killsFor.path === path ? [...killsFor.kills].sort((x, y) => x - y).filter((k) => !duration || k <= duration) : [];
+  // From a second before: you see it happen.
+  const jumpToKill = (k: number) => {
+    seek(Math.max(0, k - 1));
+  };
   const pct = (t: number) => (duration ? `${Math.min(100, Math.max(0, (t / duration) * 100))}%` : "0%");
   const busy = !!job || keeping;
   const autoLeft = auto ? ["Auto clip", daysLeft(auto.savedMs, settings?.autoDays ?? 7, Date.now())].filter(Boolean).join(", ") : "";
@@ -2266,6 +2291,17 @@ export function Studio({
               </button>
               </span>
             )}
+            {!cropping && kills.length > 0 && (
+              <span className="kill-jumps" role="group" aria-label="Kills">
+                {kills.map((k, i) => (
+                  <button key={k} className="kill-jump" title={`Watch kill ${i + 1} (from a second before it)`} onClick={() => jumpToKill(k)}>
+                    <Swords size={13} strokeWidth={2} aria-hidden="true" />
+                    <span>Kill {i + 1}</span>
+                    <span className="mono">{fmtTime(k, true)}</span>
+                  </button>
+                ))}
+              </span>
+            )}
             <span style={{ flex: 1 }} />
             {!cropping && (
             <span className="transport-pill trim-points">
@@ -2353,6 +2389,25 @@ export function Studio({
             ))}
             {slice && <SliceFx key={slice.n} left={pct(slice.t)} />}
             {partFx && <PartFx key={partFx.n} fx={partFx} left={pct(partFx.s)} width={`calc(${pct(partFx.e)} - ${pct(partFx.s)})`} />}
+            {duration > 0 && kills.length > 1 && (
+              <div className="tl-fight" style={{ left: pct(kills[0]), width: `calc(${pct(kills[kills.length - 1])} - ${pct(kills[0])})` }} aria-hidden="true" />
+            )}
+            {duration > 0 &&
+              kills.map((k, i) => (
+                <button
+                  key={k}
+                  className="tl-kill"
+                  style={{ left: pct(k) }}
+                  title={`Kill ${i + 1} at ${fmtTime(k, true)}: click to watch it`}
+                  aria-label={`Kill ${i + 1}`}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    jumpToKill(k);
+                  }}
+                >
+                  {i + 1}
+                </button>
+              ))}
             <div className="tl-head" style={{ left: pct(time) }} />
             {!razor && duration > 0 && (
               <button

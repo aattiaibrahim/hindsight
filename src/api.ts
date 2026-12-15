@@ -915,6 +915,8 @@ export const api = {
       title: title ? Array.from(title) : null,
     }),
   /** The big moments in a clip by sound, its save and marks (Montage). */
+  /** Where the kills are in a kept auto clip, in seconds from the start (none for other clips). */
+  clipKills: (path: string) => invoke<number[]>("clip_kills", { path }),
   clipMoments: (path: string) => invoke<import("./montageMoments").Moment[]>("clip_moments", { path }),
   clipWaveforms: (path: string) => invoke<Waveform[]>("clip_waveforms", { path }),
   /** A song's steady beat (Montage's cuts on the beat). null: no beat found. */

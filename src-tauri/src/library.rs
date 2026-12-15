@@ -523,10 +523,18 @@ pub fn format_tag(path: &str, key: &str) -> String {
 /// Write a file-level tag into a video, in place: copied (no re-encode) with every
 /// track and its name, under the hidden ".part" name, then swapped in.
 pub fn set_format_tag(path: &Path, key: &str, value: &str) -> Result<(), String> {
+    set_format_tags(path, &[(key, value)])
+}
+
+/// Several file-level tags at once (one copy of the file).
+pub fn set_format_tags(path: &Path, tags: &[(&str, &str)]) -> Result<(), String> {
     let part = part_of(path);
     let mut args = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-i"]);
     args.push(path.into());
-    args.extend(ffmpeg::args(&["-map", "0", "-c", "copy", "-metadata", &format!("{key}={value}")]));
+    args.extend(ffmpeg::args(&["-map", "0", "-c", "copy"]));
+    for (key, value) in tags {
+        args.extend(ffmpeg::args(&["-metadata", &format!("{key}={value}")]));
+    }
     args.extend(keep_track_names(&path.to_string_lossy()));
     args.push(part.clone().into());
     if let Err(e) = ffmpeg::run("ffmpeg", &args) {
