@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.243",
+    title: "Pick your save sound, kills on auto clip cards, and your song in games on Discord",
+    tag: "new",
+    date: "2026-12-15T06:26:33Z",
+    notes: "New: pick the sound Hindsight makes when it saves a clip, from 11, in Settings under Recording, more options. Three-note rise is the new default; pick Chime for the old one. Auto clip cards show each kill as a numbered red pin, with a kill count. With your Discord status and songs both on, the game card shows the song you are listening to, its cover, and a timer that counts through the song.",
+  },
+  {
     version: "0.1.242",
     title: "Kills on the timeline of auto clips",
     tag: "new",
