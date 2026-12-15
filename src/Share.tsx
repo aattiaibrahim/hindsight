@@ -485,7 +485,7 @@ export function SharingSettings({
       {presence && (
         <label className="setting">
           <span>
-            <SettingLabel help={<>When you're not in a game, your Discord profile shows the app, song, artist and where in the song you are. In a game, with your Discord status on too, the song is a line on the game's card, with its cover in the corner. Works with Spotify,
+            <SettingLabel help={<>When you're not in a game, your Discord profile shows the app, song, artist and where in the song you are. In a game, with your Discord status on too, the song is a line on the game's card, with its cover in the corner, and the card's timer counts through the song instead of your game time. Works with Spotify,
               Apple Music, TIDAL, Qobuz, Deezer, Amazon Music and other music apps, never videos in your browser. For an exact progress bar from Feishin, turn on "Enable media session" in its Settings → Hotkeys (it needs Feishin's Web Audio player) and restart it. If your music app has its own Discord status, turn that off there, or a song can show twice: the same goes if you linked
               Spotify to Discord. Clicking the song opens a search for it in services like Spotify. Songs go only to the Discord app on this PC, unless you turn on album covers.</>}>Show what you're listening to on Discord</SettingLabel>
           </span>

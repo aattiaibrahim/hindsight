@@ -223,7 +223,9 @@ pub fn activity(shown: &Shown) -> Option<Value> {
                 n => format!("Clipping {game} · {n} clips"),
             },
             format!("♪ {}", song_line(song)),
-            *since,
+            // The timer follows the song: Discord counts up from its start on a game's card
+            // (no bar, and it ignores the end). A song with no known place keeps the game's.
+            song.times.map_or(*since, |(start, _)| start),
         ),
         Shown::Game { game, since, clips, .. } => (
             format!("Clipping {game}"),
@@ -613,7 +615,10 @@ mod tests {
         let game = |clips, song: Option<(Song, Option<Cover>)>| Shown::Game { game: "VALORANT".into(), since: 7, clips, icon: Some(logo.into()), clip: None, song };
         let a = activity(&game(3, Some((song.clone(), Some(cover.clone()))))).unwrap();
         assert_eq!((a["name"].as_str(), a["details"].as_str(), a["state"].as_str()), (Some("VALORANT with Hindsight"), Some("Clipping VALORANT · 3 clips"), Some("♪ A Song · Someone")));
-        assert_eq!(a["timestamps"]["start"], 7, "the game's time, not the song's");
+        assert_eq!(a["timestamps"], json!({ "start": 1000 }), "the song's time, counting up");
+        let unplaced = Song { times: None, ..song.clone() };
+        assert_eq!(activity(&game(3, Some((unplaced, None)))).unwrap()["timestamps"]["start"], 7, "no place known: the game's time");
+        assert_eq!(activity(&game(3, None)).unwrap()["timestamps"]["start"], 7);
         assert_eq!(a.get("type"), None, "still Playing");
         assert_eq!((a["assets"]["large_image"].as_str(), a["assets"]["small_image"].as_str(), a["assets"]["small_text"].as_str()), (Some(logo), Some(cover.url.as_str()), Some("A Song · Someone")));
         assert!(a["assets"].get("small_url").is_none());
