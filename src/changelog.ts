@@ -20,6 +20,13 @@ export type Feature = { icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.246",
+    title: "MP3s in the Studio, apps on their own tracks, and HDR screens",
+    tag: "new",
+    date: "2026-12-15T17:27:16Z",
+    notes: "MP3s you open with Open any video can now be edited in the Studio: trim them, cut parts out, change the volume and fades, and save a new MP3 or replace the original. Pointing at a clip now fades every other clip on the page, not just that day's. New in Settings → Recording → Audio: Split apps onto their own tracks puts the game, your music, your browser and other apps on tracks of their own while you play, so you can turn each one up or down in the Studio (NVIDIA only for now, off until you turn it on). Screens with Windows HDR on are now recorded in normal colours instead of washed out. The website has new, sharper screenshots and a Setup guides page for keys and sign-ins.",
+  },
+  {
     version: "0.1.245",
     title: "One clean edge on the clip you point at",
     tag: "new",
