@@ -31,6 +31,7 @@ export function HoverPreview({ path, className = "", onOpen }: { path: string; c
       onPointerLeave={() => {
         clearTimeout(timer.current);
         setHover(false);
+        if (spoiler.marked) spoiler.hide();
       }}
       onClick={(e) => {
         e.preventDefault(); // inside a row's label: don't tick its box

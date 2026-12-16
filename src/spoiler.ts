@@ -34,6 +34,11 @@ export function reveal(path: string) {
   changed();
 }
 
+/** Blur one clip again (the pointer left its card). */
+export function hide(path: string) {
+  if (revealed.delete(spoilerKey(path))) changed();
+}
+
 /** Blur every marked clip again (leaving a page). */
 export function hideAll() {
   if (!revealed.size) return;
@@ -50,7 +55,8 @@ function subscribe(l: () => void) {
 export function useSpoiler(path: string) {
   useSyncExternalStore(subscribe, () => version);
   const show = useCallback(() => reveal(path), [path]);
-  return { marked: isMarked(path), hidden: isHidden(path), reveal: show };
+  const cover = useCallback(() => hide(path), [path]);
+  return { marked: isMarked(path), hidden: isHidden(path), reveal: show, hide: cover };
 }
 
 // Blurred copies of thumbnails, made once each.

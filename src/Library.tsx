@@ -311,7 +311,11 @@ function ClipCard({
           void api.hoverPlay().then((ok) => ok && rest.current === mine && setPlaying(true)).catch(() => {});
         }, 250));
       }}
-      onPointerLeave={still}
+      onPointerLeave={() => {
+        still();
+        // A spoiler shown by a click hides again once the pointer leaves it.
+        if (spoiler.marked) spoiler.hide();
+      }}
       onFocus={wake}
       className={`card ${selected ? "selected" : ""} ${act ? `act-${act}` : ""} ${spoiler.hidden ? "spoiler-hidden" : ""}`}
       aria-busy={act === "busy" || undefined}

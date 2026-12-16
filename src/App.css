@@ -572,6 +572,10 @@ input.slider::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-ra
 .spoiler-cover b { font-size: 13px; }
 .spoiler-cover span { opacity: 0.85; font-size: 11px; }
 .card:hover .spoiler-tag { opacity: 0; }
+/* A covered spoiler: no name over the cover, and on small cards just the icon and Spoiler. */
+.lib .card.spoiler-hidden .card-over { display: none; }
+.lib .grid.size-tiny .spoiler-cover span, .lib .grid.size-small .spoiler-cover span { display: none; }
+.lib .grid.size-tiny .spoiler-cover b { font-size: 11.5px; }
 /* Over Studio's player: the whole picture, blurred poster underneath. */
 .studio-spoiler { border: 0; cursor: pointer; z-index: 8; background: rgba(14, 16, 20, 0.55); backdrop-filter: blur(24px); font-size: 13px; gap: 6px; }
 .studio-spoiler b { font-size: 16px; }
