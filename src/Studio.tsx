@@ -479,7 +479,7 @@ function PickerCard({ clip, onOpen }: { clip: ClipFile; onOpen: (p: string) => v
   const thumb = useThumb(clip.path, clip.modified);
   const when = new Date(clip.modified).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   return (
-    <button className="card" onClick={() => onOpen(clip.path)} title={clip.path}>
+    <button className="card" onClick={() => onOpen(clip.path)}>
       <div className="thumb">
         {thumb && <img src={thumb} alt="" loading="lazy" />}
         <div className="thumb-play" aria-hidden="true">{Icon.play}</div>

@@ -153,7 +153,7 @@ function MemoryCard({ m, on, onOpen }: { m: Memory; on: boolean; onOpen: () => v
 function MemoryClip({ clip, order, onOpen }: { clip: ClipFile; /** Earlier clips fly over later ones */ order: number; onOpen: () => void }) {
   const thumb = useThumb(clip.path, clip.modified);
   return (
-    <button className="card memory-clip" style={{ zIndex: order }} onClick={onOpen} title={clip.path}>
+    <button className="card memory-clip" style={{ zIndex: order }} onClick={onOpen}>
       <div className={`thumb ${thumb ? "" : "loading"}`}>{thumb && <img src={thumb} alt="" />}</div>
       <span className="card-title">{clip.name}</span>
       <span className="card-meta">

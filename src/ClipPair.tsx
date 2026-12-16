@@ -66,7 +66,7 @@ function Copy({
   );
   return (
     <div className={`pair-copy ${stays ? "on" : ""} ${onPick ? "pick" : ""}`} data-path={clip.path}>
-      <button className={`pair-thumb ${!src && loading ? "loading" : ""}`} onClick={onOpen} title={`Open in Studio: ${clip.path}`} aria-label={`Open ${name} in Studio`}>
+      <button className={`pair-thumb ${!src && loading ? "loading" : ""}`} onClick={onOpen} title="Open in Studio" aria-label={`Open ${name} in Studio`}>
         {src && <img src={src} alt="" />}
         <span className="pair-play" aria-hidden="true">
           <Play size={16} fill="currentColor" strokeWidth={0} />
