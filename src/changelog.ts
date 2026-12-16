@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.250",
+    title: "Collections, and a cleaner match leaderboard",
+    tag: "new",
+    date: "2026-12-16T15:46:25Z",
+    notes: "Collections: group clips on a new page without copying them, so they use no extra space. Add clips from a clip's menu or by selecting them. The match leaderboard is cleaner, with agent and champion icons, ACS and headshot % for Valorant and CS for League. A shown spoiler hides again when your cursor leaves it.",
+  },
+  {
     version: "0.1.249",
     title: "No file path when pointing at a clip",
     tag: "fixed",

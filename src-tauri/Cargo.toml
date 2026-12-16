@@ -1,6 +1,6 @@
 [package]
 name = "rewind"
-version = "0.1.249"
+version = "0.1.250"
 description = "Lightweight NVENC replay-buffer clipper"
 authors = ["Rewind"]
 edition = "2024"
