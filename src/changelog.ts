@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.249",
+    title: "No file path when pointing at a clip",
+    tag: "fixed",
+    date: "2026-12-16T14:17:09Z",
+    notes: "Pointing at a clip in On this day, the Studio's clip picker or a duplicate pair in Cleanup no longer shows its file path over the picture. Show in Explorer in a clip's menu still finds the file.",
+  },
+  {
     version: "0.1.248",
     title: "What's new shows what to try, and an easier way back in Settings",
     tag: "new",
