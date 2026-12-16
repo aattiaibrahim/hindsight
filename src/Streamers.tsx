@@ -70,6 +70,18 @@ function lobbyGroups(f: StreamersFound): [string, LobbyPlayer[], "ally" | "enemy
   ).filter(([, xs]) => xs.length);
 }
 
+/** The leaderboard's number columns, shown only when someone in the lobby has that number. */
+type LobbyCol = { key: string; label: string; title: string; get: (l: LobbyPlayer) => string | null };
+const LOBBY_COLS: LobbyCol[] = [
+  { key: "kda", label: "K/D/A", title: "Kills / deaths / assists", get: (l) => (l.kda ? l.kda.join("/") : null) },
+  { key: "acs", label: "ACS", title: "Average combat score per round", get: (l) => (l.acs != null ? String(l.acs) : null) },
+  { key: "hs", label: "HS%", title: "Share of hits that were headshots", get: (l) => (l.hs != null ? `${l.hs}%` : null) },
+  { key: "cs", label: "CS", title: "Minions and monsters killed", get: (l) => (l.cs != null ? String(l.cs) : null) },
+];
+const lobbyCols = (ls: LobbyPlayer[]) => LOBBY_COLS.filter((c) => ls.some((l) => c.get(l) !== null));
+/** How a player did, for the bar under their name: ACS where known, else kills and assists. */
+const barOf = (l: LobbyPlayer) => l.acs ?? (l.kda ? l.kda[0] * 2 + l.kda[2] : 0);
+
 /** A player's stats page: Valorant's on tracker.gg by Riot ID (Name#TAG), Siege's on R6
  *  Tracker by Ubisoft name, League's on op.gg by region and Riot ID. */
 export function trackerUrl(l: { name: string; tag: string }, siege: boolean, leagueRegion = "") {
@@ -478,9 +490,19 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
   }, [on, clip?.path, clip?.modified, duration, again]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!on) return null;
   const f = state.found;
+  const cols = f ? lobbyCols(f.lobby) : [];
+  const best = f ? Math.max(1, ...f.lobby.map(barOf)) : 1;
+  const grid = `26px minmax(0, 1fr)${cols.map((c) => (c.key === "kda" ? " 64px" : " 38px")).join("")}`;
   return (
     <div className="streamers-panel">
-      <div className="label">Lobby{f?.map ? ` · ${f.map}` : ""}{f?.score ? ` · ${f.score[0]}–${f.score[1]}` : ""}</div>
+      <div className="lobby-top">
+        <span className="lobby-map">{f?.map || "Lobby"}</span>
+        {f?.score && (
+          <span className="lobby-score" title="Rounds: your team – the enemy team">
+            <span className="ally">{f.score[0]}</span> – <span className="enemy">{f.score[1]}</span>
+          </span>
+        )}
+      </div>
       {state.busy && !f && <small className="muted">Looking up the match…</small>}
       {!state.busy && f === null && !state.err && (
         <small className="muted">
@@ -494,6 +516,17 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
       {state.err && !f?.streamers.length && <small className="muted">{state.err}</small>}
       {f && (
         <div className="stack">
+          {cols.length > 0 && (
+            <div className="lobby-row lobby-cols" style={{ gridTemplateColumns: grid }} aria-hidden="true">
+              <span />
+              <span>Player</span>
+              {cols.map((c) => (
+                <span key={c.key} className="lobby-num" title={c.title}>
+                  {c.label}
+                </span>
+              ))}
+            </div>
+          )}
           {lobbyGroups(f).map(([label, players, side]) => (
             <div key={label} className="lobby-team">
               <div className={`lobby-head ${side}`}>
@@ -505,7 +538,7 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
               {players.map((l) => {
                 const p = f.streamers.find((x) => x.player === l.player);
                 return (
-                  <div key={l.player} className={`lobby-row${l.me ? " me" : ""}`}>
+                  <div key={l.player} className={`lobby-row${l.me ? " me" : ""}`} style={{ gridTemplateColumns: grid }}>
                     <span className={`lobby-ag${icons[l.agent] ? (siege ? " icon siege" : " icon") : ""}`} title={l.agent || undefined} aria-hidden="true">
                       {icons[l.agent] ? <img src={icons[l.agent]} alt="" draggable={false} /> : (l.agent || l.name).slice(0, 2).toUpperCase()}
                     </span>
@@ -523,8 +556,13 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
                         ) : (
                           <span>{l.me ? "You" : l.name}</span>
                         )}
-                        {l.agent && <span className="muted"> · {l.agent}</span>}
+                        {l.agent && <span className="muted lobby-agent"> {l.agent}</span>}
                       </span>
+                      {cols.length > 0 && (
+                        <span className={`lobby-bar ${side}`} aria-hidden="true">
+                          <i style={{ width: `${Math.round((barOf(l) / best) * 100)}%` }} />
+                        </span>
+                      )}
                       {p && (
                         <small className="muted streamer-how">
                           <span className={`how-tag site ${p.platform === "kick" ? "kick" : "twitch"}`}>{p.platform === "kick" ? "Kick" : "Twitch"}</span>
@@ -533,21 +571,24 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
                           </span>
                           {p.how !== "same" && <span>{p.platform === "kick" ? "kick.com" : "twitch.tv"}/{p.login}</span>}
                           {p.killAt != null && <span>{p.youKilled ? `You killed them at ${fmt(p.killAt)}` : `They killed you at ${fmt(p.killAt)}`}</span>}
+                          {p.vod && (
+                            <button className="btn small lobby-vod" onClick={() => openUrl(p.vod!).catch(() => {})} title={`Opens ${p.display}'s past broadcast on ${p.platform === "kick" ? "Kick" : "Twitch"} at this moment`}>
+                              <Icon name="live" size={12} /> {p.killAt != null ? fmt(p.killAt) : "Their view"}
+                            </button>
+                          )}
+                          {p.how === "likely" && (
+                            <button className="notif-x" onClick={() => notThem(p)} title="Not them: don't show this guess again" aria-label={`${p.display} isn't ${p.name}`}>
+                              <Icon name="close" size={13} />
+                            </button>
+                          )}
                         </small>
                       )}
                     </span>
-                    {p?.vod ? (
-                      <button className="btn small" onClick={() => openUrl(p.vod!).catch(() => {})} title={`Opens ${p.display}'s past broadcast on ${p.platform === "kick" ? "Kick" : "Twitch"} at this moment`}>
-                        <Icon name="live" size={13} /> {p.killAt != null ? fmt(p.killAt) : "Their view"}
-                      </button>
-                    ) : (
-                      l.kda && <span className="lobby-kda" title="Kills / deaths / assists">{l.kda.join("/")}</span>
-                    )}
-                    {p?.how === "likely" && (
-                      <button className="notif-x" onClick={() => notThem(p)} title="Not them: don't show this guess again" aria-label={`${p.display} isn't ${p.name}`}>
-                        <Icon name="close" size={14} />
-                      </button>
-                    )}
+                    {cols.map((c) => (
+                      <span key={c.key} className="lobby-num" title={c.title}>
+                        {c.get(l) ?? "–"}
+                      </span>
+                    ))}
                   </div>
                 );
               })}

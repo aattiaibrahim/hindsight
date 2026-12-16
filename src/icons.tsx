@@ -3,7 +3,7 @@
  * to be an emoji, a symbol or a hand-drawn icon comes from here, so the app
  * looks the same everywhere.
  */
-import {
+import { Layers,
   AlertTriangle,
   ArrowLeft,
   Bell,
@@ -52,6 +52,7 @@ import {
 
 export const Icons = {
   clips: Film,
+  collections: Layers,
   local: Laptop,
   synced: Server,
   auto: Zap,

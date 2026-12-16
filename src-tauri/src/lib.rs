@@ -3390,6 +3390,13 @@ async fn rename_clip(app: AppHandle, path: String, name: String) -> Result<Strin
                     s.clip_titles.insert(new.clone(), t);
                     changed = true;
                 }
+                // And its place in your collections.
+                for c in s.collections.iter_mut() {
+                    for k in c.clips.iter_mut().filter(|k| **k == old) {
+                        *k = new.clone();
+                        changed = true;
+                    }
+                }
             }
             if old != new && s.spoilers.contains(&old) {
                 s.spoilers.retain(|k| *k != old);

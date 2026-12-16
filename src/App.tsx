@@ -21,6 +21,7 @@ import { AutoClipsPage, Kept, useAutoClips } from "./AutoClips";
 import { canFly, flyToClips } from "./flyToClips";
 import { Cleanup } from "./Cleanup";
 import { ConfirmDelete } from "./ConfirmDelete";
+import { CollectionsPage, CollectPicker } from "./Collections";
 import { ConfirmUpdate, updateInterrupts } from "./ConfirmUpdate";
 import { MergeDialog, spellings, useSimilarFolders } from "./FolderMerge";
 import { Notice, NotificationsPage, useActivityLog, useNoticeState, useWhatsNew } from "./Notifications";
@@ -59,7 +60,7 @@ function usePreloadPages() {
   }, []);
 }
 
-type View = "clips" | "auto" | "totrim" | "damaged" | "cleanup" | "montage" | "live" | "notifications" | "studio" | "performance" | "settings";
+type View = "clips" | "collections" | "auto" | "totrim" | "damaged" | "cleanup" | "montage" | "live" | "notifications" | "studio" | "performance" | "settings";
 /** The clip lists (Studio goes back to whichever you came from). */
 // Where a clip is (this PC, the NAS) shows on its card, so there's no separate list for each.
 type ListView = "clips" | "totrim" | "damaged";
@@ -380,6 +381,14 @@ export default function App() {
     [],
   );
 
+  // Clips to add to a collection (the picker is open while set).
+  const [collecting, setCollecting] = useState<string[] | null>(null);
+  /** The collections any of these clips are in, by name. */
+  const collectionsWith = (paths: string[]) => {
+    const keys = new Set(paths.map(spoilerKey));
+    return (settings?.collections ?? []).filter((c) => c.clips.some((k) => keys.has(k))).map((c) => c.name);
+  };
+
   const confirmDelete = async () => {
     if (!pendingDelete) return;
     const { paths, resolve } = pendingDelete;
@@ -394,11 +403,20 @@ export default function App() {
       const res = await api.deleteClips(paths);
       stay(res.failed.map(([p]) => p));
       const n = res.deleted.length;
+      // Deleted clips leave your collections (Undo puts them back).
+      const collBefore = settings?.collections ?? [];
+      if (n && collBefore.length) {
+        const gone = new Set(res.deleted.map(spoilerKey));
+        if (collBefore.some((c) => c.clips.some((k) => gone.has(k)))) update({ collections: collBefore.map((c) => ({ ...c, clips: c.clips.filter((k) => !gone.has(k)) })) });
+      }
       if (n) {
         const restore = () =>
           api
             .restoreClips(res.deleted)
-            .then((k) => toast(`Restored ${k} clip${k === 1 ? "" : "s"}`))
+            .then((k) => {
+              if (collBefore.length) update({ collections: collBefore });
+              toast(`Restored ${k} clip${k === 1 ? "" : "s"}`);
+            })
             .catch((e) => toast(errText(e), true));
         toast(`Deleted ${n} clip${n === 1 ? "" : "s"}`, false, undefined, { label: "Undo", run: restore });
       }
@@ -971,6 +989,7 @@ export default function App() {
   /** [view, label, sub-item under Clips] */
   const nav: [View, string, boolean?][] = [
     ["clips", "Clips"],
+    ["collections", "Collections"],
     // Only for those who use them (or still have some waiting).
     ...(settings?.autoClips || autoList?.length ? ([["auto", "Auto clips"]] as [View, string][]) : []),
     ["totrim", "To trim"],
@@ -985,6 +1004,7 @@ export default function App() {
   // Each section's tile colour in the sidebar (like Settings' own tiles).
   const navTile: Partial<Record<View, string>> = {
     clips: "#2f86e6",
+    collections: "#5b6ee1",
     auto: "#1f9fb0",
     totrim: "#e08e1a",
     damaged: "#d9534f",
@@ -1145,6 +1165,7 @@ export default function App() {
             health={health}
             onKeepWhole={v === "totrim" ? askKeepWhole : undefined}
             onSpoiler={markSpoiler}
+            onCollect={setCollecting}
             onMoveTo={v === "damaged" ? undefined : moveClipsTo}
             sortList={sortList}
             onSortReview={() => setSortOpen(true)}
@@ -1177,6 +1198,7 @@ export default function App() {
             }} />
         )}
         {view === "montage" && <MontageView clips={clips} untrimmed={trimClips} onOpen={openInStudio} />}
+        {view === "collections" && settings && <CollectionsPage clips={clips} settings={settings} update={update} onOpen={openInStudio} onToast={toast} />}
         {view === "live" && settings && (
           <LivePage
             settings={settings}
@@ -1330,9 +1352,11 @@ export default function App() {
           </div>
         </div>
       )}
+      {collecting && settings && <CollectPicker paths={collecting} settings={settings} update={update} onClose={() => setCollecting(null)} onToast={toast} />}
       {pendingDelete && (
         <ConfirmDelete
           paths={pendingDelete.paths}
+          collections={collectionsWith(pendingDelete.paths)}
           busy={deleting}
           onConfirm={confirmDelete}
           onCancel={cancelDelete}

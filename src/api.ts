@@ -22,6 +22,8 @@ if (typeof window !== "undefined") {
 
 /** A tag you can put on clips and filter by. */
 export type Tag = { id: string; name: string; color: string };
+/** A collection of clips: their file names in lower case, nothing copied. */
+export type Collection = { id: string; name: string; clips: string[] };
 /** The Medal account Hindsight is signed in to. */
 export type MedalAccount = { userId: string; name: string };
 /** One of your clips on medal.tv. privacy: 0 public, 1 unlisted, 2+ private. */
@@ -164,6 +166,8 @@ export type Settings = {
   clipTags: Record<string, string[]>;
   /** Each clip's title (shown instead of its file name; the file isn't changed), by file name in lower case */
   clipTitles: Record<string, string>;
+  /** Your collections of clips (no copies) */
+  collections?: Collection[];
   /** Game logos from Steam (only the game's name is sent) */
   onlineGameLogos: boolean;
   startMinimized: boolean;
@@ -533,7 +537,7 @@ export type StreamerHit = { name: string; agent: string; ally: boolean; login: s
 /** A player not found on Twitch, to link by hand (`player` is their key). */
 export type StreamerUnfound = { player: string; name: string; agent: string; ally: boolean };
 /** Everyone in a clip's match, your team first and you at its top. `kda`: Valorant only. */
-export type LobbyPlayer = { player: string; name: string; tag: string; agent: string; ally: boolean; me: boolean; kda: [number, number, number] | null };
+export type LobbyPlayer = { player: string; name: string; tag: string; agent: string; ally: boolean; me: boolean; kda: [number, number, number] | null; acs?: number | null; hs?: number | null; cs?: number | null };
 export type StreamersFound = {
   matchId: string;
   map: string;

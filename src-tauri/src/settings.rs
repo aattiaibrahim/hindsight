@@ -213,6 +213,9 @@ pub struct Settings {
     /// Each clip's title (shown instead of its file name; the file itself is never
     /// changed), by file name in lower case like `clip_tags`
     pub clip_titles: std::collections::BTreeMap<String, String>,
+    /// Your collections: groups of clips by file name in lower case like `spoilers`.
+    /// Nothing is copied; a clip can be in any number of them.
+    pub collections: Vec<Collection>,
     /// Live: "twitch" | "youtube" | "kick" | "custom" (the key itself is a secret, secrets.rs)
     pub stream_platform: String,
     /// The server for Kick ("Stream URL") and Custom RTMP; Twitch and YouTube use their own
@@ -253,6 +256,16 @@ pub struct Settings {
     pub auto_days: u32,
     /// Play the save sound for them too
     pub auto_sound: bool,
+}
+
+/// A collection of clips (no copies: just their names).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Collection {
+    pub id: String,
+    pub name: String,
+    /// Clips, by file name in lower case, in the order they were added
+    pub clips: Vec<String>,
 }
 
 /// A tag you can put on clips and filter by.
@@ -405,6 +418,7 @@ impl Default for Settings {
             tags: Vec::new(),
             clip_tags: std::collections::BTreeMap::new(),
             clip_titles: std::collections::BTreeMap::new(),
+            collections: Vec::new(),
             live_enabled: false,
             pause_preview_in_game: true,
             hover_play: true,

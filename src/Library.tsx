@@ -27,7 +27,7 @@ import { useSmoothPct } from "./smoothPct";
 
 /** A thumbnail fades in once its picture has loaded (not before, which looked like a pop). */
 const fadeIn = (e: React.SyntheticEvent<HTMLImageElement>) => e.currentTarget.classList.add("in");
-import { AudioLines, Check, Minus, Pause, Play, Plus, Scissors, Twitch, Eye, EyeOff, FolderOpen, Share2, Tag as TagIcon, Trash2 } from "lucide-react";
+import { AudioLines, Check, Layers, Minus, Pause, Play, Plus, Scissors, Twitch, Eye, EyeOff, FolderOpen, Share2, Tag as TagIcon, Trash2 } from "lucide-react";
 import { menuPoint, openTagMenu, tagIdsOf, useTags } from "./tags";
 import { ClipName } from "./ClipName";
 import { CardMenu } from "./CardMenu";
@@ -199,6 +199,7 @@ function ClipCard({
   onKeepWhole,
   onSpoiler,
   onTags,
+  onCollect,
   copying,
   view,
   sharp = false,
@@ -215,6 +216,8 @@ function ClipCard({
   onSpoiler?: (on: boolean) => void;
   /** Open the tag menu for it (and the rest of the selection) */
   onTags?: (at: { x: number; y: number }) => void;
+  /** Add it (and the rest of the selection) to a collection */
+  onCollect?: () => void;
   /** Which list it's in (its NAS badge depends on it) */
   view?: string;
   /** The file the NAS sync is copying right now */
@@ -417,6 +420,17 @@ function ClipCard({
                     label: "Tags: tag it (Aim, Good shot…) to find it again",
                     icon: <TagIcon size={15} strokeWidth={2} aria-hidden="true" />,
                     run: (e: React.MouseEvent) => onTags(menuPoint(e)),
+                  },
+                ]
+              : []),
+            ...(onCollect
+              ? [
+                  {
+                    key: "collect" as const,
+                    name: "Add to collection…",
+                    label: "Add to a collection: grouped with other clips, nothing copied",
+                    icon: <Layers size={15} strokeWidth={2} aria-hidden="true" />,
+                    run: () => onCollect(),
                   },
                 ]
               : []),
@@ -777,6 +791,7 @@ function LibraryView({
   active = true,
   onKeepWhole,
   onSpoiler,
+  onCollect,
   onMoveTo,
   sortList = [],
   onSortReview,
@@ -797,6 +812,8 @@ function LibraryView({
   onKeepWhole?: (paths: string[]) => Promise<boolean>;
   /** Mark (true) or unmark clips as spoilers */
   onSpoiler?: (paths: string[], on: boolean) => void;
+  /** Add clips to a collection (opens the picker) */
+  onCollect?: (paths: string[]) => void;
   health?: Record<string, Health>;
   onShare?: (r: ShareRequest) => void;
   /** The clip last opened in Studio: scrolled back to and highlighted */
@@ -1558,6 +1575,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
                       onKeepWhole={onKeepWhole ? () => { void onKeepWhole([c.path]); } : undefined}
                       onSpoiler={onSpoiler ? (on) => onSpoiler(selected.has(c.path) ? [...selected] : [c.path], on) : undefined}
                       onTags={(at) => openTagMenu(selected.has(c.path) ? [...selected] : [c.path], at)}
+                      onCollect={onCollect ? () => onCollect(selected.has(c.path) ? [...selected] : [c.path]) : undefined}
                     />
                     ),
                   )}
@@ -1844,6 +1862,11 @@ clips === null ? null : clips.length === 0 && trimMode ? (
               title="Blur them everywhere until clicked, and post them to Discord as spoilers"
             >
               Mark as spoiler
+            </button>
+          )}
+          {onCollect && (
+            <button className="btn small" onClick={() => onCollect([...selected])} title="Add the selected clips to a collection (nothing is copied)">
+              Add to collection…
             </button>
           )}
           <button className="btn small" onClick={(e) => openTagMenu([...selected], menuPoint(e))} title="Tag the selected clips">

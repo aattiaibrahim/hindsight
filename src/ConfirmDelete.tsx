@@ -9,7 +9,10 @@ export function ConfirmDelete({
   onCancel,
   nas = false,
   wholeFolders = [],
+  collections = [],
 }: {
+  /** Collections these clips are in (they leave them when deleted) */
+  collections?: string[];
   /** Folders every clip of which is being deleted: they're left empty and removed */
   wholeFolders?: string[];
   /** Some of them are on the NAS (those copies are deleted too) */
@@ -64,6 +67,11 @@ export function ConfirmDelete({
             ? `${n === 1 ? "It's" : "They're"} deleted from this PC and the NAS. Copies on this PC go to the Recycle Bin, and the NAS copies go to the NAS app's Trash for 30 days, so you can still undo this.`
             : `${n === 1 ? "It goes" : "They go"} to the Recycle Bin, so you can still undo this.`}
         </p>
+        {collections.length > 0 && (
+          <p className="warn-text">
+            {n === 1 ? "It's" : "Some are"} in {collections.length === 1 ? "your collection" : "your collections"} {collections.map((c) => `“${c}”`).join(", ")}, and will be taken out of {collections.length === 1 ? "it" : "them"}.
+          </p>
+        )}
         <ul className="modal-list">
           {names.map((name) => (
             <li key={name}>{name}</li>

@@ -140,7 +140,8 @@ pub fn parse(body: &Value, now_ms: i64) -> Option<Saved> {
             (Some(k), Some(d), Some(a)) => Some([k as u32, d as u32, a as u32]),
             _ => None,
         };
-        players.push(Player { name, tag, team: text(&p["team"]), agent: text(&p["championName"]), kda });
+        let cs = sc["creepScore"].as_u64().and_then(|v| u32::try_from(v).ok());
+        players.push(Player { name, tag, team: text(&p["team"]), agent: text(&p["championName"]), kda, cs, ..Default::default() });
     }
     if players.is_empty() {
         return None;

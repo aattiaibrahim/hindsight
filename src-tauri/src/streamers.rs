@@ -39,6 +39,15 @@ pub struct Player {
     /// Kills, deaths, assists (Valorant; matches looked up before this have none)
     #[serde(default)]
     pub kda: Option<[u32; 3]>,
+    /// Combat score for the whole match (Valorant; divided by rounds for ACS)
+    #[serde(default)]
+    pub score: Option<u32>,
+    /// Share of hits that were headshots, in percent (Valorant)
+    #[serde(default)]
+    pub hs: Option<u32>,
+    /// Minions and monsters killed (League)
+    #[serde(default)]
+    pub cs: Option<u32>,
 }
 
 /// A team's rounds won and lost.
@@ -139,6 +148,12 @@ pub struct LobbyPlayer {
     pub ally: bool,
     pub me: bool,
     pub kda: Option<[u32; 3]>,
+    /// Average combat score per round (Valorant)
+    pub acs: Option<u32>,
+    /// Headshot percent (Valorant)
+    pub hs: Option<u32>,
+    /// Creep score (League)
+    pub cs: Option<u32>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -293,6 +308,14 @@ pub fn parse_matches(body: &Value) -> Vec<Match> {
                                 let n = |k: &str| st[k].as_u64().and_then(|v| u32::try_from(v).ok());
                                 Some([n("kills")?, n("deaths")?, n("assists")?])
                             })(),
+                            score: p["stats"]["score"].as_u64().and_then(|v| u32::try_from(v).ok()),
+                            hs: (|| {
+                                let st = &p["stats"];
+                                let (h, b, l) = (st["headshots"].as_u64()?, st["bodyshots"].as_u64()?, st["legshots"].as_u64()?);
+                                let all = h + b + l;
+                                (all > 0).then(|| ((h * 100 + all / 2) / all) as u32)
+                            })(),
+                            cs: None,
                         })
                         .filter(|p| !p.name.is_empty())
                         .collect()
@@ -537,6 +560,8 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
     let game = game_of(m);
     let mut out = Found { match_id: m.id.clone(), map: m.map.clone(), ..Default::default() };
     out.score = m.teams.iter().find(|t| !my_team.is_empty() && t.team == my_team).map(|t| [t.won, t.lost]);
+    // Rounds played, for ACS (any team's won + lost; none for games without rounds).
+    let rounds = m.teams.first().map(|t| t.won + t.lost).unwrap_or(0);
     let mut lobby: Vec<LobbyPlayer> = m
         .players
         .iter()
@@ -548,6 +573,9 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
             ally: !my_team.is_empty() && p.team == my_team,
             me: key_of(&p.name, &p.tag) == me,
             kda: p.kda,
+            acs: p.score.and_then(|s| (rounds > 0).then(|| (s + rounds / 2) / rounds)),
+            hs: p.hs,
+            cs: p.cs,
         })
         .collect();
     // Your team, you first; then by kills where known (a stable sort keeps the game's order otherwise).
@@ -1297,7 +1325,7 @@ mod tests {
         serde_json::json!({"status": 200, "data": [{
             "metadata": {"match_id": "m1", "map": {"id": "x", "name": "Ascent"}, "started_at": "2026-12-04T10:00:00.000Z", "game_length_in_ms": 1800000},
             "players": [
-                {"puuid": "a", "name": "Me Here", "tag": "NA1", "team_id": "Red", "agent": {"id": "1", "name": "Jett"}, "stats": {"score": 5000, "kills": 21, "deaths": 12, "assists": 4}},
+                {"puuid": "a", "name": "Me Here", "tag": "NA1", "team_id": "Red", "agent": {"id": "1", "name": "Jett"}, "stats": {"score": 5000, "kills": 21, "deaths": 12, "assists": 4, "headshots": 10, "bodyshots": 28, "legshots": 2}},
                 {"puuid": "b", "name": "tarik", "tag": "1337", "team_id": "Blue", "agent": {"id": "2", "name": "Sova"}, "stats": {"kills": 18, "deaths": 13, "assists": 2}},
                 {"puuid": "c", "name": "kyedae", "tag": "AAA", "team_id": "Red", "agent": {"id": "3", "name": "Sage"}, "stats": {"kills": 9, "deaths": 14}},
                 {"puuid": "d", "name": "Some One", "tag": "123", "team_id": "Blue", "agent": {"id": "4", "name": "Omen"}}
@@ -1319,6 +1347,8 @@ mod tests {
         assert_eq!(m[0].players[1].agent, "Sova");
         assert_eq!(m[0].players[0].kda, Some([21, 12, 4]));
         assert_eq!(m[0].players[2].kda, None, "no assists given: none rather than a wrong number");
+        assert_eq!((m[0].players[0].score, m[0].players[0].hs), (Some(5000), Some(25)));
+        assert_eq!(m[0].players[1].hs, None, "no shot counts: no headshot percent");
         assert_eq!(m[0].teams, [TeamScore { team: "Red".into(), won: 13, lost: 9 }, TeamScore { team: "Blue".into(), won: 9, lost: 13 }]);
         assert_eq!(m[0].kills[0], Kill { at_ms: m[0].started_ms + 600_000, killer: "me here#na1".into(), victim: "tarik#1337".into() });
         // Nothing usable: nothing, not a crash.
