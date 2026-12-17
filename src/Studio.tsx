@@ -563,7 +563,7 @@ export function Studio({
   const [drawn, setDrawn] = useState<string | null>(null);
   // Theater hides the editing panel, so it lasts for this visit only (it used to
   // be remembered, and one stray "T" left every clip opening without its tools).
-  const [theater, setTheater] = useState(true);
+  const [theater, setTheater] = useState(!settings?.showStudioTools);
   // In a narrow window the side panel moves under the video, as tabs, so the
   // video keeps the full width.
   const studioRef = useRef<HTMLDivElement>(null);

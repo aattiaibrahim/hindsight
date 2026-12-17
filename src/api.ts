@@ -234,6 +234,8 @@ export type Settings = {
   accent: Accent;
   reduceMotion: boolean;
   showAudioControls?: boolean;
+  /** Studio opens a clip with its editing tools showing (off: focus view, T shows them) */
+  showStudioTools?: boolean;
   /** One-time tips already seen (Studio: "tools", "audio", "hold"). Each shows once ever. */
   tipsSeen?: string[];
   /** "system" (follow Windows), "on" (always, even if Windows has them off), "off". Empty: from reduceMotion. */

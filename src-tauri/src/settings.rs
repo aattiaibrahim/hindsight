@@ -73,6 +73,8 @@ pub struct Settings {
     pub reduce_motion: bool,
     /// Open editor audio controls by default. Otherwise reveal with Audio.
     pub show_audio_controls: bool,
+    /// Studio opens a clip with its editing tools showing (off: focus view, T shows them)
+    pub show_studio_tools: bool,
     /// One-time tips already seen (or made pointless by using the feature): each shows
     /// once ever, so updates never bring them back.
     pub tips_seen: Vec<String>,
@@ -354,6 +356,7 @@ impl Default for Settings {
             accent: "theme".into(),
             reduce_motion: false,
             show_audio_controls: false,
+            show_studio_tools: false,
             tips_seen: Vec::new(),
             animations: String::new(),
             sidebar: "names".into(),

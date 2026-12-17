@@ -2853,10 +2853,10 @@ h2 + .page-row::before { display: none; }
 .lobby-head.ally { color: #6cb6ff; }
 .lobby-head.enemy { color: #ff8a80; }
 .lobby-head.all { color: var(--text-2); }
-.lobby-row { display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: center; column-gap: 8px; padding: 5px 0; font-size: 12px; min-height: 30px; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+.lobby-row { display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: center; column-gap: 6px; padding: 5px 0; font-size: 12px; min-height: 30px; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
 .lobby-row:last-child { border-bottom: 0; }
 .lobby-cols { min-height: 0; padding: 0 0 2px; border: 0; font-size: 10.5px; color: var(--text-3, var(--text-2)); font-weight: 600; }
-.lobby-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-2); font-size: 11.5px; }
+.lobby-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-2); font-size: 11px; letter-spacing: -0.1px; }
 .lobby-row.me .lobby-num { color: var(--text); }
 .lobby-bar { display: block; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--text) 9%, transparent); margin-top: 4px; overflow: hidden; }
 .lobby-bar i { display: block; height: 100%; border-radius: 2px; background: var(--text-2); }

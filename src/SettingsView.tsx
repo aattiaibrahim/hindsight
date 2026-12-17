@@ -974,6 +974,12 @@ export function SettingsView({
               <Switch label="Mono microphone" help="Your voice in both ears instead of one side." checked={s.micMono} onChange={(v) => set({ micMono: v })} />
             )}
             <Switch
+              label="Show editing tools when a clip opens"
+              help="On: the Studio opens with its side panel (trim, share, match lobby) showing. Off: it opens in focus view with a bigger video. T switches either way."
+              checked={!!s.showStudioTools}
+              onChange={(showStudioTools) => set({ showStudioTools })}
+            />
+            <Switch
               label="Show audio tracks when a clip opens"
               help="Off: in Studio and Montage they stay folded under the timeline until you open the Audio tracks bar."
               checked={!!s.showAudioControls}

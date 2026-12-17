@@ -492,7 +492,8 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
   const f = state.found;
   const cols = f ? lobbyCols(f.lobby) : [];
   const best = f ? Math.max(1, ...f.lobby.map(barOf)) : 1;
-  const grid = `26px minmax(0, 1fr)${cols.map((c) => (c.key === "kda" ? " 64px" : " 38px")).join("")}`;
+  // The name gets what's left: numbers take only the room they need.
+  const grid = `26px minmax(0, 1fr)${cols.map((c) => (c.key === "kda" ? " 54px" : c.key === "hs" ? " 32px" : " 28px")).join("")}`;
   return (
     <div className="streamers-panel">
       <div className="lobby-top">
@@ -547,16 +548,14 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
                         {canTrack(l) ? (
                           <button
                             className="lobby-name"
-                            title={`${l.me ? "Your" : `${l.name}'s`} stats on ${site}`}
+                            title={`${l.me ? "Your" : `${l.name}${l.tag ? `#${l.tag}` : ""}'s`} stats on ${site}${l.agent ? ` · ${l.agent}` : ""}`}
                             onClick={() => openTracker(l)}
                           >
                             {l.me ? "You" : l.name}
-                            {l.tag && !l.me && <span className="muted">#{l.tag}</span>}
                           </button>
                         ) : (
-                          <span>{l.me ? "You" : l.name}</span>
+                          <span title={l.agent || undefined}>{l.me ? "You" : l.name}</span>
                         )}
-                        {l.agent && <span className="muted lobby-agent"> {l.agent}</span>}
                       </span>
                       {cols.length > 0 && (
                         <span className={`lobby-bar ${side}`} aria-hidden="true">
