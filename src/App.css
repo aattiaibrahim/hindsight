@@ -2863,7 +2863,11 @@ h2 + .page-row::before { display: none; }
 .lobby-bar.ally i { background: #6cb6ff; }
 .lobby-bar.enemy i { background: #ff8a80; }
 .lobby-agent { font-size: 11px; margin-left: 3px; }
-.lobby-vod { padding: 1px 7px; font-size: 11px; min-height: 0; }
+.lobby-vod { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 8px; border-radius: 99px; font-size: 10.5px; font-weight: 600; color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); white-space: nowrap; }
+.lobby-vod:hover { background: color-mix(in srgb, var(--text) 17%, transparent); }
+.lobby-vod:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lobby-row .streamer-how { flex-wrap: nowrap; gap: 5px; margin-top: 4px; }
+.lobby-row .streamer-how .notif-x { width: 18px; height: 18px; margin-left: -2px; }
 .lobby-row.me { background: color-mix(in srgb, var(--accent) 13%, var(--panel)); border-radius: 8px; padding: 5px 6px; margin: 0 -6px; border-bottom-color: transparent; }
 .lobby-ag { width: 26px; height: 26px; flex: none; border-radius: 7px; background: var(--panel); display: grid; place-items: center; font-size: 9px; font-weight: 600; color: var(--text-2); }
 .lobby-row.me .lobby-ag { background: var(--bg); }

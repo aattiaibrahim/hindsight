@@ -437,15 +437,34 @@ fn distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
+/// What streamers put before or after their name ("snowyr6plays", "itsname", "name_live").
+const AFFIXES: [&str; 14] = ["tv", "ttv", "live", "plays", "yt", "gg", "gaming", "official", "irl", "tw", "its", "the", "real", "iam"];
+
 /// A channel name close enough to a player's to be them: the same letters, one inside the
-/// other with a few more ("snowyr6" / "snowyr6plays"), or one letter off.
+/// other with a few more ("snowyr6" / "snowyr6plays"), or one letter off. A short name only
+/// counts with a usual streamer word added ("xyra" isn't "xyraone0": anyone could be that).
 pub fn similar(name: &str, login: &str) -> bool {
     let (a, b) = (untagged(&norm(name)), untagged(&norm(login)));
     if a.len() < 4 || b.len() < 4 {
         return false;
     }
     let (short, long) = if a.len() <= b.len() { (&a, &b) } else { (&b, &a) };
-    a == b || ((long.starts_with(short.as_str()) || long.ends_with(short.as_str())) && long.len() - short.len() <= 6) || (short.len() >= 5 && distance(&a, &b) <= 1)
+    if a == b {
+        return true;
+    }
+    let extra = if long.starts_with(short.as_str()) {
+        Some(&long[short.len()..])
+    } else if long.ends_with(short.as_str()) {
+        Some(&long[..long.len() - short.len()])
+    } else {
+        None
+    };
+    if let Some(x) = extra {
+        if x.len() <= 6 && (AFFIXES.contains(&x) || (short.len() >= 6 && !x.is_empty())) {
+            return true;
+        }
+    }
+    short.len() >= 5 && distance(&a, &b) <= 1
 }
 
 /// Twitch's category is this game.
@@ -478,7 +497,8 @@ fn candidates(game: &str, p: &Player, k: &Known) -> Vec<(String, How)> {
     for v in variants(&p.name) {
         add(v, How::Stripped);
     }
-    for l in k.searched.get(&search_key(game, &p.name)).map(|(_, v)| v.clone()).unwrap_or_default() {
+    // Saved search finds, checked again (a stricter rule drops ones saved before it).
+    for l in k.searched.get(&search_key(game, &p.name)).map(|(_, v)| v.clone()).unwrap_or_default().into_iter().filter(|l| similar(&p.name, l)) {
         add(l, How::Likely);
     }
     out
@@ -1481,6 +1501,9 @@ mod tests {
         assert!(!similar("Beaulo", "beautiful_streams"));
         assert!(!similar("abc", "abcd"), "too short to tell");
         assert!(!similar("Snowy", "snowyandthebigfamilychannel"), "too much more");
+        assert!(!similar("xyra", "xyraone0"), "a short name with a random ending is anyone");
+        assert!(similar("xyra", "xyralive") && similar("xyra", "itsxyra"), "a short name with a streamer word is them");
+        assert!(!similar("Nova", "novaking"));
         assert!(plays("Tom Clancy's Rainbow Six Siege", "siege") && plays("Rainbow Six Siege X", "siege") && plays("VALORANT", "valorant"));
         assert!(!plays("Just Chatting", "siege"));
     }
