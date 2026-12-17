@@ -2057,7 +2057,9 @@ fn streamer_who(app: &AppHandle) -> Result<streamers::Who, String> {
     if !s.streamers {
         return Err("Streamers is off (Settings → Connections).".into());
     }
-    let (name, tag) = streamers::split_riot_id(&s.riot_id).ok_or("Add your Riot ID (Name#TAG) in Settings → Connections → Streamers.")?;
+    // Optional: Valorant's own logs say which account played (and where); the Riot ID is for
+    // clips older than those logs.
+    let (name, tag) = streamers::split_riot_id(&s.riot_id).unwrap_or_default();
     let key = secrets::get(&data_file(app, "secrets.json")?, "henrik_key").ok_or("Add your HenrikDev API key in Settings → Connections → Streamers.")?;
     Ok(streamers::Who { name, tag, region: s.riot_region, key })
 }

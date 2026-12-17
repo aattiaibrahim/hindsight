@@ -84,6 +84,9 @@ pub struct Match {
     /// the Riot ID in Settings (an alt). Empty: the Riot ID in Settings.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub me: String,
+    /// The server it was played on ("na", "eu"…), when known (Valorant)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub region: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -377,7 +380,7 @@ pub fn parse_matches(body: &Value) -> Vec<Match> {
                         .collect()
                 })
                 .unwrap_or_default();
-            Some(Match { id, map: s(m, &["metadata", "map", "name"]), started_ms, length_ms, players, kills, teams, me: String::new() })
+            Some(Match { id, map: s(m, &["metadata", "map", "name"]), started_ms, length_ms, players, kills, teams, me: String::new(), region: String::new() })
         })
         .collect()
 }
@@ -687,7 +690,8 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
                 let (v, o) = kn.vods.get(&user.id).and_then(|(_, v)| vod_at(v, at))?;
                 // A guess (not your link or their exact name) streaming in a language nobody on
                 // your server speaks is someone else: an EU streamer isn't in an NA match.
-                if matches!(how, How::Likely | How::Stripped | How::Possible) && game == "valorant" && !(speaks(kn.region, &v.lang) && speaks(kn.region, &user.lang)) {
+                let region = if m.region.is_empty() { kn.region } else { m.region.as_str() };
+                if matches!(how, How::Likely | How::Stripped | How::Possible) && game == "valorant" && !(speaks(region, &v.lang) && speaks(region, &user.lang)) {
                     return None;
                 }
                 Some((user, vod_link(&v.id, o), how))
@@ -942,7 +946,7 @@ pub fn split_riot_id(id: &str) -> Option<(String, String)> {
 /// The Valorant account (its Riot id) signed in on this PC at `at_ms`, from Valorant's own
 /// logs: they name it as "SubjectBase64=" on each map load, with UTC times. None when the
 /// logs don't go back that far (Valorant keeps about ten games' worth).
-pub fn valorant_account_at(at_ms: i64) -> Option<String> {
+pub fn valorant_account_at(at_ms: i64) -> Option<(String, String)> {
     let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("VALORANT").join("Saved").join("Logs");
     let mut logs: Vec<(i64, PathBuf)> = std::fs::read_dir(&dir)
         .ok()?
@@ -956,7 +960,17 @@ pub fn valorant_account_at(at_ms: i64) -> Option<String> {
     logs.sort();
     // The log that was being written then: the first one last changed after that moment.
     let (_, file) = logs.into_iter().find(|(t, _)| *t >= at_ms)?;
-    account_in_log(&String::from_utf8_lossy(&std::fs::read(file).ok()?), at_ms)
+    let log = String::from_utf8_lossy(&std::fs::read(file).ok()?).into_owned();
+    Some((account_in_log(&log, at_ms)?, region_in_log(&log).unwrap_or_default()))
+}
+
+/// The server a Valorant log was playing on: its game servers' address names it
+/// ("glz-na-1.na.a.pvp.net", "glz-latam-1.na.a.pvp.net", "glz-eu-1.eu.a.pvp.net").
+pub fn region_in_log(log: &str) -> Option<String> {
+    log.rmatch_indices("https://glz-").find_map(|(i, _)| {
+        let r = log[i + 12..].split('-').next()?.to_lowercase();
+        ["na", "eu", "ap", "kr", "br", "latam"].contains(&r.as_str()).then_some(r)
+    })
 }
 
 /// The account in a Valorant log at `at_ms`: the last one named before then, else the first.
@@ -1024,16 +1038,22 @@ pub fn cache_file(dir: &Path) -> PathBuf {
 fn fill(c: &mut Cache, who: &Who, secrets: &Path, start_ms: i64, end_ms: i64, henrik: bool, links: &Links) -> Result<(), String> {
     // Whoever was signed in to Valorant then (an alt too), if its logs still say.
     let account = if henrik { valorant_account_at(start_ms) } else { None };
+    // Its server, else the region in Settings.
+    let region = account.as_ref().map(|(_, r)| r.clone()).filter(|r| !r.is_empty()).unwrap_or_else(|| who.region.clone());
+    if account.is_none() && who.name.is_empty() {
+        return Err("Hindsight couldn't tell which Valorant account played this clip (Valorant's logs only go back about ten games). Add your Riot ID in Settings → Connections → Streamers for older clips.".into());
+    }
     let newest = c.matches.iter().map(|m| m.started_ms + m.length_ms).max().unwrap_or(0);
     if henrik && match_of(&c.matches, start_ms, end_ms).is_none() && (end_ms > newest || c.fetched_ms < now_ms() - 60_000) {
         for page in 0..3 {
             let got = match &account {
-                Some(id) => henrik_matches_of(&who.key, &who.region, id, page * 10)?,
-                None => henrik_matches(&who.key, &who.region, &who.name, &who.tag, page * 10)?,
+                Some((id, _)) => henrik_matches_of(&who.key, &region, id, page * 10)?,
+                None => henrik_matches(&who.key, &region, &who.name, &who.tag, page * 10)?,
             };
             // You in these matches, when it's another account than the Riot ID in Settings.
             let got = got.into_iter().map(|mut m| {
-                if let Some(id) = &account {
+                m.region = region.clone();
+                if let Some((id, _)) = &account {
                     let me = m.players.iter().find(|p| p.puuid == *id).map(|p| key_of(&p.name, &p.tag)).unwrap_or_default();
                     if me != who.me() {
                         m.me = me;
@@ -1106,7 +1126,7 @@ fn check_twitch_only(c: &mut Cache, m: &Match, me: &str, secrets: &Path, start_m
             let login = s(ch, &["broadcaster_login"]);
             let lang = s(ch, &["broadcaster_language"]);
             // Someone streaming in a language your server's players don't speak isn't in your match.
-            if found_logins.len() < 5 && (similar(&p.name, &login) || loosely_similar(&p.name, &login)) && plays(&s(ch, &["game_name"]), game) && (game != "valorant" || speaks(region_of(&c.owner), &lang)) {
+            if found_logins.len() < 5 && (similar(&p.name, &login) || loosely_similar(&p.name, &login)) && plays(&s(ch, &["game_name"]), game) && (game != "valorant" || speaks(if m.region.is_empty() { region_of(&c.owner) } else { &m.region }, &lang)) {
                 c.users.insert(login.clone(), (now_ms(), Some(TwitchUser { id: s(ch, &["id"]), login: login.clone(), display: s(ch, &["display_name"]), lang: lang.clone() })));
                 found_logins.push(login);
             }
@@ -1690,6 +1710,9 @@ mod tests {
         assert_eq!(account_in_log(log, at("2026.12.17-04.10.00")).as_deref(), Some("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"), "switched to the alt");
         assert_eq!(account_in_log(log, at("2026.12.17-01.00.00")).as_deref(), Some("11111111-2222-4333-8444-555555555555"), "before any: the first");
         assert_eq!(unbase64("bm90IGEgcmlvdCBpZA=="), None, "not a Riot id");
+        assert_eq!(region_in_log("x https://glz-latam-1.na.a.pvp.net/y https://pd.na.a.pvp.net").as_deref(), Some("latam"));
+        assert_eq!(region_in_log("https://glz-eu-1.eu.a.pvp.net/").as_deref(), Some("eu"));
+        assert_eq!(region_in_log("https://pd.na.a.pvp.net"), None);
         assert!(loosely_similar("xyra", "xyraone0") && loosely_similar("Nova", "novaking"), "weak, but worth offering as Possible");
         assert!(!loosely_similar("abc", "abcdef") && !loosely_similar("Snowy", "snowyandthebigfamilychannel"));
         assert!(speaks("na", "en") && speaks("na", "es") && !speaks("na", "de") && !speaks("na", "pl"), "NA: English, Spanish, French, Portuguese");
@@ -1704,7 +1727,7 @@ mod tests {
     fn the_surest_channel_with_a_broadcast_then_and_your_links() {
         let t = 1_800_000_000_000i64;
         let p = |name: &str, team: &str| Player { name: name.into(), team: team.into(), agent: "Ash".into(), ..Default::default() };
-        let m = Match { id: "siege:M".into(), map: String::new(), started_ms: t, length_ms: 1_800_000, players: vec![p("Me", "1"), p("pixel_ttv", "0"), p("snowy.R6", "0"), p("BravoSix", "1"), p("Hidden.Guy", "0")], kills: vec![], teams: vec![], me: String::new() };
+        let m = Match { id: "siege:M".into(), map: String::new(), started_ms: t, length_ms: 1_800_000, players: vec![p("Me", "1"), p("pixel_ttv", "0"), p("snowy.R6", "0"), p("BravoSix", "1"), p("Hidden.Guy", "0")], kills: vec![], teams: vec![], me: String::new(), region: String::new() };
         let user = |id: &str, login: &str| (0i64, Some(TwitchUser { id: id.into(), login: login.into(), display: login.into(), lang: String::new() }));
         let mut users = BTreeMap::new();
         users.insert("pixel".to_string(), user("1", "pixel"));
