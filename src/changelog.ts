@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.252",
+    title: "Possible streamers, and pick the right one",
+    tag: "improved",
+    date: "2026-12-17T01:13:23Z",
+    notes: "Weak streamer guesses now show as Possible instead of being hidden. When several channels could be the same player, +N more lists them so you can pick the right one with It's them, which links that player for every clip.",
+  },
+  {
     version: "0.1.251",
     title: "Smarter streamer guesses, and names that fit",
     tag: "improved",
