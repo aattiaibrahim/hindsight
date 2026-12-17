@@ -84,6 +84,9 @@ pub struct TwitchUser {
     pub id: String,
     pub login: String,
     pub display: String,
+    /// The language its streams are in (Twitch's channel search says), if known
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lang: String,
 }
 
 /// A saved broadcast: when it started (ms) and how long it is (s).
@@ -95,6 +98,9 @@ pub struct Vod {
     /// What it was streaming (Kick's past broadcasts say; Twitch's don't)
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub category: String,
+    /// The language it was streamed in (Twitch says), if known
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lang: String,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -508,16 +514,42 @@ fn search_key(game: &str, name: &str) -> String {
     format!("{game}:{}", norm(name))
 }
 
+/// Your Valorant region from the cache's owner ("name#tag@region").
+fn region_of(owner: &str) -> &str {
+    owner.rsplit_once('@').map(|(_, r)| r).unwrap_or("")
+}
+
+/// Whether players on this Valorant server region stream in this language (Twitch's
+/// language codes). English counts everywhere; an unknown region or language counts too.
+pub fn speaks(region: &str, lang: &str) -> bool {
+    let l = lang.split('-').next().unwrap_or("").to_lowercase();
+    if region.is_empty() || l.is_empty() || l == "other" || l == "en" {
+        return true;
+    }
+    let ok: &[&str] = match region {
+        "na" => &["es", "fr", "pt"],
+        "latam" => &["es", "pt"],
+        "br" => &["pt", "es"],
+        "eu" => &["de", "fr", "es", "it", "pl", "tr", "ru", "nl", "sv", "da", "no", "fi", "cs", "sk", "pt", "uk", "el", "hu", "ro", "bg", "ar", "he", "lt", "lv", "et", "hr", "sr", "sl", "ca"],
+        "ap" => &["ja", "zh", "th", "vi", "id", "ms", "tl", "hi", "ko"],
+        "kr" => &["ko"],
+        _ => return true,
+    };
+    ok.contains(&l.as_str())
+}
+
 /// What's known for matching players to channels.
 pub struct Known<'a> {
     pub users: &'a BTreeMap<String, (i64, Option<TwitchUser>)>,
     pub vods: &'a BTreeMap<String, (i64, Vec<Vod>)>,
     pub searched: &'a BTreeMap<String, (i64, Vec<String>)>,
     pub links: &'a Links,
+    /// Your Valorant server region ("na", "eu"…), from who the matches were looked up for
+    pub region: &'a str,
 }
 
 fn known<'a>(c: &'a Cache, links: &'a Links) -> Known<'a> {
-    Known { users: &c.users, vods: &c.vods, searched: &c.searched, links }
+    Known { users: &c.users, vods: &c.vods, searched: &c.searched, links, region: region_of(&c.owner) }
 }
 
 /// Twitch's "3h2m1s" as seconds.
@@ -546,7 +578,7 @@ pub fn parse_vods(body: &Value) -> Vec<Vod> {
         .map(|a| {
             a.iter()
                 .filter_map(|v| {
-                    Some(Vod { id: s(v, &["id"]), created_ms: ms_of(&s(v, &["created_at"]))?, duration_s: duration_s(&s(v, &["duration"]))?, category: String::new() })
+                    Some(Vod { id: s(v, &["id"]), created_ms: ms_of(&s(v, &["created_at"]))?, duration_s: duration_s(&s(v, &["duration"]))?, category: String::new(), lang: s(v, &["language"]) })
                 })
                 .filter(|v| !v.id.is_empty())
                 .collect()
@@ -614,7 +646,13 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
             .into_iter()
             .find_map(|(l, how)| {
                 let user = kn.users.get(&l).and_then(|(_, u)| u.clone())?;
-                let vod = kn.vods.get(&user.id).and_then(|(_, v)| vod_at(v, at)).map(|(v, o)| vod_link(&v.id, o))?;
+                let (v, o) = kn.vods.get(&user.id).and_then(|(_, v)| vod_at(v, at))?;
+                // A guess (not your link or their exact name) streaming in a language nobody on
+                // your server speaks is someone else: an EU streamer isn't in an NA match.
+                if matches!(how, How::Likely | How::Stripped) && game == "valorant" && !(speaks(kn.region, &v.lang) && speaks(kn.region, &user.lang)) {
+                    return None;
+                }
+                let vod = vod_link(&v.id, o);
                 Some((user, vod, how, "twitch"))
             })
             .or_else(|| kick_hit(game, p, kn, at));
@@ -913,7 +951,7 @@ fn check_twitch_only(c: &mut Cache, m: &Match, me: &str, secrets: &Path, start_m
         let body = helix(secrets, &format!("users?{q}"))?;
         let mut seen: BTreeMap<String, TwitchUser> = BTreeMap::new();
         for u in body["data"].as_array().into_iter().flatten() {
-            let user = TwitchUser { id: s(u, &["id"]), login: s(u, &["login"]), display: s(u, &["display_name"]) };
+            let user = TwitchUser { id: s(u, &["id"]), login: s(u, &["login"]), display: s(u, &["display_name"]), lang: String::new() };
             seen.insert(user.login.clone(), user);
         }
         for l in chunk {
@@ -932,8 +970,10 @@ fn check_twitch_only(c: &mut Cache, m: &Match, me: &str, secrets: &Path, start_m
         let mut found_logins = Vec::new();
         for ch in body["data"].as_array().into_iter().flatten() {
             let login = s(ch, &["broadcaster_login"]);
-            if found_logins.len() < 3 && similar(&p.name, &login) && plays(&s(ch, &["game_name"]), game) {
-                c.users.insert(login.clone(), (now_ms(), Some(TwitchUser { id: s(ch, &["id"]), login: login.clone(), display: s(ch, &["display_name"]) })));
+            let lang = s(ch, &["broadcaster_language"]);
+            // Someone streaming in a language your server's players don't speak isn't in your match.
+            if found_logins.len() < 3 && similar(&p.name, &login) && plays(&s(ch, &["game_name"]), game) && (game != "valorant" || speaks(region_of(&c.owner), &lang)) {
+                c.users.insert(login.clone(), (now_ms(), Some(TwitchUser { id: s(ch, &["id"]), login: login.clone(), display: s(ch, &["display_name"]), lang: lang.clone() })));
                 found_logins.push(login);
             }
         }
@@ -946,7 +986,9 @@ fn check_twitch_only(c: &mut Cache, m: &Match, me: &str, secrets: &Path, start_m
         let have = c.vods.get(&u.id);
         let covered = have.is_some_and(|(_, v)| vod_at(v, start_ms).is_some());
         let fresh = have.is_some_and(|(t, _)| !recent || *t > now_ms() - VOD_TTL_MS || *t > m.started_ms + m.length_ms + 6 * 3600 * 1000);
-        if covered || fresh {
+        // Saved before broadcasts kept their language: ask once more, so a guess can be checked.
+        let no_lang = have.is_some_and(|(_, v)| !v.is_empty() && v.iter().all(|x| x.lang.is_empty()));
+        if (covered || fresh) && !no_lang {
             continue;
         }
         let body = helix(secrets, &format!("videos?user_id={}&type=archive&first=20", u.id))?;
@@ -1076,7 +1118,7 @@ pub fn parse_kick_vods(body: &Value) -> Vec<Vod> {
                     let id = s(v, &["video", "uuid"]);
                     let duration_s = v["duration"].as_i64()? / 1000;
                     let category = v["categories"].as_array().and_then(|c| c.first()).map(|c| s(c, &["name"])).unwrap_or_default();
-                    (!id.is_empty() && duration_s > 0).then_some(Vod { id, created_ms: kick_ms(&s(v, &["start_time"]))?, duration_s, category })
+                    (!id.is_empty() && duration_s > 0).then_some(Vod { id, created_ms: kick_ms(&s(v, &["start_time"]))?, duration_s, category, lang: String::new() })
                 })
                 .collect()
         })
@@ -1150,7 +1192,7 @@ fn check_kick(c: &mut Cache, m: &Match, me: &str, start_ms: i64, links: &Links) 
             Some(u) => u.display,
             None => get(slug.clone()).ok().and_then(|r| r.json::<Value>().ok()).map(|b| s(&b, &["user", "username"])).filter(|n| !n.is_empty()).unwrap_or_else(|| slug.clone()),
         };
-        c.users.insert(key.clone(), (now_ms(), Some(TwitchUser { id: key.clone(), login: slug.clone(), display })));
+        c.users.insert(key.clone(), (now_ms(), Some(TwitchUser { id: key.clone(), login: slug.clone(), display, lang: String::new() })));
         c.vods.insert(key, (now_ms(), vods));
     }
 }
@@ -1380,7 +1422,7 @@ mod tests {
     fn the_lobby_your_team_first() {
         let m = parse_matches(&sample());
         let none = BTreeMap::new();
-        let f = found(&m[0], "me here#na1", m[0].started_ms, m[0].started_ms + 30_000, &Known { users: &none, vods: &BTreeMap::new(), searched: &BTreeMap::new(), links: &Links::default() });
+        let f = found(&m[0], "me here#na1", m[0].started_ms, m[0].started_ms + 30_000, &Known { users: &none, vods: &BTreeMap::new(), searched: &BTreeMap::new(), links: &Links::default(), region: "" });
         let got: Vec<(&str, bool, bool)> = f.lobby.iter().map(|l| (l.name.as_str(), l.ally, l.me)).collect();
         assert_eq!(got, [("Me Here", true, true), ("kyedae", true, false), ("tarik", false, false), ("Some One", false, false)]);
         assert_eq!(f.lobby[2].player, "valorant:tarik#1337");
@@ -1418,13 +1460,13 @@ mod tests {
         assert_eq!(match_of(&m, a, b).map(|x| x.id.as_str()), Some("m1"));
         assert!(match_of(&m, start - 3_600_000, start - 3_000_000).is_none(), "an hour before: no match");
         let mut users = BTreeMap::new();
-        users.insert("tarik".to_string(), (0, Some(TwitchUser { id: "9".into(), login: "tarik".into(), display: "tarik".into() })));
-        users.insert("kyedae".to_string(), (0, Some(TwitchUser { id: "8".into(), login: "kyedae".into(), display: "Kyedae".into() })));
+        users.insert("tarik".to_string(), (0, Some(TwitchUser { id: "9".into(), login: "tarik".into(), display: "tarik".into(), lang: String::new() })));
+        users.insert("kyedae".to_string(), (0, Some(TwitchUser { id: "8".into(), login: "kyedae".into(), display: "Kyedae".into(), lang: String::new() })));
         let mut vods = BTreeMap::new();
         // tarik's broadcast started an hour before the match; kyedae saved nothing that day.
-        vods.insert("9".to_string(), (0, vec![Vod { id: "v9".into(), created_ms: start - 3_600_000, duration_s: 4 * 3600, category: String::new() }]));
-        vods.insert("8".to_string(), (0, vec![Vod { id: "v8".into(), created_ms: start - 30 * 3_600_000, duration_s: 3600, category: String::new() }]));
-        let f = found(&m[0], "me here#na1", a, b, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default() });
+        vods.insert("9".to_string(), (0, vec![Vod { id: "v9".into(), created_ms: start - 3_600_000, duration_s: 4 * 3600, category: String::new(), lang: String::new() }]));
+        vods.insert("8".to_string(), (0, vec![Vod { id: "v8".into(), created_ms: start - 30 * 3_600_000, duration_s: 3600, category: String::new(), lang: String::new() }]));
+        let f = found(&m[0], "me here#na1", a, b, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default(), region: "" });
         assert_eq!(f.streamers.len(), 1, "{f:?}");
         let t = &f.streamers[0];
         assert_eq!((t.display.as_str(), t.agent.as_str(), t.ally, t.you_killed), ("tarik", "Sova", false, true));
@@ -1434,7 +1476,7 @@ mod tests {
         // kyedae (no broadcast then) and "Some One" (can't be a channel) are the others.
         assert_eq!(f.others, 2);
         // A clip with no kill between you: their broadcast at the clip's start.
-        let f = found(&m[0], "me here#na1", start + 100_000, start + 130_000, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default() });
+        let f = found(&m[0], "me here#na1", start + 100_000, start + 130_000, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default(), region: "" });
         assert_eq!((f.streamers[0].kill_at, f.streamers[0].vod.as_deref()), (None, Some("https://www.twitch.tv/videos/v9?t=1h1m40s")));
     }
 
@@ -1463,13 +1505,13 @@ mod tests {
         let (a, b) = (start + 590_000, start + 620_000);
         let kick = |category: &str| {
             let mut users = BTreeMap::new();
-            users.insert("kick:tarik".to_string(), (0, Some(TwitchUser { id: "kick:tarik".into(), login: "tarik".into(), display: "Tarik".into() })));
+            users.insert("kick:tarik".to_string(), (0, Some(TwitchUser { id: "kick:tarik".into(), login: "tarik".into(), display: "Tarik".into(), lang: String::new() })));
             let mut vods = BTreeMap::new();
-            vods.insert("kick:tarik".to_string(), (0, vec![Vod { id: "u1".into(), created_ms: start - 600_000, duration_s: 7200, category: category.into() }]));
+            vods.insert("kick:tarik".to_string(), (0, vec![Vod { id: "u1".into(), created_ms: start - 600_000, duration_s: 7200, category: category.into(), lang: String::new() }]));
             (users, vods)
         };
         let (users, vods) = kick("VALORANT");
-        let f = found(&m[0], "me here#na1", a, b, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default() });
+        let f = found(&m[0], "me here#na1", a, b, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default(), region: "" });
         assert_eq!(f.streamers.len(), 1, "{f:?}");
         let t = &f.streamers[0];
         assert_eq!((t.platform, t.display.as_str(), t.how), ("kick", "Tarik", How::Same));
@@ -1477,12 +1519,12 @@ mod tests {
         assert_eq!(t.vod.as_deref(), Some("https://kick.com/tarik/videos/u1?t=1200"));
         // Same name on Kick, but streaming something else: probably someone else.
         let (users, vods) = kick("Just Chatting");
-        let f = found(&m[0], "me here#na1", a, b, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default() });
+        let f = found(&m[0], "me here#na1", a, b, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default(), region: "" });
         assert!(f.streamers.is_empty(), "{f:?}");
         // With Check Kick too off, Kick isn't used.
         let (users, vods) = kick("VALORANT");
         set_kick(false);
-        let f = found(&m[0], "me here#na1", a, b, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default() });
+        let f = found(&m[0], "me here#na1", a, b, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default(), region: "" });
         set_kick(true);
         assert!(f.streamers.is_empty());
     }
@@ -1504,6 +1546,10 @@ mod tests {
         assert!(!similar("xyra", "xyraone0"), "a short name with a random ending is anyone");
         assert!(similar("xyra", "xyralive") && similar("xyra", "itsxyra"), "a short name with a streamer word is them");
         assert!(!similar("Nova", "novaking"));
+        assert!(speaks("na", "en") && speaks("na", "es") && !speaks("na", "de") && !speaks("na", "pl"), "NA: English, Spanish, French, Portuguese");
+        assert!(speaks("eu", "de") && speaks("eu", "tr") && !speaks("eu", "ja"));
+        assert!(speaks("", "de") && speaks("na", "") && speaks("na", "other"), "unknown counts");
+        assert!(speaks("ap", "zh-hk") && !speaks("kr", "es"));
         assert!(plays("Tom Clancy's Rainbow Six Siege", "siege") && plays("Rainbow Six Siege X", "siege") && plays("VALORANT", "valorant"));
         assert!(!plays("Just Chatting", "siege"));
     }
@@ -1513,7 +1559,7 @@ mod tests {
         let t = 1_800_000_000_000i64;
         let p = |name: &str, team: &str| Player { name: name.into(), team: team.into(), agent: "Ash".into(), ..Default::default() };
         let m = Match { id: "siege:M".into(), map: String::new(), started_ms: t, length_ms: 1_800_000, players: vec![p("Me", "1"), p("pixel_ttv", "0"), p("snowy.R6", "0"), p("BravoSix", "1"), p("Hidden.Guy", "0")], kills: vec![], teams: vec![] };
-        let user = |id: &str, login: &str| (0i64, Some(TwitchUser { id: id.into(), login: login.into(), display: login.into() }));
+        let user = |id: &str, login: &str| (0i64, Some(TwitchUser { id: id.into(), login: login.into(), display: login.into(), lang: String::new() }));
         let mut users = BTreeMap::new();
         users.insert("pixel".to_string(), user("1", "pixel"));
         users.insert("pixel_ttv".to_string(), (0, None));
@@ -1522,7 +1568,7 @@ mod tests {
         users.insert("hiddenguy".to_string(), user("4", "hiddenguy"));
         let mut vods = BTreeMap::new();
         for id in ["1", "2", "3"] {
-            vods.insert(id.to_string(), (0, vec![Vod { id: format!("v{id}"), created_ms: t - 600_000, duration_s: 7200, category: String::new() }]));
+            vods.insert(id.to_string(), (0, vec![Vod { id: format!("v{id}"), created_ms: t - 600_000, duration_s: 7200, category: String::new(), lang: String::new() }]));
         }
         // hiddenguy's channel exists but saved nothing then: not them.
         vods.insert("4".to_string(), (0, vec![]));
@@ -1531,14 +1577,14 @@ mod tests {
         let mut links = Links::default();
         links.links.insert("siege:bravosix#".into(), "bravo_live".into());
         let me = key_of("Me", "");
-        let f = found(&m, &me, t + 60_000, t + 90_000, &Known { users: &users, vods: &vods, searched: &searched, links: &links });
+        let f = found(&m, &me, t + 60_000, t + 90_000, &Known { users: &users, vods: &vods, searched: &searched, links: &links, region: "" });
         let got: Vec<(&str, How, bool)> = f.streamers.iter().map(|s| (s.login.as_str(), s.how, s.ally)).collect();
         assert_eq!(got, [("pixel", How::Stripped, false), ("snowyr6plays", How::Likely, false), ("bravo_live", How::Linked, true)]);
         assert_eq!(f.others, 1);
         assert_eq!(f.unfound.iter().map(|u| u.player.as_str()).collect::<Vec<_>>(), ["siege:hidden.guy#"]);
         // "Not them" takes the guess away.
         links.dismissed.push("siege:snowy.r6#|snowyr6plays".into());
-        let f = found(&m, &me, t + 60_000, t + 90_000, &Known { users: &users, vods: &vods, searched: &searched, links: &links });
+        let f = found(&m, &me, t + 60_000, t + 90_000, &Known { users: &users, vods: &vods, searched: &searched, links: &links, region: "" });
         assert!(f.streamers.iter().all(|s| s.login != "snowyr6plays"));
     }
 
