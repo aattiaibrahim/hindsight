@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.251",
+    title: "Smarter streamer guesses, and names that fit",
+    tag: "improved",
+    date: "2026-12-17T00:40:00Z",
+    notes: "Streamer guesses are smarter: a guess must stream in a language players on your Valorant server use, and short names no longer match channels that only start with them. The streamer line under a player is one compact row, and player names fit in the leaderboard. New setting to open clips with the Studio's tools showing. Collections explains itself more clearly.",
+  },
+  {
     version: "0.1.250",
     title: "Collections, and a cleaner match leaderboard",
     tag: "new",
