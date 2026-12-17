@@ -1,7 +1,11 @@
 import { Select } from "./Select";
 import { useFlowPct, useSmoothPct } from "./smoothPct";
 import { JoinStyle, RAMPS, SPEEDS as PART_SPEEDS, autoSpeed, outLen, segmentsLen, sides, speedAt, through, throughLen, throughOutAt, throughSourceAt, throughSpeedAt } from "./ramp";
-import { useSpoiler } from "./spoiler";
+import { spoilerKey, useSpoiler } from "./spoiler";
+import { GameIcon } from "./GameIcon";
+import { Icon as UiIcon } from "./icons";
+import { MoveToDialog } from "./MoveTo";
+import { CollectPicker } from "./Collections";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -515,7 +519,10 @@ export function Studio({
   auto = null,
   onKeepAuto,
   onDeleteAuto,
+  onMoveTo,
 }: {
+  /** Move clips into a game folder (as in Clips); true when it worked */
+  onMoveTo?: (paths: string[], folder: string) => Promise<boolean>;
   /** Set when the open clip is an auto clip still waiting to be kept or deleted */
   auto?: AutoClip | null;
   onKeepAuto?: (clips: AutoClip[]) => Promise<Kept>;
@@ -789,6 +796,21 @@ export function Studio({
     };
   }, []);
   const [result, setResult] = useState<Result>(null);
+  // The File section's folder and collections: picking a folder or collection, and the
+  // "are you sure?" before moving the clip or taking it out of a collection.
+  const [movePick, setMovePick] = useState(false);
+  const [collectPick, setCollectPick] = useState(false);
+  const [sure, setSure] = useState<{ title: string; body: string; yes: string; run: () => void } | null>(null);
+  // After a move the clip has a new path: open it there once the list has it.
+  const [movedTo, setMovedTo] = useState<{ name: string; folder: string; from: string } | null>(null);
+  useEffect(() => {
+    if (!movedTo) return;
+    const there = clips?.find((c) => c.path !== movedTo.from && c.name === movedTo.name && c.folder.toLowerCase() === movedTo.folder.toLowerCase());
+    if (there) {
+      setMovedTo(null);
+      onOpen(there.path);
+    }
+  }, [clips, movedTo, onOpen]);
   const [targetMb, setTargetMb] = useState(10);
   // Crop: the box over the video (fractions of the frame), whether it's being
   // edited, and its locked shape (null = free).
@@ -2601,7 +2623,119 @@ export function Studio({
             <span>{info ? (info.audioTracks ? `${info.audioTracks} track(s)` : "None") : "…"}</span>
             <span>Size</span>
             <span>{fmtSize(clips?.find((c) => c.path === path)?.size ?? auto?.size ?? 0)}</span>
+            {openClip && !auto && !soundFile && (
+              <>
+                <span>Folder</span>
+                <span>
+                  <button className="file-chip" disabled={!onMoveTo || busy} onClick={() => setMovePick(true)} title="Move this clip to another game's folder">
+                    <GameIcon name={openClip.folder || "Desktop"} size={14} />
+                    {openClip.folder || "No folder"}
+                    <UiIcon name="chevron" size={12} />
+                  </button>
+                </span>
+                <span>Collections</span>
+                <span className="file-chips">
+                  {(settings?.collections ?? [])
+                    .filter((c) => c.clips.includes(spoilerKey(openClip.path)))
+                    .map((c) => (
+                      <span key={c.id} className="file-chip">
+                        {c.name}
+                        <button
+                          className="file-chip-x"
+                          aria-label={`Take this clip out of ${c.name}`}
+                          title={`Take this clip out of ${c.name}`}
+                          onClick={() =>
+                            setSure({
+                              title: `Take this clip out of “${c.name}”?`,
+                              body: "The clip itself stays in Clips. Only the collection changes.",
+                              yes: "Take it out",
+                              run: () =>
+                                update({
+                                  collections: (settings?.collections ?? []).map((x) =>
+                                    x.id === c.id ? { ...x, clips: x.clips.filter((k) => k !== spoilerKey(openClip.path)) } : x,
+                                  ),
+                                }),
+                            })
+                          }
+                        >
+                          <UiIcon name="close" size={11} />
+                        </button>
+                      </span>
+                    ))}
+                  <button className="file-chip add" onClick={() => setCollectPick(true)}>
+                    + Add
+                  </button>
+                </span>
+              </>
+            )}
           </div>
+          {movePick && openClip && onMoveTo && (
+            <MoveToDialog
+              count={1}
+              folders={[...new Map((clips ?? []).filter((c) => c.folder).map((c) => [c.folder.toLowerCase(), c.folder])).values()]}
+              current={openClip.folder || null}
+              busy={false}
+              onCancel={() => setMovePick(false)}
+              onMove={(to) => {
+                setMovePick(false);
+                setSure({
+                  title: `Move this clip to ${to}?`,
+                  body: `The file moves into the ${to} folder. You can undo it right after.`,
+                  yes: "Move it",
+                  run: () => {
+                    const from = openClip.path;
+                    video.current?.pause();
+                    void onMoveTo([from], to).then((ok) => ok && setMovedTo({ name: openClip.name, folder: to, from }));
+                  },
+                });
+              }}
+            />
+          )}
+          {collectPick && openClip && settings && (
+            <CollectPicker
+              paths={[openClip.path]}
+              settings={settings}
+              update={(p) => void update(p)}
+              onClose={() => setCollectPick(false)}
+              onToast={(text, err) => setResult({ text, err })}
+            />
+          )}
+          {sure && (
+            <div className="modal-backdrop" onClick={() => setSure(null)}>
+              <div
+                className="modal"
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="studio-sure-title"
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.stopPropagation();
+                    setSure(null);
+                  }
+                }}
+              >
+                <h2 id="studio-sure-title">{sure.title}</h2>
+                <p className="muted" style={{ margin: 0 }}>
+                  {sure.body}
+                </p>
+                <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
+                  <button className="btn" autoFocus onClick={() => setSure(null)}>
+                    Cancel
+                  </button>
+                  <button
+                    className="btn primary"
+                    onClick={() => {
+                      sure.run();
+                      setSure(null);
+                    }}
+                  >
+                    {sure.yes}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
           <StreamersPanel clip={clips?.find((c) => c.path === path)} duration={duration} settings={settings} />
           </div>
 
@@ -2696,71 +2830,6 @@ export function Studio({
           <div className={group("save")}>
           <div className="label">This file only</div>
           <div className="stack">
-            {!path.toLowerCase().endsWith(".mp4") && (
-              <button
-                className="btn block"
-                disabled={busy}
-                title="Same video and sound, just in an .mp4 file instead of .mkv. Instant and lossless, but the video stays AV1/HEVC, which some phones and older apps can't play."
-                onClick={() => run("Remuxing…", (p) => api.remuxMp4(p))}
-              >
-                Change to .mp4 (instant, lossless)
-              </button>
-            )}
-            <button
-              className="btn block"
-              disabled={busy}
-              title="Re-encodes the video as H.264 and mixes the audio into one track, so it plays on every phone, browser, editor and Discord. Slower and a little bigger, with your audio changes."
-              onClick={() => run("Exporting H.264…", (p) => api.exportH264(p, replace, editsForSave, cropForSave), replace)}
-            >
-              Export H.264 (plays everywhere)
-            </button>
-            <div className="row">
-              <button
-                className="btn block"
-                style={{ flex: 1 }}
-                disabled={busy || !info?.audioTracks}
-                title="Just the sound of your trimmed part as an MP3, with your audio changes"
-                onClick={() => {
-                  const k = audioOnly === "all" ? null : Number(audioOnly);
-                  const label = k == null ? "audio" : (trackTitles[k] ?? `track ${k + 1}`).replace(/ audio$/i, "");
-                  run("Exporting audio…", (p) => api.exportAudio(p, a, b, k, label, editsForSave));
-                }}
-              >
-                Audio only (MP3)
-              </button>
-              <Select className="select" aria-label="Which audio" value={audioOnly} onChange={(e) => setAudioOnly(e.target.value)}>
-                <option value="all">All tracks</option>
-                {trackTitles.map((t, k) => (
-                  <option key={k} value={String(k)}>
-                    {t.replace(/ audio$/i, "")}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="row">
-              <button
-                className="btn block"
-                style={{ flex: 1 }}
-                disabled={busy}
-                onClick={() => run(`Compressing to ${targetMb} MB…`, (p) => api.compress(p, targetMb, replace, editsForSave, cropForSave), replace)}
-              >
-                Compress to
-              </button>
-              <Select
-                className="select"
-                aria-label="Target size"
-                value={targetMb}
-                onChange={(e) => setTargetMb(Number(e.target.value))}
-              >
-                <option value={10}>10 MB</option>
-                <option value={25}>25 MB</option>
-                <option value={50}>50 MB</option>
-                <option value={100}>100 MB</option>
-                <option value={200}>200 MB</option>
-                <option value={300}>300 MB</option>
-                <option value={500}>500 MB</option>
-              </Select>
-            </div>
             <button className="btn block" onClick={() => api.reveal(path)}>
               Show in Explorer
             </button>
@@ -2778,6 +2847,80 @@ export function Studio({
               Delete this clip…
             </button>
           </div>
+          <details className="file-more">
+            <summary>More options</summary>
+            <div className="stack">
+              <div className="row">
+                <button
+                  className="btn block"
+                  style={{ flex: 1 }}
+                  disabled={busy}
+                  onClick={() => run(`Compressing to ${targetMb} MB…`, (p) => api.compress(p, targetMb, replace, editsForSave, cropForSave), replace)}
+                >
+                  Compress to
+                </button>
+                <Select
+                  className="select"
+                  aria-label="Target size"
+                  value={targetMb}
+                  onChange={(e) => setTargetMb(Number(e.target.value))}
+                >
+                  <option value={10}>10 MB</option>
+                  <option value={25}>25 MB</option>
+                  <option value={50}>50 MB</option>
+                  <option value={100}>100 MB</option>
+                  <option value={200}>200 MB</option>
+                  <option value={300}>300 MB</option>
+                  <option value={500}>500 MB</option>
+                </Select>
+              </div>
+              <span className="file-why">Small enough to send on Discord (10 MB without Nitro).</span>
+              {!path.toLowerCase().endsWith(".mp4") && (
+                <button
+                  className="btn block"
+                  disabled={busy}
+                  title="Same video and sound, just in an .mp4 file instead of .mkv. Instant and lossless, but the video stays AV1/HEVC, which some phones and older apps can't play."
+                  onClick={() => run("Remuxing…", (p) => api.remuxMp4(p))}
+                >
+                  Change to .mp4
+                </button>
+              )}
+              {!path.toLowerCase().endsWith(".mp4") && <span className="file-why">Same video, instant, nothing lost. For apps and editors that only open .mp4.</span>}
+              <button
+                className="btn block"
+                disabled={busy}
+                title="Re-encodes the video as H.264 and mixes the audio into one track, so it plays on every phone, browser, editor and Discord. Slower and a little bigger, with your audio changes."
+                onClick={() => run("Exporting H.264…", (p) => api.exportH264(p, replace, editsForSave, cropForSave), replace)}
+              >
+                Export H.264
+              </button>
+              <span className="file-why">For phones, older PCs and sites that can't play {info ? codecLabel(info.codec) : "this video"}. Slower, a little bigger.</span>
+              <div className="row">
+                <button
+                  className="btn block"
+                  style={{ flex: 1 }}
+                  disabled={busy || !info?.audioTracks}
+                  title="Just the sound of your trimmed part as an MP3, with your audio changes"
+                  onClick={() => {
+                    const k = audioOnly === "all" ? null : Number(audioOnly);
+                    const label = k == null ? "audio" : (trackTitles[k] ?? `track ${k + 1}`).replace(/ audio$/i, "");
+                    run("Exporting audio…", (p) => api.exportAudio(p, a, b, k, label, editsForSave));
+                  }}
+                >
+                  Audio only (MP3)
+                </button>
+                <Select className="select" aria-label="Which audio" value={audioOnly} onChange={(e) => setAudioOnly(e.target.value)}>
+                  <option value="all">All tracks</option>
+                  {trackTitles.map((t, k) => (
+                    <option key={k} value={String(k)}>
+                      {t.replace(/ audio$/i, "")}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <span className="file-why">Keep just the sound, like a voice line or a song.</span>
+            </div>
+          </details>
           <label className="row" style={{ fontSize: 13, color: "var(--text-2)", cursor: "pointer" }}>
             <input
               type="checkbox"

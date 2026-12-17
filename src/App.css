@@ -3069,3 +3069,20 @@ h2 + .page-row::before { display: none; }
 .guide-key { font-family: ui-monospace, monospace; font-size: 18px; padding: 8px 16px; border-radius: 10px; background: color-mix(in srgb, var(--text) 9%, transparent); }
 .guide-done small { color: var(--text-2); }
 .guide-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 18px; }
+
+/* Studio File section: the clip's folder and collections, as chips */
+.file-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.file-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; font: inherit; font-size: 12px; padding: 3px 9px; border-radius: 99px; border: none; background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button.file-chip { cursor: pointer; }
+button.file-chip:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 15%, transparent); }
+button.file-chip:focus-visible, .file-chip-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.file-chip.add { background: transparent; border: 1px dashed color-mix(in srgb, var(--text) 30%, transparent); color: var(--accent-ink, var(--accent)); }
+.file-chip-x { all: unset; cursor: pointer; display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; color: var(--text-2); }
+.file-chip-x:hover { color: var(--text); background: color-mix(in srgb, var(--text) 12%, transparent); }
+/* Studio This file only: why you'd want each conversion, under More options */
+.file-why { font-size: 11.5px; line-height: 1.4; color: var(--text-2); margin: -2px 4px 4px; }
+.file-more > summary { cursor: pointer; color: var(--accent-ink, var(--accent)); font-size: 12.5px; padding: 6px 2px; list-style: none; }
+.file-more > summary::-webkit-details-marker { display: none; }
+.file-more > summary::after { content: " ▾"; }
+.file-more[open] > summary::after { content: " ▴"; }
+.file-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }

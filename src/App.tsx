@@ -1223,6 +1223,7 @@ export default function App() {
             onOpen={openInStudio}
             onDone={refresh}
             onDelete={requestDelete}
+            onMoveTo={moveClipsTo}
             settings={settings}
             update={update}
             onBack={backToClips}
