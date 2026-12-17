@@ -3,20 +3,20 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { SettingLabel } from "./SettingLabel";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ClipFile, errText, LobbyPlayer, RiotRegion, Settings, StreamerHit, StreamersFound } from "./api";
+import { api, ClipFile, errText, LobbyPlayer, Settings, StreamerHit, StreamersFound } from "./api";
 import { Icon } from "./icons";
 import { Select } from "./Select";
 
 type Toggle = (p: { label: string; checked: boolean; onChange: (v: boolean) => void }) => React.ReactElement;
 
-const REGIONS: [RiotRegion, string][] = [
-  ["na", "North America"],
-  ["eu", "Europe"],
-  ["ap", "Asia Pacific"],
-  ["kr", "Korea"],
-  ["br", "Brazil"],
-  ["latam", "Latin America"],
-];
+/** A ✓ when a setup step is done, else an empty dashed circle. */
+function SetupMark({ done }: { done: boolean }) {
+  return (
+    <span className={`setup-mark${done ? " done" : ""}`} aria-label={done ? "Done" : "Not set up yet"} role="img">
+      {done && <Icon name="check" size={11} />}
+    </span>
+  );
+}
 
 /** League of Legends regions, by op.gg's codes. */
 const LEAGUE_REGIONS: [string, string][] = [
@@ -111,19 +111,6 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
   const [code, setCode] = useState<{ code: string; url: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const polling = useRef(0);
-  // League needs nothing either: the games noted while it ran.
-  const [league, setLeague] = useState<number | null>(null);
-  useEffect(() => {
-    if (hidden) return;
-    let alive = true;
-    api
-      .leagueGames()
-      .then((n) => alive && setLeague(n))
-      .catch(() => alive && setLeague(0));
-    return () => {
-      alive = false;
-    };
-  }, [hidden]);
   // Siege needs no ID or key: just its replays on this PC.
   const [siege, setSiege] = useState<{ folder: string | null; matches: number } | null>(null);
   const lookForSiege = useCallback(() => {
@@ -191,52 +178,32 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
       if (run === polling.current) setBusy(false);
     }
   };
-  // Typed into a draft and saved when you pause (or leave the box), not every key.
-  const [riot, setRiot] = useState(s.riotId ?? "");
-  const riotTimer = useRef(0);
-  const riotNow = useRef(riot);
-  useEffect(() => {
-    if (!riotTimer.current) setRiot((riotNow.current = s.riotId ?? ""));
-  }, [s.riotId]);
-  const saveRiot = () => {
-    if (!riotTimer.current) return;
-    clearTimeout(riotTimer.current);
-    riotTimer.current = 0;
-    set({ riotId: riotNow.current });
-  };
-  const typeRiot = (v: string) => {
-    setRiot((riotNow.current = v));
-    clearTimeout(riotTimer.current);
-    riotTimer.current = window.setTimeout(saveRiot, 400);
-  };
-  const saveRiotRef = useRef(saveRiot);
-  saveRiotRef.current = saveRiot;
-  useEffect(() => () => saveRiotRef.current(), []);
-  const riotOk = /^.+#.+$/.test(riot.trim());
   return (
     <section className="group" hidden={hidden}>
       <h2>Streamers in my matches</h2>
       <label className="setting">
         <span>
           <SettingLabel help={<>Valorant, Rainbow Six Siege and League of Legends.
-            A clip shows everyone in its match by team (with Valorant's scores), and which of them were streaming, with a link to their
-            broadcast at that moment. It looks after you close the game, never while you play. It finds streamers whose game name is their Twitch
-            name, or close to it ("TTV" left out, or a similar channel streaming that game at that moment, marked Likely), with the broadcast
-            still saved (Twitch keeps them 7 to 60 days). Anyone else you can link by hand. Names hidden with Valorant's streamer mode stay
-            hidden.</>}>Find streamers in your matches</SettingLabel>
+            A clip shows everyone in its match by team, and which of them were streaming, with a link to their broadcast at that moment. It looks
+            after you close the game, never while you play. Names hidden with Valorant's streamer mode stay hidden.</>}>Find streamers in your matches</SettingLabel>
+          <small>See which players were streaming, and jump to their stream at that moment.</small>
         </span>
         <Toggle label="Find streamers in your matches" checked={!!s.streamers} onChange={(v) => set({ streamers: v })} />
       </label>
-      <div className="setting">
-        <span>
-          Twitch
-          <small>
-            {have.twitch
-              ? "Signed in. Hindsight only looks up channels and their past broadcasts."
-              : code
-                ? `Enter ${code.code} on the Twitch page that just opened (or go to ${code.url}).`
-                : "Sign in once so Hindsight can look up channels and their past broadcasts. You enter a code on twitch.tv; no password goes through Hindsight."}
-          </small>
+      <h3 className="streamer-game">Set up once</h3>
+      <div className="setting" data-off={!s.streamers || undefined}>
+        <span className="setup-row">
+          <SetupMark done={have.twitch} />
+          <span>
+            Twitch
+            <small>
+              {have.twitch
+                ? "Signed in"
+                : code
+                  ? `Enter ${code.code} on the Twitch page that just opened (or go to ${code.url}).`
+                  : "Sign in once. You enter a code on twitch.tv; no password goes through Hindsight."}
+            </small>
+          </span>
         </span>
         {have.twitch ? (
           <button
@@ -272,45 +239,37 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
         )}
       </div>
       <label className="setting" data-off={!s.streamers || undefined}>
-        <span>
-          <SettingLabel help={<>Players whose game name (or the same name without "TTV") is a Kick channel, streaming the same game at that
-            moment. Kick is checked after you close the game, and needs no sign-in. Kick doesn't officially offer this, so if it stops answering,
-            Hindsight skips Kick and Twitch works as before.</>}>Check Kick too</SettingLabel>
+        <span className="setup-row">
+          <SetupMark done={s.kickStreamers !== false} />
+          <span>
+            <SettingLabel help={<>Kick needs no sign-in. Kick doesn't officially offer this, so if it stops answering, Hindsight skips Kick and Twitch works as before.</>}>
+              Kick
+            </SettingLabel>
+            <small>Nothing to set up</small>
+          </span>
         </span>
         <Toggle label="Check Kick too" checked={s.kickStreamers !== false} onChange={(v) => set({ kickStreamers: v })} />
       </label>
-      <h3 className="streamer-game">Valorant</h3>
-      <div className="setting" data-off={!s.streamers || undefined}>
-        <span>
-          <SettingLabel help={<>As it shows in Valorant, with the tag: Name#TAG.</>}>Your Riot ID</SettingLabel>
-        </span>
-        <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
-          <input className="text-input" style={{ width: 180 }} placeholder="Name#TAG" value={riot} onChange={(e) => typeRiot(e.target.value)} onBlur={saveRiot} aria-label="Riot ID" />
-          <Select className="select" value={s.riotRegion ?? "na"} onChange={(e) => set({ riotRegion: e.target.value as RiotRegion })} aria-label="Region">
-            {REGIONS.map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
-      <div className="setting stack-setting">
-        <span>
-          <SettingLabel help="Your matches come from HenrikDev's free Valorant API (unofficial, not made by Riot). The key is stored encrypted on this PC.">HenrikDev API key</SettingLabel>
-          {!have.henrikKey && (
+      <div className="setting stack-setting" data-off={!s.streamers || undefined}>
+        <span className="setup-row">
+          <SetupMark done={have.henrikKey} />
+          <span>
+            <SettingLabel help="Your Valorant matches come from HenrikDev's free Valorant API (unofficial, not made by Riot). The key is stored encrypted on this PC.">
+              HenrikDev key <span className="setup-chip">Valorant only</span>
+            </SettingLabel>
             <small>
-              Get a key: join HenrikDev's Discord, then open the dashboard, choose <b>API Keys</b> and <b>Generate New Key</b>.
+              {have.henrikKey ? (
+                "Key saved"
+              ) : (
+                <>
+                  Free. Join HenrikDev's Discord, open the dashboard, choose <b>API Keys</b> and <b>Generate New Key</b>.
+                </>
+              )}
             </small>
-          )}
+          </span>
         </span>
         {have.henrikKey ? (
-          <div className="row" style={{ gap: 8 }}>
-            <span className="src-tag ok with-icon">
-              <Icon name="check" size={12} />
-              Key saved
-            </span>
-            <span style={{ flex: 1 }} />
+          <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
             <button className="btn small" onClick={() => saveKey("")}>
               Remove
             </button>
@@ -327,75 +286,63 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
           </div>
         )}
       </div>
-      {s.streamers && (!riotOk || !have.henrikKey || !have.twitch) && (
-        <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-          For Valorant, still needed: {[!riotOk && "your Riot ID", !have.henrikKey && "a HenrikDev key", !have.twitch && "Twitch sign-in"].filter(Boolean).join(", ")}.
-        </p>
-      )}
-      <h3 className="streamer-game">Rainbow Six Siege</h3>
+      <h3 className="streamer-game">Games</h3>
       <div className="setting" data-off={!s.streamers || undefined}>
-        <span>
-          <SettingLabel
-            help={
-              <>
-                Only the player list at the start of each replay is read, on this PC: nothing is sent anywhere. A clip can only be checked while
-                its match's replay is still here (Siege keeps your recent ones), so older clips show no streamers. Kill times ("you killed them
-                at 0:31") are Valorant only.{siege?.folder ? ` They're in ${siege.folder}.` : ""}
-              </>
-            }
-          >
-            Siege's match replays
-          </SettingLabel>
-          <small>
-            {siege === null
-              ? "Looking for them…"
-              : siege.matches > 0
-                ? `Found ${siege.matches} saved match${siege.matches === 1 ? "" : "es"}.`
-                : "No replays found. Turn on Match Replay in Siege (Options → Gameplay), play a match, then check again."}
-          </small>
+        <span className="setup-row">
+          <SetupMark done={have.henrikKey} />
+          <span>
+            Valorant
+            <small>{have.henrikKey ? "Your account and region are found automatically from Valorant, alts too" : "Needs the HenrikDev key above"}</small>
+          </span>
         </span>
-        {siege && siege.matches > 0 ? (
-          <div className="src-tag ok with-icon" style={{ flex: "none", whiteSpace: "nowrap" }}>
-            <Icon name="check" size={12} />
-            Ready
-          </div>
-        ) : (
-          <button className="btn small" disabled={siege === null} onClick={lookForSiege}>
+      </div>
+      <div className="setting" data-off={!s.streamers || undefined}>
+        <span className="setup-row">
+          <SetupMark done={!!siege && siege.matches > 0} />
+          <span>
+            <SettingLabel help={<>Only the player list at the start of each replay is read, on this PC: nothing is sent anywhere. Siege keeps your recent replays, so older clips show no streamers.</>}>
+              Rainbow Six Siege
+            </SettingLabel>
+            <small>
+              {siege === null
+                ? "Looking for Siege's replays…"
+                : siege.matches > 0
+                  ? "Automatic, from Siege's match replays"
+                  : "Turn on Match Replay in Siege (Options → Gameplay), then play a match"}
+            </small>
+          </span>
+        </span>
+        {siege && siege.matches === 0 && (
+          <button className="btn small" onClick={lookForSiege}>
             Check again
           </button>
         )}
       </div>
-      <h3 className="streamer-game">League of Legends</h3>
       <div className="setting" data-off={!s.streamers || undefined}>
-        <span>
-          <SettingLabel help={<>While you play, Hindsight notes who is in your game from League's live data on this PC. Nothing goes online during the game;
-            Twitch is checked after you close League. Only games played while Hindsight is open (with this on) can show streamers.
-            No Riot ID or key needed.</>}>League's own game data</SettingLabel>
-        </span>
-        {league ? (
-          <div className="src-tag ok with-icon" style={{ flex: "none", whiteSpace: "nowrap" }}>
-            <Icon name="check" size={12} />
-            {league} game{league === 1 ? "" : "s"} noted
-          </div>
-        ) : (
-          <span className="muted" style={{ flex: "none", fontSize: 12, whiteSpace: "nowrap" }}>
-            {league === null ? "" : "No games yet"}
+        <span className="setup-row">
+          <SetupMark done />
+          <span>
+            League of Legends
+            <small>Automatic, while you play with Hindsight open</small>
           </span>
-        )}
-      </div>
-      <div className="setting" data-off={!s.streamers || undefined}>
-        <span>
-          <SettingLabel help={<>So a player's name in a clip opens their op.gg page.</>}>Your League region</SettingLabel>
         </span>
-        <Select className="select" value={s.leagueRegion ?? ""} onChange={(e) => set({ leagueRegion: e.target.value })} aria-label="League region">
-          <option value="">Not set</option>
-          {LEAGUE_REGIONS.map(([id, label]) => (
-            <option key={id} value={id}>
-              {label}
-            </option>
-          ))}
-        </Select>
       </div>
+      <details className="streamer-more">
+        <summary>More options</summary>
+        <div className="setting" data-off={!s.streamers || undefined}>
+          <span>
+            <SettingLabel help={<>So a player's name in a League clip opens their op.gg page.</>}>League region</SettingLabel>
+          </span>
+          <Select className="select" value={s.leagueRegion ?? ""} onChange={(e) => set({ leagueRegion: e.target.value })} aria-label="League region">
+            <option value="">Not set</option>
+            {LEAGUE_REGIONS.map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </details>
       <h3 className="streamer-game">Linked players{Object.keys(links).length ? ` (${Object.keys(links).length})` : ""}</h3>
       {Object.keys(links).length === 0 ? (
         <p className="muted" style={{ margin: 0, fontSize: 12 }}>

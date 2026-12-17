@@ -3035,3 +3035,15 @@ h2 + .page-row::before { display: none; }
 .coll-intro p { margin: 0 0 6px; }
 .coll-intro ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .coll-intro b { color: var(--text); font-weight: 600; }
+
+/* Streamers settings: a setup list with a ✓ (done) or dashed circle (to do) per step. */
+.setting > .setup-row { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; min-width: 0; }
+.setup-row > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.setup-mark { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; border: 1.5px dashed color-mix(in srgb, var(--text) 35%, transparent); display: grid; place-items: center; box-sizing: border-box; }
+.setup-mark.done { border: none; background: color-mix(in srgb, #5fd38d 18%, transparent); color: #5fd38d; }
+.setup-chip { margin-left: 6px; font-size: 10.5px; font-weight: 500; padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-2); vertical-align: 1px; }
+.streamer-more > summary { cursor: pointer; color: var(--accent-ink, var(--accent)); font-size: 12.5px; padding: 8px 0; list-style: none; }
+.streamer-more > summary::-webkit-details-marker { display: none; }
+.streamer-more > summary::after { content: " ▾"; }
+.streamer-more[open] > summary::after { content: " ▴"; }
+.streamer-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
