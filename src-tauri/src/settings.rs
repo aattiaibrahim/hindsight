@@ -78,6 +78,10 @@ pub struct Settings {
     /// One-time tips already seen (or made pointless by using the feature): each shows
     /// once ever, so updates never bring them back.
     pub tips_seen: Vec<String>,
+    /// Show the first-run setup guide. A new install starts with it on; a settings file from
+    /// before the guide (someone already using Hindsight) reads as off, so they never see it.
+    #[serde(default)]
+    pub setup_guide: bool,
     /// Animations: "system" (follow Windows' Animation effects), "on" (always, even
     /// when Windows has them off) or "off". Empty: from `reduce_motion` (older settings).
     pub animations: String,
@@ -358,6 +362,7 @@ impl Default for Settings {
             show_audio_controls: false,
             show_studio_tools: false,
             tips_seen: Vec::new(),
+            setup_guide: true,
             animations: String::new(),
             sidebar: "names".into(),
             clip_size: "medium".into(),
@@ -628,6 +633,15 @@ pub fn save(path: &Path, s: &Settings) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_setup_guide_is_for_new_installs_only() {
+        assert!(Settings::default().setup_guide, "a new install shows it");
+        let old: Settings = serde_json::from_str(r#"{"bufferSeconds":120}"#).unwrap();
+        assert!(!old.setup_guide, "a settings file from before the guide: already using Hindsight");
+        let dir = std::env::temp_dir().join(format!("hs-guide-{}", std::process::id()));
+        assert!(load(&dir.join("missing.json")).setup_guide, "no settings file yet: new");
+    }
 
     #[test]
     fn spoilers_are_known_by_file_name_anywhere() {

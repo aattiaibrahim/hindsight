@@ -3047,3 +3047,25 @@ h2 + .page-row::before { display: none; }
 .streamer-more > summary::after { content: " ▾"; }
 .streamer-more[open] > summary::after { content: " ▴"; }
 .streamer-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+/* First-run setup guide */
+.modal.guide { max-width: 560px; padding: 22px 24px; gap: 0; }
+.guide-top { display: flex; justify-content: space-between; align-items: center; min-height: 28px; }
+.guide-top b { font-size: 15px; }
+.guide-steps { display: flex; gap: 6px; list-style: none; margin: 12px 0 18px; padding: 0; }
+.guide-steps li { flex: 1; display: flex; flex-direction: column; gap: 5px; font-size: 10.5px; color: var(--text-2); }
+.guide-steps li i { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text) 12%, transparent); }
+.guide-steps li.on i { background: var(--accent); }
+.guide-steps li[aria-current] span { color: var(--text); font-weight: 600; }
+.guide h2 { font-size: 18px; margin: 0 0 4px; outline: none; }
+.guide-sub { color: var(--text-2); margin: 0 0 14px; font-size: 13px; }
+.guide-body { display: flex; flex-direction: column; gap: 8px; }
+.guide-opt { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 10px; background: color-mix(in srgb, var(--text) 5%, transparent); }
+.guide-opt > span:first-child { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; }
+.guide-opt small { color: var(--text-2); font-size: 11.5px; margin-top: 2px; overflow-wrap: anywhere; }
+.guide-hotkey > * { flex: 1; min-width: 0; }
+.guide-note { color: var(--text-2); font-size: 12px; margin: 4px 2px 0; }
+.guide-done { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 0 6px; }
+.guide-key { font-family: ui-monospace, monospace; font-size: 18px; padding: 8px 16px; border-radius: 10px; background: color-mix(in srgb, var(--text) 9%, transparent); }
+.guide-done small { color: var(--text-2); }
+.guide-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 18px; }

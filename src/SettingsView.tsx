@@ -23,7 +23,7 @@ import { SaveSoundPicker } from "./SoundCutter";
 import { isPage, lastPlace, onSettingsGoTo, PageId, PAGES, Place, rememberPlace, TABS } from "./settingsPages";
 import { StreamSetup } from "./Live";
 
-function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <input type="checkbox" className="switch" aria-label={label} checked={checked} onChange={(e) => onChange(e.target.checked)} />
   );
@@ -91,7 +91,7 @@ const REPLAY_MAX = 1800;
 
 /** The replay length: the usual choices, or Custom… with minutes and seconds (taken
  *  when you leave the boxes or press Enter, not on every keystroke). */
-function ReplayLength({ value, onPick }: { value: number; onPick: (sec: number) => void }) {
+export function ReplayLength({ value, onPick }: { value: number; onPick: (sec: number) => void }) {
   const [custom, setCustom] = useState(!usual(value));
   const [min, setMin] = useState(String(Math.floor(value / 60)));
   const [sec, setSec] = useState(String(value % 60));
@@ -189,14 +189,14 @@ const ACCENTS: { id: Accent; label: string; c: string }[] = [
   { id: "green", label: "NVIDIA green", c: "#76b900" },
 ];
 
-const QUALITY_PRESETS: [string, number][] = [
+export const QUALITY_PRESETS: [string, number][] = [
   ["Small", 30],
   ["Balanced", 26],
   ["High", 22],
   ["Max", 18],
 ];
 
-function HotkeyInput({
+export function HotkeyInput({
   value,
   label,
   onPick,
@@ -319,7 +319,7 @@ function HotkeyInput({
 }
 
 /** Which hotkeys another app has taken, kept up to date as they're changed. */
-function useHotkeyProblems() {
+export function useHotkeyProblems() {
   const [p, setP] = useState<{ save: string | null; record: string | null; stream?: string | null; mark?: string | null }>({ save: null, record: null });
   useEffect(() => {
     const load = () => api.hotkeyProblems().then(setP).catch(() => {});
@@ -342,7 +342,7 @@ const MONITOR_MODE_HINT: Record<Settings["monitorMode"], string> = {
 };
 
 /** One choice out of a few, side by side. */
-function Seg<T extends string | number>({ label, value, options, onPick }: { label: string; value: T; options: readonly (readonly [T, string])[]; onPick: (v: T) => void }) {
+export function Seg<T extends string | number>({ label, value, options, onPick }: { label: string; value: T; options: readonly (readonly [T, string])[]; onPick: (v: T) => void }) {
   return (
     <div className="seg" role="radiogroup" aria-label={label}>
       {options.map(([v, text]) => (

@@ -32,6 +32,7 @@ import { fmtSize, hostRefuses, UPLOAD_HOSTS } from "./api";
 import { hideAll, setMarked, spoilerKey } from "./spoiler";
 import { OldFolderDialog } from "./OldFolder";
 import { useAppearance, useClips, useMediaReady, useSettings, useStatus, useUpdate } from "./hooks";
+import { SetupGuide } from "./SetupGuide";
 import { settingsGoTo } from "./settingsPages";
 import { Library } from "./Library";
 import logo from "./logo.svg";
@@ -1352,6 +1353,7 @@ export default function App() {
           </div>
         </div>
       )}
+      {settings?.setupGuide && <SetupGuide settings={settings} update={update} />}
       {collecting && settings && <CollectPicker paths={collecting} settings={settings} update={update} onClose={() => setCollecting(null)} onToast={toast} />}
       {pendingDelete && (
         <ConfirmDelete
