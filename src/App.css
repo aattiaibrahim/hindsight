@@ -3022,3 +3022,7 @@ h2 + .page-row::before { display: none; }
 .coll-pick span { flex: 1; font-weight: 600; }
 .coll-pick:disabled { cursor: default; opacity: 0.55; }
 .warn-text { color: #f0a35a; }
+.coll-intro { margin-top: 8px; max-width: 640px; font-size: 13px; color: var(--text-2); background: var(--panel); border-radius: 12px; padding: 12px 16px; }
+.coll-intro p { margin: 0 0 6px; }
+.coll-intro ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.coll-intro b { color: var(--text); font-weight: 600; }

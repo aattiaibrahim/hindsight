@@ -147,7 +147,25 @@ export function CollectionsPage({
     <div className="page coll-page">
       <div className="toolbar">
         <h1>Collections</h1>
-        <span className="muted">Your clips, grouped. Nothing is copied, so they use no extra space.</span>
+      </div>
+      <div className="coll-intro">
+        <p>
+          A collection is a list of clips you pick, like <b>Best aces</b> or <b>Funny moments</b>. Clips can come from any game.
+        </p>
+        <ul>
+          <li>
+            <b>Nothing is copied or moved.</b> Your clips stay where they are, so collections take up no extra space.
+          </li>
+          <li>
+            <b>One clip can be in many collections.</b> Taking a clip out of a collection doesn't delete it.
+          </li>
+          <li>
+            <b>To add clips:</b> in Clips, select them and press <b>Add to collection…</b>, or use a clip's ⋮ menu.
+          </li>
+          <li>
+            <b>Deleting a clip</b> (in Clips) takes it out of every collection it's in. You'll be told first.
+          </li>
+        </ul>
       </div>
       <div className="coll-tiles">
         {list.map((c) => {
@@ -171,7 +189,6 @@ export function CollectionsPage({
           </button>
         )}
       </div>
-      {!list.length && <p className="muted coll-hint">Tip: select clips in Clips and press Add to collection… to start one with them.</p>}
     </div>
   );
 }
