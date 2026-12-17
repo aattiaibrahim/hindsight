@@ -3071,6 +3071,10 @@ h2 + .page-row::before { display: none; }
 .guide-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 18px; }
 
 /* Studio File section: the clip's folder and collections, as chips */
+/* Long folder or collection names get cut with … instead of running past the panel. */
+.facts > span { min-width: 0; }
+.file-chip > :not(.file-chip-name) { flex-shrink: 0; }
+.file-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .file-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .file-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; font: inherit; font-size: 12px; padding: 3px 9px; border-radius: 99px; border: none; background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 button.file-chip { cursor: pointer; }

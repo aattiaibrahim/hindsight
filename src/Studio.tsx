@@ -2627,9 +2627,9 @@ export function Studio({
               <>
                 <span>Folder</span>
                 <span>
-                  <button className="file-chip" disabled={!onMoveTo || busy} onClick={() => setMovePick(true)} title="Move this clip to another game's folder">
+                  <button className="file-chip" disabled={!onMoveTo || busy} onClick={() => setMovePick(true)} title={`${openClip.folder || "No folder"}: move this clip to another game's folder`}>
                     <GameIcon name={openClip.folder || "Desktop"} size={14} />
-                    {openClip.folder || "No folder"}
+                    <span className="file-chip-name">{openClip.folder || "No folder"}</span>
                     <UiIcon name="chevron" size={12} />
                   </button>
                 </span>
@@ -2638,8 +2638,8 @@ export function Studio({
                   {(settings?.collections ?? [])
                     .filter((c) => c.clips.includes(spoilerKey(openClip.path)))
                     .map((c) => (
-                      <span key={c.id} className="file-chip">
-                        {c.name}
+                      <span key={c.id} className="file-chip" title={c.name}>
+                        <span className="file-chip-name">{c.name}</span>
                         <button
                           className="file-chip-x"
                           aria-label={`Take this clip out of ${c.name}`}
