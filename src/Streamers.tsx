@@ -94,12 +94,13 @@ export function trackerUrl(l: { name: string; tag: string }, siege: boolean, lea
 
 /** How sure a match is, in words. */
 const howLabel = (p: StreamerHit) =>
-  p.how === "linked" ? "Linked by you" : p.how === "same" ? "Same name" : p.how === "stripped" ? (/ttv|twitch/i.test(p.name) ? "Name without TTV" : "Same name, Twitch spelling") : "Likely";
+  p.how === "linked" ? "Linked by you" : p.how === "same" ? "Same name" : p.how === "stripped" ? (/ttv|twitch/i.test(p.name) ? "Name without TTV" : "Same name, Twitch spelling") : p.how === "possible" ? "Possible" : "Likely";
 const howTitle: Record<StreamerHit["how"], string> = {
   linked: "You linked this player to this channel.",
   same: "Their game name is this channel.",
   stripped: "Their game name is this channel's, once \"TTV\" or characters the site doesn't allow are taken out.",
   likely: "A channel with a similar name that was streaming this game at this moment. A good guess, not certain.",
+  possible: "A channel whose name starts or ends with theirs, streaming this game at this moment. Could be them, could be someone else: check before trusting it.",
 };
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -453,6 +454,17 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
     if (canTrack(l)) openUrl(trackerUrl(l, siege, leagueRegion)).catch(() => {});
   };
   const [linking, setLinking] = useState<Record<string, string> | null>(null);
+  // The player whose other possible channels are open ("+N more").
+  const [picking, setPicking] = useState<string | null>(null);
+  const pick = (player: string, login: string) => {
+    api
+      .streamerLink(player, login)
+      .then(() => {
+        setPicking(null);
+        setAgain((n) => n + 1);
+      })
+      .catch((e) => setState((s) => ({ ...s, err: errText(e) })));
+  };
   const [linkErr, setLinkErr] = useState("");
   useEffect(() => setLinking(null), [clip?.path]);
   const notThem = (p: StreamerHit) => {
@@ -581,7 +593,12 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
                               <Icon name="live" size={11} /> {p.killAt != null ? fmt(p.killAt) : "Watch"}
                             </button>
                           )}
-                          {p.how === "likely" && (
+                          {!!p.others?.length && (
+                            <button className="lobby-more" onClick={() => setPicking(picking === p.player ? null : p.player)} aria-expanded={picking === p.player} title="Other channels that could be them: pick the right one">
+                              +{p.others.length} more
+                            </button>
+                          )}
+                          {(p.how === "likely" || p.how === "possible") && (
                             <button className="notif-x" onClick={() => notThem(p)} title="Not them: don't show this guess again" aria-label={`${p.display} isn't ${p.name}`}>
                               <Icon name="close" size={13} />
                             </button>
@@ -594,7 +611,22 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
                         {c.get(l) ?? "–"}
                       </span>
                     ))}
-                  </div>
+                      {p && picking === p.player && !!p.others?.length && (
+                        <span className="lobby-pick" style={{ gridColumn: "1 / -1" }} role="group" aria-label={`Channels that could be ${p.name}`}>
+                          {[{ login: p.login, display: p.display, how: p.how, vod: p.vod ?? "" }, ...p.others].map((o) => (
+                            <span key={o.login} className="lobby-pick-row">
+                              <button className="lobby-pick-name" onClick={() => o.vod && openUrl(o.vod).catch(() => {})} title={`Watch twitch.tv/${o.login} at this moment`}>
+                                {o.display || o.login}
+                              </button>
+                              <span className={`how-tag ${o.how}`}>{o.how === "possible" ? "Possible" : o.how === "stripped" ? "Spelling" : "Likely"}</span>
+                              <button className="lobby-vod" onClick={() => pick(p.player, o.login)} title={`Link ${p.name} to twitch.tv/${o.login}, for every clip`}>
+                                It's them
+                              </button>
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                    </div>
                 );
               })}
             </div>

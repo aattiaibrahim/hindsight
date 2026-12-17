@@ -2829,6 +2829,15 @@ h2 + .page-row::before { display: none; }
 .how-tag { display: inline-block; white-space: nowrap; font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 99px; vertical-align: 1px; }
 .how-tag.same, .how-tag.stripped, .how-tag.linked { color: #5fd69a; background: color-mix(in srgb, #2bd576 15%, transparent); }
 .how-tag.likely { color: #f0a35a; background: color-mix(in srgb, #f0a35a 15%, transparent); }
+.how-tag.possible { color: var(--text-2); background: transparent; border: 1px dashed color-mix(in srgb, var(--text) 30%, transparent); padding: 0 6px; }
+.lobby-more { all: unset; cursor: pointer; font-size: 10.5px; font-weight: 600; color: var(--accent-ink, var(--accent)); white-space: nowrap; }
+.lobby-more:hover { text-decoration: underline; }
+.lobby-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
+.lobby-pick { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: color-mix(in srgb, var(--text) 5%, transparent); }
+.lobby-pick-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.lobby-pick-name { all: unset; cursor: pointer; flex: 1; min-width: 0; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lobby-pick-name:hover { text-decoration: underline; }
+.lobby-pick-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
 /* Where they stream, in each site's colour. */
 .how-tag.site.twitch { color: #bf9bff; background: color-mix(in srgb, #9146ff 22%, transparent); }
 .how-tag.site.kick { color: #6ee83f; background: color-mix(in srgb, #53fc18 16%, transparent); }

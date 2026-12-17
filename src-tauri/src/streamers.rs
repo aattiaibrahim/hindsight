@@ -173,7 +173,8 @@ pub struct Unfound {
 }
 
 /// How a player was matched to a channel: linked by you, the same name, the name without
-/// "TTV" and the like, or a channel with a similar name streaming that game then.
+/// "TTV" and the like, a channel with a similar name streaming that game then, or (weaker)
+/// one whose name only starts or ends with theirs.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]
 pub enum How {
@@ -181,6 +182,18 @@ pub enum How {
     Same,
     Stripped,
     Likely,
+    Possible,
+}
+
+/// Another channel that could be the same player (shown under "+N more" to pick from).
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Alt {
+    pub login: String,
+    pub display: String,
+    pub how: How,
+    /// Its broadcast at the clip's moment
+    pub vod: String,
 }
 
 /// Players you linked to a channel yourself, and guesses you said weren't them.
@@ -257,6 +270,8 @@ pub struct Streamer {
     pub player: String,
     /// Where they stream: "twitch" | "kick"
     pub platform: &'static str,
+    /// Other channels that could be them, for a guess (to pick the right one)
+    pub others: Vec<Alt>,
 }
 
 static LOCK: Mutex<()> = Mutex::new(());
@@ -443,6 +458,17 @@ fn distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
+/// A weaker likeness: the channel starts or ends with the name, with a few more letters
+/// ("xyra" / "xyraone0"). Shown as Possible, never as Likely.
+pub fn loosely_similar(name: &str, login: &str) -> bool {
+    let (a, b) = (untagged(&norm(name)), untagged(&norm(login)));
+    if a.len() < 4 || b.len() < 4 {
+        return false;
+    }
+    let (short, long) = if a.len() <= b.len() { (&a, &b) } else { (&b, &a) };
+    (long.starts_with(short.as_str()) || long.ends_with(short.as_str())) && long.len() - short.len() <= 6
+}
+
 /// What streamers put before or after their name ("snowyr6plays", "itsname", "name_live").
 const AFFIXES: [&str; 14] = ["tv", "ttv", "live", "plays", "yt", "gg", "gaming", "official", "irl", "tw", "its", "the", "real", "iam"];
 
@@ -501,9 +527,14 @@ fn candidates(game: &str, p: &Player, k: &Known) -> Vec<(String, How)> {
     for v in variants(&p.name) {
         add(v, How::Stripped);
     }
-    // Saved search finds, checked again (a stricter rule drops ones saved before it).
-    for l in k.searched.get(&search_key(game, &p.name)).map(|(_, v)| v.clone()).unwrap_or_default().into_iter().filter(|l| similar(&p.name, l)) {
-        add(l, How::Likely);
+    // Saved search finds: close names are Likely, ones that only start or end with the
+    // name are Possible (after every Likely).
+    let found = k.searched.get(&search_key(game, &p.name)).map(|(_, v)| v.clone()).unwrap_or_default();
+    for l in found.iter().filter(|l| similar(&p.name, l)) {
+        add(l.clone(), How::Likely);
+    }
+    for l in found.iter().filter(|l| !similar(&p.name, l) && loosely_similar(&p.name, l)) {
+        add(l.clone(), How::Possible);
     }
     out
 }
@@ -640,20 +671,27 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
         let at = kill.map(|x| x.at_ms).unwrap_or(start_ms);
         // The most sure channel that has a broadcast saved for this moment. One with the
         // name but nothing saved then is probably someone else.
-        let hit = candidates(game, p, kn)
+        // Every channel that could be them and was streaming then, most sure first.
+        let live: Vec<(TwitchUser, String, How)> = candidates(game, p, kn)
             .into_iter()
-            .find_map(|(l, how)| {
+            .filter_map(|(l, how)| {
                 let user = kn.users.get(&l).and_then(|(_, u)| u.clone())?;
                 let (v, o) = kn.vods.get(&user.id).and_then(|(_, v)| vod_at(v, at))?;
                 // A guess (not your link or their exact name) streaming in a language nobody on
                 // your server speaks is someone else: an EU streamer isn't in an NA match.
-                if matches!(how, How::Likely | How::Stripped) && game == "valorant" && !(speaks(kn.region, &v.lang) && speaks(kn.region, &user.lang)) {
+                if matches!(how, How::Likely | How::Stripped | How::Possible) && game == "valorant" && !(speaks(kn.region, &v.lang) && speaks(kn.region, &user.lang)) {
                     return None;
                 }
-                let vod = vod_link(&v.id, o);
-                Some((user, vod, how, "twitch"))
+                Some((user, vod_link(&v.id, o), how))
             })
-            .or_else(|| kick_hit(game, p, kn, at));
+            .collect();
+        let guess = |h: How| matches!(h, How::Stripped | How::Likely | How::Possible);
+        // When the best is a guess, the other guesses are offered to pick from.
+        let others: Vec<Alt> = match live.first() {
+            Some((_, _, h)) if guess(*h) => live.iter().skip(1).filter(|(_, _, h)| guess(*h)).map(|(u, v, h)| Alt { login: u.login.clone(), display: u.display.clone(), how: *h, vod: v.clone() }).collect(),
+            _ => Vec::new(),
+        };
+        let hit = live.into_iter().next().map(|(u, v, h)| (u, v, h, "twitch")).or_else(|| kick_hit(game, p, kn, at));
         let Some((user, vod, how, platform)) = hit else {
             out.others += 1;
             if !p.name.trim().is_empty() {
@@ -674,6 +712,7 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
             kill_at: kill.map(|x| (x.at_ms - start_ms) as f64 / 1000.0),
             you_killed: kill.is_some_and(|x| x.killer == me),
             platform,
+            others: if platform == "twitch" { others } else { Vec::new() },
         });
     }
     out
@@ -970,7 +1009,7 @@ fn check_twitch_only(c: &mut Cache, m: &Match, me: &str, secrets: &Path, start_m
             let login = s(ch, &["broadcaster_login"]);
             let lang = s(ch, &["broadcaster_language"]);
             // Someone streaming in a language your server's players don't speak isn't in your match.
-            if found_logins.len() < 3 && similar(&p.name, &login) && plays(&s(ch, &["game_name"]), game) && (game != "valorant" || speaks(region_of(&c.owner), &lang)) {
+            if found_logins.len() < 5 && (similar(&p.name, &login) || loosely_similar(&p.name, &login)) && plays(&s(ch, &["game_name"]), game) && (game != "valorant" || speaks(region_of(&c.owner), &lang)) {
                 c.users.insert(login.clone(), (now_ms(), Some(TwitchUser { id: s(ch, &["id"]), login: login.clone(), display: s(ch, &["display_name"]), lang: lang.clone() })));
                 found_logins.push(login);
             }
@@ -1544,6 +1583,8 @@ mod tests {
         assert!(!similar("xyra", "xyraone0"), "a short name with a random ending is anyone");
         assert!(similar("xyra", "xyralive") && similar("xyra", "itsxyra"), "a short name with a streamer word is them");
         assert!(!similar("Nova", "novaking"));
+        assert!(loosely_similar("xyra", "xyraone0") && loosely_similar("Nova", "novaking"), "weak, but worth offering as Possible");
+        assert!(!loosely_similar("abc", "abcdef") && !loosely_similar("Snowy", "snowyandthebigfamilychannel"));
         assert!(speaks("na", "en") && speaks("na", "es") && !speaks("na", "de") && !speaks("na", "pl"), "NA: English, Spanish, French, Portuguese");
         assert!(speaks("eu", "de") && speaks("eu", "tr") && !speaks("eu", "ja"));
         assert!(speaks("", "de") && speaks("na", "") && speaks("na", "other"), "unknown counts");

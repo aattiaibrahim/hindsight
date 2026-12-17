@@ -534,8 +534,10 @@ export type RiotRegion = "na" | "eu" | "ap" | "kr" | "br" | "latam";
 /** A streamer in a clip's match (streamers.rs). */
 /** How a player was matched to a channel: your link, the same name, the name without "TTV"
  *  (and Twitch's spelling), or a similar channel streaming that game then. */
-export type StreamerHow = "linked" | "same" | "stripped" | "likely";
-export type StreamerHit = { name: string; agent: string; ally: boolean; login: string; display: string; vod: string | null; killAt: number | null; youKilled: boolean; how: StreamerHow; player: string; platform?: "twitch" | "kick" };
+export type StreamerHow = "linked" | "same" | "stripped" | "likely" | "possible";
+/** Another channel that could be the same player, to pick from */
+export type StreamerAlt = { login: string; display: string; how: StreamerHow; vod: string };
+export type StreamerHit = { name: string; agent: string; ally: boolean; login: string; display: string; vod: string | null; killAt: number | null; youKilled: boolean; how: StreamerHow; player: string; platform?: "twitch" | "kick"; others?: StreamerAlt[] };
 /** A player not found on Twitch, to link by hand (`player` is their key). */
 export type StreamerUnfound = { player: string; name: string; agent: string; ally: boolean };
 /** Everyone in a clip's match, your team first and you at its top. `kda`: Valorant only. */

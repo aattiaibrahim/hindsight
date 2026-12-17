@@ -625,7 +625,8 @@ let mockAiEpoch = 0;
         streamers: [
           { name: "tarik", agent: "Jett", ally: false, login: "tarik", display: "tarik", vod: "https://www.twitch.tv/videos/1?t=1h10m14s", killAt: 14, youKilled: true, how: "same", player: "valorant:tarik#na1" },
           { name: "kyedae", agent: "Sage", ally: true, login: "kyedae", display: "Kyedae", vod: "https://www.twitch.tv/videos/2?t=0h40m0s", killAt: null, youKilled: false, how: "same", player: "valorant:kyedae#na1" },
-        ],
+          { name: "snowy", agent: "Clove", ally: false, login: "snowyone0", display: "snowyone0", vod: "https://www.twitch.tv/videos/4?t=0h20m0s", killAt: null, youKilled: false, how: "possible", player: "valorant:snowy#eu1", others: [{ login: "snowy_gg", display: "snowy_gg", how: "possible", vod: "https://www.twitch.tv/videos/5?t=0h21m0s" }, { login: "snowyking", display: "SnowyKing", how: "possible", vod: "https://www.twitch.tv/videos/6?t=0h22m0s" }] },
+        ].map((s) => (mockLinks[s.player] ? { ...s, login: mockLinks[s.player], display: mockLinks[s.player], how: "linked", others: [] } : s)).filter((s) => !mockDismissed.has(`${s.player}|${s.login}`)),
       };
     },
     streamer_badges: (a) => {
