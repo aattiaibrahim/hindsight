@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.255",
+    title: "Studio fixes: speed menu and long folder names",
+    tag: "fixed",
+    date: "2026-12-17T19:13:21Z",
+    notes: "The speed menu over a part near the end of a clip stays on screen, so Normal can be picked again. Long folder and collection names in the Studio are cut with an ellipsis instead of running past the panel.",
+  },
+  {
     version: "0.1.254",
     title: "Folder and collections in the Studio",
     tag: "improved",
