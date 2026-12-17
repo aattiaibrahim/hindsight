@@ -175,6 +175,7 @@ pub fn parse(body: &Value, now_ms: i64) -> Option<Saved> {
         players,
         kills,
         teams: Vec::new(),
+        me: String::new(),
     };
     Some(Saved { m, me })
 }

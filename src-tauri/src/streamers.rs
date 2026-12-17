@@ -48,6 +48,9 @@ pub struct Player {
     /// Minions and monsters killed (League)
     #[serde(default)]
     pub cs: Option<u32>,
+    /// Riot's account id (Valorant), to find you when you played on another account
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub puuid: String,
 }
 
 /// A team's rounds won and lost.
@@ -77,6 +80,10 @@ pub struct Match {
     /// Each team's rounds (Valorant)
     #[serde(default)]
     pub teams: Vec<TeamScore>,
+    /// You in this match ("name#tag"), when it was looked up for an account other than
+    /// the Riot ID in Settings (an alt). Empty: the Riot ID in Settings.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub me: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -322,6 +329,7 @@ pub fn parse_matches(body: &Value) -> Vec<Match> {
                         .map(|p| Player {
                             name: s(p, &["name"]),
                             tag: s(p, &["tag"]),
+                            puuid: s(p, &["puuid"]),
                             team: s(p, &["team_id"]),
                             agent: [s(p, &["agent", "name"]), s(p, &["agent"])].into_iter().find(|x| !x.is_empty()).unwrap_or_default(),
                             kda: (|| {
@@ -369,7 +377,7 @@ pub fn parse_matches(body: &Value) -> Vec<Match> {
                         .collect()
                 })
                 .unwrap_or_default();
-            Some(Match { id, map: s(m, &["metadata", "map", "name"]), started_ms, length_ms, players, kills, teams })
+            Some(Match { id, map: s(m, &["metadata", "map", "name"]), started_ms, length_ms, players, kills, teams, me: String::new() })
         })
         .collect()
 }
@@ -744,8 +752,17 @@ fn client() -> Result<reqwest::blocking::Client, String> {
 
 /// Your recent matches (10 a page, newest first).
 fn henrik_matches(key: &str, region: &str, name: &str, tag: &str, start: usize) -> Result<Vec<Match>, String> {
+    henrik_list(key, &["valorant", "v4", "matches", region, "pc", name, tag], start)
+}
+
+/// The matches of one account by its Riot id (an alt: whoever was signed in for the clip).
+fn henrik_matches_of(key: &str, region: &str, puuid: &str, start: usize) -> Result<Vec<Match>, String> {
+    henrik_list(key, &["valorant", "v4", "by-puuid", "matches", region, "pc", puuid], start)
+}
+
+fn henrik_list(key: &str, path: &[&str], start: usize) -> Result<Vec<Match>, String> {
     let mut url = reqwest::Url::parse(HENRIK).map_err(|e| e.to_string())?;
-    url.path_segments_mut().map_err(|_| "bad address")?.extend(["valorant", "v4", "matches", region, "pc", name, tag]);
+    url.path_segments_mut().map_err(|_| "bad address")?.extend(path);
     url.query_pairs_mut().append_pair("size", "10").append_pair("start", &start.to_string());
     let r = client()?.get(url).header("Authorization", key).send().map_err(|e| format!("Couldn't reach HenrikDev: {e}"))?;
     let status = r.status();
@@ -907,6 +924,10 @@ impl Who {
     fn me(&self) -> String {
         key_of(&self.name, &self.tag)
     }
+    /// You in match `m`: the account it was looked up for, else the Riot ID in Settings.
+    fn me_in(&self, m: &Match) -> String {
+        if m.me.is_empty() { self.me() } else { m.me.clone() }
+    }
     fn owner(&self) -> String {
         format!("{}@{}", self.me(), self.region)
     }
@@ -916,6 +937,67 @@ impl Who {
 pub fn split_riot_id(id: &str) -> Option<(String, String)> {
     let (n, t) = id.trim().rsplit_once('#')?;
     (!n.trim().is_empty() && !t.trim().is_empty()).then(|| (n.trim().to_string(), t.trim().to_string()))
+}
+
+/// The Valorant account (its Riot id) signed in on this PC at `at_ms`, from Valorant's own
+/// logs: they name it as "SubjectBase64=" on each map load, with UTC times. None when the
+/// logs don't go back that far (Valorant keeps about ten games' worth).
+pub fn valorant_account_at(at_ms: i64) -> Option<String> {
+    let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("VALORANT").join("Saved").join("Logs");
+    let mut logs: Vec<(i64, PathBuf)> = std::fs::read_dir(&dir)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("ShooterGame") && e.file_name().to_string_lossy().ends_with(".log"))
+        .filter_map(|e| {
+            let t = e.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64;
+            Some((t, e.path()))
+        })
+        .collect();
+    logs.sort();
+    // The log that was being written then: the first one last changed after that moment.
+    let (_, file) = logs.into_iter().find(|(t, _)| *t >= at_ms)?;
+    account_in_log(&String::from_utf8_lossy(&std::fs::read(file).ok()?), at_ms)
+}
+
+/// The account in a Valorant log at `at_ms`: the last one named before then, else the first.
+pub fn account_in_log(log: &str, at_ms: i64) -> Option<String> {
+    let mut first = None;
+    let mut last = None;
+    for line in log.lines().filter(|l| l.contains("SubjectBase64=")) {
+        let Some(id) = line.split("SubjectBase64=").nth(1).map(|r| r.split(|c: char| !(c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '=')).next().unwrap_or("")).and_then(unbase64) else { continue };
+        let t = line.get(1..24).and_then(|t| chrono::NaiveDateTime::parse_from_str(t, "%Y.%m.%d-%H.%M.%S:%3f").ok()).map(|t| t.and_utc().timestamp_millis());
+        first.get_or_insert_with(|| id.clone());
+        if t.is_some_and(|t| t <= at_ms) {
+            last = Some(id);
+        }
+    }
+    last.or(first)
+}
+
+/// Base64 text → a Riot id ("8-4-4-4-12" hex), or None if it isn't one.
+fn unbase64(b64: &str) -> Option<String> {
+    let mut bits = 0u32;
+    let mut n = 0;
+    let mut out = Vec::new();
+    for c in b64.bytes().take_while(|c| *c != b'=') {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        bits = (bits << 6) | u32::from(v);
+        n += 6;
+        if n >= 8 {
+            n -= 8;
+            out.push((bits >> n) as u8);
+        }
+    }
+    let id = String::from_utf8(out).ok()?.to_lowercase();
+    let parts: Vec<&str> = id.split('-').collect();
+    (parts.iter().map(|p| p.len()).eq([8, 4, 4, 4, 12]) && id.chars().all(|c| c == '-' || c.is_ascii_hexdigit())).then_some(id)
 }
 
 fn load(file: &Path, owner: &str) -> Cache {
@@ -940,10 +1022,25 @@ pub fn cache_file(dir: &Path) -> PathBuf {
 /// Bring the matches up to date for a clip ending at `end_ms` (one page; older clips
 /// up to three pages back), then check the match's players on Twitch.
 fn fill(c: &mut Cache, who: &Who, secrets: &Path, start_ms: i64, end_ms: i64, henrik: bool, links: &Links) -> Result<(), String> {
+    // Whoever was signed in to Valorant then (an alt too), if its logs still say.
+    let account = if henrik { valorant_account_at(start_ms) } else { None };
     let newest = c.matches.iter().map(|m| m.started_ms + m.length_ms).max().unwrap_or(0);
     if henrik && match_of(&c.matches, start_ms, end_ms).is_none() && (end_ms > newest || c.fetched_ms < now_ms() - 60_000) {
         for page in 0..3 {
-            let got = henrik_matches(&who.key, &who.region, &who.name, &who.tag, page * 10)?;
+            let got = match &account {
+                Some(id) => henrik_matches_of(&who.key, &who.region, id, page * 10)?,
+                None => henrik_matches(&who.key, &who.region, &who.name, &who.tag, page * 10)?,
+            };
+            // You in these matches, when it's another account than the Riot ID in Settings.
+            let got = got.into_iter().map(|mut m| {
+                if let Some(id) = &account {
+                    let me = m.players.iter().find(|p| p.puuid == *id).map(|p| key_of(&p.name, &p.tag)).unwrap_or_default();
+                    if me != who.me() {
+                        m.me = me;
+                    }
+                }
+                m
+            }).collect::<Vec<_>>();
             let oldest = got.iter().map(|m| m.started_ms).min();
             for m in got {
                 if !c.matches.iter().any(|x| x.id == m.id) {
@@ -959,7 +1056,7 @@ fn fill(c: &mut Cache, who: &Who, secrets: &Path, start_ms: i64, end_ms: i64, he
         c.matches.truncate(300);
     }
     let Some(m) = match_of(&c.matches, start_ms, end_ms).cloned() else { return Ok(()) };
-    check_twitch(c, &m, &who.me(), secrets, start_ms, links)
+    check_twitch(c, &m, &who.me_in(&m), secrets, start_ms, links)
 }
 
 /// Ask Twitch about a match's players: which names are channels, and those channels'
@@ -1055,7 +1152,7 @@ pub fn for_clip(dir: &Path, secrets: &Path, who: &Who, start_ms: i64, end_ms: i6
             None => Ok(None),
         };
     };
-    let mut f = found(m, &who.me(), start_ms, end_ms, &known(&c, &links));
+    let mut f = found(m, &who.me_in(m), start_ms, end_ms, &known(&c, &links));
     f.twitch_needed = !signed_in(secrets) || TWITCH_CLIENT_ID.is_empty();
     if let Some(e) = err
         && f.streamers.is_empty()
@@ -1410,7 +1507,7 @@ pub fn badges(dir: &Path, who: &Who, clips: &[(String, i64, i64)]) -> BTreeMap<S
         .iter()
         .filter_map(|(path, start, end)| {
             let m = match_of(&c.matches, *start, *end)?;
-            let f = found(m, &who.me(), *start, *end, &known(&c, &links));
+            let f = found(m, &who.me_in(m), *start, *end, &known(&c, &links));
             (!f.streamers.is_empty()).then(|| (path.clone(), f.streamers.into_iter().map(|s| s.display).collect()))
         })
         .collect()
@@ -1583,6 +1680,16 @@ mod tests {
         assert!(!similar("xyra", "xyraone0"), "a short name with a random ending is anyone");
         assert!(similar("xyra", "xyralive") && similar("xyra", "itsxyra"), "a short name with a streamer word is them");
         assert!(!similar("Nova", "novaking"));
+    }
+
+    #[test]
+    fn the_account_signed_in_comes_from_valorants_log() {
+        let log = "[2026.12.17-03.06.15:206][1]LogInit: start\n[2026.12.17-03.06.24:948][459]LogMapLoadModel: [URL: /Game/Maps/Menu/MainMenuV2?Name=me ?SubjectBase64=MTExMTExMTEtMjIyMi00MzMzLTg0NDQtNTU1NTU1NTU1NTU1\n[2026.12.17-04.00.00:000][9]LogMapLoadModel: [URL: /Game/Maps/Menu/MainMenuV2?Name=alt ?SubjectBase64=YWFhYWFhYWEtYmJiYi00Y2NjLThkZGQtZWVlZWVlZWVlZWVl\n";
+        let at = |t: &str| chrono::NaiveDateTime::parse_from_str(t, "%Y.%m.%d-%H.%M.%S").unwrap().and_utc().timestamp_millis();
+        assert_eq!(account_in_log(log, at("2026.12.17-03.30.00")).as_deref(), Some("11111111-2222-4333-8444-555555555555"));
+        assert_eq!(account_in_log(log, at("2026.12.17-04.10.00")).as_deref(), Some("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"), "switched to the alt");
+        assert_eq!(account_in_log(log, at("2026.12.17-01.00.00")).as_deref(), Some("11111111-2222-4333-8444-555555555555"), "before any: the first");
+        assert_eq!(unbase64("bm90IGEgcmlvdCBpZA=="), None, "not a Riot id");
         assert!(loosely_similar("xyra", "xyraone0") && loosely_similar("Nova", "novaking"), "weak, but worth offering as Possible");
         assert!(!loosely_similar("abc", "abcdef") && !loosely_similar("Snowy", "snowyandthebigfamilychannel"));
         assert!(speaks("na", "en") && speaks("na", "es") && !speaks("na", "de") && !speaks("na", "pl"), "NA: English, Spanish, French, Portuguese");
@@ -1597,7 +1704,7 @@ mod tests {
     fn the_surest_channel_with_a_broadcast_then_and_your_links() {
         let t = 1_800_000_000_000i64;
         let p = |name: &str, team: &str| Player { name: name.into(), team: team.into(), agent: "Ash".into(), ..Default::default() };
-        let m = Match { id: "siege:M".into(), map: String::new(), started_ms: t, length_ms: 1_800_000, players: vec![p("Me", "1"), p("pixel_ttv", "0"), p("snowy.R6", "0"), p("BravoSix", "1"), p("Hidden.Guy", "0")], kills: vec![], teams: vec![] };
+        let m = Match { id: "siege:M".into(), map: String::new(), started_ms: t, length_ms: 1_800_000, players: vec![p("Me", "1"), p("pixel_ttv", "0"), p("snowy.R6", "0"), p("BravoSix", "1"), p("Hidden.Guy", "0")], kills: vec![], teams: vec![], me: String::new() };
         let user = |id: &str, login: &str| (0i64, Some(TwitchUser { id: id.into(), login: login.into(), display: login.into(), lang: String::new() }));
         let mut users = BTreeMap::new();
         users.insert("pixel".to_string(), user("1", "pixel"));
