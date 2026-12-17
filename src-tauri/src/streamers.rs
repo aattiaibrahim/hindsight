@@ -465,10 +465,8 @@ pub fn similar(name: &str, login: &str) -> bool {
     } else {
         None
     };
-    if let Some(x) = extra {
-        if x.len() <= 6 && (AFFIXES.contains(&x) || (short.len() >= 6 && !x.is_empty())) {
-            return true;
-        }
+    if extra.is_some_and(|x| x.len() <= 6 && (AFFIXES.contains(&x) || (short.len() >= 6 && !x.is_empty()))) {
+        return true;
     }
     short.len() >= 5 && distance(&a, &b) <= 1
 }
