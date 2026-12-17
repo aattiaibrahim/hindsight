@@ -3336,7 +3336,7 @@ dependencies = [
 
 [[package]]
 name = "rewind"
-version = "0.1.253"
+version = "0.1.254"
 dependencies = [
  "chrono",
  "cpal",

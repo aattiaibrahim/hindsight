@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.254",
+    title: "Folder and collections in the Studio",
+    tag: "improved",
+    date: "2026-12-17T15:57:26Z",
+    notes: "The Studio's File section shows the clip's folder and collections: click the folder to move the clip, or add and remove collections, with a check first. Show in Explorer, Report a problem and Delete stay in view; Compress, Export H.264, Change to .mp4 and Audio only are under More options, each with a line on when to use it.",
+  },
+  {
     version: "0.1.253",
     title: "Setup guide, and Valorant alts found automatically",
     tag: "new",
