@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.253",
+    title: "Setup guide, and Valorant alts found automatically",
+    tag: "new",
+    date: "2026-12-17T07:31:22Z",
+    notes: "New installs open with a short setup guide. Valorant clips played on an alt now find their match: Hindsight reads which account and server played from Valorant itself, so the Riot ID and region fields are gone. The Streamers settings page is now a simple setup list.",
+  },
+  {
     version: "0.1.252",
     title: "Possible streamers, and pick the right one",
     tag: "improved",
