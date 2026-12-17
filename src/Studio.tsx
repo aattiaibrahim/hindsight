@@ -8,7 +8,7 @@ import { MoveToDialog } from "./MoveTo";
 import { CollectPicker } from "./Collections";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AudioLines,
   Check,
@@ -2993,8 +2993,30 @@ function PartMenu({ part, left, onCut, onFast, onSpeed, onQuiet, onHold }: {
   useEffect(() => () => hold.current(false), []);
   const len = part.e - part.s;
   const th = through(len, part.speed);
+  // Centred over its part, but never past the timeline's edges: near the end of a clip the
+  // wide Speed row would run off the right side, out of reach.
+  const box = useRef<HTMLDivElement>(null);
+  const [nudge, setNudge] = useState(0);
+  useLayoutEffect(() => {
+    const el = box.current;
+    const area = el?.offsetParent?.getBoundingClientRect();
+    if (!el || !area) return;
+    const fit = () => {
+      // Measured where it would sit unnudged, then put back as it was.
+      const was = el.style.transform;
+      el.style.transform = "translateX(-50%)";
+      const r = el.getBoundingClientRect();
+      const pad = 4;
+      const n = r.width >= area.width - 2 * pad ? area.left + pad - r.left : Math.min(0, area.right - pad - r.right) + Math.max(0, area.left + pad - r.left);
+      el.style.transform = was;
+      setNudge(Math.round(n));
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [left, part.cut, part.fast, part.speed, part.quiet]);
   return (
-    <div className="part-menu" style={{ left }} role="group" aria-label="This part" onPointerEnter={() => onHold(true)} onPointerLeave={() => onHold(false)} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+    <div ref={box} className="part-menu" style={{ left, transform: `translateX(calc(-50% + ${nudge}px))` }} role="group" aria-label="This part" onPointerEnter={() => onHold(true)} onPointerLeave={() => onHold(false)} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
       {part.cut ? (
         <button className="btn pill" onClick={onCut} title="Keep this part after all (Delete)">
           <Undo2 size={14} strokeWidth={2} aria-hidden="true" />
