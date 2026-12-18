@@ -168,7 +168,7 @@ function WhatsNewList({ version, readUpTo }: { version: string; readUpTo: string
       {tries.length > 0 && (
         <section className="wn-try" aria-label="Try these">
           <h3 className="wn-sec">Try these</h3>
-          <div className="feat-grid">
+          <div className="feat-grid wn-try-grid" style={{ gridTemplateColumns: `repeat(${tries.length}, minmax(0, 1fr))` }}>
             {tries.map((f) => (
               <FeatureCard key={f.title} f={f} />
             ))}
@@ -177,10 +177,11 @@ function WhatsNewList({ version, readUpTo }: { version: string; readUpTo: string
       )}
       {ON_THE_LIST.length > 0 && (
         <p className="wn-next">
-          <span>On the list:</span> {ON_THE_LIST.join(" · ")}
+          <span>Coming next:</span> {ON_THE_LIST.join(" · ")}
         </p>
       )}
       <h3 className="wn-sec">Past updates</h3>
+      <div className="wn-rows">
       {all.slice(0, count).map((e) => {
         const unread = unreadVersion(e.version, readUpTo, version);
         const isOpen = open === e.version;
@@ -245,6 +246,7 @@ function WhatsNewList({ version, readUpTo }: { version: string; readUpTo: string
           Show older versions
         </button>
       )}
+      </div>
     </div>
   );
 }
@@ -436,7 +438,7 @@ export function NotificationsPage({
     days[days.length - 1].items.push(a);
   }
   return (
-    <div className="page notif-page">
+    <div className={`page notif-page ${group === "whatsnew" ? "wn-page" : ""}`}>
       <div className="notif-top">
         {group === "whatsnew" ? (
           <>

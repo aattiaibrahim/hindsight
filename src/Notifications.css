@@ -60,6 +60,10 @@
 /* What's new: the newest things to try, what's on the list, then every version. */
 .wn-sec { margin: 4px 0 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .wn-try { margin-bottom: 10px; }
+/* One centered column, so a wide window doesn't push each date far from its title. */
+.wn-page > .notif-top, .wn-page > .wn-list { width: 100%; max-width: 860px; margin-left: auto; margin-right: auto; }
+.wn-try-grid .feat-card { align-items: stretch; }
+.wn-try-grid .feat-card .btn { align-self: flex-start; }
 .feat-go { display: inline-flex; align-items: baseline; gap: 6px; }
 .feat-go small { color: var(--muted); font-size: 11px; }
 .wn-next { margin: 0 0 18px; padding: 9px 12px; border-radius: 10px; background: var(--raised); font-size: 12.5px; color: var(--text-2, var(--text)); }
