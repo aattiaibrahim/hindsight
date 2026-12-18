@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.257",
+    title: "Clips that don't repeat, and Siege operators ready",
+    tag: "new",
+    date: "2026-12-18T13:29:06Z",
+    notes: "Saving again soon after a clip only keeps what's new, starting where the last clip ended; within 10 seconds the last clip gets longer instead. Auto clips work the same way, and the new clip's card says which one it continues. Turn it off in Settings > Recording. Siege operator pictures now download ahead of time, so a clip's lobby shows them right away. What's new is tidier on wide windows.",
+  },
+  {
     version: "0.1.256",
     title: "Siege scoreboard: score, rounds and K/D",
     tag: "new",
