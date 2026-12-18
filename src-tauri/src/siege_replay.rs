@@ -2,14 +2,17 @@
 //! (Options → Gameplay → Match Replay). No account, key or network: each round's
 //! replay file (`MatchReplay\Match-<date>\Match-<date>-R01.rec`) starts with a plain
 //! header listing the ten players (name, team, operator), when the round started and
-//! who recorded it. Only that header is read; the rest of the file (compressed) isn't.
+//! who recorded it, the score before and after the round, and its number. The rest of
+//! the file is zstd-compressed game data; kills are read from it (see `kills_in`).
 //!
 //! The header's layout follows r6-dissect (MIT, github.com/redraskal/r6-dissect):
 //! "dissect", a version block that ends at the second run of seven zero bytes, then
 //! key/value strings, each a length byte, seven zero bytes and the text, until
-//! "teamscore1". Checked against replays from Y11S4.
+//! "endtime". The kill events follow r6-dissect's reader too. Checked against replays
+//! from Y11S4.
 
 use crate::streamers::{Match, Player};
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -39,6 +42,11 @@ pub struct Round {
     /// The player id of who recorded it (you).
     pub recorder: String,
     pub players: Vec<SiegePlayer>,
+    /// Overtime round number (0: not overtime)
+    pub overtime: u32,
+    /// Each team's rounds won before this round and after it (by team "0" and "1")
+    pub before: [Option<u32>; 2],
+    pub after: [Option<u32>; 2],
 }
 
 const PLAYER_KEYS: &[&str] = &["playerid", "profileid", "playername", "team", "heroname", "alliance", "roleimage", "rolename", "roleportrait"];
@@ -121,7 +129,13 @@ pub fn parse_header(b: &[u8]) -> Option<Round> {
         match k.as_str() {
             "recordingplayerid" => round.recorder = v,
             "starttime" => round.start_ms = v.parse().ok(),
-            "teamscore1" => break,
+            "overtimeroundnumber" => round.overtime = v.parse().unwrap_or(0),
+            "startingteamscore0" => round.before[0] = v.parse().ok(),
+            "startingteamscore1" => round.before[1] = v.parse().ok(),
+            "teamscore0" => round.after[0] = v.parse().ok(),
+            "teamscore1" => round.after[1] = v.parse().ok(),
+            // The last string of the header.
+            "endtime" => break,
             _ => {}
         }
     }
@@ -137,6 +151,92 @@ pub fn read_header(path: &Path) -> Option<Round> {
     let mut b = Vec::with_capacity(HEADER_MAX);
     f.by_ref().take(HEADER_MAX as u64).read_to_end(&mut b).ok()?;
     parse_header(&b)
+}
+
+/// One death in a round: who killed whom (no killer: they died some other way, like
+/// falling or their own gadget), and whether it was a headshot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Kill {
+    pub killer: String,
+    pub victim: String,
+    pub headshot: bool,
+}
+
+const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
+/// A kill feed message in the game data, and the bytes that say it's a kill.
+const KILL_EVENT: [u8; 5] = [0x59, 0x34, 0xE5, 0x8B, 0x04];
+const KILL_MARK: [u8; 5] = [0x22, 0xD9, 0x13, 0x3C, 0xBA];
+
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+/// A round's game data: every zstd frame after the header, decompressed and joined. None:
+/// not a replay. A few tens of MB, and a fraction of a second to a second to read.
+pub fn round_data(path: &Path) -> Option<Vec<u8>> {
+    let b = fs::read(path).ok()?;
+    if b.get(..7)? != b"dissect" {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut o = 7;
+    while let Some(i) = find(&b[o..], &ZSTD_MAGIC) {
+        let start = o + i;
+        let mut src: &[u8] = &b[start..];
+        let left = src.len();
+        if let Ok(mut d) = ruzstd::decoding::StreamingDecoder::new(&mut src) {
+            let mut part = Vec::new();
+            // A frame cut short still gives what it decoded.
+            let _ = d.read_to_end(&mut part);
+            out.extend_from_slice(&part);
+        }
+        // Past the frame read (or just its magic, if it wasn't one).
+        o = start + (left - src.len()).max(ZSTD_MAGIC.len());
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// The kills in a round's game data, in order, once each (a player dies once a round).
+pub fn kills_in(d: &[u8]) -> Vec<Kill> {
+    let mut out: Vec<Kill> = Vec::new();
+    let mut at = 0;
+    while let Some(i) = find(&d[at..], &KILL_EVENT) {
+        at += i + KILL_EVENT.len();
+        if let Some(k) = kill_at(d, at)
+            && !out.iter().any(|x| x.victim == k.victim)
+        {
+            out.push(k);
+        }
+    }
+    out
+}
+
+/// A kill feed message starting at `o` (just past KILL_EVENT), if it's a kill.
+fn kill_at(d: &[u8], mut o: usize) -> Option<Kill> {
+    o += 38;
+    // A message with text (not a kill) has its length here.
+    if *d.get(o)? != 0 {
+        return None;
+    }
+    o += 1;
+    if d.get(o..o + KILL_MARK.len())? != KILL_MARK {
+        return None;
+    }
+    o += KILL_MARK.len();
+    let text = |o: &mut usize| -> Option<String> {
+        let n = *d.get(*o)? as usize;
+        let s = String::from_utf8_lossy(d.get(*o + 1..*o + 1 + n)?).into_owned();
+        *o += 1 + n;
+        Some(s)
+    };
+    let killer = text(&mut o)?;
+    o += 15;
+    let victim = text(&mut o)?;
+    if victim.is_empty() {
+        return None;
+    }
+    let headshot = !killer.is_empty() && d.get(o + 56) == Some(&1);
+    Some(Kill { killer, victim, headshot })
 }
 
 /// Where Siege keeps its replays: its folder in each Steam library, Ubisoft Connect's
@@ -312,6 +412,28 @@ mod tests {
         assert_eq!(m.started_ms, 1_796_198_280_391);
         assert_eq!(m.players.iter().filter(|p| p.team == "1").count(), 2);
         assert_eq!(m.id, "siege:Match-1");
+    }
+
+    /// Reads every round of this PC's newest real match, kills too (ignored: needs Siege's
+    /// replays here). Prints counts only, no names.
+    #[test]
+    #[ignore]
+    fn live_kills() {
+        let all = saved(&replay_dirs());
+        let m = all.first().expect("a saved match");
+        let mut total = 0;
+        for (p, _) in &m.rounds {
+            let h = read_header(p).expect("its header");
+            let t = std::time::Instant::now();
+            let k = kills_in(&round_data(p).expect("its data"));
+            let names: Vec<&str> = h.players.iter().map(|p| p.name.as_str()).collect();
+            assert!(k.iter().all(|x| names.contains(&x.victim.as_str()) && (x.killer.is_empty() || names.contains(&x.killer.as_str()))), "a kill names someone not in the round");
+            let dead = |team: &str| k.iter().filter(|x| h.players.iter().any(|p| p.name == x.victim && p.team == team)).count();
+            assert!(dead("0") <= 5 && dead("1") <= 5);
+            println!("round {}: {} kills ({} headshots), deaths {}+{}, score {:?} -> {:?}, ot {}, read in {} ms", p.file_stem().map(|s| s.to_string_lossy().rsplit('-').next().unwrap_or_default().to_string()).unwrap_or_default(), k.len(), k.iter().filter(|x| x.headshot).count(), dead("0"), dead("1"), h.before, h.after, h.overtime, t.elapsed().as_millis());
+            total += k.len();
+        }
+        assert!(total > 0, "no kills read at all");
     }
 
     /// Reads this PC's newest real replay (ignored: needs Siege's replays here).

@@ -543,7 +543,7 @@ export type StreamerHit = { name: string; agent: string; ally: boolean; login: s
 /** A player not found on Twitch, to link by hand (`player` is their key). */
 export type StreamerUnfound = { player: string; name: string; agent: string; ally: boolean };
 /** Everyone in a clip's match, your team first and you at its top. `kda`: Valorant only. */
-export type LobbyPlayer = { player: string; name: string; tag: string; agent: string; ally: boolean; me: boolean; kda: [number, number, number] | null; acs?: number | null; hs?: number | null; cs?: number | null };
+export type LobbyPlayer = { player: string; name: string; tag: string; agent: string; ally: boolean; me: boolean; kda: [number, number, number] | null; acs?: number | null; hs?: number | null; cs?: number | null; /** Operator each round (Siege) */ ops?: string[]; /** Died each round (Siege) */ died?: boolean[]; /** Kills, deaths (Siege) */ kd?: [number, number] | null };
 export type StreamersFound = {
   matchId: string;
   map: string;
@@ -552,8 +552,12 @@ export type StreamersFound = {
   twitchNeeded: boolean;
   unfound: StreamerUnfound[];
   lobby: LobbyPlayer[];
-  /** Your team's rounds won and lost (Valorant) */
+  /** Your team's rounds won and lost (Valorant, Siege) */
   score: [number, number] | null;
+  /** Every round and whether your team won it (Siege) */
+  rounds?: { won: boolean | null; overtime: boolean }[];
+  /** The clip's round, an index into rounds */
+  round?: number | null;
 };
 export type ClipSize = "tiny" | "small" | "medium" | "large" | "huge";
 /** Clip sizes, smallest first: the name, and the narrowest a card gets (px) in the clip lists. */

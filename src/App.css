@@ -2875,7 +2875,8 @@ h2 + .page-row::before { display: none; }
 .lobby-vod { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 8px; border-radius: 99px; font-size: 10.5px; font-weight: 600; color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); white-space: nowrap; }
 .lobby-vod:hover { background: color-mix(in srgb, var(--text) 17%, transparent); }
 .lobby-vod:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.lobby-row .streamer-how { flex-wrap: nowrap; gap: 5px; margin-top: 4px; }
+/* One line when it fits; a long one (a guess tag next to Watch, next to a K/D column) wraps instead of running out of the panel. */
+.lobby-row .streamer-how { flex-wrap: wrap; gap: 3px 5px; margin-top: 4px; }
 .lobby-row .streamer-how .notif-x { width: 18px; height: 18px; margin-left: -2px; }
 .lobby-row.me { background: color-mix(in srgb, var(--accent) 13%, var(--panel)); border-radius: 8px; padding: 5px 6px; margin: 0 -6px; border-bottom-color: transparent; }
 .lobby-ag { width: 26px; height: 26px; flex: none; border-radius: 7px; background: var(--panel); display: grid; place-items: center; font-size: 9px; font-weight: 600; color: var(--text-2); }
@@ -3090,3 +3091,16 @@ button.file-chip:focus-visible, .file-chip-x:focus-visible { outline: 2px solid 
 .file-more > summary::after { content: " ▾"; }
 .file-more[open] > summary::after { content: " ▴"; }
 .file-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+/* Siege: the round strip, and each player's operator by round. */
+.siege-rounds { display: flex; flex-wrap: wrap; gap: 3px; margin: 2px 0 6px; }
+.siege-round { all: unset; box-sizing: border-box; cursor: pointer; min-width: 24px; height: 28px; padding: 0 3px; border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; font-variant-numeric: tabular-nums; line-height: 1.05; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-2); border: 1px solid transparent; }
+.siege-round i { font-style: normal; font-size: 8.5px; opacity: 0.75; }
+.siege-round.won { background: color-mix(in srgb, #4ea3ff 22%, transparent); color: var(--text); }
+.siege-round.lost { background: color-mix(in srgb, #ff6b5a 20%, transparent); color: var(--text); }
+.siege-round.on { border-color: var(--text); }
+.siege-round:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lobby-ops { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 2px; }
+.lobby-op { width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center; font-size: 7px; color: var(--muted); background: color-mix(in srgb, var(--text) 8%, transparent); overflow: hidden; }
+.lobby-op img { width: 13px; height: 13px; object-fit: contain; }
+.lobby-op.on { outline: 1.5px solid var(--text); outline-offset: -1px; color: var(--text); }
+.lobby-op.dead, .lobby-ag.dead { opacity: 0.4; }

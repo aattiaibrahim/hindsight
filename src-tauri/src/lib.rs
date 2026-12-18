@@ -2070,6 +2070,17 @@ fn streamer_who(app: &AppHandle) -> Result<streamers::Who, String> {
 /// League clip (`league`) in the games noted while League ran.
 #[tauri::command]
 async fn streamers_for_clip(app: AppHandle, start_ms: i64, end_ms: i64, network: bool, siege: Option<bool>, league: Option<bool>) -> Result<Option<streamers::Found>, String> {
+    // Lookups never run while a game is open (they'd cost FPS). Nothing known yet then
+    // isn't "no match": say so, and the Studio asks again once the game is closed.
+    let waiting = if network { games::running_game() } else { None };
+    let got = streamers_lookup(app, start_ms, end_ms, network, siege, league).await;
+    match (got, waiting) {
+        (Ok(None), Some(game)) => Err(format!("{}{game}, so it never costs you FPS. It'll show up here then.", streamers::WAITING_FOR_GAME)),
+        (got, _) => got,
+    }
+}
+
+async fn streamers_lookup(app: AppHandle, start_ms: i64, end_ms: i64, network: bool, siege: Option<bool>, league: Option<bool>) -> Result<Option<streamers::Found>, String> {
     streamers::set_kick(settings_of(&app).kick_streamers);
     if league == Some(true) {
         if !settings_of(&app).streamers {

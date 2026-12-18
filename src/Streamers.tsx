@@ -74,13 +74,14 @@ function lobbyGroups(f: StreamersFound): [string, LobbyPlayer[], "ally" | "enemy
 type LobbyCol = { key: string; label: string; title: string; get: (l: LobbyPlayer) => string | null };
 const LOBBY_COLS: LobbyCol[] = [
   { key: "kda", label: "K/D/A", title: "Kills / deaths / assists", get: (l) => (l.kda ? l.kda.join("/") : null) },
+  { key: "kd", label: "K/D", title: "Kills / deaths over the whole match", get: (l) => (l.kd ? l.kd.join("/") : null) },
   { key: "acs", label: "ACS", title: "Average combat score per round", get: (l) => (l.acs != null ? String(l.acs) : null) },
   { key: "hs", label: "HS%", title: "Share of hits that were headshots", get: (l) => (l.hs != null ? `${l.hs}%` : null) },
   { key: "cs", label: "CS", title: "Minions and monsters killed", get: (l) => (l.cs != null ? String(l.cs) : null) },
 ];
 const lobbyCols = (ls: LobbyPlayer[]) => LOBBY_COLS.filter((c) => ls.some((l) => c.get(l) !== null));
 /** How a player did, for the bar under their name: ACS where known, else kills and assists. */
-const barOf = (l: LobbyPlayer) => l.acs ?? (l.kda ? l.kda[0] * 2 + l.kda[2] : 0);
+const barOf = (l: LobbyPlayer) => l.acs ?? (l.kda ? l.kda[0] * 2 + l.kda[2] : l.kd ? l.kd[0] : 0);
 
 /** A player's stats page: Valorant's on tracker.gg by Riot ID (Name#TAG), Siege's on R6
  *  Tracker by Ubisoft name, League's on op.gg by region and Riot ID. */
@@ -379,7 +380,8 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
   const [again, setAgain] = useState(0);
   // The lobby's agent / operator icons (letters until they're here, or if they can't be had).
   const [icons, setIcons] = useState<Record<string, string>>({});
-  const agents = (state.found?.lobby ?? []).map((l) => l.agent).filter(Boolean);
+  // Every operator picked in any round (Siege), not only this round's.
+  const agents = (state.found?.lobby ?? []).flatMap((l) => [l.agent, ...(l.ops ?? [])]).filter(Boolean);
   const agentsKey = [...new Set(agents)].sort().join("|");
   useEffect(() => {
     if (!agentsKey) return;
@@ -403,6 +405,9 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
   const [linking, setLinking] = useState<Record<string, string> | null>(null);
   // The player whose other possible channels are open ("+N more").
   const [picking, setPicking] = useState<string | null>(null);
+  // The Siege round picked in the round strip (null: the clip's own), back to that for each clip.
+  const [pickRound, setPickRound] = useState<number | null>(null);
+  useEffect(() => setPickRound(null), [clip?.path]);
   const pick = (player: string, login: string) => {
     api
       .streamerLink(player, login)
@@ -447,12 +452,23 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
       alive = false;
     };
   }, [on, clip?.path, clip?.modified, duration, again]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A game is open, so nothing was looked up yet: ask again every 30 s (a quick local check,
+  // no internet while the game runs) and the match appears once it's closed.
+  const waiting = !!state.err?.startsWith("Hindsight looks this match up after you close ");
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setTimeout(() => setAgain((n) => n + 1), 30_000);
+    return () => clearTimeout(t);
+  }, [waiting, state.err]);
   if (!on) return null;
   const f = state.found;
   const cols = f ? lobbyCols(f.lobby) : [];
   const best = f ? Math.max(1, ...f.lobby.map(barOf)) : 1;
   // The name gets what's left: numbers take only the room they need.
-  const grid = `26px minmax(0, 1fr)${cols.map((c) => (c.key === "kda" ? " 54px" : c.key === "hs" ? " 32px" : " 28px")).join("")}`;
+  const grid = `26px minmax(0, 1fr)${cols.map((c) => (c.key === "kda" ? " 54px" : c.key === "kd" ? " 40px" : c.key === "hs" ? " 32px" : " 28px")).join("")}`;
+  // The round shown (Siege): the one picked in the strip, else the clip's own.
+  const nRounds = f?.rounds?.length ?? 0;
+  const sel = nRounds ? Math.min(pickRound ?? f?.round ?? nRounds - 1, nRounds - 1) : -1;
   return (
     <div className="streamers-panel">
       <div className="lobby-top">
@@ -463,6 +479,22 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
           </span>
         )}
       </div>
+      {f && nRounds > 0 && (
+        <div className="siege-rounds" role="group" aria-label="Rounds">
+          {f.rounds!.map((r, i) => (
+            <button
+              key={i}
+              className={`siege-round${r.won === true ? " won" : r.won === false ? " lost" : ""}${i === sel ? " on" : ""}`}
+              aria-pressed={i === sel}
+              onClick={() => setPickRound(i)}
+              title={`Round ${i + 1}${r.overtime ? " (overtime)" : ""}: ${r.won === true ? "your team won" : r.won === false ? "your team lost" : "result not saved"}${i === f.round ? ". This clip is from it" : ""}`}
+            >
+              {i + 1}
+              {r.overtime ? <i>OT</i> : i === f.round ? <i>clip</i> : null}
+            </button>
+          ))}
+        </div>
+      )}
       {state.busy && !f && <small className="muted">Looking up the match…</small>}
       {!state.busy && f === null && !state.err && (
         <small className="muted">
@@ -497,10 +529,13 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
               </div>
               {players.map((l) => {
                 const p = f.streamers.find((x) => x.player === l.player);
+                // Siege: the selected round's operator, faded if they died that round.
+                const ag = (sel >= 0 && l.ops?.[sel]) || l.agent;
+                const dead = sel >= 0 && !!l.died?.[sel];
                 return (
                   <div key={l.player} className={`lobby-row${l.me ? " me" : ""}`} style={{ gridTemplateColumns: grid }}>
-                    <span className={`lobby-ag${icons[l.agent] ? (siege ? " icon siege" : " icon") : ""}`} title={l.agent || undefined} aria-hidden="true">
-                      {icons[l.agent] ? <img src={icons[l.agent]} alt="" draggable={false} /> : (l.agent || l.name).slice(0, 2).toUpperCase()}
+                    <span className={`lobby-ag${icons[ag] ? (siege ? " icon siege" : " icon") : ""}${dead ? " dead" : ""}`} title={ag ? `${ag}${dead ? ", died this round" : ""}` : undefined} aria-hidden="true">
+                      {icons[ag] ? <img src={icons[ag]} alt="" draggable={false} /> : (ag || l.name).slice(0, 2).toUpperCase()}
                     </span>
                     <span className="lobby-who">
                       <span>
@@ -516,6 +551,15 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
                           <span title={l.agent || undefined}>{l.me ? "You" : l.name}</span>
                         )}
                       </span>
+                      {!!l.ops?.some(Boolean) && (
+                        <span className="lobby-ops" aria-label={`Operators by round: ${l.ops.map((o, i) => `${i + 1} ${o || "not in it"}`).join(", ")}`}>
+                          {l.ops.map((o, i) => (
+                            <span key={i} className={`lobby-op${i === sel ? " on" : ""}${l.died?.[i] ? " dead" : ""}`} title={`Round ${i + 1}: ${o || "not in it"}${l.died?.[i] ? ", died" : ""}`}>
+                              {o && icons[o] ? <img src={icons[o]} alt="" draggable={false} /> : o ? o.slice(0, 2).toUpperCase() : "–"}
+                            </span>
+                          ))}
+                        </span>
+                      )}
                       {cols.length > 0 && (
                         <span className={`lobby-bar ${side}`} aria-hidden="true">
                           <i style={{ width: `${Math.round((barOf(l) / best) * 100)}%` }} />

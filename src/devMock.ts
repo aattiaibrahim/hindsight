@@ -601,7 +601,16 @@ let mockAiEpoch = 0;
           all.map((p) => ({ player: `siege:${p.name.toLowerCase()}#`, name: p.name, tag: "", agent: p.agent, ally: p.ally, me: false, kda: null })),
           [{ player: "siege:kenji#", name: "Kenji", tag: "", agent: "Valkyrie", ally: false, me: false, kda: null }, { player: "siege:oreo#", name: "oreo", tag: "", agent: "Hibana", ally: true, me: false, kda: null }, { player: "siege:hidden.guy#", name: "Hidden.Guy", tag: "", agent: "Ash", ally: true, me: false, kda: null }],
         );
-        return { matchId: "siege:Match-1", map: "", others: 3 + unfound.length, twitchNeeded: false, streamers, unfound, lobby, score: null };
+        // Eight rounds: a pick for each, who died when, and kills and deaths.
+        const OPS = ["Thermite", "Ash", "Sledge", "Jäger", "Doc", "Azami", "Kali", "Glaz", "Zofia", "Wamai"];
+        const withRounds = lobby.map((l, n) => ({
+          ...l,
+          ops: Array.from({ length: 8 }, (_, r) => (n === 3 && r === 0 ? "" : r === 7 ? l.agent : OPS[(n + r * 3) % OPS.length])),
+          died: Array.from({ length: 8 }, (_, r) => (n + r) % 3 === 0),
+          kd: [9 - (n % 7), 3 + (n % 5)],
+        }));
+        const rounds = [true, false, true, false, false, true, false, false].map((won, i) => ({ won, overtime: i >= 6 }));
+        return { matchId: "siege:Match-1", map: "", others: 3 + unfound.length, twitchNeeded: false, streamers, unfound, lobby: withRounds, score: [3, 5], rounds, round: 6 };
       }
       return {
         matchId: "m1",

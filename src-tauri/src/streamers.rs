@@ -148,8 +148,22 @@ pub struct Found {
     pub unfound: Vec<Unfound>,
     /// Everyone in the match: your team first, you at its top
     pub lobby: Vec<LobbyPlayer>,
-    /// Your team's rounds won and lost, when known (Valorant)
+    /// Your team's rounds won and lost, when known (Valorant, Siege)
     pub score: Option<[u32; 2]>,
+    /// Every round, and whether your team won it (Siege)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rounds: Vec<RoundResult>,
+    /// The round the clip was in: an index into `rounds`
+    pub round: Option<usize>,
+}
+
+/// One round of a Siege match, for the lobby's round strip.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RoundResult {
+    /// Your team won it (None: the replay doesn't say)
+    pub won: Option<bool>,
+    pub overtime: bool,
 }
 
 /// One player in a clip's match, for the lobby list.
@@ -170,6 +184,14 @@ pub struct LobbyPlayer {
     pub hs: Option<u32>,
     /// Creep score (League)
     pub cs: Option<u32>,
+    /// Their operator each round ("" for a round they weren't in), Siege
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ops: Vec<String>,
+    /// Whether they died each round (Siege, once the kills are read)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub died: Vec<bool>,
+    /// Kills and deaths over the whole match (Siege)
+    pub kd: Option<[u32; 2]>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -668,6 +690,9 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
             acs: p.score.and_then(|s| (rounds > 0).then(|| (s + rounds / 2) / rounds)),
             hs: p.hs,
             cs: p.cs,
+            ops: Vec::new(),
+            died: Vec::new(),
+            kd: None,
         })
         .collect();
     // Your team, you first; then by kills where known (a stable sort keeps the game's order otherwise).
@@ -1154,6 +1179,9 @@ fn check_twitch_only(c: &mut Cache, m: &Match, me: &str, secrets: &Path, start_m
 /// The streamers in the match of the clip from `start_ms` to `end_ms`. With `network`
 /// (and no game running) it asks HenrikDev and Twitch for what isn't known yet;
 /// without, it answers from what is. None: no match found for the clip.
+/// How the "a game is open, so not looked up yet" message starts (the Studio watches for it).
+pub const WAITING_FOR_GAME: &str = "Hindsight looks this match up after you close ";
+
 pub fn for_clip(dir: &Path, secrets: &Path, who: &Who, start_ms: i64, end_ms: i64, network: bool) -> Result<Option<Found>, String> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let file = cache_file(dir);
@@ -1365,16 +1393,20 @@ pub fn siege_for_clip(dir: &Path, secrets: &Path, replays: &[crate::siege_replay
     let Some((saved, file)) = crate::siege_replay::round_for(replays, start_ms, end_ms) else { return Ok(None) };
     let Some(round) = crate::siege_replay::read_header(file) else { return Ok(None) };
     let (m, me) = crate::siege_replay::as_match(saved, &round);
+    let online = network && !crate::games::game_running();
+    // Every round (and its kills, read once and kept) before the lock: reading kills takes seconds.
+    let rounds = siege_rounds(dir, replays, saved, online);
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = cache_file(dir);
     let mut c = load_shared(&path);
     let links = load_links(dir);
     let mut err = None;
-    if network && !crate::games::game_running() {
+    if online {
         err = check_twitch(&mut c, &m, &me, secrets, start_ms, &links).err();
         save(&path, &c);
     }
     let mut f = found(&m, &me, start_ms, end_ms, &known(&c, &links));
+    siege_lobby(&mut f, file, &rounds);
     f.twitch_needed = !signed_in(secrets) || TWITCH_CLIENT_ID.is_empty();
     if let Some(e) = err
         && f.streamers.is_empty()
@@ -1382,6 +1414,68 @@ pub fn siege_for_clip(dir: &Path, secrets: &Path, replays: &[crate::siege_replay
         return Err(e);
     }
     Ok(Some(f))
+}
+
+/// A Siege match's rounds, in order: the file, its header, and its kills if known. Kills are
+/// read from the replay only when `read` (seconds of work, so never while a game runs),
+/// then kept in siege_kills.json (for the replays still on this PC).
+fn siege_rounds(dir: &Path, replays: &[crate::siege_replay::Saved], saved: &crate::siege_replay::Saved, read: bool) -> Vec<(PathBuf, crate::siege_replay::Round, Option<Vec<crate::siege_replay::Kill>>)> {
+    use crate::siege_replay::{Kill, kills_in, read_header, round_data};
+    let file = dir.join("siege_kills.json");
+    let mut kept: BTreeMap<String, Vec<Kill>> = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let key = |p: &Path| format!("{}/{}", saved.name, p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+    let mut changed = false;
+    let mut out = Vec::new();
+    for (p, _) in &saved.rounds {
+        let Some(h) = read_header(p) else { continue };
+        let k = key(p);
+        if read
+            && !kept.contains_key(&k)
+            && let Some(d) = round_data(p)
+        {
+            kept.insert(k.clone(), kills_in(&d));
+            changed = true;
+        }
+        out.push((p.clone(), h, kept.get(&k).cloned()));
+    }
+    if changed {
+        kept.retain(|k, _| replays.iter().any(|s| k.starts_with(&format!("{}/", s.name))));
+        let tmp = file.with_extension("json.part");
+        if serde_json::to_vec(&kept).ok().is_some_and(|b| std::fs::write(&tmp, b).is_ok()) {
+            let _ = std::fs::rename(&tmp, &file);
+        }
+    }
+    out
+}
+
+/// A Siege lobby's rounds, score, each player's operator per round and, once every round's
+/// kills are known, who died when and everyone's kills and deaths.
+fn siege_lobby(f: &mut Found, clip_round: &Path, rounds: &[(PathBuf, crate::siege_replay::Round, Option<Vec<crate::siege_replay::Kill>>)]) {
+    // Your team in a round: the team of whoever recorded it.
+    let mine = |h: &crate::siege_replay::Round| -> Option<usize> { h.players.iter().find(|p| p.id == h.recorder)?.team.parse().ok().filter(|t: &usize| *t < 2) };
+    f.round = rounds.iter().position(|(p, _, _)| p == clip_round);
+    f.rounds = rounds
+        .iter()
+        .map(|(_, h, _)| RoundResult { won: mine(h).and_then(|t| Some(h.after[t]? > h.before[t].unwrap_or(0))), overtime: h.overtime > 0 })
+        .collect();
+    if let Some((_, h, _)) = rounds.iter().rev().find(|(_, h, _)| h.after.iter().all(Option::is_some))
+        && let Some(t) = mine(h)
+    {
+        f.score = Some([h.after[t].unwrap_or(0), h.after[1 - t].unwrap_or(0)]);
+    }
+    // Kills count only when every round's are known and the replays had some (a format
+    // Siege changed reads as none: no numbers then, rather than wrong ones).
+    let kills: Option<Vec<&Vec<crate::siege_replay::Kill>>> = rounds.iter().map(|(_, _, k)| k.as_ref()).collect();
+    let kills = kills.filter(|k| k.iter().any(|r| !r.is_empty()));
+    for l in &mut f.lobby {
+        l.ops = rounds.iter().map(|(_, h, _)| h.players.iter().find(|p| p.name == l.name).map(|p| p.operator.clone()).unwrap_or_default()).collect();
+        if let Some(k) = &kills {
+            l.died = k.iter().map(|r| r.iter().any(|x| x.victim == l.name)).collect();
+            let got = k.iter().flat_map(|r| r.iter()).filter(|x| x.killer == l.name).count() as u32;
+            l.kd = Some([got, l.died.iter().filter(|d| **d).count() as u32]);
+        }
+    }
+    f.lobby.sort_by_key(|l| (!l.ally, !l.me, std::cmp::Reverse(l.kd.map(|k| k[0]).unwrap_or(0))));
 }
 
 /// Siege clips (start, end) checked on Twitch, a match once, for the clip lists' badges.
