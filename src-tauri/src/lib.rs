@@ -7,6 +7,7 @@ mod app_split;
 #[path = "portable/app_audio.rs"]
 mod app_audio;
 mod encoders;
+mod no_repeat;
 #[cfg(windows)]
 mod audio_sessions;
 // Linux and macOS: stand-ins with the same functions (docs/platforms-plan.md).
@@ -215,10 +216,25 @@ fn take_marks(marks: &mut Vec<Instant>, asked: Instant, seconds: u32) -> Vec<f64
 
 fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
     let s = settings_of(app);
-    let out = output_path(&s, false);
     let asked = Instant::now();
-    let secs = seconds.unwrap_or(s.buffer_seconds);
-    let saved = app.state::<AppState>().engine.save_clip(secs, &out).map_err(ffmpeg::explain_own_block);
+    let want = seconds.unwrap_or(s.buffer_seconds);
+    let engine = &app.state::<AppState>().engine;
+    // Don't repeat the last clip: only what's new, or the last clip made longer.
+    let last = if s.no_repeat_clips { no_repeat::last() } else { None };
+    let plan = no_repeat::plan(
+        want,
+        last.as_ref().map(|l| {
+            // Not an auto clip, not being uploaded, and still there.
+            let can_extend = !l.auto && !s.auto_upload && l.path.is_file();
+            (asked.saturating_duration_since(l.at).as_secs_f64(), l.seconds, can_extend)
+        }),
+        engine.reach(s.buffer_seconds),
+    );
+    let (out, secs) = match (plan, &last) {
+        (no_repeat::Plan::Extend(n), Some(l)) => (no_repeat::joining_path(&l.path), n),
+        (no_repeat::Plan::Extend(n) | no_repeat::Plan::NewPart(n) | no_repeat::Plan::Full(n), _) => (output_path(&s, false), n),
+    };
+    let saved = engine.save_clip(secs, &out).map_err(ffmpeg::explain_own_block);
     match &saved {
         Ok(()) => crate::log!("[rewind] saving the last {secs} s took {:.1} s", asked.elapsed().as_secs_f64()),
         Err(e) => diag::event(&format!("clip NOT saved after {:.1} s: {e}", asked.elapsed().as_secs_f64())),
@@ -226,8 +242,46 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
     if s.save_sound {
         if saved.is_ok() { sound::saved(&s.save_sound_kind) } else { sound::failed() }
     }
+    if saved.is_err() && matches!(plan, no_repeat::Plan::Extend(_)) {
+        let _ = std::fs::remove_file(&out); // never leave a half-written hidden one
+    }
     saved?;
-    let marks = take_marks(&mut MARKS.lock().unwrap_or_else(|e| e.into_inner()), asked, secs);
+    let mut marks = take_marks(&mut MARKS.lock().unwrap_or_else(|e| e.into_inner()), asked, secs);
+    let mut out = out;
+    let mut continues: Option<PathBuf> = None;
+    match (plan, &last) {
+        (no_repeat::Plan::Extend(_), Some(l)) => {
+            // The old clip's marks come along, now further from the end.
+            let gap = asked.saturating_duration_since(l.at).as_secs_f64();
+            for m in montage_moments::parse_marks(&library::format_tag(&l.path.to_string_lossy(), MARKS_TAG)) {
+                marks.push(((m + gap) * 10.0).round() / 10.0);
+            }
+            match std::fs::rename(&out, &l.path) {
+                Ok(()) => {
+                    crate::log!("[rewind] saved {:.0} s after the last clip: made it longer ({secs} s)", gap);
+                    out = l.path.clone();
+                }
+                Err(e) => {
+                    // Open somewhere (Studio): keep the longer one as its own clip instead.
+                    crate::log!("[rewind] couldn't make the last clip longer ({e}); kept as a new clip");
+                    let alt = output_path(&s, false);
+                    std::fs::rename(&out, &alt).map_err(|e| format!("Couldn't save the clip: {e}"))?;
+                    out = alt;
+                }
+            }
+        }
+        (no_repeat::Plan::NewPart(_), Some(l)) => {
+            crate::log!("[rewind] saved soon after the last clip: kept only what's new ({secs} s)");
+            continues = Some(l.path.clone());
+        }
+        _ => {}
+    }
+    no_repeat::set_last(no_repeat::LastSave { at: asked, path: out.clone(), seconds: secs, auto: false });
+    if let (Some(prev), Ok(dir)) = (&continues, data_file(app, ""))
+        && let Err(e) = no_repeat::note(&dir, &out, prev)
+    {
+        crate::log!("[rewind] couldn't note which clip this continues: {e}");
+    }
     if !marks.is_empty() {
         // Only clips with marks are rewritten (a quick copy): the clip is fine without them.
         if let Err(e) = library::set_format_tag(&out, MARKS_TAG, &marks.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(",")) {
@@ -259,7 +313,23 @@ fn save_moment(app: &AppHandle, m: &autoclip::Moment) -> Result<(), String> {
     let folder = merged_name(&s, "League of Legends".into());
     let out = free_name(&s, &root, &clip_stem(&s, &folder, false));
     let now = chrono::Utc::now().timestamp_millis();
-    app.state::<AppState>().engine.save_clip(m.seconds(now, s.auto_lead, s.buffer_seconds), &out).map_err(ffmpeg::explain_own_block)?;
+    let asked = Instant::now();
+    let engine = &app.state::<AppState>().engine;
+    let want = m.seconds(now, s.auto_lead, s.buffer_seconds);
+    // Don't repeat the last clip: an auto clip only keeps what's new since it. Auto clips
+    // are never made longer (their kills and title are noted when saved).
+    let last = if s.no_repeat_clips { no_repeat::last() } else { None };
+    let plan = no_repeat::plan(want, last.as_ref().map(|l| (asked.saturating_duration_since(l.at).as_secs_f64(), l.seconds, false)), engine.reach(s.buffer_seconds));
+    let secs = match plan {
+        no_repeat::Plan::Full(n) | no_repeat::Plan::NewPart(n) | no_repeat::Plan::Extend(n) => n,
+    };
+    engine.save_clip(secs, &out).map_err(ffmpeg::explain_own_block)?;
+    no_repeat::set_last(no_repeat::LastSave { at: asked, path: out.clone(), seconds: secs, auto: true });
+    if let (no_repeat::Plan::NewPart(_), Some(l), Ok(dir)) = (plan, &last, data_file(app, ""))
+        && let Err(e) = no_repeat::note(&dir, &out, &l.path)
+    {
+        crate::log!("[rewind] couldn't note which clip this continues: {e}");
+    }
     if s.auto_sound {
         sound::saved(&s.save_sound_kind);
     }
@@ -269,7 +339,8 @@ fn save_moment(app: &AppHandle, m: &autoclip::Moment) -> Result<(), String> {
         folder,
         saved_ms: now,
         seconds: library::probe(&out.to_string_lossy()).map(|p| p.duration).unwrap_or(0.0),
-        from_end: m.kills.iter().map(|k| (now - k) as f64 / 1000.0).collect(),
+        // Kills before the clip's start are in the clip before it.
+        from_end: m.kills.iter().map(|k| (now - k) as f64 / 1000.0).filter(|f| *f <= secs as f64 + 1.0).collect(),
     };
     crate::log!("[rewind] auto clip: {} ({:.0} s)", entry.title, entry.seconds);
     if let Err(e) = autoclip::add(&data_file(app, "")?, &root, entry) {
@@ -1104,6 +1175,14 @@ async fn list_clips(app: AppHandle) -> Result<Vec<library::ClipFile>, String> {
         Ok(library::scan_all(PathBuf::from(&s.clips_dir).as_path(), &s.external_files, &nas, &linked, &s.nas_dir))
     })
     .await
+}
+
+/// Which clip each clip continues (file name → file name, lower case keys), for the
+/// "Continues …" tag on its card.
+#[tauri::command]
+async fn clip_continues(app: AppHandle) -> Result<std::collections::HashMap<String, String>, String> {
+    let dir = data_file(&app, "")?;
+    blocking(move || Ok(no_repeat::load(&dir))).await
 }
 
 /// MP3s saved from Studio ("Audio only") in the clips folder, for the Clips page.
@@ -4615,6 +4694,7 @@ get_settings,
             export_h264,
             export_audio,
             list_audio,
+            clip_continues,
             gpu_encoders,
             game_icon,
             set_game_logo,

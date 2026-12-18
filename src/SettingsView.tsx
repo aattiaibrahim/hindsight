@@ -695,6 +695,12 @@ export function SettingsView({
             </div>
           )}
           <HotkeyInput label="Save clip hotkey" value={s.hotkey} onPick={(hk) => set({ hotkey: hk })} problem={hotkeyProblems.save} />
+          <Switch
+            label="Don't repeat the last clip"
+            help="Saving again soon after a clip only keeps what's new, starting where the last clip ended. Saving again within 10 seconds makes the last clip longer instead. Auto clips work the same way. Off: every clip is full length."
+            checked={s.noRepeatClips}
+            onChange={(v) => set({ noRepeatClips: v })}
+          />
           <div className="setting">
             <span>
               <SettingLabel help="Higher means sharper but bigger files. Fine-tune it under more options.">Quality</SettingLabel>

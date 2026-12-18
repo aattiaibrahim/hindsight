@@ -39,6 +39,10 @@ pub struct VideoRing {
     max_frames: usize,
 }
 
+/// Seconds kept beyond the clip length: room for the keyframe before a clip's start, and
+/// for making the last clip a few seconds longer (no_repeat).
+pub const KEEP_EXTRA: u32 = 15;
+
 impl VideoRing {
     pub fn time(&self, index: u64) -> Instant {
         self.start + Duration::from_secs_f64(index as f64 / self.fps as f64)
@@ -124,7 +128,7 @@ impl Pipeline {
         let monitor_name = m.name.clone();
         let codec = Codec::from_setting(&s.encoder);
         let fps = s.fps;
-        let keep_secs = s.buffer_seconds + 5;
+        let keep_secs = s.buffer_seconds + KEEP_EXTRA;
 
         // Audio first: its clock starts now, like the video's.
         let mut caps = Vec::new();

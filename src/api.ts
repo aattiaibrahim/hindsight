@@ -113,6 +113,8 @@ export type Settings = {
   /** Get new versions from the test feed first (for testing before they go public) */
   testUpdates?: boolean;
   saveSound: boolean;
+  /** Saving again soon after a clip only keeps what's new since it */
+  noRepeatClips: boolean;
   /** Which sound (SAVE_SOUNDS) */
   saveSoundKind: string;
   /** New clips' file names: "{game} {date} {time}" by default (see naming.rs for the tokens) */
@@ -871,6 +873,8 @@ export const api = {
   listClips: () => invoke<ClipFile[]>("list_clips"),
   /** MP3s saved from Studio ("Audio only") in the clips folder: shown on the Clips page only. */
   listAudio: () => invoke<ClipFile[]>("list_audio"),
+  /** Which clip each clip continues: file name (lower case) → file name */
+  clipContinues: () => invoke<Record<string, string>>("clip_continues"),
   /** `tracked`: the caller registers with `want` (cards); anyone else always gets an answer. */
   /** Lengths already known for these clips (0 = not yet), in one call that reads no files. */
   /** Steam games named like what you typed (empty when Online game logos is off). */

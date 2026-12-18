@@ -33,6 +33,7 @@ import { ClipName } from "./ClipName";
 import { CardMenu } from "./CardMenu";
 import { CardVideo } from "./CardVideo";
 import { titleOf, useTitles } from "./titles";
+import { useContinues } from "./continues";
 
 /** Where each list (all clips, damaged clips) was scrolled to, kept while you're in Studio (the page itself unmounts). */
 const memories: Record<string, { scroll: number; folder: string; query: string; filters?: Filters }> = {};
@@ -287,6 +288,8 @@ function ClipCard({
   const tags = useTags().of(clip.path);
   useTitles();
   const title = titleOf(clip.path);
+  // Saved soon after another clip: only what's new, so say which one it follows.
+  const continues = useContinues()(clip.path);
   // The hover buttons (and Tiny's name over the picture) are only built once the card is
   // pointed at or focused: a fast scroll builds dozens of cards a second, and these parts
   // (hidden until hover) were a third of the work of drawing each one.
@@ -476,6 +479,11 @@ function ClipCard({
         )}
         {/* Status that matters at a glance stays visible; the rest is under the picture. */}
         <div className="card-tags">
+          {continues && (
+            <span className="src-tag continues-tag" title={`Saved soon after "${continues}": this clip starts where that one ended`}>
+              Continues {continues}
+            </span>
+          )}
           {(damage?.state === "novideo" || soundOnly) && (
             <span className="src-tag" title="This file has sound but no picture (some recorders save a clip as audio only). Nothing to repair.">
               Sound only

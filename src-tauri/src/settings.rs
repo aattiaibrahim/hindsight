@@ -124,6 +124,8 @@ pub struct Settings {
     pub save_sound: bool,
     /// Which one (sound.rs's SOUNDS)
     pub save_sound_kind: String,
+    /// Saving again soon after a clip only keeps what's new (no_repeat.rs)
+    pub no_repeat_clips: bool,
     /// New clips' file names (see naming.rs): "{game} {date} {time}" by default
     pub file_name_template: String,
     /// Add this PC's name (" - GAMING-PC") to new clips' names. Off by default: a name
@@ -380,6 +382,7 @@ impl Default for Settings {
             discord_clip_url: String::new(),
             icon_style: "plain".into(),
             save_sound: true,
+            no_repeat_clips: true,
             save_sound_kind: crate::sound::DEFAULT.into(),
             file_name_template: crate::naming::DEFAULT_TEMPLATE.into(),
             file_name_pc: false,

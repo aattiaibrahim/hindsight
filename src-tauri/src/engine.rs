@@ -329,6 +329,16 @@ impl Engine {
         }
     }
 
+    /// How far back a clip can reach now, in seconds. The main engine keeps a little more
+    /// than the clip length (less 2 s for the keyframe before the start).
+    pub fn reach(&self, buffer_seconds: u32) -> u32 {
+        if self.native.lock().unwrap_or_else(|e| e.into_inner()).runs.is_empty() {
+            buffer_seconds
+        } else {
+            buffer_seconds + native::pipeline::KEEP_EXTRA - 2
+        }
+    }
+
     /// Write the last `seconds` of the buffer to `out` (an .mkv path).
     pub fn save_clip(&self, seconds: u32, out: &Path) -> Result<(), String> {
         let _saving = SaveGuard::new();
@@ -1775,6 +1785,64 @@ mod tests {
     #[ignore]
     fn live_ffmpeg_with_camera() {
         live_camera("ffmpeg");
+    }
+
+    /// Clips that don't repeat, on real capture: a full clip, one 8 s later (the last clip
+    /// made longer: the buffer reaches back far enough), and one 12 s after that (only
+    /// what's new). Prints how long each came out.
+    /// cargo test live_no_repeat -- --ignored --nocapture --test-threads=1
+    #[test]
+    #[ignore]
+    fn live_no_repeat() {
+        use crate::no_repeat::{plan, Plan};
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        let base = std::env::temp_dir().join(format!("rewind-test-norepeat-{}", std::process::id()));
+        let clips = base.join("clips");
+        let s = Settings { clips_dir: clips.to_string_lossy().into(), buffer_seconds: 20, capture_engine: "native".into(), ..Default::default() };
+        let engine = Engine::start(Arc::new(Mutex::new(s)), base.join("buffer"));
+        let t = Instant::now();
+        while engine.status().buffered_seconds < 20 {
+            assert!(t.elapsed() < Duration::from_secs(60), "buffer never filled: {:?}", engine.status().last_error);
+            thread::sleep(Duration::from_millis(250));
+        }
+        // Let the extra seconds fill too.
+        thread::sleep(Duration::from_secs(16));
+        let reach = engine.reach(20);
+        assert_eq!(reach, 20 + crate::native::pipeline::KEEP_EXTRA - 2);
+        fs::create_dir_all(clips.join("Desktop")).unwrap();
+        let len = |p: &std::path::Path| crate::library::probe(&p.to_string_lossy()).unwrap().duration;
+
+        let a = clips.join("Desktop").join("a.mkv");
+        let at_a = Instant::now();
+        engine.save_clip(20, &a).unwrap();
+        println!("first clip: {:.2} s", len(&a));
+
+        thread::sleep(Duration::from_secs(8));
+        let gap = at_a.elapsed().as_secs_f64();
+        let p = plan(20, Some((gap, 20, true)), reach);
+        let Plan::Extend(n) = p else { panic!("{gap:.1} s later should make it longer, got {p:?}") };
+        let joined = crate::no_repeat::joining_path(&a);
+        let at_b = Instant::now();
+        engine.save_clip(n, &joined).unwrap();
+        fs::rename(&joined, &a).unwrap();
+        let la = len(&a);
+        println!("{gap:.1} s later: made longer to {n} s, came out {la:.2} s");
+        assert!(la >= n as f64 - 0.5 && la <= n as f64 + 1.5, "{la:.2} s for {n} s");
+
+        thread::sleep(Duration::from_secs(12));
+        let gap = at_b.elapsed().as_secs_f64();
+        let p = plan(20, Some((gap, n, true)), reach);
+        let Plan::NewPart(m) = p else { panic!("{gap:.1} s later should keep only what's new, got {p:?}") };
+        let c = clips.join("Desktop").join("c.mkv");
+        engine.save_clip(m, &c).unwrap();
+        let lc = len(&c);
+        println!("{gap:.1} s later: only what's new, {m} s, came out {lc:.2} s (overlap {:.2} s)", lc - gap);
+        assert!(lc >= gap - 0.5 && lc <= gap + 2.0, "{lc:.2} s for a {gap:.1} s gap");
+        engine.shutdown();
+        let _ = fs::remove_dir_all(&base);
     }
 
     /// Real capture on this PC streamed live to a local RTMP server (FFmpeg listening)

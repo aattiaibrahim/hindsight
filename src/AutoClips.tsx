@@ -10,6 +10,7 @@ import { canFly, flyToClips, spotOf, stillOf } from "./flyToClips";
 import { Icon } from "./icons";
 import { SettingLabel } from "./SettingLabel";
 import { useTitles } from "./titles";
+import { useContinues } from "./continues";
 
 /** The auto clips waiting to be kept or deleted, newest first (null until first read). */
 export function useAutoClips() {
@@ -77,6 +78,7 @@ export function AutoClipsPage({
   onSettings: () => void;
 }) {
   const titles = useTitles();
+  const continuesOf = useContinues();
   const [busy, setBusy] = useState(false);
   const days = settings.autoDays ?? 7;
 
@@ -144,6 +146,11 @@ export function AutoClipsPage({
               <div className="auto-thumb">
                 <HoverPreview path={c.path} onOpen={() => onOpen(c.path)} />
                 {c.seconds > 0 && <span className="auto-len">{fmtDuration(c.seconds)}</span>}
+                {continuesOf(c.path) && (
+                  <span className="src-tag continues-tag auto-continues" title={`Saved soon after "${continuesOf(c.path)}": this clip starts where that one ended`}>
+                    Continues {continuesOf(c.path)}
+                  </span>
+                )}
                 {c.kills.length > 0 && (
                   <span className="auto-kills-count">
                     <Swords size={12} strokeWidth={2} aria-hidden="true" />
