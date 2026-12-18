@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.256",
+    title: "Siege scoreboard: score, rounds and K/D",
+    tag: "new",
+    date: "2026-12-18T07:36:56Z",
+    notes: "Siege clips show the match score, a strip of rounds (won or lost), each player's operator in every round, who died each round, and kills and deaths for the whole match, read from Siege's match replays. While a game is open, a clip's match is looked up once the game closes, instead of saying no match was found.",
+  },
+  {
     version: "0.1.255",
     title: "Studio fixes: speed menu and long folder names",
     tag: "fixed",
