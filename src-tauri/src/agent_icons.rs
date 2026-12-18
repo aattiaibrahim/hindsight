@@ -15,6 +15,10 @@ use serde_json::Value;
 
 const VALORANT_AGENTS: &str = "https://valorant-api.com/v1/agents?isPlayableCharacter=true";
 const SIEGE_ICONS: &str = "https://cdn.jsdelivr.net/npm/r6operators@2.12.0/dist/icons/";
+/// The same set's file list (jsDelivr's package listing), for getting every operator ahead of time.
+const SIEGE_LIST: &str = "https://data.jsdelivr.com/v1/packages/npm/r6operators@2.12.0?structure=flat";
+/// The whole set is looked over again (only missing icons downloaded) at most this often.
+const PRELOAD_EVERY: Duration = Duration::from_secs(7 * 24 * 3600);
 const DDRAGON: &str = "https://ddragon.leagueoflegends.com";
 /// An agent missing from the list (a new one) asks for it again after this long; an icon
 /// that couldn't be had is tried again after this long too.
@@ -199,9 +203,65 @@ pub fn icons(dir: &Path, game: &str, names: &[String], network: bool) -> BTreeMa
     out
 }
 
+/// The operators in the set's file list: plain names from "/dist/icons/<name>.svg".
+fn siege_names(list: &[u8]) -> Vec<String> {
+    let v: Value = serde_json::from_slice(list).unwrap_or(Value::Null);
+    let mut names: Vec<String> = v["files"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f["name"].as_str()?.strip_prefix("/dist/icons/")?.strip_suffix(".svg").map(str::to_string))
+        .filter(|n| !n.is_empty() && n.len() <= 32 && n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Every Siege operator's icon, ahead of time, so a clip's lobby shows them straight
+/// away instead of letters. At most once a week; only missing icons are downloaded, one
+/// at a time, and it stops as soon as a game starts. How many icons are here after.
+pub fn preload_siege(dir: &Path) -> usize {
+    let marker = dir.join("siege").join("all.json");
+    let fresh_enough = std::fs::metadata(&marker)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| SystemTime::now().duration_since(t).ok())
+        .is_some_and(|age| age < PRELOAD_EVERY);
+    if fresh_enough || crate::games::game_running() {
+        return 0;
+    }
+    let names = match get(SIEGE_LIST) {
+        Ok(b) => siege_names(&b),
+        Err(_) => Vec::new(),
+    };
+    if names.is_empty() {
+        // Not again for a week either way; the lobby still downloads what it needs.
+        keep(&marker, b"[]");
+        return 0;
+    }
+    let mut have = 0;
+    for name in &names {
+        if crate::games::game_running() {
+            return have; // try the rest another time (no marker yet)
+        }
+        have += icons(dir, "siege", std::slice::from_ref(name), true).len();
+    }
+    keep(&marker, &serde_json::to_vec(&names).unwrap_or_default());
+    have
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn siege_set_names_from_the_file_list() {
+        let list = br#"{"files":[{"name":"/dist/icons/ace.svg"},{"name":"/dist/icons/jager.svg"},{"name":"/dist/icons/ace.svg"},
+            {"name":"/dist/index.js"},{"name":"/dist/icons/../x.svg"},{"name":"/dist/icons/Bad Name.svg"},{"name":"/dist/icons/sub/y.svg"}]}"#;
+        assert_eq!(siege_names(list), ["ace", "jager"]);
+        assert!(siege_names(b"not json").is_empty());
+    }
 
     #[test]
     fn plain_names() {
@@ -225,6 +285,23 @@ mod tests {
         // Without the network: what's here, and nothing for the rest.
         let got = icons(&dir, "siege", &["Jäger".into(), "Ghost".into(), "Thermite".into()], false);
         assert_eq!(got.keys().collect::<Vec<_>>(), ["Jäger"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every Siege operator ahead of time, then a second run does nothing (once a week).
+    /// cargo test --lib agent_icons::tests::live_preload -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn live_preload() {
+        let dir = std::env::temp_dir().join("hindsight-agent-icons-preload");
+        let _ = std::fs::remove_dir_all(&dir);
+        let t = std::time::Instant::now();
+        let n = preload_siege(&dir);
+        println!("{n} icons in {:.1} s", t.elapsed().as_secs_f64());
+        assert!(n >= 70, "{n}");
+        assert_eq!(preload_siege(&dir), 0, "not again within the week");
+        let got = icons(&dir, "siege", &["Jäger".into(), "Tubarão".into(), "Deimos".into()], false);
+        assert_eq!(got.len(), 3, "there without the network: {got:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

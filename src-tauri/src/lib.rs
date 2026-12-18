@@ -2243,7 +2243,8 @@ async fn streamers_refresh(app: AppHandle, clips: Vec<(i64, i64)>, siege_clips: 
 async fn agent_icons(app: AppHandle, game: String, names: Vec<String>) -> Result<std::collections::BTreeMap<String, String>, String> {
     let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("agent_icons");
     blocking(move || {
-        let names: Vec<String> = names.into_iter().take(30).collect();
+        // A match's every round can bring 40 or so operators: all of them, not just the first 30.
+        let names: Vec<String> = names.into_iter().take(120).collect();
         let got = agent_icons::icons(&dir, &game, &names, !crate::games::game_running());
         Ok(got.into_iter().map(|(k, v)| (k, v.to_string_lossy().into_owned())).collect())
     })
@@ -4574,6 +4575,26 @@ pub fn run() {
             });
             let h = handle.clone();
             thread::spawn(move || tidy_auto_clips(&h));
+
+            // Siege: every operator's icon ahead of time (once a week, never during a game),
+            // so a clip's lobby shows them straight away instead of letters.
+            let h = handle.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_secs(90));
+                loop {
+                    let wanted = h.state::<AppState>().settings.lock().unwrap_or_else(|e| e.into_inner()).streamers;
+                    if wanted
+                        && !siege_replay::replay_dirs().is_empty()
+                        && let Ok(dir) = h.path().app_local_data_dir().map(|d| d.join("agent_icons"))
+                    {
+                        let n = agent_icons::preload_siege(&dir);
+                        if n > 0 {
+                            crate::log!("[rewind] Siege operator icons ready: {n}");
+                        }
+                    }
+                    thread::sleep(Duration::from_secs(600));
+                }
+            });
 
             // Launched by a command (e.g. Stream Deck) while not running: start
             // quietly in the tray. There's nothing buffered yet to save.
