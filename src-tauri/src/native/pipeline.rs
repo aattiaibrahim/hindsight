@@ -274,7 +274,14 @@ impl Pipeline {
                 let mut camera = CameraOverlay::default();
                 let mut stream: Option<StreamEnc> = None;
                 let tracks: Vec<(&'static str, Arc<Mutex<AudioRing>>)> = tracks_for_thread.iter().map(|t| (t.title, t.ring.clone())).collect();
+                // Recording the game's window (the screen capture couldn't see it): back to
+                // the screen as soon as the game isn't in front. Asked 6 times a second.
+                let auto = window.is_some() && super::window::selected().is_none();
+                let ask_every = (fps / 6).max(1) as u64;
                 while !stop2.load(Ordering::Relaxed) {
+                    if auto && n.is_multiple_of(ask_every) && super::window::end_auto_if_left() {
+                        crate::engine::wake();
+                    }
                     let due = t0 + frame * n as u32;
                     let now = Instant::now();
                     if due > now {

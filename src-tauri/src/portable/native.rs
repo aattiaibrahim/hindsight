@@ -18,7 +18,7 @@ pub mod window {
     pub fn auto() -> Option<WindowId> { None }
     pub fn source() -> Option<WindowId> { None }
     pub fn set_auto(_: Option<WindowId>) {}
-    pub fn end_auto_if_left() {}
+    pub fn end_auto_if_left() -> bool { false }
     pub fn list() -> Vec<CaptureWindow> { Vec::new() }
 }
 

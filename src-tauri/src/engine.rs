@@ -235,11 +235,23 @@ const NATIVE_MAX_FAILURES: u32 = 3;
 /// which takes the GPU away for a minute or two, has finished).
 const NATIVE_RETRY: Duration = Duration::from_secs(120);
 
+/// The supervisor's inbox, for wake().
+static WAKE: Mutex<Option<Sender<Cmd>>> = Mutex::new(None);
+
+/// Look at the capture again now rather than at the next once-a-second check (the
+/// game's window was left: back to the screen without recording a second of the game).
+pub fn wake() {
+    if let Some(tx) = WAKE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        let _ = tx.send(Cmd::Restart);
+    }
+}
+
 impl Engine {
     pub fn start(settings: Arc<Mutex<Settings>>, buffer_root: PathBuf) -> Engine {
         let _ = fs::remove_dir_all(&buffer_root);
         let _ = fs::create_dir_all(&buffer_root);
         let (tx, rx) = channel();
+        *WAKE.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx.clone());
         let status = Arc::new(Mutex::new(Status::default()));
         let gens = Arc::new(Mutex::new(Vec::new()));
         let rec = Arc::new(Mutex::new(None));

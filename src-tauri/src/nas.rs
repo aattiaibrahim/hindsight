@@ -677,14 +677,21 @@ pub fn replace_on_nas(nas_dir: &str, server: &str, original: &str, edited: &str,
     let nas = Path::new(nas_dir);
     let rel = rel_on_nas(nas_dir, original).ok_or("This clip isn't in your NAS folder, so it can't be replaced safely.")?;
     let edited_p = Path::new(edited);
+    // How long each step takes, in the log: a slow save on the NAS says which step it was.
+    let t = std::time::Instant::now();
+    let mut steps: Vec<String> = Vec::new();
+    let lap = |what: &str, steps: &mut Vec<String>| steps.push(format!("{what} {:.1} s", t.elapsed().as_secs_f64()));
     crate::library::verify_output(edited_p, expected_secs)?;
+    lap("checked", &mut steps);
     let orig = Path::new(original);
     let target = orig.with_extension(crate::library::ext_of(edited_p));
     // The original goes to the NAS app's Trash when it's paired, else aside in .hindsight-replaced.
     let in_app_trash = ask_app(server, "/api/trash/add", serde_json::json!({ "rel": rel, "why": on_this_pc("replaced by an edit") }))
         .is_ok_and(|v| v["trashed"].as_bool() == Some(true));
+    lap(if in_app_trash { "original to the NAS app's Trash" } else { "NAS app didn't take the original" }, &mut steps);
     if !in_app_trash {
         set_aside(nas, &rel).map_err(|e| format!("Saved the edit as a new file, but {e}"))?;
+        lap("original set aside", &mut steps);
     }
     // An export can change the extension; a file already using that name is set aside too.
     if target != orig && target.exists()
@@ -697,6 +704,8 @@ pub fn replace_on_nas(nas_dir: &str, server: &str, original: &str, edited: &str,
         let kept = if in_app_trash { "the original is in the NAS app's Trash".to_string() } else { format!("the original is in the NAS's {REPLACED} folder") };
         format!("Couldn't move the edit into place ({e}). Your edit is saved as {} and {kept}.", edited_p.display())
     })?;
+    lap("renamed into place", &mut steps);
+    crate::log!("[nas] replacing a clip with its edit, time so far after each step: {}", steps.join(", "));
     Ok(target.to_string_lossy().into_owned())
 }
 

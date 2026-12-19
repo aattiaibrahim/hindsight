@@ -108,12 +108,14 @@ pub fn source() -> Option<WindowId> {
 }
 
 /// The game's window stops being recorded once it isn't in front any more (or is gone):
-/// the screen is recorded again, and watched again.
-pub fn end_auto_if_left() {
-    let Some(id) = auto() else { return };
+/// the screen is recorded again, and watched again. True when it just stopped.
+pub fn end_auto_if_left() -> bool {
+    let Some(id) = auto() else { return false };
     let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
-    if front != id.hwnd() || id.dimensions().is_none() {
-        set_auto(None);
-        crate::diag::event("the game left the front: recording the screen again");
+    if front == id.hwnd() && id.dimensions().is_some() {
+        return false;
     }
+    set_auto(None);
+    crate::diag::event("the game left the front: recording the screen again");
+    true
 }
