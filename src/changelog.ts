@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.263",
+    title: "Warns about frozen clips",
+    tag: "new",
+    date: "2026-12-19T15:34:22Z",
+    notes: "If a game takes the screen to itself (exclusive fullscreen), screen capture cannot see it: Hindsight now warns you, and a clip saved then plays the fail sound and says it is probably a frozen picture. Switching the game to Windowed fullscreen stops this. Quick trims now also work on clips where the game dropped frames. The save bar fills steadily on the NAS. Clip lengths round, so 2-minute clips read 2:00. Share starts on the service you used last.",
+  },
+  {
     version: "0.1.262",
     title: "Faster trims to the end",
     tag: "new",
