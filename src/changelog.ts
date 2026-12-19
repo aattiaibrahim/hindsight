@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.258",
+    title: "Custom themes, and 2× on the playhead",
+    tag: "new",
+    date: "2026-12-19T01:09:24Z",
+    notes: "Settings > Look has a Custom theme box: paste your own CSS, or use Copy prompt for AI to have an AI make one. Import and export themes as .css files, and hold Shift while Hindsight starts to open it without the theme. Picking a game in Clips fades the others so it stands out. Holding the picture for 2× now shows the badge on the timeline's playhead, and on full screen's seek bar. The Show me buttons in What's new are centered.",
+  },
+  {
     version: "0.1.257",
     title: "Clips that don't repeat, and Siege operators ready",
     tag: "new",
