@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.262",
+    title: "Faster trims to the end",
+    tag: "new",
+    date: "2026-12-19T14:53:02Z",
+    notes: "Trims that run to the end of a clip are quick again: they no longer redo the whole clip, which made saves on the NAS slow. The save button now says Saving to the NAS or Finishing once the cut is done, and turns green when it is saved.",
+  },
+  {
     version: "0.1.261",
     title: "Montage picks real moments",
     tag: "new",
