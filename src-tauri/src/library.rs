@@ -1218,20 +1218,21 @@ fn cut_info(path: &str) -> Result<CutInfo, String> {
     Ok(CutInfo { codec, raw, fps, first, audio, level, profile, sig: stream_sig(v) })
 }
 
-/// Frame numbers (from the first frame) of the keyframes between `from` and `to` seconds.
-fn keyframes(path: &str, ci: &CutInfo, from: f64, to: f64) -> Result<Vec<i64>, String> {
+/// Frame numbers (from the first frame) of the keyframes between `from` and `to` seconds,
+/// and the last frame read (the clip's last, when `to` is near its end).
+fn keyframes(path: &str, ci: &CutInfo, from: f64, to: f64) -> Result<(Vec<i64>, Option<i64>), String> {
     // ffprobe starts reading at the keyframe before `from`; read on past `to`
     // so even widely spaced keyframes are found.
     let interval = format!("{:.3}%{:.3}", (from - 1.0).max(0.0), to + 1.0);
     let mut a = ffmpeg::args(&["-v", "error", "-select_streams", "v:0", "-read_intervals", &interval]);
     a.extend(ffmpeg::args(&["-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", "-i"]));
     a.push(path.into());
-    Ok(ffmpeg::run("ffprobe", &a)?
+    let frames: Vec<(i64, bool)> = ffmpeg::run("ffprobe", &a)?
         .lines()
-        .filter(|l| l.contains(",K"))
-        .filter_map(|l| l.split(',').next()?.parse::<f64>().ok())
-        .map(|t| ((t - ci.first) * ci.fps).round() as i64)
-        .collect())
+        .filter_map(|l| Some((((l.split(',').next()?.parse::<f64>().ok()? - ci.first) * ci.fps).round() as i64, l.contains(",K"))))
+        .collect();
+    let last = frames.iter().map(|f| f.0).max();
+    Ok((frames.into_iter().filter(|f| f.1).map(|f| f.0).collect(), last))
 }
 
 fn smart_trim(path: &str, start: f64, end: f64, out: &Path, audio: &AudioEdit) -> Result<(), String> {
@@ -1246,11 +1247,14 @@ fn smart_trim(path: &str, start: f64, end: f64, out: &Path, audio: &AudioEdit) -
     // Work in frame numbers so rounding can't add or drop a frame.
     // The frame on screen at `start` is the first kept; frames before `end` are kept.
     let i_start = (((start - ci.first) * fps) + 1e-3).floor().max(0.0) as i64;
-    let i_end = (((end - ci.first) * fps) - 1e-3).ceil() as i64;
+    let (keys, last) = keyframes(path, &ci, start, end)?;
+    // A cut to the clip's end: the clip's length is its sound's, which can run a frame or
+    // two past the last picture, so there are no frames to keep past that.
+    let i_end = ((((end - ci.first) * fps) - 1e-3).ceil() as i64).min(last.map_or(i64::MAX, |l| l + 1));
     if i_end <= i_start {
         return Err("range shorter than a frame".into());
     }
-    let key = keyframes(path, &ci, start, end)?.into_iter().filter(|k| *k >= i_start && *k < i_end).min();
+    let key = keys.into_iter().filter(|k| *k >= i_start && *k < i_end).min();
     let i_key = if nvenc { key.unwrap_or(i_end) } else { i_end }; // no keyframe inside: re-encode it all
     let at = |i: i64| format!("{:.6}", ci.first + i as f64 / fps);
     // Half a frame early, so a cut lands cleanly between two frames.
@@ -3067,6 +3071,33 @@ mod tests {
         }
     }
 
+    /// A cut to the end of a clip whose sound runs past its last picture (most saves):
+    /// the quick trim keeps every frame there is instead of failing its count.
+    #[test]
+    fn smart_trim_to_the_end_when_the_sound_runs_longer() {
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() || !crate::encoders::is_nvenc() {
+            return;
+        }
+        let d = tmp("trim-end");
+        fs::create_dir_all(&d).unwrap();
+        let src = d.join("src.mkv");
+        let mut a = ffmpeg::args(&[
+            "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-t", "5.95", "-i", "testsrc2=size=640x360:rate=60",
+            "-f", "lavfi", "-t", "6", "-i", "sine=frequency=440:sample_rate=48000",
+            "-map", "0:v", "-map", "1:a", "-c:v", "av1_nvenc", "-g", "120", "-c:a", "aac",
+        ]);
+        a.push(src.clone().into());
+        ffmpeg::run("ffmpeg", &a).unwrap();
+        let src = src.to_string_lossy().into_owned();
+        let len = probe(&src).unwrap().duration;
+        assert!(len > 5.97, "the sound should run past the picture: {len}");
+        let part = d.join("out.mkv");
+        smart_trim(&src, 2.0, len, &part, &AudioEdit::default()).unwrap();
+        let _ = fs::remove_dir_all(d);
+    }
+
     #[test]
     fn smart_trim_is_exact_and_copies_untouched_frames() {
         crate::ffmpeg::init(None);
@@ -3170,6 +3201,16 @@ mod tests {
         }
         let Ok(src) = std::env::var("REWIND_TRIM_CLIP") else { return };
         let len = probe(&src).unwrap().duration;
+        // REWIND_TRIM_AT="start,end;start,end": also try these cuts, keeping nothing.
+        for pair in std::env::var("REWIND_TRIM_AT").unwrap_or_default().split(';').filter(|p| !p.is_empty()) {
+            let (s, e) = pair.split_once(',').unwrap();
+            let dir = std::env::temp_dir().join("rewind-trim-at");
+            fs::create_dir_all(&dir).unwrap();
+            let part = dir.join("at.mkv");
+            let r = smart_trim(&src, s.parse().unwrap(), e.parse().unwrap(), &part, &AudioEdit::default());
+            println!("{pair}: {r:?}");
+            let _ = fs::remove_file(part);
+        }
         let t = std::time::Instant::now();
         let out = trim(&src, 5.237, len - 10.0, true, &AudioEdit::default()).unwrap();
         let p = probe(&out).unwrap();

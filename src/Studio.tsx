@@ -1914,7 +1914,7 @@ export function Studio({
         )}
         <button
           ref={saveButton}
-          className={`btn ${auto && !job ? "" : "primary"} ${job ? "saving" : ""}`}
+          className={`btn ${auto && !job ? "" : "primary"} ${job ? "saving" : ""}${jobPct === 100 ? " saved" : ""}`}
           style={jobPct != null ? ({ "--pct": `${jobPct}%` } as React.CSSProperties) : undefined}
           disabled={busy || (wholeFile && !audioEdited && !cropped && !cutting && !joining) || (cutting && keptPieces.length === 0)}
           title={soundFile ? "Saves the parts you kept as an MP3, with your volume changes and muted stretches." : "Cuts exactly at your start and end frames, with your audio changes. Only the moment before the first keyframe is re-encoded (under a second for Hindsight's clips); the rest of the video is copied untouched, so it's quick and keeps full quality."}
@@ -1932,7 +1932,10 @@ export function Studio({
           }
         >
           {job
-            ? `${job.label.replace("…", "")}${jobPct != null ? ` ${jobPct}%` : "…"}`
+            ? jobPct === 100
+              ? "Saved ✓"
+              : // From 90 the cut is done and the file is being checked and put in place.
+                `${jobPct != null && jobPct >= 90 ? (onNetwork ? "Saving to the NAS" : "Finishing") : job.label.replace("…", "")}${jobPct != null ? ` ${jobPct}%` : "…"}`
             : cutting || joining
               ? cutting && saveApart
                 ? `Save ${keptPieces.length} part${keptPieces.length === 1 ? "" : "s"}`
