@@ -1178,8 +1178,11 @@ export interface AutoClip {
   kills: number[];
 }
 
+// Rounded, not cut down: a save starts on the nearest keyframe, so a 2-minute clip
+// is 1:59.7 or 2:00.4, and both should read 2:00.
 export function fmtDuration(sec: number) {
   if (!isFinite(sec) || sec < 0) sec = 0;
+  sec = Math.round(sec);
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
   return `${m}:${s.toString().padStart(2, "0")}`;
@@ -1197,7 +1200,8 @@ export function fmtDb(db: number) {
 /** A time as people read it: 0:07, 2:00, 1:02:05. `fine` adds tenths (0:07.4) for placing a handle exactly. */
 export function fmtTime(sec: number, fine = false) {
   if (!isFinite(sec) || sec < 0) sec = 0;
-  const whole = fine ? Math.floor(sec * 10) / 10 : Math.floor(sec);
+  // Rounded like fmtDuration, so a clip's end and its length read the same.
+  const whole = fine ? Math.round(sec * 10) / 10 : Math.round(sec);
   const h = Math.floor(whole / 3600);
   const m = Math.floor((whole % 3600) / 60);
   const s = Math.floor(whole % 60);

@@ -113,6 +113,11 @@ export function ShareConfirm({
     if (refused) return;
     onClose();
     api.uploadClip(req.path, host).catch((e) => onError(errText(e)));
+    // The next share starts on this service (Settings shows it too), unless it was only
+    // picked because the clip was too big for the usual one.
+    const usual = req.host ?? settings.uploadHost;
+    if (host !== settings.uploadHost && !(host === "litterbox" && hostRefuses(usual, req.size, settings.catboxShrink)))
+      api.getSettings().then((s) => api.setSettings({ ...s, uploadHost: host })).catch(() => {});
   };
   return (
     <ConfirmDialog

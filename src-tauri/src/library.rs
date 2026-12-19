@@ -1132,6 +1132,9 @@ struct CutInfo {
     /// What has to match between the re-encoded start and the copied rest
     /// (otherwise strict players, like Windows' hardware AV1 decoder, refuse the file).
     sig: String,
+    /// Frames come at uneven times (a game dropping below the frame rate): cut by each
+    /// frame's own time (smart_trim_vfr), not by frame numbers.
+    vfr: bool,
 }
 
 /// The stream properties a decoder sets itself up from.
@@ -1206,16 +1209,17 @@ fn cut_info(path: &str) -> Result<CutInfo, String> {
         n.parse::<f64>().unwrap_or(0.0) / d.parse::<f64>().unwrap_or(1.0).max(1e-9)
     };
     let (fps, avg) = (rate("r_frame_rate"), rate("avg_frame_rate"));
-    // Raw streams get their timing back from a fixed frame rate, so only
-    // constant-frame-rate files qualify (all of Hindsight's own clips are).
-    if fps <= 0.0 || (avg - fps).abs() > fps * 0.002 {
-        return Err(format!("variable frame rate ({fps:.3} vs {avg:.3})"));
+    if fps <= 0.0 {
+        return Err("no frame rate".into());
     }
+    // Raw streams get their timing back from a fixed frame rate: other files keep
+    // each frame's own time instead (smart_trim_vfr).
+    let vfr = (avg - fps).abs() > fps * 0.002;
     let first = v["start_time"].as_str().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
     let audio = streams.iter().filter(|s| s["codec_type"] == "audio").count();
     let level = v["level"].as_i64().unwrap_or(-99);
     let profile = v["profile"].as_str().unwrap_or("").to_string();
-    Ok(CutInfo { codec, raw, fps, first, audio, level, profile, sig: stream_sig(v) })
+    Ok(CutInfo { codec, raw, fps, first, audio, level, profile, sig: stream_sig(v), vfr })
 }
 
 /// Frame numbers (from the first frame) of the keyframes between `from` and `to` seconds,
@@ -1237,6 +1241,10 @@ fn keyframes(path: &str, ci: &CutInfo, from: f64, to: f64) -> Result<(Vec<i64>, 
 
 fn smart_trim(path: &str, start: f64, end: f64, out: &Path, audio: &AudioEdit) -> Result<(), String> {
     let ci = cut_info(path)?;
+    // Matroska reports a steady rate even with frames missing, so look at the frames too.
+    if ci.vfr || frame_times(path, start, end)?.windows(2).any(|w| w[1].0 - w[0].0 > 1.5 / ci.fps) {
+        return smart_trim_vfr(path, start, end, out, audio, &ci);
+    }
     // Joining re-encoded frames onto copied ones needs an encoder that makes the very
     // same stream (codec, profile, level): NVENC is matched for that. Other GPUs'
     // encoders re-encode the whole range (still frame-exact), so nothing is joined.
@@ -1364,6 +1372,146 @@ fn smart_trim(path: &str, start: f64, end: f64, out: &Path, audio: &AudioEdit) -
             return Err(format!("{frames} frames instead of {}", i_end - i_start));
         }
         let join = (i_key - i_start) as f64 / fps;
+        let mut a = ffmpeg::args(&["-hide_banner", "-v", "error", "-xerror", "-ss", &format!("{:.3}", (join - 1.0).max(0.0)), "-t", "2.5", "-i"]);
+        a.push(out.into());
+        a.extend(ffmpeg::args(&["-f", "null", "-"]));
+        ffmpeg::run("ffmpeg", &a).map_err(|e| format!("decode check failed: {e}"))?;
+        Ok(())
+    })();
+    let _ = fs::remove_dir_all(&dir);
+    result
+}
+
+/// Every video frame's time (and whether it's a keyframe) between `from` and `to` s, in order.
+fn frame_times(path: &str, from: f64, to: f64) -> Result<Vec<(f64, bool)>, String> {
+    let interval = format!("{:.3}%{:.3}", (from - 1.0).max(0.0), to + 1.0);
+    let mut a = ffmpeg::args(&["-v", "error", "-select_streams", "v:0", "-read_intervals", &interval]);
+    a.extend(ffmpeg::args(&["-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", "-i"]));
+    a.push(path.into());
+    let mut f: Vec<(f64, bool)> = ffmpeg::run("ffprobe", &a)?
+        .lines()
+        .filter_map(|l| Some((l.split(',').next()?.parse::<f64>().ok()?, l.contains(",K"))))
+        .collect();
+    f.sort_by(|a, b| a.0.total_cmp(&b.0));
+    Ok(f)
+}
+
+/// The smart cut for a variable-frame-rate clip: the frames before the first keyframe
+/// re-encoded, the rest copied, joined as two Matroska parts that keep every frame's own
+/// time. NVENC only (it matches the stream); anything that doesn't check out returns an
+/// error and the whole range is re-encoded instead, as before.
+fn smart_trim_vfr(path: &str, start: f64, end: f64, out: &Path, audio: &AudioEdit, ci: &CutInfo) -> Result<(), String> {
+    if !crate::encoders::is_nvenc() {
+        return Err("variable frame rate without NVENC".into());
+    }
+    let all = frame_times(path, start, end)?;
+    // The frame on screen at `start` is the first kept; frames before `end` are kept.
+    let first = all.iter().rposition(|f| f.0 <= start + 1e-3).unwrap_or(0);
+    let stop = all.iter().position(|f| f.0 >= end - 1e-3).unwrap_or(all.len());
+    if stop <= first {
+        return Err("range shorter than a frame".into());
+    }
+    let kept = &all[first..stop];
+    let Some(k) = kept.iter().position(|f| f.1) else { return Err("no keyframe in the range".into()) };
+    // Halfway between two frames, so each cut lands cleanly between them.
+    let mid = |i: usize| -> f64 { if i == 0 { all[first].0 - 0.0005 } else { (all[i - 1].0 + all[i].0) / 2.0 } };
+    let (t0, t_key) = (mid(first), mid(first + k));
+    let t1 = if stop < all.len() { mid(stop) } else { end };
+    let s = |t: f64| format!("{t:.6}");
+    let pre = |t: f64| format!("{:.3}", (t - 2.0).max(0.0));
+
+    let dir = std::env::temp_dir().join(format!("rewind-trim-{}-{}", std::process::id(), chrono::Local::now().format("%H%M%S%f")));
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let result = (|| {
+        let audio_path = dir.join("audio.mka");
+        let audio_job = (ci.audio > 0).then(|| {
+            let mut graph = Vec::new();
+            for i in 0..ci.audio {
+                graph.push(format!("{}atrim=start={}:end={},asetpts=PTS-STARTPTS[a{i}]", audio.chain(i as usize, 0.0), s(all[first].0), s(t1.max(all[stop - 1].0))));
+            }
+            let mut a = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-i"]);
+            a.push(path.into());
+            a.extend(ffmpeg::args(&["-filter_complex", &graph.join(";")]));
+            for i in 0..ci.audio {
+                a.extend(ffmpeg::args(&["-map", &format!("[a{i}]"), &format!("-map_metadata:s:a:{i}"), &format!("0:s:a:{i}")]));
+            }
+            a.extend(ffmpeg::args(&["-c:a", "aac", "-b:a", "192k", "-f", "matroska"]));
+            a.push(audio_path.clone().into());
+            std::thread::spawn(move || ffmpeg::run("ffmpeg", &a))
+        });
+        let mut parts = Vec::new();
+        // 1. Frames before the first keyframe: re-encoded, each at its own time.
+        if k > 0 {
+            let head = dir.join("head.mkv");
+            let gop = (ci.fps.round() as i64).max(1).to_string();
+            let mut a = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-copyts", "-ss", &pre(t0), "-i"]);
+            a.push(path.into());
+            // passthrough: each frame keeps its own spacing, gaps and all, from 0 (the join
+            // places the next part by this part's length).
+            a.extend(ffmpeg::args(&["-map", "0:v:0", "-an", "-vf", &format!("trim=start={}:end={},setpts=PTS-STARTPTS", s(t0), s(t_key)), "-fps_mode", "passthrough"]));
+            a.extend(ffmpeg::args(&[
+                "-c:v", &crate::encoders::name(crate::encoders::Kind::Nvenc, &ci.codec), "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "16", "-b:v", "0", "-bf", "0", "-g", &gop,
+                "-pix_fmt", "yuv420p",
+            ]));
+            a.extend(match_level_args(ci).into_iter().map(OsString::from));
+            a.extend(ffmpeg::args(&["-f", "matroska"]));
+            a.push(head.clone().into());
+            ffmpeg::run("ffmpeg", &a)?;
+            let mut p = ffmpeg::args(&["-v", "error", "-print_format", "json", "-show_streams", "-select_streams", "v:0", "-i"]);
+            p.push(head.clone().into());
+            let j: Value = serde_json::from_str(&ffmpeg::run("ffprobe", &p)?).map_err(|e| e.to_string())?;
+            let got = j["streams"].get(0).map(stream_sig).unwrap_or_default();
+            if got != ci.sig {
+                return Err(format!("the re-encoded start wouldn't match the rest ({got} vs {})", ci.sig));
+            }
+            parts.push(head);
+        }
+        // 2. From the keyframe on: copied untouched.
+        let tail = dir.join("tail.mkv");
+        let mut a = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-copyts", "-ss", &pre(t_key), "-i"]);
+        a.push(path.into());
+        a.extend(ffmpeg::args(&["-ss", &s(t_key), "-to", &s(t1), "-map", "0:v:0", "-an", "-c", "copy", "-f", "matroska"]));
+        a.push(tail.clone().into());
+        ffmpeg::run("ffmpeg", &a)?;
+        parts.push(tail);
+        // 3. Joined end to end, with the audio.
+        let list = dir.join("list.txt");
+        fs::write(&list, parts.iter().map(|p| format!("file '{}'\n", p.to_string_lossy().replace('\'', "'\\''"))).collect::<String>()).map_err(|e| e.to_string())?;
+        if let Some(job) = audio_job {
+            job.join().map_err(|_| "audio step crashed".to_string())??;
+        }
+        let mut a = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i"]);
+        a.push(list.into());
+        if ci.audio > 0 {
+            a.push("-i".into());
+            a.push(audio_path.clone().into());
+        }
+        a.extend(ffmpeg::args(&["-map", "0:v"]));
+        if ci.audio > 0 {
+            a.extend(ffmpeg::args(&["-map", "1:a"]));
+            a.extend(keep_track_names(path));
+        }
+        a.extend(ffmpeg::args(&["-c", "copy"]));
+        if ext_of(out) == "mp4" {
+            a.extend(ffmpeg::args(&["-movflags", "+faststart"]));
+        }
+        a.push(out.into());
+        ffmpeg::run("ffmpeg", &a)?;
+        // 4. Checks: every frame there, at about the right times, decoding cleanly across the join.
+        let mut a = ffmpeg::args(&["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", "-i"]);
+        a.push(out.into());
+        let mut got: Vec<f64> = ffmpeg::run("ffprobe", &a)?.lines().filter_map(|l| l.trim().parse().ok()).collect();
+        got.sort_by(f64::total_cmp);
+        if got.len() != kept.len() {
+            return Err(format!("{} frames instead of {}", got.len(), kept.len()));
+        }
+        // Same spacing as the original, give or take a few ms per frame (container rounding).
+        let base = got[0];
+        let drift = got.iter().zip(kept).map(|(g, f)| ((g - base) - (f.0 - kept[0].0)).abs()).fold(0.0, f64::max);
+        if drift > 0.02 {
+            return Err(format!("frame times off by {drift:.3} s"));
+        }
+        let join = kept[k].0 - kept[0].0;
         let mut a = ffmpeg::args(&["-hide_banner", "-v", "error", "-xerror", "-ss", &format!("{:.3}", (join - 1.0).max(0.0)), "-t", "2.5", "-i"]);
         a.push(out.into());
         a.extend(ffmpeg::args(&["-f", "null", "-"]));
@@ -3069,6 +3217,40 @@ mod tests {
                 String::from_utf8_lossy(&errs.stderr).lines().count()
             );
         }
+    }
+
+    /// A clip where the game dropped frames (variable frame rate): the quick trim keeps
+    /// each frame at its own time instead of giving up and re-encoding everything.
+    #[test]
+    fn smart_trim_keeps_variable_frame_rate_timing() {
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() || !crate::encoders::is_nvenc() {
+            return;
+        }
+        let d = tmp("trim-vfr");
+        fs::create_dir_all(&d).unwrap();
+        let src = d.join("src.mkv");
+        let mut a = ffmpeg::args(&[
+            "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-t", "8", "-i", "testsrc2=size=1280x720:rate=60",
+            "-f", "lavfi", "-t", "8", "-i", "sine=frequency=440:sample_rate=48000",
+            // Drop stretches of frames, keeping the others' times: like a game stuttering.
+            "-vf", "select='not(between(n\\,70\\,95))*not(between(n\\,200\\,260))*not(between(n\\,330\\,350))'",
+            "-fps_mode", "vfr", "-map", "0:v", "-map", "1:a", "-c:v", "av1_nvenc", "-g", "120", "-c:a", "aac",
+        ]);
+        a.push(src.clone().into());
+        ffmpeg::run("ffmpeg", &a).unwrap();
+        let src = src.to_string_lossy().into_owned();
+        let (start, end) = (1.3, 6.2);
+        // From the frame on screen at the start (here, the one before a gap) to the end.
+        let all = frame_times(&src, start, end).unwrap();
+        let on_screen = all.iter().filter(|f| f.0 <= start).last().unwrap().0;
+        let want = all.iter().filter(|f| f.0 >= on_screen && f.0 < end - 1e-3).count();
+        let part = d.join("out.mkv");
+        smart_trim(&src, start, end, &part, &AudioEdit::default()).unwrap();
+        let got = frame_times(&part.to_string_lossy(), 0.0, 100.0).unwrap();
+        assert_eq!(got.len(), want);
+        let _ = fs::remove_dir_all(d);
     }
 
     /// A cut to the end of a clip whose sound runs past its last picture (most saves):
