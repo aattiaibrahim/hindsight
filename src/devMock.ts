@@ -504,13 +504,15 @@ let mockAiEpoch = 0;
       return (a.path as string).replace(/\.(\w+)$/, " (Short).mp4");
     },
     trim_clip: async (a) => {
-      let pct = 0;
-      while (pct < 90) {
-        await new Promise((r) => setTimeout(r, 400 + Math.random() * 1100));
-        pct = Math.min(90, Math.round(pct + 4 + Math.random() * 14));
-        (listeners.get("edit-progress") ?? []).forEach((id) => callbacks.get(id)?.({ event: "edit-progress", id: 0, payload: { path: a.path, pct } }));
+      // A real quick trim of a 90 s cut on the NAS (measured): quiet while the
+      // keyframes are read, then the sound step's reports, then putting it in place.
+      const send = (pct: number) => (listeners.get("edit-progress") ?? []).forEach((id) => callbacks.get(id)?.({ event: "edit-progress", id: 0, payload: { path: a.path, pct } }));
+      await new Promise((r) => setTimeout(r, 1500));
+      for (const [ms, pct] of [[0, 9], [600, 11], [300, 29], [300, 41], [200, 51], [300, 62], [300, 70], [300, 81], [300, 90]]) {
+        await new Promise((r) => setTimeout(r, ms));
+        send(pct);
       }
-      await new Promise((r) => setTimeout(r, 2000));
+      await new Promise((r) => setTimeout(r, 700));
       return a.replace ? (a.path as string) : (a.path as string).replace(/\.(\w+)$/, " (edit).$1");
     },
     export_audio: (a) => {

@@ -87,6 +87,9 @@ export function useFlowPct(target: number | null | undefined): number | null {
       // Putting the file in place (seconds on a NAS): 90 -> 95 in about 3 s, 98 by 7 s,
       // 99 by 10 s, so it's still visibly moving for a slow swap.
       if (finishing && st.shown >= st.real) speed = (99.9 - st.shown) / 4;
+      // Nothing reported yet (on a NAS the clip is read for a second or two first):
+      // creep towards the cap so it's visibly under way.
+      if (st.real === 0) speed = (cap - st.shown) / 1.2;
       // Done: the rest of the way in a moment.
       if (st.real >= 100) speed = Math.max(speed, 40);
       st.shown = Math.min(cap, st.shown + speed * dt);

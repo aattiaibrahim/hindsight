@@ -784,7 +784,7 @@ export function Studio({
   }, [following, path]);
   // Counts up one by one rather than jumping (see smoothPct).
   // The save button fills steadily (see useFlowPct), not in ffmpeg's jumps.
-  const jobPct = useFlowPct(job?.pct);
+  const jobPct = useFlowPct(job ? (job.pct ?? 0) : null);
   const jobSeq = useRef(0);
   const openPath = useRef(path);
   openPath.current = path;
@@ -1508,8 +1508,10 @@ export function Studio({
     try {
       const out = await fn(from);
       made = out;
-      // Saved: the button runs on to 100% (it's cleared a moment later, below).
+      // Saved: the button runs on to 100% before the saved clip opens (it's cleared a
+      // moment later, below), so it finishes instead of snapping back.
       setJob((j) => (j && j.id === id ? { ...j, pct: 100 } : j));
+      await new Promise((r) => window.setTimeout(r, 300));
       onDone();
       if (!stillHere()) {
         onSavedElsewhere?.(replaces ? "Saved your edit over the original" : "Saved your edit", out);
@@ -1914,7 +1916,7 @@ export function Studio({
         )}
         <button
           ref={saveButton}
-          className={`btn ${auto && !job ? "" : "primary"} ${job ? "saving" : ""}${jobPct === 100 ? " saved" : ""}`}
+          className={`btn save-main ${auto && !job ? "" : "primary"} ${job ? "saving" : ""}`}
           style={jobPct != null ? ({ "--pct": `${jobPct}%` } as React.CSSProperties) : undefined}
           disabled={busy || (wholeFile && !audioEdited && !cropped && !cutting && !joining) || (cutting && keptPieces.length === 0)}
           title={soundFile ? "Saves the parts you kept as an MP3, with your volume changes and muted stretches." : "Cuts exactly at your start and end frames, with your audio changes. Only the moment before the first keyframe is re-encoded (under a second for Hindsight's clips); the rest of the video is copied untouched, so it's quick and keeps full quality."}
@@ -1932,10 +1934,8 @@ export function Studio({
           }
         >
           {job
-            ? jobPct === 100
-              ? "Saved ✓"
-              : // From 90 the cut is done and the file is being checked and put in place.
-                `${jobPct != null && jobPct >= 90 ? (onNetwork ? "Saving to the NAS" : "Finishing") : job.label.replace("…", "")}${jobPct != null ? ` ${jobPct}%` : "…"}`
+            ? // From 90 the cut is done and the file is being checked and put in place.
+              `${jobPct != null && jobPct >= 90 ? (onNetwork ? "Saving to the NAS" : "Finishing") : job.label.replace("…", "")}${jobPct != null ? ` ${jobPct}%` : "…"}`
             : cutting || joining
               ? cutting && saveApart
                 ? `Save ${keptPieces.length} part${keptPieces.length === 1 ? "" : "s"}`
