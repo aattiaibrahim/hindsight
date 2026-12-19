@@ -2093,11 +2093,10 @@ export function Studio({
                 onPointerUp={(e) => pictureUp(e)}
                 onPointerCancel={(e) => pictureUp(e, true)}
               >
-                {fast != null && (
-                  <div className="vid-fast" aria-live="polite">
-                    {fast}× {Icon.faster}
-                  </div>
-                )}
+                {/* Held for 2×: said on the timeline's playhead (and full screen's), not over the picture. */}
+                <span className="sr-only" aria-live="polite">
+                  {fast != null ? `Playing at ${fast}×` : ""}
+                </span>
                 {/* Only while paused: playing, nothing sits over the picture. */}
                 {!playing && !flash && (
                   <button className="vid-center" aria-label="Play" onClick={tapToggle} onDoubleClick={(e) => e.stopPropagation()}>
@@ -2152,6 +2151,12 @@ export function Studio({
                           ))}
                         </div>
                         <div className="fs-knob" style={{ left: duration ? `${(time / duration) * 100}%` : 0 }} />
+                        {fast != null && (
+                          <span className="head-speed fs" style={{ left: duration ? `${(time / duration) * 100}%` : 0 }} aria-hidden="true">
+                            {Icon.faster}
+                            {fast}×
+                          </span>
+                        )}
                         {seekHover != null && duration > 0 && (
                           <div className="fs-tip mono" style={{ left: `clamp(86px, ${seekHover * 100}%, calc(100% - 86px))` }}>
                             {!spoiler.hidden && !waitingPicture && !playError && !soundFile && (
@@ -2474,7 +2479,14 @@ export function Studio({
                   {i + 1}
                 </button>
               ))}
-            <div className="tl-head" style={{ left: pct(time) }} />
+            <div className="tl-head" style={{ left: pct(time) }}>
+              {fast != null && (
+                <span className="head-speed" aria-hidden="true">
+                  {Icon.faster}
+                  {fast}×
+                </span>
+              )}
+            </div>
             {!razor && duration > 0 && (
               <button
                 className="tl-snip"

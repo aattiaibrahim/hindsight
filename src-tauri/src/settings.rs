@@ -69,6 +69,9 @@ pub struct Settings {
     pub night_default: bool,
     /// Highlight colour: "winblue" (default), "system" (follows Windows), "cyan", "rose", "lime", "amber", "violet", "emerald", "gold", "pink", "teal", "mono", "green"
     pub accent: String,
+    /// Settings › Look › Custom theme: your own CSS over Hindsight's look, and whether it's on
+    pub custom_css: String,
+    pub custom_css_on: bool,
     /// Turn off fades and motion in the interface
     pub reduce_motion: bool,
     /// Open editor audio controls by default. Otherwise reveal with Audio.
@@ -360,6 +363,8 @@ impl Default for Settings {
             theme: "night".into(),
             night_default: true,
             accent: "theme".into(),
+            custom_css: String::new(),
+            custom_css_on: false,
             reduce_motion: false,
             show_audio_controls: false,
             show_studio_tools: false,

@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { applyCustomTheme, setThemeSafeStart } from "./customTheme";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { blurred, useSpoiler } from "./spoiler";
@@ -334,6 +335,12 @@ export function useSharpThumb(path: string, key: string | number, want: boolean)
 /** Theme, accent and motion as attributes on <html>, so the CSS can switch
  *  colours instantly (no re-render). Also remembered locally so the next
  *  launch paints in the right theme before settings have loaded. */
+/** Asked once: was Shift held as Hindsight started (no custom theme this time)? */
+const safeStartAsked: Promise<void> = api
+  .safeStart()
+  .then(setThemeSafeStart)
+  .catch(() => {});
+
 export function useAppearance(settings: Settings | null) {
   useEffect(() => {
     if (!settings) return;
@@ -352,6 +359,15 @@ export function useAppearance(settings: Settings | null) {
       /* only a start-up nicety */
     }
   }, [settings?.theme, settings?.accent, settings?.reduceMotion, settings?.animations, settings?.iconStyle]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Your custom theme (Settings › Look), unless Hindsight started with Shift held.
+  useEffect(() => {
+    if (!settings) return;
+    let live = true;
+    safeStartAsked.then(() => live && applyCustomTheme(!!settings.customCssOn, settings.customCss ?? ""));
+    return () => {
+      live = false;
+    };
+  }, [settings?.customCss, settings?.customCssOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // "Follow Windows": Windows' accent, checked again whenever Hindsight comes back to the front.
   useEffect(() => {
     if (settings?.accent !== "system") return;

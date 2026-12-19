@@ -234,6 +234,9 @@ export type Settings = {
   micGainDb: number;
   theme: Theme;
   accent: Accent;
+  /** Settings › Look › Custom theme: your own CSS over the look, and whether it's on */
+  customCss: string;
+  customCssOn: boolean;
   reduceMotion: boolean;
   showAudioControls?: boolean;
   /** Studio opens a clip with its editing tools showing (off: focus view, T shows them) */
@@ -875,6 +878,10 @@ export const api = {
   listAudio: () => invoke<ClipFile[]>("list_audio"),
   /** Which clip each clip continues: file name (lower case) → file name */
   clipContinues: () => invoke<Record<string, string>>("clip_continues"),
+  /** Shift was held as Hindsight started: no custom theme this time */
+  safeStart: () => invoke<boolean>("safe_start"),
+  readTheme: (path: string) => invoke<string>("read_theme", { path }),
+  exportTheme: (path: string, css: string) => invoke<void>("export_theme", { path, css }),
   /** `tracked`: the caller registers with `want` (cards); anyone else always gets an answer. */
   /** Lengths already known for these clips (0 = not yet), in one call that reads no files. */
   /** Steam games named like what you typed (empty when Online game logos is off). */

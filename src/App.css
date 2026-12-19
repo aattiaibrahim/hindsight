@@ -903,6 +903,27 @@ body.razor-on, body.razor-on * { cursor: url("data:image/svg+xml,%3Csvg xmlns='h
 .timeline:hover .tl-handle .tl-time, .tl-handle:active .tl-time { opacity: 1; }
 /* Above the trim handles (and outlined), so it never hides under them. */
 .tl-head { border-radius: 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); }
+/* Settings › Look › Custom theme. */
+.custom-theme { display: flex; flex-direction: column; gap: 8px; padding: 12px 0 4px; border-top: 1px solid var(--line); margin-top: 6px; }
+.custom-theme-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.custom-theme-top > span { display: flex; flex-direction: column; gap: 2px; }
+.custom-theme-top small { color: var(--muted); font-size: 12px; }
+.custom-theme-css.text-input { width: 100%; max-width: none; box-sizing: border-box; min-height: 120px; height: 140px; resize: vertical; padding: 10px; font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre; }
+.custom-theme-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.custom-theme-note { font-size: 12px; flex: 1 1 200px; min-width: 0; }
+.custom-theme-help { margin: 0; font-size: 12px; line-height: 1.5; }
+
+/* Read out by screen readers, never shown. */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Held for 2×: a badge riding the playhead (the timeline's, and full screen's seek bar). */
+.head-speed {
+  position: absolute; left: 50%; top: -34px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 3px; white-space: nowrap;
+  padding: 2px 8px 2px 6px; border-radius: 999px; background: #fff; color: #111; font-size: 12px; font-weight: 700; line-height: 16px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); pointer-events: none; z-index: 6;
+}
+.head-speed svg { width: 13px; height: 13px; }
+.head-speed.fs { top: auto; bottom: 30px; }
 .tl-head::before { content: ""; position: absolute; top: -6px; left: 50%; width: 12px; height: 12px; border-radius: 50%; transform: translateX(-50%); background: var(--playhead); box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.6); }
 
 /* Time ruler under the timeline. */
@@ -1628,6 +1649,10 @@ p.small { font-size: 12px; margin: 0; }
 /* Game picker: recent games as chips, the rest in a searchable menu */
 .game-row { align-items: center; flex-wrap: nowrap; gap: 12px; }
 .game-picker { flex-wrap: wrap; min-width: 0; }
+/* A game picked: the other games fade, so it's plain which one you're looking at. */
+.game-picker > .chip { transition: opacity var(--fast, 0.15s) ease; }
+.game-picker[data-picked] > .chip:not(.on):not(.more-chip):not(.new-game-chip) { opacity: 0.42; }
+.game-picker[data-picked] > .chip:not(.on):hover, .game-picker[data-picked] > .chip:not(.on):focus-visible { opacity: 1; }
 .more-games { position: relative; }
 .more-chip.open { border-color: var(--accent); }
 .more-menu {

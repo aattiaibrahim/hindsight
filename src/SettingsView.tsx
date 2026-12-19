@@ -16,6 +16,7 @@ import { useUpdate } from "./hooks";
 import { useSmoothPct } from "./smoothPct";
 import { SlidingPill } from "./SlidingPill";
 import { About } from "./About";
+import { CustomThemeSetting } from "./CustomThemeSetting";
 import { AutoClipsSettings } from "./AutoClips";
 import { FileNamePc, FileNameSetting } from "./FileNameSetting";
 import { SettingLabel } from "./SettingLabel";
@@ -1190,6 +1191,7 @@ export function SettingsView({
               <ThemeCards list={EDITOR_THEMES} label="Editor themes" s={s} set={set} />
             </div>
           </MoreOptions>
+          <CustomThemeSetting s={s} set={set} />
         </section>
 
         <section className="group" hidden={!shown("app")}>

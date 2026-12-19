@@ -64,7 +64,7 @@
 .wn-page > .notif-top, .wn-page > .wn-list { width: 100%; max-width: 860px; margin-left: auto; margin-right: auto; }
 .wn-try-grid .feat-card { align-items: stretch; }
 .wn-try-grid .feat-card .btn { align-self: flex-start; }
-.feat-go { display: inline-flex; align-items: baseline; gap: 6px; }
+.feat-go { display: inline-flex; align-items: center; gap: 6px; }
 .feat-go small { color: var(--muted); font-size: 11px; }
 .wn-next { margin: 0 0 18px; padding: 9px 12px; border-radius: 10px; background: var(--raised); font-size: 12.5px; color: var(--text-2, var(--text)); }
 .wn-next span { color: var(--muted); }

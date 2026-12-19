@@ -1177,6 +1177,53 @@ async fn list_clips(app: AppHandle) -> Result<Vec<library::ClipFile>, String> {
     .await
 }
 
+/// Shift held as Hindsight started: open without the custom theme this time.
+static SAFE_START: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(windows)]
+fn shift_held() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_SHIFT};
+    (unsafe { GetAsyncKeyState(VK_SHIFT.0 as i32) } as u16) & 0x8000 != 0
+}
+#[cfg(not(windows))]
+fn shift_held() -> bool {
+    false
+}
+
+#[tauri::command]
+fn safe_start() -> bool {
+    SAFE_START.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Settings › Look › Import: a theme file's CSS (a .css file, 200 KB at most).
+#[tauri::command]
+async fn read_theme(path: String) -> Result<String, String> {
+    blocking(move || {
+        let p = PathBuf::from(&path);
+        if !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("css")) {
+            return Err("Pick a .css file.".into());
+        }
+        if std::fs::metadata(&p).map_err(|e| e.to_string())?.len() > 200_000 {
+            return Err("That file is too big to be a theme.".into());
+        }
+        std::fs::read_to_string(&p).map_err(|_| "Couldn't read that file as text.".into())
+    })
+    .await
+}
+
+/// Settings › Look › Export: the theme saved as a .css file where you picked.
+#[tauri::command]
+async fn export_theme(path: String, css: String) -> Result<(), String> {
+    blocking(move || {
+        let p = PathBuf::from(&path);
+        if !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("css")) || css.len() > 200_000 {
+            return Err("A theme is saved as a .css file.".into());
+        }
+        std::fs::write(&p, css).map_err(|e| format!("Couldn't save it: {e}"))
+    })
+    .await
+}
+
 /// Which clip each clip continues (file name → file name, lower case keys), for the
 /// "Continues …" tag on its card.
 #[tauri::command]
@@ -4315,6 +4362,7 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
+            SAFE_START.store(shift_held(), std::sync::atomic::Ordering::Relaxed);
             let handle = app.handle().clone();
             ffmpeg::init(app.path().resource_dir().ok());
             if let Ok(d) = app.path().app_data_dir() {
@@ -4716,6 +4764,9 @@ get_settings,
             export_audio,
             list_audio,
             clip_continues,
+            safe_start,
+            read_theme,
+            export_theme,
             gpu_encoders,
             game_icon,
             set_game_logo,

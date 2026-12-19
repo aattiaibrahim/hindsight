@@ -111,7 +111,8 @@ export function GamePicker({
   };
   if (games.length < 2 && !onNewGame) return null;
   return (
-    <div className="chips game-picker">
+    // data-picked, not a class: SlidingPill adds its own class to this row, which a changing className would wipe.
+    <div className="chips game-picker" data-picked={folder !== "All" || undefined}>
       <SlidingPill />
       <button className={`chip ${folder === "All" ? "on" : ""}`} onClick={() => setFolder("All")}>
         All
