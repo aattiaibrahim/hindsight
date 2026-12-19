@@ -2965,7 +2965,7 @@ async fn make_short(
     .await
 }
 
-/// The big moments in a clip by sound, where it was saved and where you marked it
+/// The big moments in a clip: its kills (auto clips), by sound, where it was saved and where you marked it
 /// (Montage: Find highlights, Make one for me). Uses the waveforms Studio caches.
 #[tauri::command]
 async fn clip_moments(app: AppHandle, path: String) -> Result<Vec<montage_moments::Moment>, String> {
@@ -2977,7 +2977,8 @@ async fn clip_moments(app: AppHandle, path: String) -> Result<Vec<montage_moment
         let roles = montage_moments::roles(&library::track_titles(&path), waves.len());
         let name = Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let marks = montage_moments::parse_marks(&library::format_tag(&path, MARKS_TAG));
-        Ok(montage_moments::moments(info.duration, &waves, &roles, montage_moments::is_replay_save(&name), &marks))
+        let kills = autoclip::parse_kills(&library::format_tag(&path, autoclip::KILLS_TAG), info.duration);
+        Ok(montage_moments::moments(info.duration, &waves, &roles, montage_moments::is_replay_save(&name), &marks, &kills))
     })
     .await
 }

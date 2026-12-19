@@ -11,6 +11,8 @@ use crate::audio_edit::Waveform;
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub enum Reason {
+    /// A kill, from the exact times an auto clip saved (HINDSIGHT_KILLS).
+    Kill,
     /// Pressed the mark key here.
     Marked,
     /// The replay was saved here (the end of a clip from the replay buffer).
@@ -166,7 +168,8 @@ pub fn voice_events(w: &Waveform, reason: Reason) -> Vec<(f64, Reason, f64)> {
 
 /// Every moment in one clip, merged where they overlap, best first not implied
 /// (in time order). `saved`: the clip came straight from a replay save.
-pub fn moments(duration: f64, waves: &[Waveform], roles: &[Role], saved: bool, marks_from_end: &[f64]) -> Vec<Moment> {
+/// `kills`: seconds from the start, from an auto clip.
+pub fn moments(duration: f64, waves: &[Waveform], roles: &[Role], saved: bool, marks_from_end: &[f64], kills: &[f64]) -> Vec<Moment> {
     if !(duration.is_finite() && duration > 0.5) {
         return Vec::new();
     }
@@ -181,11 +184,16 @@ pub fn moments(duration: f64, waves: &[Waveform], roles: &[Role], saved: bool, m
     }
     if saved {
         // The key is pressed just after the moment.
-        events.push(((duration - 1.5).max(0.0), Reason::Saved, 3.0));
+        events.push(((duration - 1.5).max(0.0), Reason::Saved, 4.0));
     }
     for m in marks_from_end {
         if m.is_finite() && *m >= 0.0 && *m <= duration + 2.0 {
             events.push(((duration - m).clamp(0.0, duration), Reason::Marked, 5.0));
+        }
+    }
+    for k in kills {
+        if k.is_finite() && *k >= 0.0 && *k <= duration {
+            events.push((*k, Reason::Kill, 6.0));
         }
     }
     events.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
@@ -282,7 +290,7 @@ mod tests {
     fn moments_merge_and_the_save_and_marks_are_placed_from_the_end() {
         let game = wave(30.0, -40.0, &(0..4).map(|k| (26.0 + k as f64 * 0.3, 26.1 + k as f64 * 0.3, -8.0)).collect::<Vec<_>>());
         let mic = wave(30.0, -50.0, &[(27.0, 28.5, -6.0)]);
-        let m = moments(30.0, &[game, mic], &[Role::Game, Role::Mic], true, &[20.0]);
+        let m = moments(30.0, &[game, mic], &[Role::Game, Role::Mic], true, &[20.0], &[]);
         assert_eq!(m.len(), 2, "{m:?}");
         // The mark, 20 s before the end.
         assert_eq!(m[0].reasons, vec![Reason::Marked]);
@@ -295,10 +303,19 @@ mod tests {
     }
 
     #[test]
+    fn kills_from_an_auto_clip_outrank_loud_sound() {
+        let shots: Vec<_> = (0..4).map(|k| (10.0 + k as f64 * 0.3, 10.1 + k as f64 * 0.3, -8.0)).collect();
+        let m = moments(60.0, &[wave(60.0, -40.0, &shots)], &[Role::Game], false, &[], &[40.0, 41.5, 99.0]);
+        assert_eq!(m.len(), 2, "{m:?}");
+        assert_eq!(m[1].reasons, vec![Reason::Kill]);
+        assert!(m[1].score > m[0].score, "{m:?}");
+    }
+
+    #[test]
     fn a_long_clip_keeps_far_apart_moments_apart() {
         let shots = |t: f64| (0..3).map(move |k| (t + k as f64 * 0.3, t + 0.1 + k as f64 * 0.3, -8.0));
         let loud: Vec<_> = shots(10.0).chain(shots(40.0)).chain(shots(70.0)).collect();
-        let m = moments(90.0, &[wave(90.0, -40.0, &loud)], &[Role::Game], false, &[]);
+        let m = moments(90.0, &[wave(90.0, -40.0, &loud)], &[Role::Game], false, &[], &[]);
         assert_eq!(m.len(), 3, "{m:?}");
         assert!(m.iter().all(|x| x.end - x.start <= 14.0));
     }
@@ -327,7 +344,7 @@ mod tests {
             let waves = crate::audio_edit::waveforms(p, info.audio_tracks.min(8), &cache).unwrap();
             let r = roles(&titles, waves.len());
             let name = std::path::Path::new(p).file_name().unwrap().to_string_lossy().into_owned();
-            let m = moments(info.duration, &waves, &r, is_replay_save(&name), &[]);
+            let m = moments(info.duration, &waves, &r, is_replay_save(&name), &[], &[]);
             println!("{name}: {:.0}s {titles:?} {r:?}", info.duration);
             for x in m {
                 println!("   {:6.1}s  {:5.1}-{:5.1}  {:?}  score {}", x.at, x.start, x.end, x.reasons, x.score);

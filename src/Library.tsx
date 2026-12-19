@@ -40,9 +40,10 @@ const memories: Record<string, { scroll: number; folder: string; query: string; 
 
 type ViewMode = "gallery" | "folders" | "list";
 type Sort = "new" | "old" | "big";
-/** where: "" any, "pc" on this PC, "nas" on the NAS; sources: "Hindsight", "Medal"…; from/to: YYYY-MM-DD; minMb: 0 = any */
-type Filters = { where: "" | "pc" | "nas"; sources: string[]; from: string; to: string; minMb: number; tags: string[] };
-const NO_FILTERS: Filters = { where: "", sources: [], from: "", to: "", minMb: 0, tags: [] };
+/** where: "" any, "pc" on this PC, "nas" on the NAS; sources: "Hindsight", "Medal"…; from/to: YYYY-MM-DD; minMb: 0 = any;
+ *  streamers: only clips with someone found streaming in them */
+type Filters = { where: "" | "pc" | "nas"; sources: string[]; from: string; to: string; minMb: number; tags: string[]; streamers?: boolean };
+const NO_FILTERS: Filters = { where: "", sources: [], from: "", to: "", minMb: 0, tags: [], streamers: false };
 /** Cards built straight away (a couple of screens), then this many more at a time. */
 const FIRST_CARDS = 40;
 /** Where you were before switching game, filter or sort (see keepSpot). */
@@ -917,7 +918,7 @@ function LibraryView({
     memory.filters = next;
     setFiltersState(next);
   };
-  const activeFilters = (filters.where ? 1 : 0) + filters.sources.length + (filters.from || filters.to ? 1 : 0) + (filters.minMb ? 1 : 0) + (filters.tags?.length ?? 0);
+  const activeFilters = (filters.where ? 1 : 0) + filters.sources.length + (filters.from || filters.to ? 1 : 0) + (filters.minMb ? 1 : 0) + (filters.tags?.length ?? 0) + (filters.streamers ? 1 : 0);
   // Tags: a chip each over the list; clips with any of the picked tags are shown.
   const tagState = useTags();
   const titleState = useTitles();
@@ -1000,6 +1001,7 @@ function LibraryView({
       if (filters.from && day < filters.from) return false;
       if (filters.to && day > filters.to) return false;
       if (filters.minMb && c.size < filters.minMb * 1_048_576) return false;
+      if (filters.streamers && !streamerBadges[c.path]?.length) return false;
       if (pickedTags.length && !tagIdsOf(c.path).some((id) => pickedTags.includes(id))) return false;
       return true;
     };
@@ -1036,7 +1038,7 @@ function LibraryView({
     out.push(...loose.slice(i));
     return { list: out, dayOf };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownClips, query, filters, sort, tagState.version, titleState.version, audioSaves, parentOf]);
+  }, [shownClips, query, filters, sort, tagState.version, titleState.version, audioSaves, parentOf, streamerBadges]);
   const matching = merged.list;
 
   const groups = useMemo(() => {
@@ -1941,6 +1943,18 @@ clips === null ? null : clips.length === 0 && trimMode ? (
                   </button>
                 );
               })}
+            </div>
+          )}
+          {!!settings?.streamers && (
+            <div className="fgroup">
+              <span className="label">Streamers</span>
+              <SlidingPill />
+              <button className={`chip small ${!filters.streamers ? "on" : ""}`} onClick={() => setFilters({ streamers: false })}>
+                Any
+              </button>
+              <button className={`chip small ${filters.streamers ? "on" : ""}`} onClick={() => setFilters({ streamers: true })} title="Only clips where someone in the match was streaming">
+                Someone streaming
+              </button>
             </div>
           )}
           <div className="fgroup">

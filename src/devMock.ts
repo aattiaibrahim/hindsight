@@ -441,7 +441,7 @@ let mockAiEpoch = 0;
     },
     montage_highlights: async (a) => {
       const epoch=++mockAiEpoch;await new Promise(r=>setTimeout(r,1200));if(epoch!==mockAiEpoch)throw new Error("Analysis stopped");
-      return (a.pieces as {start:number;end:number}[]).map((p,index)=>({index,moment:p.start+(p.end-p.start)*.6,kind:"elimination",evidence:"Demo: center kill indicator"}));
+      return (a.pieces as {start:number;end:number}[]).map((p,index)=>({index,moment:p.start+(p.end-p.start)*.6,kind:"elimination",evidence:"Demo: center kill indicator"})).filter((_,i)=>i%2===0);
     },
     // A game's logo from public/icon-<key>.jpg or .png (local only, copied from the real
     // app's icon cache) when there is one. Vite answers a missing file with the page, so
@@ -883,7 +883,7 @@ let mockAiEpoch = 0;
       return null;
     },
     clip_kills: () => (new URLSearchParams(location.search).has("kills") ? [6.2, 11.8, 15.4] : []),
-    clip_moments: async (a: Record<string, unknown>) => { await new Promise((r) => setTimeout(r, 250)); const n = [...String(a.path)].reduce((x, c) => x + c.charCodeAt(0), 0); const kinds = [["gunfire"], ["mic", "gunfire"], ["explosion"], ["friends"]]; const list = [0, 1].slice(0, 1 + (n % 2)).map((i) => { const at = 8 + i * 15 + (n % 7); return { at, start: at - 4, end: at + 3, reasons: kinds[(n + i) % 4], score: 4 + ((n + i) % 9) }; }); return [...list, { at: 43.5, start: 39.5, end: 45, reasons: ["saved"], score: 3 }]; },
+    clip_moments: async (a: Record<string, unknown>) => { await new Promise((r) => setTimeout(r, 250)); const n = [...String(a.path)].reduce((x, c) => x + c.charCodeAt(0), 0); const kinds = [["gunfire"], ["mic", "gunfire"], ["explosion"], ["friends"]]; const list = [0, 1].slice(0, 1 + (n % 2)).map((i) => { const at = 8 + i * 15 + (n % 7); return { at, start: at - 4, end: at + 3, reasons: kinds[(n + i) % 4], score: 4 + ((n + i) % 9) }; }); return [...list, ...(n % 3 === 0 ? [{ at: 30, start: 26, end: 33, reasons: ["kill"], score: 12 }] : []), { at: 43.5, start: 39.5, end: 45, reasons: ["saved"], score: 4 }]; },
     cfa_status: () => ({ on: q.has("cfa"), protectedFolder: q.has("cfa"), allowed: false, blocked: false, managed: false, needsAllow: q.has("cfa") }),
     allow_cfa: async () => { await new Promise((r) => setTimeout(r, 800)); return { on: true, protectedFolder: true, allowed: true, blocked: false, managed: false, needsAllow: false }; },
     list_cameras: () => [{ id: "cam1", name: "Insta360 Link 2C" }, { id: "cam2", name: "OBS Virtual Camera" }],

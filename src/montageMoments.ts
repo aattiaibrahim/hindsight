@@ -1,24 +1,27 @@
 /** Montage highlights by sound, saves and marks (montage_moments.rs), and picking the best. */
-export type Reason = "marked" | "saved" | "gunfire" | "explosion" | "mic" | "friends" | "screen";
+export type Reason = "kill" | "marked" | "saved" | "gunfire" | "explosion" | "mic" | "friends" | "screen";
 export type Moment = { at: number; start: number; end: number; reasons: Reason[]; score: number; evidence?: string };
 /** A moment in one source clip. `order`: the clip's place (montage order, or date for Make one for me). */
 export type Found<C> = { clip: C; length: number; moment: Moment; order: number };
 
 export const REASON_LABEL: Record<Reason, string> = {
+  kill: "Kill",
   marked: "You marked it",
   saved: "Saved here",
   gunfire: "Gunfire burst",
   explosion: "Explosion",
   mic: "Mic got loud",
   friends: "Friends got loud",
-  screen: "Kill banner",
+  screen: "Seen on screen",
 };
 const SOUND: Reason[] = ["gunfire", "explosion", "mic", "friends"];
 const SAVES: Reason[] = ["saved", "marked"];
+/** A real moment: a kill (exact or seen on screen), a save or a mark. Loud sound alone isn't one. */
+export const isReal = (m: Moment) => m.reasons.some((r) => r === "kill" || r === "screen" || SAVES.includes(r));
 
 /** Only the reasons asked for; null when none of the moment's reasons are. */
 export function keepReasons(m: Moment, look: { sound: boolean; saves: boolean }): Moment | null {
-  const reasons = m.reasons.filter((r) => (look.sound && SOUND.includes(r)) || (look.saves && SAVES.includes(r)) || r === "screen");
+  const reasons = m.reasons.filter((r) => (look.sound && SOUND.includes(r)) || (look.saves && SAVES.includes(r)) || r === "screen" || r === "kill");
   return reasons.length ? { ...m, reasons } : null;
 }
 

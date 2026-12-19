@@ -3,6 +3,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { SettingLabel } from "./SettingLabel";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, ClipFile, errText, LobbyPlayer, Settings, StreamerHit, StreamersFound } from "./api";
 import { Icon } from "./icons";
 import { Select } from "./Select";
@@ -405,6 +406,31 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
   const [linking, setLinking] = useState<Record<string, string> | null>(null);
   // The player whose other possible channels are open ("+N more").
   const [picking, setPicking] = useState<string | null>(null);
+  // The streamer menu from the mark by a name, placed under it (fixed, so the scrolling panel can't clip it).
+  const [menu, setMenu] = useState<{ player: string; x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target as Element).closest?.(".streamer-menu, .streamer-mark")) setMenu(null);
+    };
+    // Escape closes only the menu, not the clip (Studio also listens for it).
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopImmediatePropagation();
+      setMenu(null);
+    };
+    const gone = () => setMenu(null);
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("scroll", gone, true);
+    window.addEventListener("resize", gone);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("scroll", gone, true);
+      window.removeEventListener("resize", gone);
+    };
+  }, [menu]);
   // The Siege round picked in the round strip (null: the clip's own), back to that for each clip.
   const [pickRound, setPickRound] = useState<number | null>(null);
   useEffect(() => setPickRound(null), [clip?.path]);
@@ -550,6 +576,48 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
                         ) : (
                           <span title={l.agent || undefined}>{l.me ? "You" : l.name}</span>
                         )}
+                        {p && (
+                          <button
+                            className={`streamer-mark ${p.platform === "kick" ? "kick" : "twitch"}${p.how === "likely" || p.how === "possible" ? " guess" : ""}`}
+                            aria-label={`${p.display} on ${p.platform === "kick" ? "Kick" : "Twitch"}${p.how === "likely" || p.how === "possible" ? ` (${howLabel(p).toLowerCase()})` : ""}`}
+                            aria-expanded={menu?.player === p.player}
+                            title={`${p.platform === "kick" ? "kick.com" : "twitch.tv"}/${p.login} · ${howLabel(p)}`}
+                            onClick={(e) => {
+                              const r = e.currentTarget.getBoundingClientRect();
+                              setMenu(menu?.player === p.player ? null : { player: p.player, x: Math.min(r.left, window.innerWidth - 236), y: r.bottom + 4 });
+                            }}
+                          >
+                            <svg viewBox="0 0 10 10" aria-hidden="true"><path d={p.platform === "kick" ? "M2 1h2v3l2-3h2.5L6 5l2.5 4H6L4 6v3H2z" : "M2 1h7v5L7 8H5.5L4 9.3V8H2z"} /></svg>
+                          </button>
+                        )}
+                        {p && menu?.player === p.player && createPortal(
+                          <div className="streamer-menu" role="menu" style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 190) }}>
+                            <b>{p.display} is on {p.platform === "kick" ? "Kick" : "Twitch"}</b>
+                            <small className="muted">
+                              {p.platform === "kick" ? "kick.com" : "twitch.tv"}/{p.login}{" "}
+                              <span className={`how-tag ${p.how}`} title={howTitle[p.how]}>{howLabel(p)}</span>
+                            </small>
+                            {p.vod && (
+                              <button role="menuitem" className="primary" onClick={() => { setMenu(null); openUrl(p.vod!).catch(() => {}); }}>
+                                <Icon name="live" size={12} /> {p.killAt != null ? `Watch at ${fmt(p.killAt)}, ${p.youKilled ? "when you killed them" : "when they killed you"}` : "Watch this moment"}
+                              </button>
+                            )}
+                            <button role="menuitem" onClick={() => { setMenu(null); openUrl(`https://${p.platform === "kick" ? "kick.com" : "twitch.tv"}/${p.login}`).catch(() => {}); }}>
+                              Open channel
+                            </button>
+                            {!!p.others?.length && (
+                              <button role="menuitem" onClick={() => { setMenu(null); setPicking(p.player); }}>
+                                {p.others.length} other channel{p.others.length === 1 ? "" : "s"} could be them…
+                              </button>
+                            )}
+                            {(p.how === "likely" || p.how === "possible") && (
+                              <button role="menuitem" onClick={() => { setMenu(null); notThem(p); }}>
+                                Not them
+                              </button>
+                            )}
+                          </div>,
+                          document.body,
+                        )}
                       </span>
                       {!!l.ops?.some(Boolean) && (
                         <span className="lobby-ops" aria-label={`Operators by round: ${l.ops.map((o, i) => `${i + 1} ${o || "not in it"}`).join(", ")}`}>
@@ -564,37 +632,6 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
                         <span className={`lobby-bar ${side}`} aria-hidden="true">
                           <i style={{ width: `${Math.round((barOf(l) / best) * 100)}%` }} />
                         </span>
-                      )}
-                      {p && (
-                        <small className="muted streamer-how">
-                          <span className={`how-tag site ${p.platform === "kick" ? "kick" : "twitch"}`} title={`${p.platform === "kick" ? "kick.com" : "twitch.tv"}/${p.login}`}>
-                            {p.platform === "kick" ? "Kick" : "Twitch"}
-                          </span>
-                          {p.how !== "same" && (
-                            <span className={`how-tag ${p.how}`} title={`${howTitle[p.how]} (${p.platform === "kick" ? "kick.com" : "twitch.tv"}/${p.login})`}>
-                              {howLabel(p)}
-                            </span>
-                          )}
-                          {p.vod && (
-                            <button
-                              className="lobby-vod"
-                              onClick={() => openUrl(p.vod!).catch(() => {})}
-                              title={`Opens ${p.display}'s past broadcast on ${p.platform === "kick" ? "Kick" : "Twitch"} at this moment${p.killAt != null ? (p.youKilled ? `. You killed them at ${fmt(p.killAt)}` : `. They killed you at ${fmt(p.killAt)}`) : ""}`}
-                            >
-                              <Icon name="live" size={11} /> {p.killAt != null ? fmt(p.killAt) : "Watch"}
-                            </button>
-                          )}
-                          {!!p.others?.length && (
-                            <button className="lobby-more" onClick={() => setPicking(picking === p.player ? null : p.player)} aria-expanded={picking === p.player} title="Other channels that could be them: pick the right one">
-                              +{p.others.length} more
-                            </button>
-                          )}
-                          {(p.how === "likely" || p.how === "possible") && (
-                            <button className="notif-x" onClick={() => notThem(p)} title="Not them: don't show this guess again" aria-label={`${p.display} isn't ${p.name}`}>
-                              <Icon name="close" size={13} />
-                            </button>
-                          )}
-                        </small>
                       )}
                     </span>
                     {cols.map((c) => (

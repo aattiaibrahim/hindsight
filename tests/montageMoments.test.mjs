@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addScreenMoment, keepReasons, pickBest, since } from '../src/montageMoments.ts';
+import { addScreenMoment, isReal, keepReasons, pickBest, since } from '../src/montageMoments.ts';
 
 const m = (start, end, score, reasons = ['gunfire']) => ({ at: start + 4, start, end, reasons, score });
 
@@ -48,4 +48,10 @@ test('when: today, this week and this month start at midnight', () => {
   assert.equal(since('today', now), new Date(2026, 11, 5).getTime());
   assert.equal(since('week', now), new Date(2026, 10, 29).getTime());
   assert.equal(since('month', now), new Date(2026, 10, 6).getTime());
+});
+
+test('only kills, saves, marks and on-screen kills are real moments', () => {
+  const m = (reasons) => ({ at: 5, start: 1, end: 8, reasons, score: 3 });
+  assert.equal(isReal(m(['gunfire', 'mic'])), false);
+  for (const r of ['kill', 'saved', 'marked', 'screen']) assert.equal(isReal(m(['gunfire', r])), true, r);
 });

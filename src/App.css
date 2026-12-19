@@ -2852,6 +2852,13 @@ h2 + .page-row::before { display: none; }
 .moment-chip.warm { background: color-mix(in srgb, #ff9f43 18%, var(--panel)); color: #ffc58a; }
 .moment-chip.own { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--accent); }
 .moment-chip.voice { background: color-mix(in srgb, #b28dff 18%, var(--panel)); color: #cdb6ff; }
+.moment-chip.kill { background: color-mix(in srgb, #ff5c5c 18%, var(--panel)); color: #ff9a9a; }
+.moments-steps { display: flex; flex-wrap: wrap; gap: 6px; }
+.moments-steps span { font-size: 12px; padding: 4px 10px; border-radius: 8px; background: var(--panel); color: var(--text-2); }
+.mfm-feed { gap: 10px; align-items: flex-start; margin-top: 12px; cursor: pointer; }
+.mfm-feed small { display: block; }
+.moments-sub { font-size: 12px; margin: 8px 0 2px; }
+.moments-note { font-size: 13px; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
 .moment-chip.screen { background: color-mix(in srgb, #4ade80 16%, var(--panel)); color: #8ff0b3; }
 .moments-actions { gap: 8px; justify-content: flex-end; }
 .moments-actions small { flex: 1; }
@@ -2904,6 +2911,24 @@ h2 + .page-row::before { display: none; }
 .link-player > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .link-input { display: flex; align-items: center; gap: 4px; }
 .link-input .text-input { flex: 1; min-width: 0; height: 28px; font-size: 12px; }
+.streamer-mark { all: unset; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 4px; margin-left: 5px; vertical-align: -2px; flex: none; }
+.streamer-mark svg { width: 9px; height: 9px; fill: #fff; }
+.streamer-mark.twitch { background: #9146ff; }
+.streamer-mark.kick { background: #2bb10f; }
+.streamer-mark.guess { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
+.streamer-mark.guess.twitch { color: #a970ff; }
+.streamer-mark.guess.kick { color: #53fc18; }
+.streamer-mark.guess svg { fill: currentColor; }
+.streamer-mark:hover { filter: brightness(1.15); }
+.streamer-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.streamer-menu { position: fixed; z-index: 1000; width: 224px; display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 10px; background: var(--surface, var(--panel)); border: 1px solid var(--border); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); font-size: 12px; }
+.streamer-menu b { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.streamer-menu small { margin-bottom: 4px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.streamer-menu button { all: unset; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.streamer-menu button:hover { background: color-mix(in srgb, var(--text) 15%, transparent); }
+.streamer-menu button.primary { background: #9146ff; color: #fff; }
+.streamer-menu button.primary:hover { background: #a364ff; }
+.streamer-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .streamer-how { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 2px 0 1px; }
 .linked-players { display: flex; flex-direction: column; gap: 4px; }
 .linked-player { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
@@ -2942,6 +2967,9 @@ h2 + .page-row::before { display: none; }
 .lobby-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .lobby-who > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lobby-name { all: unset; cursor: pointer; color: var(--text); }
+/* The name shortens with … and the streamer mark after it always stays visible. */
+.lobby-who > span:first-child { display: flex; align-items: center; }
+.lobby-who > span:first-child > :not(.streamer-mark) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lobby-name:hover { text-decoration: underline; }
 .lobby-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
 .lobby-kda { flex: none; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }

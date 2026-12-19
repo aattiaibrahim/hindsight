@@ -2,7 +2,7 @@ import { AiProgress, useAiProgress } from "./AiProgress";
 import { useSmoothPct } from "./smoothPct";
 import { HighlightReview } from "./HighlightReview";
 import { MomentsReview } from "./MomentsReview";
-import { addScreenMoment, inOrder, keepReasons, pickBest, REASON_LABEL, since } from "./montageMoments";
+import { addScreenMoment, inOrder, isReal, keepReasons, pickBest, REASON_LABEL, since } from "./montageMoments";
 import type { Found, Moment } from "./montageMoments";
 import { buildHighlightProposal } from "./highlightProposal";
 import type { ProposalTrim } from "./highlightProposal";
@@ -85,9 +85,12 @@ function poolFor(clips: ClipFile[], game: string, start: number, end: number) {
     .sort((a, b) => b.modified - a.modified)
     .slice(0, 40);
 }
-/** Listen to each clip for its big moments and keep the best for about `length` s,
- *  oldest first (or with the strongest last). Null when stopped part way. */
-async function bestMoments(pool: ClipFile[], length: number, order: MontagePromptPlan["order"], status: (s: string) => void, stopped: () => boolean) {
+type Picked = { picked: Found<ClipFile>[]; skipped: Found<ClipFile>[]; steps: string[]; note: string };
+/** The best real moments (kills, saves, marks) for up to `length` s, oldest first (or
+ *  with the strongest last). Spots that are only loud count when the screen-reading AI
+ *  sees a kill there (`feed`). Never padded: too few gives a shorter montage and a note.
+ *  Null when stopped part way. */
+async function bestMoments(pool: ClipFile[], length: number, order: MontagePromptPlan["order"], status: (s: string) => void, stopped: () => boolean, feed: boolean): Promise<Picked | null> {
   const found: Found<ClipFile>[] = [];
   const list = [...pool].reverse(); // oldest first, so it plays in the order it happened
   for (let k = 0; k < list.length; k++) {
@@ -99,12 +102,47 @@ async function bestMoments(pool: ClipFile[], length: number, order: MontagePromp
     for (const moment of moments) found.push({ clip, length: info.duration, order: k, moment });
   }
   if (stopped()) return null;
-  const picked = pickBest(found, length);
+  let note = "";
+  const steps = [];
+  const kills = found.filter((f) => f.moment.reasons.includes("kill"));
+  const killClips = new Set(kills.map((f) => f.clip.path)).size;
+  steps.push(killClips ? `Kill times: ${killClips} auto clip${killClips === 1 ? "" : "s"}` : "Kill times: no auto clips here");
+  steps.push(`Saves and marks: ${found.filter((f) => f.moment.reasons.some((r) => r === "saved" || r === "marked")).length}`);
+  // The loudest spots with nothing real, checked by the screen-reading AI (at most 20, about 2 minutes).
+  const loud = found.filter((f) => !isReal(f.moment)).sort((a, b) => b.moment.score - a.moment.score).slice(0, 20);
+  if (!feed) steps.push("Kill feed: off");
+  else if (loud.length && !(await api.montageVisionReady().catch(() => false))) {
+    steps.push("Kill feed: not set up");
+    note += "Set up Montage AI above to also read the kill feed. ";
+  } else if (loud.length) {
+    status(`Reading the kill feed at ${loud.length} loud spot${loud.length === 1 ? "" : "s"} (about ${Math.max(1, Math.round(loud.length / 9))} min)…`);
+    try {
+      const hits = await api.montageHighlights(loud.map((f) => ({ path: f.clip.path, start: f.moment.start, end: f.moment.end })));
+      if (stopped()) return null;
+      const seen = new Set<number>();
+      for (const h of hits) {
+        const f = loud[h.index];
+        if (!f || h.kind === "win" || seen.has(h.index)) continue; // a round win alone isn't a highlight
+        seen.add(h.index);
+        f.moment = { ...f.moment, reasons: [...f.moment.reasons, "screen"], score: f.moment.score + 4, evidence: h.evidence };
+      }
+      steps.push(`Kill feed: ${loud.length} spots checked, ${seen.size} kill${seen.size === 1 ? "" : "s"}`);
+    } catch (e) {
+      if (stopped()) return null;
+      if (errText(e) !== GAME_OPEN) throw e;
+      steps.push("Kill feed: skipped, a game is open");
+    }
+  }
+  const real = found.filter((f) => isReal(f.moment));
+  let picked = pickBest(real, length);
   if (order === "bestLast" && picked.length > 1) {
     const best = picked.reduce((a, b) => (b.moment.score > a.moment.score ? b : a));
-    return [...picked.filter((f) => f !== best), best];
+    picked = [...picked.filter((f) => f !== best), best];
   }
-  return picked;
+  const secs = picked.reduce((n, f) => n + f.moment.end - f.moment.start, 0);
+  if (picked.length && secs < length - 5) note += `Only ${fmtTime(secs)} of real moments here, so the montage is shorter instead of padded. Pick more days for more.`;
+  const skipped = found.filter((f) => !isReal(f.moment)).sort((a, b) => b.moment.score - a.moment.score).slice(0, 5);
+  return { picked, skipped, steps, note: note.trim() };
 }
 
 /** Make one for me: one game, a stretch of days, the best moments by sound and saves. */
@@ -123,6 +161,8 @@ function MakeForMe({ clips, games, onCreate }: { clips: ClipFile[]; games: strin
   const [songStart, setSongStart] = useState<BeatPlan["start"]>("loud");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [feed, setFeed] = useState(true);
+  const [result, setResult] = useState<(Picked & { use: (picked: Found<ClipFile>[]) => void }) | null>(null);
   const stopped = useRef(0);
   const range = (w: typeof when, f: string, t: string) => [w === "range" ? (f ? new Date(f).getTime() : 0) : since(w), w === "range" && t ? new Date(t).getTime() + 86_400_000 : Infinity] as const;
   const pool = useMemo(() => poolFor(clips, game, ...range(when, from, to)), [clips, game, when, from, to]);
@@ -134,15 +174,18 @@ function MakeForMe({ clips, games, onCreate }: { clips: ClipFile[]; games: strin
     const run = ++stopped.current;
     setError("");
     try {
-      const picked = await bestMoments(o?.pool ?? pool, o?.length ?? length, o?.order, setBusy, () => run !== stopped.current);
-      if (!picked) return;
-      if (!picked.length) {
-        setError("No big moments found in these clips. Try a longer stretch of days, or build one yourself below.");
+      const r = await bestMoments(o?.pool ?? pool, o?.length ?? length, o?.order, setBusy, () => run !== stopped.current, feed);
+      if (!r) return;
+      if (!r.picked.length && !r.skipped.length) {
+        setError("No kills, saves or marks found in these clips. Try a longer stretch of days, or build one yourself below.");
         return;
       }
-      const pieces = picked.map((f) => ({ id: nextId++, clip: f.clip, start: f.moment.start, end: f.moment.end, length: f.length }));
-      const plan: BeatPlan | null = song ? { cuts: o?.cuts ?? cuts, start: songStart, peaks: picked.map((f) => f.moment.at), ids: pieces.map((p) => p.id) } : null;
-      onCreate(pieces, song, plan, o?.style);
+      const use = (picked: Found<ClipFile>[]) => {
+        const pieces = picked.map((f) => ({ id: nextId++, clip: f.clip, start: f.moment.start, end: f.moment.end, length: f.length }));
+        const plan: BeatPlan | null = song ? { cuts: o?.cuts ?? cuts, start: songStart, peaks: picked.map((f) => f.moment.at), ids: pieces.map((p) => p.id) } : null;
+        onCreate(pieces, song, plan, o?.style);
+      };
+      setResult({ ...r, use });
     } catch (e) {
       if (run === stopped.current) setError(errText(e));
     } finally {
@@ -154,7 +197,7 @@ function MakeForMe({ clips, games, onCreate }: { clips: ClipFile[]; games: strin
       <div className="mfm-head">
         <div>
           <h3>Make one for me</h3>
-          <small className="muted">Hindsight listens to your clips for gunfire, explosions, loud voice chat and the moments you saved, then picks the best.</small>
+          <small className="muted">Hindsight picks your kills, the moments you saved or marked, and, with the kill feed on, kills the AI sees on screen. Loud sound on its own doesn't count.</small>
         </div>
       </div>
       <AiRequest
@@ -228,9 +271,25 @@ function MakeForMe({ clips, games, onCreate }: { clips: ClipFile[]; games: strin
           </>
         )}
       </div>
+      <label className="row mfm-feed">
+        <input type="checkbox" className="switch" checked={feed} onChange={(e) => setFeed(e.target.checked)} />
+        <span>
+          Read the kill feed with AI
+          <small className="muted">For clips without kill times: checks the loudest spots for a kill on screen. Takes a minute or two.</small>
+        </span>
+      </label>
+      {result && (
+        <MomentsReview
+          found={result.picked}
+          skipped={result.skipped}
+          summary={{ title: result.picked.length ? `Picked ${result.picked.length} moment${result.picked.length === 1 ? "" : "s"} · ${fmtTime(result.picked.reduce((n, f) => n + f.moment.end - f.moment.start, 0))}` : "No real moments found", steps: result.steps, note: result.picked.length ? result.note : `Nothing here had a kill, save or mark. Tick a skipped spot to use it anyway, or pick more days.${result.note ? " " + result.note : ""}` }}
+          onUse={(picked) => { setResult(null); result.use(picked); }}
+          onClose={() => setResult(null)}
+        />
+      )}
       <div className="row mfm-go">
         <span className="muted" role="status">{busy ?? error ?? ""}{!busy && !error ? `${pool.length} clip${pool.length === 1 ? "" : "s"} to look through${pool.length === 40 ? " (the newest 40)" : ""}.` : ""}</span>
-        {busy && <button className="btn" onClick={() => { stopped.current++; setBusy(null); }}>Stop</button>}
+        {busy && <button className="btn" onClick={() => { stopped.current++; setBusy(null); void api.cancelMontagePrompt().catch(() => {}); }}>Stop</button>}
         <button className="btn primary" disabled={!!busy || pool.length === 0} onClick={() => void make()}>{busy ? "Finding moments…" : "Make my montage"}</button>
       </div>
     </div>
@@ -1019,13 +1078,14 @@ function Editor({
     setHighlightError("");
     try {
       const start = p.when === "all" ? 0 : since(p.when ?? "week");
-      const picked = await bestMoments(poolFor(clips, p.game ?? "All", start, Infinity), p.lengthSec ?? 60, p.order, setMomentBusy, () => epoch !== requestEpoch.current);
-      if (!picked) return;
-      if (!picked.length) {
-        setHighlightError("No big moments found in those clips. Try a longer stretch of days or another game; your montage is unchanged.");
+      const r = await bestMoments(poolFor(clips, p.game ?? "All", start, Infinity), p.lengthSec ?? 60, p.order, setMomentBusy, () => epoch !== requestEpoch.current, true);
+      if (!r) return;
+      if (!r.picked.length) {
+        setHighlightError("No kills, saves or marks found in those clips. Try a longer stretch of days or another game; your montage is unchanged.");
         return;
       }
-      applyMoments(picked);
+      applyMoments(r.picked);
+      if (r.note) setHighlightError(r.note);
     } catch (e) {
       if (epoch === requestEpoch.current) setHighlightError(errText(e));
     } finally {
