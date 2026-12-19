@@ -45,6 +45,19 @@ type Filters = { where: "" | "pc" | "nas"; sources: string[]; from: string; to: 
 const NO_FILTERS: Filters = { where: "", sources: [], from: "", to: "", minMb: 0, tags: [] };
 /** Cards built straight away (a couple of screens), then this many more at a time. */
 const FIRST_CARDS = 40;
+/** Where you were before switching game, filter or sort (see keepSpot). */
+type Spot = {
+  day: string;
+  ts: number;
+  /** How far below the top of the page you can see the day (or the row) was. */
+  off: number;
+  rects: Map<string, DOMRect>;
+  /** Copies of the cards on screen, so the ones that leave can shrink away. */
+  cards: Map<string, { el: HTMLElement; r: DOMRect }>;
+  at: number;
+  list: boolean;
+  placed: boolean;
+};
 const MORE_CARDS = 80;
 /** Gallery: rows per block, how far past the screen blocks are built, and the sizes used to guess heights. */
 const BLOCK_ROWS = 5;
@@ -869,6 +882,15 @@ function LibraryView({
   };
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const anchor = useRef<string | null>(null);
+  // Switching game, filter or sort keeps you on the date you were at (set further down,
+  // where the page and its days are known; a ref so the setters above can call it).
+  const spot = useRef<Spot | null>(null);
+  const keepSpot = useRef<() => void>(() => {});
+  const [spotNote, setSpotNote] = useState("");
+  const pickGame = (f: string) => {
+    keepSpot.current();
+    setFolder(f);
+  };
   // Gallery / Folders / List, the sort, and filters (view and sort remembered for every list).
   const [viewMode, setViewModeState] = useState<ViewMode>(() => remembered<ViewMode>("viewMode", "gallery") === "folders" ? "folders" : "gallery");
   useEffect(() => {
@@ -885,10 +907,12 @@ function LibraryView({
     if (v === "folders" || viewMode === "folders") setFolder("All");
   };
   const setSort = (v: Sort) => {
+    keepSpot.current();
     remember("sort", v);
     setSortState(v);
   };
   const setFilters = (p: Partial<Filters>) => {
+    keepSpot.current();
     const next = { ...filters, ...p };
     memory.filters = next;
     setFiltersState(next);
@@ -1033,13 +1057,29 @@ function LibraryView({
   // batches, so it shows at once even with hundreds of clips. (The gallery is
   // built only near the screen, below.)
   const total = useMemo(() => groups.reduce((n, g) => n + g.items.length, 0), [groups]);
+  /** The day to land on after a switch: the same date, or the nearest one that has clips. */
+  const spotGroup = (s: Spot) => {
+    const same = groups.find((g) => g.day === s.day);
+    if (same || !groups.length) return same;
+    return groups.reduce((a, b) => (Math.abs(b.ts - s.ts) < Math.abs(a.ts - s.ts) ? b : a));
+  };
   const [limit, setLimit] = useState(() => (memory.scroll > 0 ? Infinity : FIRST_CARDS));
   const listKey = `${folder}|${query}|${sort}|${viewMode}|${JSON.stringify(filters)}`;
   const lastKey = useRef(listKey);
   useEffect(() => {
     if (lastKey.current === listKey) return;
     lastKey.current = listKey;
-    setLimit(FIRST_CARDS);
+    const s = spot.current;
+    if (s) {
+      const g = spotGroup(s);
+      let before = 0;
+      for (const x of groups) {
+        if (x === g) break;
+        before += x.items.length;
+      }
+      setLimit(g ? before + FIRST_CARDS : FIRST_CARDS);
+    } else setLimit(FIRST_CARDS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listKey]);
   useEffect(() => {
     if (limit >= total) return;
@@ -1225,6 +1265,141 @@ function LibraryView({
     updateRangeRef.current = updateRange;
   });
   useEffect(() => () => cancelAnimationFrame(scrollFrame.current), []);
+
+  /** The top of the part of the page you can see: under the bar and the game row, which stay. */
+  const visibleTop = () => {
+    const sc = scroller.current;
+    if (!sc) return 0;
+    let top = sc.getBoundingClientRect().top;
+    for (const el of [bar.current, sc.querySelector<HTMLElement>(":scope > .game-row")]) {
+      if (el) top = Math.max(top, el.getBoundingClientRect().bottom);
+    }
+    return top;
+  };
+  keepSpot.current = () => {
+    const sc = scroller.current;
+    spot.current = null;
+    // Nothing to keep at the top, in Folders, or by size (no dates).
+    if (!sc || !active || sc.scrollTop < 40 || viewMode === "folders" || sort === "big") return;
+    const top = visibleTop();
+    let day = "";
+    let at: HTMLElement | null = null;
+    if (viewMode === "list") {
+      for (const row of sc.querySelectorAll<HTMLElement>(".clip-row[data-path]")) {
+        if (row.getBoundingClientRect().bottom > top + 8) {
+          at = row;
+          const c = clips?.find((x) => x.path === row.dataset.path);
+          if (c) day = dayLabel(merged.dayOf.get(c.path) ?? c.modified);
+          break;
+        }
+      }
+    } else {
+      // The day on screen at the top: the last day heading at or above the first block you can see.
+      let current: HTMLElement | null = null;
+      for (const sec of sc.querySelectorAll<HTMLElement>("section.day")) {
+        if (sec.dataset.day) current = sec;
+        if (sec.getBoundingClientRect().bottom > top + 8) break;
+      }
+      at = current;
+      day = current?.dataset.day ?? "";
+    }
+    const g = groups.find((x) => x.day === day);
+    if (!at || !g) return;
+    const view = sc.getBoundingClientRect();
+    const cards = new Map<string, { el: HTMLElement; r: DOMRect }>();
+    if (moving()) {
+      for (const el of sc.querySelectorAll<HTMLElement>(".card[data-path], .clip-row[data-path]")) {
+        const r = el.getBoundingClientRect();
+        if (r.bottom > top && r.top < view.bottom && r.width > 0) cards.set(el.dataset.path ?? "", { el: el.cloneNode(true) as HTMLElement, r });
+      }
+    }
+    spot.current = {
+      day,
+      ts: g.ts,
+      // A heading above the top (deep in a long day) lands at the top.
+      off: Math.max(0, at.getBoundingClientRect().top - top),
+      rects: moving() ? snapshot() : new Map(),
+      cards,
+      at: performance.now(),
+      list: viewMode === "list",
+      placed: false,
+    };
+  };
+  const noteTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(noteTimer.current), []);
+  // After the switch: put the date back where it was, then move the cards. Runs after
+  // each redraw until it's done, since the days near the screen are built a redraw later.
+  // (No dependency list on purpose; it does nothing unless a switch just happened.)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const s = spot.current;
+    const sc = scroller.current;
+    if (!s || !sc) return;
+    if (performance.now() - s.at > 1500 || !groups.length) {
+      spot.current = null;
+      return;
+    }
+    const g = spotGroup(s);
+    if (!g) return;
+    const first = g.items.find((c) => !audioPaths.has(c.path));
+    const el = s.list
+      ? first && sc.querySelector<HTMLElement>(`.clip-row[data-path="${CSS.escape(first.path)}"]`)
+      : sc.querySelector<HTMLElement>(`section[data-day="${CSS.escape(g.day)}"]`);
+    if (!el) return; // not built yet: the next redraw
+    const shift = el.getBoundingClientRect().top - visibleTop() - s.off;
+    if (Math.abs(shift) > 0.5) sc.scrollTop += shift;
+    memory.scroll = sc.scrollTop;
+    if (!s.placed) {
+      s.placed = true;
+      if (g.day !== s.day) {
+        setSpotNote(`Nothing on ${s.day} · nearest: ${g.day}`);
+        window.clearTimeout(noteTimer.current);
+        noteTimer.current = window.setTimeout(() => setSpotNote(""), 2600);
+      } else setSpotNote("");
+      // The gallery builds the days near the new spot; land again once they're there.
+      if (!s.list && el.classList.contains("day-ph")) {
+        updateRange();
+        return;
+      }
+    }
+    spot.current = null;
+    if (!s.list) {
+      const head = el.querySelector<HTMLElement>(".day-head h3");
+      if (head) {
+        head.classList.add("spot-glow");
+        window.setTimeout(() => head.classList.remove("spot-glow"), 700);
+      }
+    }
+    if (!moving()) return;
+    // Cards in both lists slide to their new places; new ones grow in; the ones that left shrink away.
+    slide(s.rects);
+    const view = sc.getBoundingClientRect();
+    const here = new Set<string>();
+    for (const card of sc.querySelectorAll<HTMLElement>(".card[data-path], .clip-row[data-path]")) {
+      const p = card.dataset.path ?? "";
+      here.add(p);
+      if (s.rects.has(p)) continue;
+      const r = card.getBoundingClientRect();
+      if (r.bottom < view.top || r.top > view.bottom) continue;
+      card.animate([{ opacity: 0, transform: "scale(0.85)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" });
+    }
+    for (const [p, { el: ghostEl, r }] of s.cards) {
+      if (here.has(p)) continue;
+      ghostEl.classList.add("spot-ghost");
+      ghostEl.setAttribute("aria-hidden", "true");
+      Object.assign(ghostEl.style, {
+        left: `${r.left - view.left + sc.scrollLeft}px`,
+        top: `${r.top - view.top + sc.scrollTop}px`,
+        width: `${r.width}px`,
+        height: `${r.height}px`,
+      });
+      sc.appendChild(ghostEl);
+      const a = ghostEl.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(0.8)" }], { duration: 200, easing: "ease-in", fill: "forwards" });
+      a.onfinish = a.oncancel = () => ghostEl.remove();
+      // Also when the window isn't drawing (minimized, hidden): never leave one behind.
+      window.setTimeout(() => ghostEl.remove(), 400);
+    }
+  });
   const onScroll = () => {
     if (scrollFrame.current) return;
     scrollFrame.current = requestAnimationFrame(() => {
@@ -1896,10 +2071,15 @@ clips === null ? null : clips.length === 0 && trimMode ? (
         (folders.length > 1 || (onMoveTo && !!clips?.length)) &&
         !atFolderRoot && (
           <div className="row game-row">
-            <GamePicker clips={clips ?? []} folder={folder} setFolder={setFolder} onNewGame={onMoveTo ? () => setNaming(true) : undefined} />
+            <GamePicker clips={clips ?? []} folder={folder} setFolder={pickGame} onNewGame={onMoveTo ? () => setNaming(true) : undefined} />
             <span className="muted" style={{ fontSize: 12, marginLeft: "auto" }}>
               Tip: Ctrl+click or Shift+click to select several
             </span>
+            {spotNote && (
+              <span className="spot-note" role="status">
+                {spotNote}
+              </span>
+            )}
           </div>
         )
       )}
