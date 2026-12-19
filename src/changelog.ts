@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.264",
+    title: "Records the game when the screen freezes",
+    tag: "new",
+    date: "2026-12-19T16:29:40Z",
+    notes: "If the screen capture stops getting pictures while a game fills the screen, Hindsight now records the game's own window instead, then goes back to the screen when you leave the game, with nothing for you to do. The save button keeps one size, starts filling right away and runs to 100%.",
+  },
+  {
     version: "0.1.263",
     title: "Warns about frozen clips",
     tag: "new",
