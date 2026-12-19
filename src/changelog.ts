@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.259",
+    title: "Switching game keeps your date",
+    tag: "new",
+    date: "2026-12-19T02:34:44Z",
+    notes: "Switching game, filter or sort in Clips now keeps you on the date you were looking at, instead of jumping back to the top. Clips that stay slide to their new places and the ones that leave shrink away (with Animations on). If the date has nothing for that game, you land on the nearest one, with a short note.",
+  },
+  {
     version: "0.1.258",
     title: "Custom themes, and 2× on the playhead",
     tag: "new",
