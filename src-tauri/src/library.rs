@@ -1059,24 +1059,19 @@ pub fn trim(path: &str, start: f64, end: f64, exact: bool, audio: &AudioEdit) ->
     if whole && !audio.is_empty() {
         return audio_only(path, &out, audio);
     }
-    // The quick trim fills the first half of the bar; if it doesn't check out, the
-    // full re-encode fills the second half (before, the bar sat near the end for it).
     let len = end - start;
-    let mut _stage = None;
     if exact {
         let part = part_of(&out);
-        let quick = ffmpeg::stage(0.0, 0.5);
+        // The quick trim fills the bar (it's what nearly every save uses); if it doesn't
+        // check out, the bar starts over for the full re-encode.
         match smart_trim(path, start, end, &part, audio) {
             Ok(()) => {
-                drop(quick);
                 ffmpeg::report_secs(len);
                 return publish(&part, &out);
             }
             Err(e) => {
                 crate::log!("[rewind] smart trim not used ({e}); re-encoding the whole range");
                 let _ = fs::remove_file(&part);
-                drop(quick);
-                _stage = Some(ffmpeg::stage(len * 0.5, 0.5));
             }
         }
     }
@@ -1271,6 +1266,10 @@ fn smart_trim(path: &str, start: f64, end: f64, out: &Path, audio: &AudioEdit) -
 
     let dir = std::env::temp_dir().join(format!("rewind-trim-{}-{}", std::process::id(), chrono::Local::now().format("%H%M%S%f")));
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // The steps' own reports jump around (each starts at 0; a copy reports the clip's
+    // time): the bar is told set points instead, through `quiet`.
+    let quiet = ffmpeg::stage(0.0, 0.0);
+    let len = end - start;
     let result = (|| {
         // Audio (all tracks, sample-exact) runs alongside the video steps.
         let audio_path = dir.join("audio.mka");
@@ -1288,7 +1287,7 @@ fn smart_trim(path: &str, start: f64, end: f64, out: &Path, audio: &AudioEdit) -
             }
             a.extend(ffmpeg::args(&["-c:a", "aac", "-b:a", "192k", "-f", "matroska"]));
             a.push(audio_path.clone().into());
-            std::thread::spawn(move || ffmpeg::run("ffmpeg", &a))
+            ffmpeg::spawn(a)
         });
 
         // 1. Frames before the first keyframe: re-encoded, near-lossless.
@@ -1341,8 +1340,10 @@ fn smart_trim(path: &str, start: f64, end: f64, out: &Path, audio: &AudioEdit) -
             v.extend(fs::read(&tail).unwrap_or_default());
             fs::write(&video, v).map_err(|e| e.to_string())?;
         }
+        quiet.report(len * 0.1);
         if let Some(job) = audio_job {
-            job.join().map_err(|_| "audio step crashed".to_string())??;
+            // Most of a quick trim's time (seconds on a NAS): it fills the bar to 85%.
+            job.wait(|secs| quiet.report(len * (0.1 + 0.75 * (secs / len).min(1.0))))?;
         }
         let mut a = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-r", &format!("{fps}"), "-f", raw, "-i"]);
         a.push(video.clone().into());
@@ -1364,6 +1365,7 @@ fn smart_trim(path: &str, start: f64, end: f64, out: &Path, audio: &AudioEdit) -
         a.push(out.into());
         ffmpeg::run("ffmpeg", &a)?;
 
+        quiet.report(len * 0.9);
         // 4. Checks: the right number of frames, and clean decoding across the join.
         let mut a = ffmpeg::args(&["-v", "error", "-count_packets", "-select_streams", "v:0", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", "-i"]);
         a.push(out.into());
@@ -1422,6 +1424,10 @@ fn smart_trim_vfr(path: &str, start: f64, end: f64, out: &Path, audio: &AudioEdi
 
     let dir = std::env::temp_dir().join(format!("rewind-trim-{}-{}", std::process::id(), chrono::Local::now().format("%H%M%S%f")));
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // The steps' own reports jump around (each starts at 0; a copy reports the clip's
+    // time): the bar is told set points instead, through `quiet`.
+    let quiet = ffmpeg::stage(0.0, 0.0);
+    let len = end - start;
     let result = (|| {
         let audio_path = dir.join("audio.mka");
         let audio_job = (ci.audio > 0).then(|| {
@@ -1437,7 +1443,7 @@ fn smart_trim_vfr(path: &str, start: f64, end: f64, out: &Path, audio: &AudioEdi
             }
             a.extend(ffmpeg::args(&["-c:a", "aac", "-b:a", "192k", "-f", "matroska"]));
             a.push(audio_path.clone().into());
-            std::thread::spawn(move || ffmpeg::run("ffmpeg", &a))
+            ffmpeg::spawn(a)
         });
         let mut parts = Vec::new();
         // 1. Frames before the first keyframe: re-encoded, each at its own time.
@@ -1477,8 +1483,10 @@ fn smart_trim_vfr(path: &str, start: f64, end: f64, out: &Path, audio: &AudioEdi
         // 3. Joined end to end, with the audio.
         let list = dir.join("list.txt");
         fs::write(&list, parts.iter().map(|p| format!("file '{}'\n", p.to_string_lossy().replace('\'', "'\\''"))).collect::<String>()).map_err(|e| e.to_string())?;
+        quiet.report(len * 0.1);
         if let Some(job) = audio_job {
-            job.join().map_err(|_| "audio step crashed".to_string())??;
+            // Most of a quick trim's time (seconds on a NAS): it fills the bar to 85%.
+            job.wait(|secs| quiet.report(len * (0.1 + 0.75 * (secs / len).min(1.0))))?;
         }
         let mut a = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i"]);
         a.push(list.into());
@@ -1497,6 +1505,7 @@ fn smart_trim_vfr(path: &str, start: f64, end: f64, out: &Path, audio: &AudioEdi
         }
         a.push(out.into());
         ffmpeg::run("ffmpeg", &a)?;
+        quiet.report(len * 0.9);
         // 4. Checks: every frame there, at about the right times, decoding cleanly across the join.
         let mut a = ffmpeg::args(&["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", "-i"]);
         a.push(out.into());
@@ -3389,8 +3398,18 @@ mod tests {
             let dir = std::env::temp_dir().join("rewind-trim-at");
             fs::create_dir_all(&dir).unwrap();
             let part = dir.join("at.mkv");
-            let r = smart_trim(&src, s.parse().unwrap(), e.parse().unwrap(), &part, &AudioEdit::default());
-            println!("{pair}: {r:?}");
+            // What the progress bar is told, a few times a second (REWIND_TRIM_PROGRESS=1).
+            let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+            let s2 = seen.clone();
+            let t0 = std::time::Instant::now();
+            let r = ffmpeg::with_progress(
+                move |secs| s2.borrow_mut().push(format!("{:.1}s:{secs:.1}", t0.elapsed().as_secs_f64())),
+                || smart_trim(&src, s.parse().unwrap(), e.parse().unwrap(), &part, &AudioEdit::default()),
+            );
+            println!("{pair}: {r:?} in {:?}", t0.elapsed());
+            if std::env::var("REWIND_TRIM_PROGRESS").is_ok() {
+                println!("  {}", seen.borrow().join(" "));
+            }
             let _ = fs::remove_file(part);
         }
         let t = std::time::Instant::now();

@@ -182,9 +182,45 @@ impl Drop for Stage {
 }
 
 /// Tell the progress bar this many seconds are done, in the current stage's part of it.
+/// A stage with no share (`stage(x, 0.0)`) keeps the runs inside it quiet.
 pub fn report_secs(secs: f64) {
     let (from, share) = STAGE.with(|s| s.get());
-    report_raw(from + secs * share);
+    if share > 0.0 {
+        report_raw(from + secs * share);
+    }
+}
+
+impl Stage {
+    /// Tell the bar this many seconds are done, in the part around this stage.
+    pub fn report(&self, secs: f64) {
+        let (from, share) = self.0;
+        if share > 0.0 {
+            report_raw(from + secs * share);
+        }
+    }
+}
+
+/// An ffmpeg run on its own thread (alongside other work), whose progress the
+/// thread that started it can pass on while it waits (`Background::wait`).
+pub struct Background {
+    job: std::thread::JoinHandle<Result<String, String>>,
+    secs: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+pub fn spawn(args: Vec<std::ffi::OsString>) -> Background {
+    let secs = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let s = secs.clone();
+    let job = std::thread::spawn(move || with_progress(move |t| s.store(t.to_bits(), std::sync::atomic::Ordering::Relaxed), || run("ffmpeg", &args)));
+    Background { job, secs }
+}
+impl Background {
+    /// Wait for it, telling `report` its seconds of output a few times a second.
+    pub fn wait(self, report: impl Fn(f64)) -> Result<String, String> {
+        while !self.job.is_finished() {
+            report(f64::from_bits(self.secs.load(std::sync::atomic::Ordering::Relaxed)));
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        self.job.join().map_err(|_| "ffmpeg step crashed".to_string())?
+    }
 }
 
 fn report_raw(secs: f64) {
