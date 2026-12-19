@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.260",
+    title: "Montage AI that builds the whole montage",
+    tag: "new",
+    date: "2026-12-19T07:01:03Z",
+    notes: "Montage AI is easier to set up and does more. One Set up button gets both AI models and picks up where it stopped if the download drops. Type what you want, like \"best Valorant clips this week, one minute, cut on the beat\", and Hindsight shows a plan you can apply. With a game open you can run it anyway.",
+  },
+  {
     version: "0.1.259",
     title: "Switching game keeps your date",
     tag: "new",
