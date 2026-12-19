@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.265",
+    title: "Instant switch back on Alt-Tab",
+    tag: "new",
+    date: "2026-12-19T17:00:41Z",
+    notes: "When Hindsight is recording the game's window because the screen capture couldn't see the game, it now goes back to recording the screen the moment you Alt-Tab out, instead of up to a second later. Saving an edit on the NAS now logs how long each step takes, so slow saves can be tracked down.",
+  },
+  {
     version: "0.1.264",
     title: "Records the game when the screen freezes",
     tag: "new",
