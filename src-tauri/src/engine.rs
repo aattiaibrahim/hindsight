@@ -929,8 +929,11 @@ fn supervise_native(
     // 2. Start one if needed.
     let need_start = want && Instant::now() >= *retry_at && native.lock().unwrap_or_else(|e| e.into_inner()).run.is_none();
     if need_start && let Some(m) = picked {
+        // The game's window, recorded only while the screen capture can't see the game:
+        // the same size and name as the screen's, so the footage before it joins on.
+        let auto = window.is_some() && native::window::selected().is_none();
         let (w, h) = match window {
-            Some(id) => {
+            Some(id) if !auto => {
                 let Some((width, height)) = id.dimensions() else {
                     status.lock().unwrap_or_else(|e| e.into_inner()).last_error = Some("Restore the selected app window or choose another source in Live.".into());
                     *retry_at = Instant::now() + Duration::from_secs(1);
@@ -939,15 +942,15 @@ fn supervise_native(
                 let (width, height) = output_size(&monitors::Monitor { width, height, ..m.clone() }, s.output_height);
                 ((width & !1).max(2), (height & !1).max(2))
             }
-            None => capture_size(s, m),
+            _ => capture_size(s, m),
         };
         // Native recording parts also use the format key as a filename.
-        let source = window.map_or_else(|| "screen".to_owned(), |id| format!("window-{}-{}", id.pid, id.handle));
+        let source = window.filter(|_| !auto).map_or_else(|| "screen".to_owned(), |id| format!("window-{}-{}", id.pid, id.handle));
         let key = format!("{w}x{h}_{}_{}_{source}", s.encoder, s.fps);
         match native::pipeline::Pipeline::start_source(s, m, w as u32, h as u32, key.clone(), window) {
             Ok(p) => {
                 let mut n = native.lock().unwrap_or_else(|e| e.into_inner());
-                if native::window::selected() != window {
+                if native::window::source() != window {
                     return NativeTick { running: false, buffered: 0, ram_mb: 0, rec_secs: None };
                 }
                 n.failures = 0;
@@ -971,6 +974,11 @@ fn supervise_native(
                 n.failures += 1;
                 if n.failures >= NATIVE_MAX_FAILURES {
                     n.gave_up_at = Some(Instant::now());
+                }
+                if auto {
+                    // Didn't start on the game's window: back to the screen, and no count against it.
+                    n.failures -= 1;
+                    native::window::set_auto(None);
                 }
                 let msg = if n.failures >= NATIVE_MAX_FAILURES && window.is_none() {
                     format!("Native capture couldn't start ({e}). Using compatibility capture instead.")
@@ -1073,7 +1081,8 @@ fn supervise(
             }
         }
         // The native engine is NVENC's: AMD, Intel and other GPUs record with the FFmpeg engine.
-        let window = native::window::selected();
+        native::window::end_auto_if_left();
+        let window = native::window::source();
         let use_native = s.capture_engine == "native" && crate::encoders::is_nvenc()
             && (window.is_some() || native.lock().unwrap_or_else(|e| e.into_inner()).failures < NATIVE_MAX_FAILURES);
         let recording = rec.lock().unwrap_or_else(|e| e.into_inner()).is_some() || native.lock().unwrap_or_else(|e| e.into_inner()).rec.is_some();

@@ -15,6 +15,10 @@ pub mod window {
     pub struct CaptureWindow { pub id: WindowId }
     pub static SELECTED: std::sync::Mutex<Option<WindowId>> = std::sync::Mutex::new(None);
     pub fn selected() -> Option<WindowId> { None }
+    pub fn auto() -> Option<WindowId> { None }
+    pub fn source() -> Option<WindowId> { None }
+    pub fn set_auto(_: Option<WindowId>) {}
+    pub fn end_auto_if_left() {}
     pub fn list() -> Vec<CaptureWindow> { Vec::new() }
 }
 

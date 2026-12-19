@@ -493,6 +493,17 @@ fn watch(w: &Watched, stop: &AtomicBool) {
         };
         event(&format!("second look at the screen ({}): {note}", super::capture::method()));
         if blind && in_front(&w.monitor).0 == GAME_FILLS {
+            // Record the game's own window instead, if that sees it (this recorder ends,
+            // and the engine starts one on the window). Otherwise say so.
+            match game_window_sees(&w.monitor) {
+                Ok((id, n)) if n >= 10 => {
+                    event(&format!("the game's window gives {n} new pictures in a second: recording it instead of the screen"));
+                    super::window::set_auto(Some(id));
+                    return;
+                }
+                Ok((_, n)) => event(&format!("the game's window gives {n} new pictures in a second too")),
+                Err(e) => event(&format!("couldn't look at the game's window: {e}")),
+            }
             warn_blind(&said);
         }
         *LAST_LOOK.lock().unwrap_or_else(|e| e.into_inner()) = note;
@@ -534,6 +545,23 @@ fn may_start_over() -> bool {
     }
     *last = Some(Instant::now());
     true
+}
+
+/// The window in front (the game), and how many new pictures a capture of it gets in a second.
+fn game_window_sees(monitor: &str) -> Result<(super::window::WindowId, u64), String> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    let hwnd = unsafe { GetForegroundWindow() };
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    let id = super::window::WindowId { handle: hwnd.0 as usize, pid };
+    let (adapter, _, name) = gpu::find_output(monitor).ok_or("the screen is gone")?;
+    let g = Gpu::new(&adapter, name).map_err(|e| e.to_string())?;
+    let cap = Capture::start_window(&g, id, false).map_err(|e| e.to_string())?;
+    let count = || cap.latest.lock().unwrap_or_else(|e| e.into_inner()).pictures;
+    std::thread::sleep(Duration::from_millis(300));
+    let first = count();
+    std::thread::sleep(Duration::from_secs(1));
+    Ok((id, count() - first))
 }
 
 /// What's in front, for counting and in words. Other programs than games aren't named.

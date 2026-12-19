@@ -255,7 +255,11 @@ impl Pipeline {
                 let _ = ready_tx.send(Ok(buffers.clone()));
                 crate::diag::event(&format!(
                     "recording started: {} on {}, {monitor_name}, {}x{} as {out_w}x{out_h} at {fps} fps, {codec:?}",
-                    if window.is_some() { "a chosen app window".into() } else { super::capture::method() },
+                    match window {
+                        Some(_) if super::window::selected().is_none() => "the game's window, as the screen capture got no pictures of it".into(),
+                        Some(_) => "a chosen app window".into(),
+                        None => super::capture::method(),
+                    },
                     g.adapter_name,
                     recorded.2,
                     recorded.3,

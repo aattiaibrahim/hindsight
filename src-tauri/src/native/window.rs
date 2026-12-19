@@ -89,3 +89,31 @@ pub static SELECTED: Mutex<Option<WindowId>> = Mutex::new(None);
 pub fn selected() -> Option<WindowId> {
     *SELECTED.lock().unwrap_or_else(|e| e.into_inner())
 }
+
+/// The game's own window, recorded instead of the screen while the screen capture gets
+/// no pictures of it (watch.rs). Not a choice: it ends when the game leaves the front.
+static AUTO: Mutex<Option<WindowId>> = Mutex::new(None);
+
+pub fn auto() -> Option<WindowId> {
+    *AUTO.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn set_auto(id: Option<WindowId>) {
+    *AUTO.lock().unwrap_or_else(|e| e.into_inner()) = id;
+}
+
+/// What the recorder records: a window chosen in Live, else the game's while it needs that.
+pub fn source() -> Option<WindowId> {
+    selected().or_else(auto)
+}
+
+/// The game's window stops being recorded once it isn't in front any more (or is gone):
+/// the screen is recorded again, and watched again.
+pub fn end_auto_if_left() {
+    let Some(id) = auto() else { return };
+    let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    if front != id.hwnd() || id.dimensions().is_none() {
+        set_auto(None);
+        crate::diag::event("the game left the front: recording the screen again");
+    }
+}

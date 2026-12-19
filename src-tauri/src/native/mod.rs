@@ -12,6 +12,8 @@ pub mod hdr;
 pub mod nvenc;
 pub mod pipeline;
 pub mod watch;
+#[cfg(test)]
+mod fse_probe;
 #[rustfmt::skip]
 mod nvenc_sys;
 
