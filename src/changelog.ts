@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.261",
+    title: "Montage picks real moments",
+    tag: "new",
+    date: "2026-12-19T14:09:42Z",
+    notes: "Make one for me now picks real moments: kills from auto clips, the moments you saved or marked, and kills the AI sees in the kill feed. Loud sound on its own no longer counts, and you see what it picked and why before it opens. In a match scoreboard, a small Twitch mark by a name opens Watch and Open channel. Clips > Filters has a new Someone streaming filter.",
+  },
+  {
     version: "0.1.260",
     title: "Montage AI that builds the whole montage",
     tag: "new",
