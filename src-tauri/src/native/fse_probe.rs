@@ -126,18 +126,22 @@ fn which_captures_see_a_game_with_the_screen_to_itself() {
 #[ignore]
 fn a_running_games_window_can_be_captured() {
     let title = std::env::var("REWIND_PROBE_TITLE").unwrap_or_else(|_| "VALORANT".into());
-    // Waits up to 40 s for it to be restored (a minimised window can't be captured).
+    // Waits up to 60 s for it to be in front (a minimised window can't be captured).
+    let front = || unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
     let t = Instant::now();
     let w = loop {
-        if let Some(w) = super::window::list().into_iter().find(|w| w.title.starts_with(&title)) {
+        if let Some(w) = super::window::list().into_iter().find(|w| w.title.starts_with(&title) && front() == w.id.hwnd()) {
             break w;
         }
-        assert!(t.elapsed() < Duration::from_secs(40), "the game's window");
+        assert!(t.elapsed() < Duration::from_secs(60), "the game's window in front");
         std::thread::sleep(Duration::from_millis(250));
     };
-    std::thread::sleep(Duration::from_secs(2));
+    std::thread::sleep(Duration::from_millis(1500));
     let (adapter, _, name) = gpu::find_output(r"\\.\DISPLAY1").expect("monitor");
     let g = Gpu::new(&adapter, name).unwrap();
-    let r = Capture::start_window(&g, w.id, false).map(|c| format!("{} new pictures in 2 s", count(&c, &c.latest, 2)));
-    println!("{}'s window: {r:?}", w.title);
+    let win = Capture::start_window(&g, w.id, false).map(|c| format!("{} new pictures in 2 s", count(&c, &c.latest, 2)));
+    let still = front() == w.id.hwnd();
+    let dup = Capture::open_screen(r"\\.\DISPLAY1", false).map(|(_, c)| format!("{} new pictures in 2 s", count(&c, &c.latest, 2)));
+    println!("{}'s window: {win:?} (still in front after: {still})", w.title);
+    println!("the screen, Desktop Duplication, right after: {dup:?} (still in front: {})", front() == w.id.hwnd());
 }
