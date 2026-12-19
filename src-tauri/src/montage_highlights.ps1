@@ -32,7 +32,7 @@ try {
    & $cfg.ffmpeg -hide_banner -loglevel error -threads 2 -filter_complex_threads 1 -ss $timestamp -i $p.path -filter_complex $filter -map '[full]' -frames:v 1 -q:v 4 -y $full -map '[hud]' -frames:v 1 -q:v 4 -y $hud -map '[center]' -frames:v 1 -q:v 4 -y $center 2>$null
    if($LASTEXITCODE -ne 0){throw 'Could not read a selected video frame.'}
    $images=@($full,$hud,$center | ForEach-Object{[Convert]::ToBase64String([IO.File]::ReadAllBytes($_))})
-   $payload=@{model='qwen3-vl:4b-instruct';stream=$false;keep_alive='5m';format=$schema;options=@{temperature=0;num_predict=160};messages=@(@{role='user';content=$prompt;images=$images})} | ConvertTo-Json -Depth 12 -Compress
+   $payload=@{model='qwen3-vl:4b-instruct';stream=$false;keep_alive='5m';format=$schema;options=@{temperature=0;num_predict=320};messages=@(@{role='user';content=$prompt;images=$images})} | ConvertTo-Json -Depth 12 -Compress
    $response=Invoke-RestMethod -Uri ($cfg.host+'/api/chat') -Method Post -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes($payload)) -TimeoutSec 120
    # A reply cut off mid-answer (a busy HUD read out word by word) is not valid JSON: count that frame as nothing found.
    try{$answer=$response.message.content | ConvertFrom-Json}catch{$answer=$null}

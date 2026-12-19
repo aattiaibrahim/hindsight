@@ -32,12 +32,15 @@ pub fn montage_vision_ready(app:AppHandle)->bool {
 }
 
 /// The request wrapper belongs to the safety job before it can launch children.
-pub(crate) fn worker(app:&AppHandle, script:&str, config:serde_json::Value)->Result<serde_json::Value,String> {
+/// Shown when a game is open; the app offers "Run anyway" on this exact text.
+pub const GAME_OPEN: &str = "A game is open. Running the AI now can lower your FPS for a minute or two.";
+
+pub(crate) fn worker(app:&AppHandle, script:&str, config:serde_json::Value, allow_game:bool)->Result<serde_json::Value,String> {
     let st=app.state::<AppState>();
     let (mut child,token)={
         let mut gate=st.ai_gate.lock().unwrap_or_else(|e| e.into_inner());
         if st.engine.is_recording() { return Err("Analysis stopped for recording. Try again after recording finishes.".into()); }
-        if crate::games::game_running() { return Err("Close your game before running montage analysis.".into()); }
+        if !allow_game && crate::games::game_running() { return Err(GAME_OPEN.into()); }
         gate.recording_stopped();
         let mut child=Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command",script])
             .env("HINDSIGHT_WORKER_CONFIG",config.to_string()).creation_flags(0x08004000)
@@ -89,10 +92,10 @@ fn validate(pieces:&[InputPiece])->Result<(),String>{
     Ok(())
 }
 #[tauri::command]
-pub async fn montage_highlights(app:AppHandle,pieces:Vec<InputPiece>)->Result<Vec<Highlight>,String>{
-    crate::blocking(move||analyze(&app,pieces)).await
+pub async fn montage_highlights(app:AppHandle,pieces:Vec<InputPiece>,allow_game:Option<bool>)->Result<Vec<Highlight>,String>{
+    crate::blocking(move||analyze(&app,pieces,allow_game.unwrap_or(false))).await
 }
-pub(crate) fn analyze(app:&AppHandle,pieces:Vec<InputPiece>)->Result<Vec<Highlight>,String>{
+pub(crate) fn analyze(app:&AppHandle,pieces:Vec<InputPiece>,allow_game:bool)->Result<Vec<Highlight>,String>{
     validate(&pieces)?;
     if !montage_vision_ready(app.clone()){return Err("Download the highlight model first.".into())}
     let (exe,models)=model_paths(app)?;
@@ -103,7 +106,7 @@ pub(crate) fn analyze(app:&AppHandle,pieces:Vec<InputPiece>)->Result<Vec<Highlig
     let frames=FramesDir(folder);
     let addr=std::net::TcpListener::bind("127.0.0.1:0").and_then(|s|s.local_addr()).map_err(|e|e.to_string())?;
     let config=serde_json::json!({"exe":exe,"models":models,"host":format!("http://{addr}"),"work":frames.0,"ffmpeg":crate::ffmpeg::exe("ffmpeg"),"ffprobe":crate::ffmpeg::exe("ffprobe"),"pieces":pieces});
-    let result=worker(app,&format!("{}\n{}", include_str!("highlight_evidence.ps1"), include_str!("montage_highlights.ps1")),config)?;
+    let result=worker(app,&format!("{}\n{}", include_str!("highlight_evidence.ps1"), include_str!("montage_highlights.ps1")),config,allow_game)?;
     let items:Vec<Highlight>=serde_json::from_value(result).map_err(|_|"Invalid highlight suggestions")?;
     if items.len()>160 || items.iter().any(|h|pieces.get(h.index).is_none_or(|p|!h.moment.is_finite()||h.moment<p.start||h.moment>=p.end)||h.evidence.len()>500||!["elimination","ace","win"].contains(&h.kind.as_str())){return Err("Invalid highlight suggestions".into())}
     Ok(items)

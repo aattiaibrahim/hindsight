@@ -20,3 +20,14 @@ test('rejects invented actions and unsafe values', () => {
     assert.equal(validateMontagePromptPlan(value), null);
   }
 });
+test('accepts a whole-montage plan with a listed game', () => {
+  assert.deepEqual(validateMontagePromptPlan({ game: 'VALORANT', when: 'week', lengthSec: 60, order: 'bestLast', beatCuts: 'bar', explanation: 'x' }, ['VALORANT']),
+    { game: 'VALORANT', when: 'week', lengthSec: 60, order: 'bestLast', beatCuts: 'bar', explanation: 'x' });
+  assert.deepEqual(validateMontagePromptPlan({ game: 'All', explanation: 'x' }, []), { game: 'All', explanation: 'x' });
+});
+test('rejects games, lengths and orders it was not offered', () => {
+  for (const value of [{ game: 'Fortnite', explanation: 'x' }, { lengthSec: 45, explanation: 'x' },
+    { when: 'year', explanation: 'x' }, { order: 'random', explanation: 'x' }, { beatCuts: '4bar', explanation: 'x' }]) {
+    assert.equal(validateMontagePromptPlan(value, ['VALORANT']), null);
+  }
+});

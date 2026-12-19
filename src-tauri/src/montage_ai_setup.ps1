@@ -37,12 +37,16 @@ try{
  $modelParts=$cfg.model.Split(':');$expected=0L
  # The manifest supplies the full model size, including the vision projector.
  try{$manifest=Invoke-RestMethod -Uri ('https://registry.ollama.ai/v2/library/'+$modelParts[0]+'/manifests/'+$modelParts[1]) -TimeoutSec 20;$expected=[long](($manifest.layers | Measure-Object -Property size -Sum).Sum)}catch{$expected=0L}
+ # A dropped connection tries again: Ollama keeps what it already downloaded and carries on from there.
+ $success=$false
+ for($attempt=1;$attempt -le 4 -and -not $success;$attempt++){
+ try{
  $http=[Net.Http.HttpClient]::new();$http.Timeout=[TimeSpan]::FromHours(2)
  $request=[Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Post,($cfg.host+'/api/pull'))
  $request.Content=[Net.Http.StringContent]::new((@{model=$cfg.model;stream=$true}|ConvertTo-Json),[Text.Encoding]::UTF8,'application/json')
  $response=$http.SendAsync($request,[Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult();$response.EnsureSuccessStatusCode()|Out-Null
  $reader=[IO.StreamReader]::new($response.Content.ReadAsStreamAsync().GetAwaiter().GetResult())
- $sizes=@{};$done=@{};$success=$false;$clock=[Diagnostics.Stopwatch]::StartNew();$last=0L
+ $sizes=@{};$done=@{};$clock=[Diagnostics.Stopwatch]::StartNew();$last=0L
  try{while(-not $reader.EndOfStream){
   $line=$reader.ReadLine();if(-not $line){continue};$item=$line|ConvertFrom-Json
   if($item.error){throw [string]$item.error}
@@ -55,7 +59,10 @@ try{
   }
   if($item.status -eq 'success'){$success=$true}
  }}finally{$reader.Dispose();$response.Dispose();$request.Dispose();$http.Dispose()}
- if(-not $success){throw 'Model download was interrupted.'}
+ }catch{if($attempt -ge 4){throw}}
+ if(-not $success -and $attempt -lt 4){Progress 'Connection dropped, trying again' 0 0;Start-Sleep -Seconds (5*$attempt)}
+ }
+ if(-not $success){throw 'Model download was interrupted. Run setup again to carry on from where it stopped.'}
  Progress 'Setup complete' 1 1
  Emit @{type='result';data=@{ready=$true}}
 }catch{Emit @{type='error';message=$_.Exception.Message};exit 1}

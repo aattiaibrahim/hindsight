@@ -427,6 +427,13 @@ let mockAiEpoch = 0;
     montage_ai_ready: () => true,
     montage_vision_ready: () => mockVisionReady,
     cancel_montage_prompt: () => {mockAiEpoch++;return null;},
+    // A whole-montage plan for the first game; localStorage.mockGameOpen = "1" acts as if a game is open.
+    montage_prompt: async (a) => {
+      if (localStorage.getItem("mockGameOpen") && !a.allowGame) throw new Error("A game is open. Running the AI now can lower your FPS for a minute or two.");
+      await new Promise((r) => setTimeout(r, 900));
+      const game = (a.games as string[])[0] ?? "All";
+      return JSON.stringify({ game, when: "week", lengthSec: 60, order: "bestLast", beatCuts: "bar", transition: "crossfade", explanation: "One minute of this week's best " + game + " moments, cut on the beat. Slow motion isn't supported yet." });
+    },
     setup_montage_vision: async () => {
       const epoch=++mockAiEpoch;
       for(let n=0;n<=10;n++){if(epoch!==mockAiEpoch)throw new Error("Setup stopped");mockAiProgress({stage:"Downloading model",completed:n*330000000,total:3300000000,unit:"bytes"});await new Promise(r=>setTimeout(r,500));}

@@ -1629,6 +1629,20 @@ p.small { font-size: 12px; margin: 0; }
 .beat-sync-moment input { width: 130px; }
 .beat-sync-beats { display: flex; flex-wrap: wrap; gap: 6px; max-height: 120px; overflow-y: auto; }
 .me-ai-options { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+/* The typed request (AiRequest): setup, the plan to check, and the game-open warning. */
+.ai-request { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ai-request > .text-input { width: 100%; max-width: none; resize: vertical; }
+.ai-request .row { flex-wrap: wrap; gap: 8px; align-items: center; }
+.ai-setup { display: flex; flex-direction: column; gap: 8px; }
+.ai-models { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 13px; }
+.ai-models .ok { color: var(--good, #7ed99a); }
+.ai-plan { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+.ai-plan dl { display: grid; gap: 4px; margin: 0; }
+.ai-plan dl > div { display: flex; gap: 8px; font-size: 13px; }
+.ai-plan dt { min-width: 52px; color: var(--accent); }
+.ai-plan dd { margin: 0; }
+.ai-plan .row small { margin-right: auto; }
+.ai-warn { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 9px; border: 1px solid #6b5220; background: #3a2d12; color: #ffd99a; font-size: 13px; }
 .song-x { position: absolute; right: 4px; top: 3px; border: 0; background: rgba(0, 0, 0, 0.4); color: #fff; border-radius: 4px; cursor: pointer; }
 .me-add-song { align-self: center; }
 .me-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #ff4d4d; cursor: ew-resize; touch-action: none; }

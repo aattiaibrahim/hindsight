@@ -192,7 +192,7 @@ pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
                 let result=(|| -> Result<serde_json::Value,String> {
                     let bytes=std::fs::read(&input).map_err(|e|e.to_string())?;
                     let pieces=serde_json::from_slice(&bytes).map_err(|e|e.to_string())?;
-                    let result=crate::montage_highlights::analyze(&app,pieces)?;
+                    let result=crate::montage_highlights::analyze(&app,pieces,false)?;
                     serde_json::to_value(result).map_err(|e|e.to_string())
                 })();
                 let _=std::fs::write(format!("{input}.result.json"),serde_json::to_vec(&result).unwrap_or_default());
