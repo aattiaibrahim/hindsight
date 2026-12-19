@@ -239,8 +239,10 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
         Ok(()) => crate::log!("[rewind] saving the last {secs} s took {:.1} s", asked.elapsed().as_secs_f64()),
         Err(e) => diag::event(&format!("clip NOT saved after {:.1} s: {e}", asked.elapsed().as_secs_f64())),
     }
+    // Saved, but a game had the screen to itself: the clip is a still picture.
+    let frozen = saved.is_ok() && native::watch::take_frozen_save();
     if s.save_sound {
-        if saved.is_ok() { sound::saved(&s.save_sound_kind) } else { sound::failed() }
+        if saved.is_ok() && !frozen { sound::saved(&s.save_sound_kind) } else { sound::failed() }
     }
     if saved.is_err() && matches!(plan, no_repeat::Plan::Extend(_)) {
         let _ = std::fs::remove_file(&out); // never leave a half-written hidden one
@@ -290,6 +292,12 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
     }
     let path = out.to_string_lossy().into_owned();
     let _ = app.emit("clip-saved", &path);
+    if frozen {
+        let _ = app.emit(
+            "clip-error",
+            "This clip is probably a frozen picture: the game had the screen to itself (exclusive fullscreen), which Windows hides from screen capture. Set the game's display mode to Windowed fullscreen to stop this.",
+        );
+    }
     if !s.nas_dir.is_empty() {
         nas::clip_saved();
     }
@@ -4611,6 +4619,10 @@ pub fn run() {
                 let streamer = stream::streamer();
                 for (err, text) in streamer.take_notices() {
                     let _ = h.emit(if err { "clip-error" } else { "stream-notice" }, text);
+                }
+                // A game the screen capture can't see (exclusive fullscreen).
+                for text in native::watch::take_notices() {
+                    let _ = h.emit("clip-error", text);
                 }
                 let _ = h.emit("stream-status", streamer.status());
                 }

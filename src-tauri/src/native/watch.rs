@@ -75,6 +75,37 @@ static FRONT_TEXT: Mutex<String> = Mutex::new(String::new());
 static LOOKS: AtomicU32 = AtomicU32::new(0);
 static LAST_LOOK: Mutex<String> = Mutex::new(String::new());
 static RENEWS: AtomicU32 = AtomicU32::new(0);
+/// Warnings for the page, taken by lib.rs: a game the screen capture can't see.
+static NOTICES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static WARNED: Mutex<Option<Instant>> = Mutex::new(None);
+/// The last saved clip was mostly a picture standing still while a game filled the screen.
+static FROZEN_SAVE: AtomicBool = AtomicBool::new(false);
+
+pub fn take_notices() -> Vec<String> {
+    std::mem::take(&mut *NOTICES.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Was the clip just saved a frozen picture (see clip_saved)? Asked once per save.
+pub fn take_frozen_save() -> bool {
+    FROZEN_SAVE.swap(false, Ordering::Relaxed)
+}
+
+/// A game fills the screen but neither the recorder nor a second look gets new pictures:
+/// Windows gave it the screen to itself (true exclusive fullscreen), which no screen
+/// capture sees, so clips would be the last picture before it, standing still. Once every
+/// 10 minutes at most.
+fn warn_blind(front_text: &str) {
+    let mut last = WARNED.lock().unwrap_or_else(|e| e.into_inner());
+    if last.is_some_and(|t| t.elapsed() < Duration::from_secs(600)) {
+        return;
+    }
+    *last = Some(Instant::now());
+    let game = front_text.split(" filling the recorded screen").next().unwrap_or("The game");
+    event(&format!("{game} can't be seen: it has the screen to itself; told the user"));
+    NOTICES.lock().unwrap_or_else(|e| e.into_inner()).push(format!(
+        "Hindsight can't see {game}: Windows gave it the screen to itself (exclusive fullscreen), so clips would only show a frozen picture. Alt-Tab out and back in, or set {game}'s display mode to Windowed fullscreen."
+    ));
+}
 
 /// The recorder's counting, kept on its own thread.
 pub struct Counter {
@@ -144,6 +175,13 @@ fn describe<'a>(secs: impl Iterator<Item = &'a Second>) -> String {
     out
 }
 
+/// A clip that's mostly a still picture: at least 10 s, and a quarter of it, of a game
+/// filling the screen with no new picture (the warn_blind case).
+fn frozen(secs: &[Second]) -> bool {
+    let still = secs.iter().filter(|s| s.front == GAME_FILLS && s.new == 0).count();
+    still >= 10 && still * 4 >= secs.len()
+}
+
 /// Note a saved clip in the capture history, with what the recorder got during it.
 pub fn clip_saved(file: &std::path::Path, from: Instant, to: Instant) {
     let secs: Vec<Second> = SECONDS
@@ -153,6 +191,7 @@ pub fn clip_saved(file: &std::path::Path, from: Instant, to: Instant) {
         .filter(|s| s.at > from && s.at <= to + Duration::from_secs(1))
         .copied()
         .collect();
+    FROZEN_SAVE.store(frozen(&secs), Ordering::Relaxed);
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     event(&format!("clip saved: \"{name}\" ({:.0} s, {}): {}", (to - from).as_secs_f64(), super::capture::method(), describe(secs.iter())));
 }
@@ -433,6 +472,8 @@ fn watch(w: &Watched, stop: &AtomicBool) {
             continue;
         }
         let looked = look(&w.monitor, &latest, dup.as_deref());
+        // Valorant normally gives 30+ in a look; this is nothing at all from either.
+        let blind = matches!(&looked, Ok((fresh, ours, _)) if *fresh <= 2 && *ours <= 2);
         // It may have been stopped or changed meanwhile: then there's nothing to judge.
         if stop.load(Ordering::Relaxed) || latest.lock().unwrap_or_else(|e| e.into_inner()).size_changed {
             return;
@@ -451,6 +492,9 @@ fn watch(w: &Watched, stop: &AtomicBool) {
             Err(e) => (Verdict::Unknown, format!("couldn't look: {e}")),
         };
         event(&format!("second look at the screen ({}): {note}", super::capture::method()));
+        if blind && in_front(&w.monitor).0 == GAME_FILLS {
+            warn_blind(&said);
+        }
         *LAST_LOOK.lock().unwrap_or_else(|e| e.into_inner()) = note;
         // Still the same game in front? (It may have closed during the look.)
         if let Verdict::Wrong(why) = verdict
@@ -579,6 +623,23 @@ fn look(monitor: &str, ours: &Mutex<Latest>, dup: Option<&Duplication>) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clip_of_a_game_hidden_from_capture_is_frozen() {
+        let at = Instant::now();
+        let sec = |new, front| Second { at, new, late: 0, front };
+        // The 10:44 PM Valorant clip: 113 s of the game filling the screen, almost no pictures.
+        let mut hidden: Vec<Second> = (0..7).map(|_| sec(0, NO_GAME)).collect();
+        hidden.extend((0..113).map(|i| sec(if i % 14 == 0 { 1 } else { 0 }, GAME_FILLS)));
+        assert!(frozen(&hidden));
+        // A normal clip, and a desktop that stands still with no game in front.
+        assert!(!frozen(&(0..120).map(|_| sec(60, GAME_FILLS)).collect::<Vec<_>>()));
+        assert!(!frozen(&(0..120).map(|_| sec(0, NO_GAME)).collect::<Vec<_>>()));
+        // A short pause in a long clip (a loading screen) isn't.
+        let mut pause: Vec<Second> = (0..110).map(|_| sec(60, GAME_FILLS)).collect();
+        pause.extend((0..10).map(|_| sec(0, GAME_FILLS)));
+        assert!(!frozen(&pause));
+    }
 
     /// Runs the tracker at `rate` new pictures a second for `secs`; when it asked for a second look.
     fn run(t: &mut Tracker, now: &mut Instant, pics: &mut u64, rate: u64, secs: u64, fills: bool, losses: u64) -> Vec<f64> {

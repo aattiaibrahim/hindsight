@@ -18,6 +18,11 @@ pub mod window {
     pub fn list() -> Vec<CaptureWindow> { Vec::new() }
 }
 
+pub mod watch {
+    pub fn take_notices() -> Vec<String> { Vec::new() }
+    pub fn take_frozen_save() -> bool { false }
+}
+
 pub mod preview {
     pub fn frame(_: String, _: Option<super::window::WindowId>, _: bool) -> Result<Vec<u8>, String> {
         Err("Screen preview is only available on Windows.".into())
