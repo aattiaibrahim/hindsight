@@ -784,7 +784,11 @@ export function Studio({
   }, [following, path]);
   // Counts up one by one rather than jumping (see smoothPct).
   // The save button fills steadily (see useFlowPct), not in ffmpeg's jumps.
-  const jobPct = useFlowPct(job ? (job.pct ?? 0) : null);
+  // Exact, so the fill slides; at least 1.5 s, so a quick NAS save doesn't blink past.
+  const jobFill = useFlowPct(job ? (job.pct ?? 0) : null, { minSecs: 1.5, fine: true });
+  const jobPct = jobFill == null ? null : Math.floor(jobFill);
+  const jobFillNow = useRef(jobFill);
+  jobFillNow.current = jobFill;
   const jobSeq = useRef(0);
   const openPath = useRef(path);
   openPath.current = path;
@@ -1511,7 +1515,9 @@ export function Studio({
       // Saved: the button runs on to 100% before the saved clip opens (it's cleared a
       // moment later, below), so it finishes instead of snapping back.
       setJob((j) => (j && j.id === id ? { ...j, pct: 100 } : j));
-      await new Promise((r) => window.setTimeout(r, 300));
+      // Let the fill reach 100% (it slides on for a moment), then hold it there briefly.
+      for (let w = 0; w < 3000 && (jobFillNow.current ?? 100) < 100; w += 50) await new Promise((r) => window.setTimeout(r, 50));
+      await new Promise((r) => window.setTimeout(r, 200));
       onDone();
       if (!stillHere()) {
         onSavedElsewhere?.(replaces ? "Saved your edit over the original" : "Saved your edit", out);
@@ -1917,7 +1923,7 @@ export function Studio({
         <button
           ref={saveButton}
           className={`btn save-main ${auto && !job ? "" : "primary"} ${job ? "saving" : ""}`}
-          style={jobPct != null ? ({ "--pct": `${jobPct}%` } as React.CSSProperties) : undefined}
+          style={jobFill != null ? ({ "--pct": `${jobFill}%` } as React.CSSProperties) : undefined}
           disabled={busy || (wholeFile && !audioEdited && !cropped && !cutting && !joining) || (cutting && keptPieces.length === 0)}
           title={soundFile ? "Saves the parts you kept as an MP3, with your volume changes and muted stretches." : "Cuts exactly at your start and end frames, with your audio changes. Only the moment before the first keyframe is re-encoded (under a second for Hindsight's clips); the rest of the video is copied untouched, so it's quick and keeps full quality."}
           onClick={() =>
@@ -2638,6 +2644,14 @@ export function Studio({
             <span>{info ? (info.audioTracks ? `${info.audioTracks} track(s)` : "None") : "…"}</span>
             <span>Size</span>
             <span>{fmtSize(clips?.find((c) => c.path === path)?.size ?? auto?.size ?? 0)}</span>
+            {(clips?.find((c) => c.path === path) ?? auto)?.modified ? (
+              <>
+                <span>Date</span>
+                <span>
+                  {new Date((clips?.find((c) => c.path === path) ?? auto)!.modified).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}
+                </span>
+              </>
+            ) : null}
             {openClip && !auto && !soundFile && (
               <>
                 <span>Folder</span>
@@ -2962,7 +2976,7 @@ export function Studio({
             <div className="result job-progress">
               {job.label.replace("…", "")}
               {jobPct != null ? ` ${jobPct}%` : "…"}
-              <span className="job-bar"><span style={{ width: `${jobPct ?? 0}%` }} /></span>
+              <span className="job-bar"><span style={{ width: `${jobFill ?? 0}%` }} /></span>
             </div>
           )}
           {result && (
