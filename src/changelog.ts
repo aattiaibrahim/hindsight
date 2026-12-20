@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.266",
+    title: "Clip date in Studio",
+    tag: "new",
+    date: "2026-12-20T08:48:13Z",
+    notes: "Studio's File panel now shows the clip's date and time. The Save trim button fills smoothly even when a NAS save is quick, instead of jumping straight to 100%.",
+  },
+  {
     version: "0.1.265",
     title: "Instant switch back on Alt-Tab",
     tag: "new",
