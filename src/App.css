@@ -2022,7 +2022,7 @@ p.small { font-size: 12px; margin: 0; }
 
 /* Saving an edit: the button fills up as ffmpeg goes, and the side panel shows a bar. */
 .btn.primary.saving { opacity: 1; cursor: progress; font-variant-numeric: tabular-nums;
-  background: linear-gradient(to right, #fff var(--pct, 0%), #bdbdbd var(--pct, 0%)); }
+  background: linear-gradient(to right, #fff calc(var(--pct, 0%) - 10px), #bdbdbd calc(var(--pct, 0%) + 10px)); }
 /* Wide enough for "Saving to the NAS 99%", so the button keeps one size all through a save. */
 .btn.save-main { min-width: 176px; }
 .job-progress { display: flex; flex-direction: column; gap: 6px; font-variant-numeric: tabular-nums; }

@@ -48,12 +48,10 @@ export function useSmoothPct(target: number | null | undefined): number | null {
 /** edit-progress at this or above: ffmpeg is done (lib.rs progress_to). */
 const FINISHING = 90;
 
-/** minSecs: a save never looks quicker than this (a fast one still slides across instead of
- * blinking to 100). fine: return the exact value, for a fill that slides instead of stepping. */
-export function useFlowPct(target: number | null | undefined, { minSecs = 0, fine = false } = {}): number | null {
+export function useFlowPct(target: number | null | undefined): number | null {
   const want = target == null || !Number.isFinite(target) ? null : Math.max(0, Math.min(100, target));
   const [shown, setShown] = useState<number | null>(want);
-  const s = useRef({ shown: want ?? 0, real: want ?? 0, rate: 0, at: 0, start: performance.now(), timer: 0 });
+  const s = useRef({ shown: want ?? 0, real: want ?? 0, rate: 0, at: 0, timer: 0 });
   useEffect(() => {
     const st = s.current;
     window.clearTimeout(st.timer);
@@ -67,7 +65,7 @@ export function useFlowPct(target: number | null | undefined, { minSecs = 0, fin
       // A new save: its first report counts up from 0 rather than jumping there. (Far
       // along already: a save you came back to, which carries on from where it is.)
       const from = want < 25 ? 0 : want;
-      Object.assign(st, { shown: from, real: want, rate: 0, at: now, start: now });
+      Object.assign(st, { shown: from, real: want, rate: 0, at: now });
       setShown(Math.floor(from));
     } else if (want > st.real) {
       const r = (want - st.real) / Math.max(0.05, (now - st.at) / 1000);
@@ -82,8 +80,7 @@ export function useFlowPct(target: number | null | undefined, { minSecs = 0, fin
       const dt = Math.min(0.1, (t - last) / 1000);
       last = t;
       const finishing = st.real >= FINISHING && st.real < 100;
-      const byTime = minSecs ? (100 * (t - st.start)) / 1000 / minSecs : 100;
-      const cap = Math.min(byTime, st.real >= 100 ? 100 : finishing ? 99.9 : Math.min(99, st.real + (minSecs ? 12 : 4)));
+      const cap = st.real >= 100 ? 100 : finishing ? 99.9 : Math.min(99, st.real + 4);
       const gap = st.real - st.shown;
       let speed = Math.max(st.rate * 0.9, gap > 0 ? gap / 0.7 : 0);
       if (st.shown > st.real) speed *= Math.exp(-(st.shown - st.real) * 0.9);
@@ -94,14 +91,10 @@ export function useFlowPct(target: number | null | undefined, { minSecs = 0, fin
       // creep towards the cap so it's visibly under way.
       if (st.real === 0) speed = (cap - st.shown) / 1.2;
       // Done: the rest of the way in a moment.
-      if (st.real >= 100) speed = Math.max(speed, 40, (100 - st.shown) / 0.5);
-      // With minSecs, never rush: a quick save slides across instead of leaping to 100.
-      if (minSecs) speed = Math.min(speed, 130 / minSecs);
+      if (st.real >= 100) speed = Math.max(speed, 40);
       st.shown = Math.min(cap, st.shown + speed * dt);
-      const v = Math.min(st.real >= 100 ? 100 : 99, st.shown);
-      setShown(fine ? v : Math.floor(v));
-      // Held back only by minSecs: keep ticking, the time line moves on.
-      if ((st.shown < cap - 0.01 && speed > 0.02) || (cap === byTime && st.shown < 99.99)) st.timer = window.setTimeout(tick, 33);
+      setShown(Math.min(st.real >= 100 ? 100 : 99, Math.floor(st.shown)));
+      if (st.shown < cap - 0.01 && speed > 0.02) st.timer = window.setTimeout(tick, 33);
     };
     st.timer = window.setTimeout(tick, 33);
     return () => window.clearTimeout(st.timer);
@@ -113,4 +106,47 @@ export function useFlowPct(target: number | null | undefined, { minSecs = 0, fin
 /** The same, as an element: for lists, where a hook per item can't be called. */
 export function SmoothPct({ value }: { value: number }) {
   return <>{useSmoothPct(value)}</>;
+}
+
+/**
+ * The save button's fill: one smooth glide instead of a count. A spring follows a
+ * target, so its speed never jumps: an eased curve gets it moving before ffmpeg's first
+ * report, then it stays a little ahead of the real value (never past 95 until done),
+ * and once done it settles at 100. A timer, not animation frames, so it keeps going
+ * with the window in the background. null in, null out; it starts over at 0 per save.
+ */
+export function useGlidePct(target: number | null | undefined): number | null {
+  const want = target == null || !Number.isFinite(target) ? null : Math.max(0, Math.min(100, target));
+  const real = useRef(want);
+  real.current = want;
+  const [shown, setShown] = useState<number | null>(null);
+  const running = want != null;
+  useEffect(() => {
+    if (!running) {
+      setShown(null);
+      return;
+    }
+    const start = performance.now();
+    let last = start, x = 0, v = 0, timer = 0;
+    const tick = () => {
+      const now = performance.now();
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const r = real.current ?? 100;
+      const done = r >= 100;
+      const early = 60 * (1 - Math.pow(1 - Math.min(1, (now - start) / 1800), 3));
+      const goal = done ? 100 : Math.min(95, Math.max(early, r + 8));
+      // Critically damped: no overshoot; quicker to settle once the save is done.
+      const k = done ? 45 : 20;
+      v += (k * (goal - x) - 2 * Math.sqrt(k) * v) * dt;
+      x += v * dt;
+      if (done && x > 99.5) return setShown(100);
+      setShown(Math.max(0, Math.min(100, x)));
+      timer = window.setTimeout(tick, 16);
+    };
+    setShown(0);
+    timer = window.setTimeout(tick, 16);
+    return () => window.clearTimeout(timer);
+  }, [running]);
+  return want == null ? null : (shown ?? 0);
 }

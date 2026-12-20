@@ -1,5 +1,5 @@
 import { Select } from "./Select";
-import { useFlowPct, useSmoothPct } from "./smoothPct";
+import { useGlidePct, useSmoothPct } from "./smoothPct";
 import { JoinStyle, RAMPS, SPEEDS as PART_SPEEDS, autoSpeed, outLen, segmentsLen, sides, speedAt, through, throughLen, throughOutAt, throughSourceAt, throughSpeedAt } from "./ramp";
 import { spoilerKey, useSpoiler } from "./spoiler";
 import { GameIcon } from "./GameIcon";
@@ -784,8 +784,8 @@ export function Studio({
   }, [following, path]);
   // Counts up one by one rather than jumping (see smoothPct).
   // The save button fills steadily (see useFlowPct), not in ffmpeg's jumps.
-  // Exact, so the fill slides; at least 1.5 s, so a quick NAS save doesn't blink past.
-  const jobFill = useFlowPct(job ? (job.pct ?? 0) : null, { minSecs: 1.5, fine: true });
+  // The save button glides (see useGlidePct) instead of counting up in ffmpeg's jumps.
+  const jobFill = useGlidePct(job ? (job.pct ?? 0) : null);
   const jobPct = jobFill == null ? null : Math.floor(jobFill);
   const jobFillNow = useRef(jobFill);
   jobFillNow.current = jobFill;
@@ -1515,9 +1515,9 @@ export function Studio({
       // Saved: the button runs on to 100% before the saved clip opens (it's cleared a
       // moment later, below), so it finishes instead of snapping back.
       setJob((j) => (j && j.id === id ? { ...j, pct: 100 } : j));
-      // Let the fill reach 100% (it slides on for a moment), then hold it there briefly.
+      // Let the fill glide to full, then show "Saved" for a moment.
       for (let w = 0; w < 3000 && (jobFillNow.current ?? 100) < 100; w += 50) await new Promise((r) => window.setTimeout(r, 50));
-      await new Promise((r) => window.setTimeout(r, 200));
+      await new Promise((r) => window.setTimeout(r, 450));
       onDone();
       if (!stillHere()) {
         onSavedElsewhere?.(replaces ? "Saved your edit over the original" : "Saved your edit", out);
@@ -1940,8 +1940,10 @@ export function Studio({
           }
         >
           {job
-            ? // From 90 the cut is done and the file is being checked and put in place.
-              `${jobPct != null && jobPct >= 90 ? (onNetwork ? "Saving to the NAS" : "Finishing") : job.label.replace("…", "")}${jobPct != null ? ` ${jobPct}%` : "…"}`
+            ? // No ticking number: the fill shows how far it's got (the side panel has the %).
+              jobPct != null && jobPct >= 100
+              ? "Saved"
+              : job.label
             : cutting || joining
               ? cutting && saveApart
                 ? `Save ${keptPieces.length} part${keptPieces.length === 1 ? "" : "s"}`
