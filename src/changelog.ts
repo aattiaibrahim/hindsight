@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.267",
+    title: "Smoother save button",
+    tag: "improved",
+    date: "2026-12-20T10:24:09Z",
+    notes: "The Save trim button now glides smoothly to full and says Saved, instead of counting up in jumps. No more ticking percentage on the button; the side panel still shows it.",
+  },
+  {
     version: "0.1.266",
     title: "Clip date in Studio",
     tag: "new",
