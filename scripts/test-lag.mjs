@@ -205,7 +205,13 @@ async function run(name, flags) {
     for (let go = 0; go < 2; go++) {
       const { targetId } = await send("Target.createTarget", { url: `http://127.0.0.1:${server.httpServer.address().port}/?many=3000${flags}` });
       const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
-      await wait(1000);
+      // Opened: the address is ours and the clips are there (a slow PC takes a while).
+      const opened = `location.href.startsWith("http") && document.readyState === "complete" && !!document.querySelector(".lib-page .card")`;
+      for (let i = 0; i < 300; i++) {
+        const r = await send("Runtime.evaluate", { expression: opened, returnByValue: true }, sessionId).catch(() => null);
+        if (r?.result?.value) break;
+        await wait(100);
+      }
       const r = await send("Runtime.evaluate", { expression: `(${check})(${FREEZE}, ${CLICK})`, awaitPromise: true, returnByValue: true }, sessionId);
       result = r.exceptionDetails ? { bad: [r.exceptionDetails.exception?.description ?? r.exceptionDetails.text], numbers: {} } : r.result.value;
       await send("Target.closeTarget", { targetId });
