@@ -378,7 +378,7 @@ impl Pace {
 /// Hindsight to put on it and where its picture may come from (None: off); works on its own too.
 /// `online_logos`: Settings' Online game logos, which lets a game's logo be looked up for the badge.
 /// `linked_clip`: the clip to link in a game, if there's one to show.
-/// `matches`: the setting to show the match being played (Siege's round, score and K/D; Valorant's round and score).
+/// `matches`: the setting to show the match being played (Siege's and CS2's round, score and K/D; Valorant's round and score).
 pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -> Option<(Brand, Pictures)> + Send + 'static, online_logos: impl Fn() -> bool + Send + 'static, linked_clip: impl Fn() -> Option<Clip> + Send + 'static, matches: impl Fn() -> bool + Send + 'static) {
     if DISCORD_APP_ID.is_empty() {
         return;
@@ -391,6 +391,8 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
         let mut tried: Option<Instant> = None;
         let mut siege = crate::siege_replay::Live::default();
         let mut valorant = crate::valorant_live::Live::default();
+        // Whether CS2 is set to send its match (our file in its cfg folder), as last set.
+        let mut cs2: Option<bool> = None;
         // A game with no logo yet (never clipped, so never shown in the library): its logo
         // is looked up, at most once a minute. game_icons::icon never goes online while the
         // game is in front, so that happens when you switch away from it.
@@ -404,6 +406,11 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
             let quick = matches!(sent, Some(Shown::Listening { .. }));
             std::thread::sleep(Duration::from_secs(if quick { 1 } else { 4 }));
             let (clipping, look) = (enabled(), listening());
+            let cs2_wanted = clipping && matches();
+            if cs2 != Some(cs2_wanted) {
+                crate::cs2_live::set(cs2_wanted);
+                cs2 = Some(cs2_wanted);
+            }
             let songs = look.is_some();
             if !clipping && !songs {
                 // Closing the connection clears the status.
@@ -445,6 +452,7 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
                         _ if !matches() => None,
                         n if n.contains("rainbow six") => siege.line(now_ms()),
                         n if n.contains("valorant") => valorant.line(),
+                        n if n.contains("counter-strike 2") || n == "cs2" => crate::cs2_live::line(),
                         _ => None,
                     };
                     Shown::Game { game: g, since: *since, clips: clips.saturating_sub(*base), icon: icon.clone(), clip: linked_clip(), song, live }

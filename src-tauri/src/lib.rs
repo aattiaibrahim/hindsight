@@ -96,6 +96,7 @@ mod streamers;
 mod siege_replay;
 mod league_live;
 mod valorant_live;
+mod cs2_live;
 mod agent_icons;
 mod startup;
 mod stream;
