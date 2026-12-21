@@ -110,7 +110,7 @@
   - Optional auto-upload of every new clip, ShareX-style.
   - The webhook address and Streamable password are stored encrypted with Windows DPAPI, never in settings.json.
 - **Save sound**: a short chime when a clip or recording is saved, a low tone if it fails (can be turned off).
-- **Open any video** from any folder; it shows up under "Imported".
+- **Open file**: any video or MP3, from any folder; it shows up under "Imported".
 - **Audio tracks in the editor**: each track (desktop sound, microphone, Discord) gets its own lane under the timeline with its waveform, so you can see where the action is. Drag across a lane to mute that part, mute a whole track, or make a track louder or quieter (±20 dB). The changes go into the saved trim, export or compress. **Audio only** saves the trimmed part as an MP3, all tracks mixed or one on its own.
 - **Mic volume** (Settings → Sound): makes the microphone louder or quieter for everything you record, ±20 dB, applied straight away without restarting the buffer.
 - **Damaged section**: every clip the health check finds broken, in one place, with the same date timeline as the library. A badge on the sidebar shows how many there are.

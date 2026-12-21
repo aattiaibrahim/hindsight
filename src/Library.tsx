@@ -1668,11 +1668,11 @@ clips === null ? null : clips.length === 0 && trimMode ? (
         <div className="empty">
           <strong>No clips yet</strong>
           <span>
-            Play something and {hotkey ? <>press <span className="kbd">{hotkey}</span></> : <>click Save clip at the bottom</>} to save the last moments. Or open a video from
+            Play something and {hotkey ? <>press <span className="kbd">{hotkey}</span></> : <>click Save clip at the bottom</>} to save the last moments. Or open a video or MP3 from
             anywhere on your PC to edit it.
           </span>
-          <button className="btn" onClick={openAny}>
-            Open any video…
+          <button className="btn" onClick={openAny} title="Open any video or MP3 from your PC">
+            Open file…
           </button>
         </div>
       ) : (atFolderRoot ? gameFolders.length === 0 : groups.length === 0) ? (
@@ -1849,8 +1849,8 @@ clips === null ? null : clips.length === 0 && trimMode ? (
           <option value="big">Biggest first</option>
         </Select>
         {mode === "clips" && (
-          <button className="btn" onClick={openAny}>
-            Open any video…
+          <button className="btn" onClick={openAny} title="Open any video or MP3 from your PC">
+            Open file…
           </button>
         )}
         {damagedMode && !!clips?.length && (
