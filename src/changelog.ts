@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.273",
+    title: "Your match on your Discord status",
+    tag: "new",
+    date: "2026-12-21T09:36:19Z",
+    notes: "Your Discord status can show the match you're playing: the round and score in Valorant, and the round, score and your K/D in Rainbow Six Siege, updated after each round. Turn it on in Settings > Connections > Discord. Scrolling a big library can no longer freeze or crash the page, which could happen with Streamers off. A clip's Continues tag no longer covers its length.",
+  },
+  {
     version: "0.1.272",
     title: "No yellow border after a game opens",
     tag: "fixed",
