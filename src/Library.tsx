@@ -515,7 +515,7 @@ function ClipCard({
           {!upload && link && (
             <span className="src-tag ok with-icon" title={`Shared on ${link.host}: the link is in Studio`}>
               <Icon name="link" size={12} />
-              {timeLeft(link) ? `${timeLeft(link)} left` : "Shared"}
+              {timeLeft(link, Date.now(), true) ? `${timeLeft(link, Date.now(), true)} left` : "Shared"}
             </span>
           )}
           {clip.location === "linked" && <span className="src-tag">{clip.source}</span>}

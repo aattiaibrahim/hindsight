@@ -1104,7 +1104,8 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 /* The clip length and the NAS mark keep their corner, whatever the size of the card. */
 .thumb.has-nas .card-tags { max-width: calc(100% - 104px); }
 .thumb.has-nas.has-game .card-tags { max-width: calc(100% - 134px); }
-.card-tags .src-tag { margin: 0; background: rgba(0, 0, 0, 0.78); border-color: rgba(255, 255, 255, 0.18); color: #fff; }
+/* One line each, cut short if there's no room (two lines covered the picture). */
+.card-tags .src-tag { margin: 0; white-space: nowrap; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; background: rgba(0, 0, 0, 0.78); border-color: rgba(255, 255, 255, 0.18); color: #fff; }
 .card-tags .src-tag.ok { color: var(--accent); }
 .card-tags .src-tag.bad { color: #ff9a8a; }
 .lib .badge.br { bottom: 8px; right: 8px; }

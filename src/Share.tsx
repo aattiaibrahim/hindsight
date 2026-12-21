@@ -56,15 +56,16 @@ export function progressText(p: UploadProgress, pct?: number | null) {
 }
 
 /** "2d 4h", "35 min", or null once it has run out. Permanent links: "". */
-export function timeLeft(u: Upload, now = Date.now()): string | null {
+/** How long a link still works: "45 min", "23h 59m", "2d 4h"; `short` drops the second part ("23h"). */
+export function timeLeft(u: Upload, now = Date.now(), short = false): string | null {
   if (u.expires == null) return "";
   const ms = u.expires - now;
   if (ms <= 0) return null;
   const min = Math.floor(ms / 60_000);
   if (min < 60) return `${Math.max(1, min)} min`;
   const h = Math.floor(min / 60);
-  if (h < 24) return `${h}h ${min % 60 ? `${min % 60}m` : ""}`.trim();
-  return `${Math.floor(h / 24)}d ${h % 24 ? `${h % 24}h` : ""}`.trim();
+  if (h < 24) return `${h}h ${min % 60 && !short ? `${min % 60}m` : ""}`.trim();
+  return `${Math.floor(h / 24)}d ${h % 24 && !short ? `${h % 24}h` : ""}`.trim();
 }
 
 /** The newest link of a clip that still works, if any. */
