@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.271",
+    title: "A timeline that opens year by year",
+    tag: "improved",
+    date: "2026-12-21T04:41:46Z",
+    notes: "The date timeline beside your clips opens one year at a time, so a big library is no longer squeezed into a solid bar: click another year, or scroll to it, to open it. Settings > Look shows your newest clips at the size you pick. While an update installs, the bar keeps moving instead of stalling and jumping to the end.",
+  },
+  {
     version: "0.1.270",
     title: "Smoother replay length, simpler clip sizes",
     tag: "improved",
