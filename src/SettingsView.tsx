@@ -90,12 +90,13 @@ const usual = (sec: number) => REPLAY_MINUTES.includes(sec / 60);
 const REPLAY_MIN = 5;
 const REPLAY_MAX = 1800;
 
-/** The replay length: the usual choices, or Custom… with minutes and seconds (taken
- *  when you leave the boxes or press Enter, not on every keystroke). */
+/** The replay length: the usual choices, or Custom with minutes and seconds (taken when
+ *  you leave both boxes or press Enter: a new length starts the buffer again). */
 export function ReplayLength({ value, onPick }: { value: number; onPick: (sec: number) => void }) {
   const [custom, setCustom] = useState(!usual(value));
   const [min, setMin] = useState(String(Math.floor(value / 60)));
   const [sec, setSec] = useState(String(value % 60));
+  const boxes = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     setMin(String(Math.floor(value / 60)));
     setSec(String(value % 60));
@@ -118,7 +119,7 @@ export function ReplayLength({ value, onPick }: { value: number; onPick: (sec: n
       aria-label={label}
       value={v}
       onChange={(e) => setV(e.target.value.replace(/\D/g, "").slice(0, 4))}
-      onBlur={commit}
+      onFocus={(e) => e.target.select()}
       onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
     />
   );
@@ -130,21 +131,32 @@ export function ReplayLength({ value, onPick }: { value: number; onPick: (sec: n
         </SettingLabel>
       </span>
       <span className="replay-length">
-        {custom && (
-          <span className="replay-custom">
-            {box("Minutes", min, setMin, 30)} min {box("Seconds", sec, setSec, 59)} s
-          </span>
-        )}
         <Seg<number | "custom">
           label="Replay length"
           value={custom ? "custom" : value / 60}
           options={[...REPLAY_MINUTES.map((m) => [m, `${m} min`] as const), ["custom", "Custom"] as const]}
           onPick={(v) => {
-            if (v === "custom") return setCustom(true);
+            if (v === "custom") {
+              setCustom(true);
+              requestAnimationFrame(() => boxes.current?.querySelector("input")?.focus());
+              return;
+            }
             setCustom(false);
             onPick(v * 60);
           }}
         />
+        <span
+          ref={boxes}
+          className={`replay-custom ${custom ? "open" : ""}`}
+          onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && commit()}
+        >
+          <span>
+            {box("Minutes", min, setMin, 30)}
+            <span className="replay-unit">min</span>
+            {box("Seconds", sec, setSec, 59)}
+            <span className="replay-unit">s</span>
+          </span>
+        </span>
       </span>
     </div>
   );
@@ -346,6 +358,7 @@ const MONITOR_MODE_HINT: Record<Settings["monitorMode"], string> = {
 export function Seg<T extends string | number>({ label, value, options, onPick }: { label: string; value: T; options: readonly (readonly [T, string])[]; onPick: (v: T) => void }) {
   return (
     <div className="seg" role="radiogroup" aria-label={label}>
+      <SlidingPill glideFar />
       {options.map(([v, text]) => (
         <button key={v} type="button" role="radio" aria-checked={value === v} className={value === v ? "on" : ""} onClick={() => onPick(v)}>
           {text}
@@ -1138,7 +1151,7 @@ export function SettingsView({
           </div>
           <div className="setting">
             <span>
-              <SettingLabel help="How big clips are in your clip lists. The slider above the clips, or Ctrl + and Ctrl − in a clip list, change it too.">Clip size</SettingLabel>
+              <SettingLabel help="How big clips are in your clip lists. The − and + above the clips, or Ctrl + and Ctrl − in a clip list, change it too.">Clip size</SettingLabel>
             </span>
             <Seg label="Clip size" value={clipSizeOf(s.clipSize).id} options={CLIP_SIZES.map((c) => [c.id, c.label] as const)} onPick={(clipSize) => set({ clipSize })} />
           </div>

@@ -64,7 +64,7 @@ const MORE_CARDS = 80;
 const BLOCK_ROWS = 5;
 const NEAR = 1400;
 const CARD_GAP = 6;
-/** Under each picture (all sizes but Tiny): the name and details, and a wider gap to the next row (App.css .card-under, .grid.named). */
+/** Under each picture (every size): the name and details, and a wider gap to the next row (App.css .card-under, .grid.named). */
 const UNDER_H = 42;
 const ROW_GAP = 12;
 /** Cards wider than this (screen pixels) get the sharper thumbnail: a little over the usual 480. */
@@ -218,11 +218,8 @@ function ClipCard({
   copying,
   view,
   sharp = false,
-  tiny = false,
   streamers,
 }: {
-  /** Tiny clips: only the picture, with the name over it on hover */
-  tiny?: boolean;
   /** Streamers found in its match (Settings → Streamers) */
   streamers?: string[];
   /** Big enough on screen to want the sharper thumbnail */
@@ -304,7 +301,7 @@ function ClipCard({
   const title = titleOf(clip.path);
   // Saved soon after another clip: only what's new, so say which one it follows.
   const continues = useContinues()(clip.path);
-  // The hover buttons (and Tiny's name over the picture) are only built once the card is
+  // The hover buttons are only built once the card is
   // pointed at or focused: a fast scroll builds dozens of cards a second, and these parts
   // (hidden until hover) were a third of the work of drawing each one.
   const [live, setLive] = useState(false);
@@ -399,7 +396,7 @@ function ClipCard({
             ))}
           </span>
         )}
-        {live && !tiny && (
+        {live && (
         <CardMenu
           of={title || clip.name}
           // No one-click MP4 here: it sat next to the checkbox and was easy to hit by mistake. It's in Studio.
@@ -534,28 +531,17 @@ function ClipCard({
             <NasBadge status={nasState} />
           </span>
         )}
-        {live && tiny && (
-          <div className="card-over">
-            <ClipName clip={clip} />
-            <div className="card-meta">
-              {clip.folder} · {time} · {fmtSize(clip.size)}
-              {info && ` · ${codecLabel(info.codec)} ${containerLabel(clip.path)}`}
-            </div>
-          </div>
-        )}
       </div>
       {/* Always one line each, so every row is the same height (the list's height is worked out from it).
           A clip with a title shows its file name at the end of the details. */}
-      {!tiny && (
-        <div className="card-under">
-          <div className="card-title">{title || clip.name}</div>
-          <div className="card-meta">
-            {time} · {fmtSize(clip.size)}
-            {title ? ` · ${clip.name}` : info && <span className="codec"> · {codecLabel(info.codec)} {containerLabel(clip.path)}</span>}
-            {!title && clip.folder && <span className="where"> · {clip.folder}</span>}
-          </div>
+      <div className="card-under">
+        <div className="card-title">{title || clip.name}</div>
+        <div className="card-meta">
+          {time} · {fmtSize(clip.size)}
+          {title ? ` · ${clip.name}` : info && <span className="codec"> · {codecLabel(info.codec)} {containerLabel(clip.path)}</span>}
+          {!title && clip.folder && <span className="where"> · {clip.folder}</span>}
         </div>
-      )}
+      </div>
     </button>
   );
 }
@@ -590,7 +576,7 @@ function parentsOf(audio: ClipFile[], clips: ClipFile[] | null) {
 }
 
 /** An MP3 saved from Studio: plays right on the card (click again to pause). */
-function AudioCard({ clip, from, tiny, onDelete, onEdit, onToast }: { tiny: boolean; clip: ClipFile; from?: string; onDelete: () => void; onEdit: () => void; onToast: (t: string, err?: boolean) => void }) {
+function AudioCard({ clip, from, onDelete, onEdit, onToast }: { clip: ClipFile; from?: string; onDelete: () => void; onEdit: () => void; onToast: (t: string, err?: boolean) => void }) {
   const [cardRef, near] = useNearView<HTMLButtonElement>();
   const act = useActivity(clip.path);
   const [length, setLength] = useState<number | null>(null);
@@ -680,7 +666,6 @@ function AudioCard({ clip, from, tiny, onDelete, onEdit, onToast }: { tiny: bool
           {state === "playing" ? <Pause size={18} fill="currentColor" strokeWidth={0} /> : <Play size={18} fill="currentColor" strokeWidth={0} />}
         </span>
         {length != null && <span className="badge br">{fmtDuration(length)}</span>}
-        {!tiny && (
         <CardMenu
           of={clip.name}
           actions={[
@@ -727,7 +712,6 @@ function AudioCard({ clip, from, tiny, onDelete, onEdit, onToast }: { tiny: bool
                 },
           ]}
         />
-        )}
         {clip.folder && (
           <span className="card-game" title={clip.folder}>
             <GameIcon name={clip.folder} size={18} />
@@ -738,21 +722,14 @@ function AudioCard({ clip, from, tiny, onDelete, onEdit, onToast }: { tiny: bool
             <span style={{ width: `${pct}%` }} />
           </span>
         )}
-        {tiny && (
-          <div className="card-over">
-            <div className="card-title">{clip.name}</div>
-          </div>
-        )}
       </div>
-      {!tiny && (
-        <div className="card-under">
-          <div className="card-title">{clip.name}</div>
-          <div className="card-meta">
-            {time} · {fmtSize(clip.size)}
-            {from ? ` · From ${from}` : " · Audio"}
-          </div>
+      <div className="card-under">
+        <div className="card-title">{clip.name}</div>
+        <div className="card-meta">
+          {time} · {fmtSize(clip.size)}
+          {from ? ` · From ${from}` : " · Audio"}
         </div>
-      )}
+      </div>
     </button>
   );
 }
@@ -855,7 +832,6 @@ function LibraryView({
   const [settings, updateSettings] = useSettings();
   const size = clipSizeOf(settings?.clipSize);
   const CARD_MIN = size.min;
-  const tiny = size.id === "tiny";
   // Streamers found in each Valorant clip's match (Settings → Streamers).
   const streamerBadges = useStreamerBadges(clips, !!settings?.streamers);
   // MP3s saved from Studio: cards in the Clips page's grid, next to the clip they came from.
@@ -1121,29 +1097,28 @@ function LibraryView({
     const out: { key: string; g: (typeof groups)[number]; items: ClipFile[]; first: boolean }[] = [];
     for (const g of groups) {
       for (let i = 0; i < g.items.length; i += size) {
-        out.push({ key: `${g.day}#${tiny ? "t" : ""}${size}#${i / size}`, g, items: g.items.slice(i, i + size), first: i === 0 });
+        out.push({ key: `${g.day}#${size}#${i / size}`, g, items: g.items.slice(i, i + size), first: i === 0 });
       }
     }
     return out;
-  }, [groups, cols, tiny]);
+  }, [groups, cols]);
   /** Each block's top and height, from its measured height or an estimate from the grid's width. */
   const layout = useMemo(() => {
     const W = gridWidth || 1200;
-    const cardH = ((W - CARD_GAP * (cols - 1)) / cols) * (9 / 16) + (tiny ? 0 : UNDER_H);
-    const rowGap = tiny ? CARD_GAP : ROW_GAP;
+    const cardH = ((W - CARD_GAP * (cols - 1)) / cols) * (9 / 16) + UNDER_H;
     let y = 0;
     return blocks.map((b, i) => {
       const rows = Math.ceil(b.items.length / cols);
-      const guess = (b.first ? DAY_HEAD : 0) + rows * cardH + (rows - 1) * rowGap;
+      const guess = (b.first ? DAY_HEAD : 0) + rows * cardH + (rows - 1) * ROW_GAP;
       const h = measured.current.get(`${b.key}|${b.items.length}|${Math.round(W)}`) ?? guess;
       // The rest of a day sits a row gap below; the next day a page gap.
-      if (i > 0) y += b.first ? PAGE_GAP : rowGap;
+      if (i > 0) y += b.first ? PAGE_GAP : ROW_GAP;
       const top = y;
       y += h;
       return { top, h };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocks, gridWidth, cols, tiny, measureTick]);
+  }, [blocks, gridWidth, cols, measureTick]);
   /** Which blocks are built: those within a couple of screens of where you are. */
   const rangeFor = useCallback(
     (scrollTop: number, viewH: number) => {
@@ -1702,13 +1677,13 @@ clips === null ? null : clips.length === 0 && trimMode ? (
           {blocks.map((blk, i) => {
             const { g, items: built, first } = blk;
             if (i < range[0] || i > range[1]) {
-              return <section key={blk.key} data-day={first ? g.day : undefined} className={`day day-ph ${first ? "" : "day-more"} ${tiny ? "" : "named"}`} style={{ height: layout[i]?.h }} aria-hidden="true" />;
+              return <section key={blk.key} data-day={first ? g.day : undefined} className={`day day-ph ${first ? "" : "day-more"} named`} style={{ height: layout[i]?.h }} aria-hidden="true" />;
             }
             const dayClips = g.items.filter((c) => !audioPaths.has(c.path));
             const dayAudio = g.items.length - dayClips.length;
             const allInDay = dayClips.length > 0 && dayClips.every((c) => selected.has(c.path));
             return (
-              <section key={blk.key} ref={watchBlock} data-day={first ? g.day : undefined} data-block={`${blk.key}|${built.length}`} className={`day ${first ? "" : "day-more"} ${tiny ? "" : "named"}`}>
+              <section key={blk.key} ref={watchBlock} data-day={first ? g.day : undefined} data-block={`${blk.key}|${built.length}`} className={`day ${first ? "" : "day-more"} named`}>
                 {first && (
                   <div className="day-head">
                     <h3>{g.day}</h3>
@@ -1733,15 +1708,14 @@ clips === null ? null : clips.length === 0 && trimMode ? (
                     )}
                   </div>
                 )}
-                <div className={`grid size-${size.id} ${tiny ? "" : "named"}`} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${CARD_MIN}px, 100%), 1fr))` }}>
+                <div className={`grid size-${size.id} named`} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${CARD_MIN}px, 100%), 1fr))` }}>
                   {built.map((c) =>
                     audioPaths.has(c.path) ? (
-                      <AudioCard key={c.path} tiny={tiny} clip={c} from={parentOf.get(c.path)?.name} onDelete={() => onDelete([c.path])} onEdit={() => onOpen(c.path)} onToast={onToast} />
+                      <AudioCard key={c.path} clip={c} from={parentOf.get(c.path)?.name} onDelete={() => onDelete([c.path])} onEdit={() => onOpen(c.path)} onToast={onToast} />
                     ) : (
                     <StableCard
                       streamers={streamerBadges[c.path]}
                       sharp={sharp}
-                      tiny={tiny}
                       view={mode}
                       nasOn={nasOn}
                       copying={nas?.copying}
@@ -1772,7 +1746,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
       )
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [clips, trimMode, damagedMode, hotkey, atFolderRoot, gameFolders, groups.length, activeFilters, viewMode, shownGroups, blocks, layout, range, selected, selecting, health, nasOn, nas?.copying, uploads, links, onKeepWhole, onSpoiler, onDelete, onToast, onShare, onOpen, selectRange, toggle, sharp, tiny, streamerBadges, audioPaths, parentOf],
+    [clips, trimMode, damagedMode, hotkey, atFolderRoot, gameFolders, groups.length, activeFilters, viewMode, shownGroups, blocks, layout, range, selected, selecting, health, nasOn, nas?.copying, uploads, links, onKeepWhole, onSpoiler, onDelete, onToast, onShare, onOpen, selectRange, toggle, sharp, size.id, streamerBadges, audioPaths, parentOf],
   );
 
   return (

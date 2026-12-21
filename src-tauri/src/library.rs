@@ -857,7 +857,7 @@ fn sharp_of(small: &Path) -> PathBuf {
 }
 
 /// A sharper thumbnail, 960 px wide (never wider than the clip), for a card bigger
-/// than the usual 480 px one fills sharply (the Large and Huge clip sizes). Only made
+/// than the usual 480 px one fills sharply (the Large clip size). Only made
 /// when such a card asks, always from the clip itself (the NAS app makes only small
 /// ones), kept beside the small one as "…-l.jpg", and cut to the picture like it.
 pub fn thumbnail_sharp(path: &str, cache: &Path) -> Result<String, String> {

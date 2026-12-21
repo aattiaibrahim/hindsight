@@ -296,7 +296,6 @@ h1 { margin: 0; font-family: var(--display); font-size: 28px; font-weight: 600; 
 .badge.streamer-at { left: 38px; top: 9px; }
 .streamer-badge { display: inline-flex; align-items: center; gap: 4px; background: #9146ff; color: #fff; font-size: 11px; max-width: calc(100% - 70px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity var(--fast); }
 .lib .card:hover .streamer-badge { opacity: 0; }
-.lib .grid.size-tiny .streamer-badge { left: 4px; top: 4px; font-size: 10px; padding: 2px 4px; }
 .streamers-panel { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
 .streamer-row { display: flex; align-items: center; gap: 8px; }
 .streamer-av { width: 26px; height: 26px; flex: none; border-radius: 50%; background: #9146ff; color: #fff; display: grid; place-items: center; font-size: 10px; font-weight: 600; }
@@ -482,9 +481,18 @@ input[type="range"].track { width: auto; }
 .setting > span.hotkey-field { flex: none; flex-direction: row; align-items: center; gap: 8px; }
 .hotkey-field .text-input { width: 140px; }
 .setting small.fps-note { color: #ffb547; line-height: 1.4; }
-.setting > span.replay-length { flex: none; flex-direction: row; align-items: center; gap: 10px; }
-.replay-custom { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
-.replay-custom .replay-box { width: 52px; text-align: center; padding-left: 4px; padding-right: 4px; }
+.setting > span.replay-length { flex: none; flex-direction: column; align-items: flex-end; gap: 0; }
+/* Custom's boxes open under the buttons, so the buttons stay where they are. */
+.replay-custom {
+  display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; font-size: 12.5px; color: var(--muted);
+  transition: grid-template-rows 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s, visibility 0s 0.32s;
+}
+.replay-custom.open { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition-delay: 0s; }
+.replay-custom > span { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 0; overflow: hidden; }
+.replay-custom :is(.replay-box, .replay-unit) { margin: 8px 0 3px; }
+:root[data-motion="reduce"] .replay-custom { transition: none; }
+.replay-custom .replay-box { width: 52px; margin-left: 3px; padding: 0 4px; text-align: center; color: var(--text); appearance: textfield; }
+.replay-box::-webkit-inner-spin-button { appearance: none; margin: 0; }
 /* The text wraps; the control beside it (button, dropdown, switch) keeps its full size. */
 .setting > span { flex: 1 1 auto; }
 .setting > .btn, .setting > button, .setting > .select, .setting > .dd, .setting > .switch, .setting > input, .setting > .seg { flex: none; }
@@ -572,10 +580,8 @@ input.slider::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-ra
 .spoiler-cover b { font-size: 13px; }
 .spoiler-cover span { opacity: 0.85; font-size: 11px; }
 .card:hover .spoiler-tag { opacity: 0; }
-/* A covered spoiler: no name over the cover, and on small cards just the icon and Spoiler. */
-.lib .card.spoiler-hidden .card-over { display: none; }
-.lib .grid.size-tiny .spoiler-cover span, .lib .grid.size-small .spoiler-cover span { display: none; }
-.lib .grid.size-tiny .spoiler-cover b { font-size: 11.5px; }
+/* A covered spoiler: on small cards just the icon and Spoiler. */
+.lib .grid.size-small .spoiler-cover span { display: none; }
 /* Over Studio's player: the whole picture, blurred poster underneath. */
 .studio-spoiler { border: 0; cursor: pointer; z-index: 8; background: rgba(14, 16, 20, 0.55); backdrop-filter: blur(24px); font-size: 13px; gap: 6px; }
 .studio-spoiler b { font-size: 16px; }
@@ -1016,8 +1022,6 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .card-under .card-meta { font-size: 11.5px; line-height: 16px; }
 /* Less room: only what fits (the game's logo is on the picture). */
 .lib .grid:is(.size-small, .size-medium) .card-under .where, .lib .grid.size-small .card-under .codec { display: none; }
-/* Clip size (the toolbar slider). Small drops the tags; Tiny is a wall of pictures with
-   only the length, and the name on hover. */
 /* Clip size: − Medium + */
 .clip-size { display: flex; align-items: center; height: 32px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); }
 .clip-size button { width: 28px; height: 100%; display: grid; place-items: center; color: var(--text); background: none; border: 0; border-radius: 7px; cursor: pointer; }
@@ -1065,22 +1069,12 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .lib .grid.size-small .card-tags { display: none; }
 .lib .grid.size-small .check { left: 6px; top: 6px; width: 18px; height: 18px; border-radius: 6px; }
 .lib .grid.size-small .check svg { width: 12px; height: 12px; }
-.lib .grid.size-tiny .card-tags, .lib .grid.size-tiny .card-game, .lib .grid.size-tiny .card-meta { display: none; }
-.lib .grid.size-tiny .card-over { padding: 6px; }
-.lib .grid.size-tiny .card-over .card-title { padding-right: 0; font-size: 11px; }
-.lib .grid.size-tiny .badge.br { right: 4px; bottom: 4px; font-size: 10px; padding: 2px 4px; }
-.lib .grid.size-tiny .card-nas { right: 4px; bottom: 4px; }
-.lib .grid.size-tiny .thumb.has-nas .badge.br { right: 27px; }
-.lib .grid.size-tiny .card:hover .card-over { padding-bottom: 21px; }
-/* One line, clear of the select box. */
-.lib .grid.size-tiny .card-file { display: none; }
-.lib .grid.size-tiny .check { left: 4px; top: 3px; width: 20px; height: 20px; }
 .day { display: flex; flex-direction: column; gap: 10px; }
 .day-head { display: flex; align-items: baseline; gap: 10px; }
 .day-head h3 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
 .day-head .muted { font-size: 12px; }
 
-/* The picture stays clear; its name and details are under it (Tiny: over it, on hover). */
+/* The picture stays clear; its name and details are under it. */
 .lib .card { gap: 0; }
 .lib .thumb { border-radius: 8px; border-color: transparent; box-shadow: none; }
 .lib .card:hover .thumb { transform: none; }
@@ -1090,27 +1084,11 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .lib .page[data-pointing] .grid .card:not(:hover):not(.selected),
 .page[data-pointing] .auto-grid .auto-card:not(:hover) { opacity: 0.7; }
 .lib .card, .auto-card { transition: opacity var(--fast); }
-/* A smooth fade over the whole picture (no hard top edge), clipped to its corners. */
-.card-over {
-  position: absolute; inset: 0; padding: 10px 10px 8px; border-radius: inherit;
-  display: flex; flex-direction: column; justify-content: flex-end;
-  background: linear-gradient(
-    to top,
-    rgba(0, 0, 0, 0.86) 0%, rgba(0, 0, 0, 0.7) 18%, rgba(0, 0, 0, 0.48) 36%,
-    rgba(0, 0, 0, 0.26) 56%, rgba(0, 0, 0, 0.1) 76%, rgba(0, 0, 0, 0) 100%
-  );
-  opacity: 0; transition: opacity var(--med) var(--ease);
-  pointer-events: none;
-}
-.lib .card:hover .card-over, .lib .card:focus-visible .card-over { opacity: 1; }
 /* Cards build these the moment they're first pointed at, already hovered: start them
    hidden so they still fade in. */
 @starting-style {
   .card:hover .card-more, .card:focus-within .card-more { opacity: 0; }
-  .lib .card:hover .card-over, .lib .card:focus-visible .card-over { opacity: 0; }
 }
-.card-over .card-title { color: #fff !important; font-size: 12.5px; }
-.card-over .card-file { color: rgba(255, 255, 255, 0.6); font-size: 10.5px; padding-right: 30px; }
 .card-tags { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 4px; flex-wrap: wrap; max-width: 70%; transition: opacity var(--fast); }
 /* The game's logo, bottom left (the tags move over to make room). */
 .card-game { position: absolute; left: 7px; bottom: 7px; z-index: 2; display: flex; padding: 3px; border-radius: 7px; background: rgba(14, 16, 20, 0.85); transition: opacity var(--fast); } /* no blur: one per card is costly to repaint while scrolling */

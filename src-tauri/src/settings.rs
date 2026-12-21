@@ -92,7 +92,7 @@ pub struct Settings {
     /// hover of each icon). "hover" (opening when the cursor was on it) was removed: it
     /// becomes "names".
     pub sidebar: String,
-    /// How big clips are in the clip lists: "tiny" | "small" | "medium" (the default) | "large" | "huge"
+    /// How big clips are in the clip lists: "small" | "medium" (the default) | "large"
     pub clip_size: String,
     /// Streamers in your Valorant matches (Settings → Streamers): off until set up
     pub streamers: bool,
@@ -583,9 +583,12 @@ impl Settings {
         if !self.league_region.is_empty() && !["na", "euw", "eune", "kr", "jp", "br", "lan", "las", "oce", "tr", "ru", "me", "sg", "tw", "vn"].contains(&self.league_region.as_str()) {
             self.league_region = d.league_region.clone();
         }
-        if !["tiny", "small", "medium", "large", "huge"].contains(&self.clip_size.as_str()) {
-            self.clip_size = d.clip_size.clone();
-        }
+        // Tiny and Huge were sizes too, until 0.1.270: the nearest one now.
+        self.clip_size = match self.clip_size.as_str() {
+            "tiny" | "small" => "small".into(),
+            "large" | "huge" => "large".into(),
+            _ => d.clip_size.clone(),
+        };
         if !["winblue", "system", "theme", "cyan", "rose", "lime", "amber", "violet", "emerald", "gold", "pink", "teal", "mono", "green"].contains(&self.accent.as_str()) {
             self.accent = d.accent.clone();
         }
@@ -759,8 +762,9 @@ mod tests {
     #[test]
     fn clip_size_defaults_to_medium_and_keeps_a_known_size() {
         assert_eq!(Settings::default().clip_size, "medium");
-        assert_eq!(Settings { clip_size: "huge".into(), ..Default::default() }.sanitized().clip_size, "huge");
-        assert_eq!(Settings { clip_size: "gigantic".into(), ..Default::default() }.sanitized().clip_size, "medium");
+        for (saved, now) in [("small", "small"), ("medium", "medium"), ("large", "large"), ("tiny", "small"), ("huge", "large"), ("gigantic", "medium")] {
+            assert_eq!(Settings { clip_size: saved.into(), ..Default::default() }.sanitized().clip_size, now);
+        }
         // Settings saved before there was a clip size.
         let old: Settings = serde_json::from_str("{}").unwrap();
         assert_eq!(old.sanitized().clip_size, "medium");

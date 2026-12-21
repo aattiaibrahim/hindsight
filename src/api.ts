@@ -564,16 +564,14 @@ export type StreamersFound = {
   /** The clip's round, an index into rounds */
   round?: number | null;
 };
-export type ClipSize = "tiny" | "small" | "medium" | "large" | "huge";
+export type ClipSize = "small" | "medium" | "large";
 /** Clip sizes, smallest first: the name, and the narrowest a card gets (px) in the clip lists. */
 export const CLIP_SIZES: { id: ClipSize; label: string; min: number }[] = [
-  { id: "tiny", label: "Tiny", min: 110 },
   { id: "small", label: "Small", min: 160 },
   { id: "medium", label: "Medium", min: 210 },
   { id: "large", label: "Large", min: 300 },
-  { id: "huge", label: "Huge", min: 440 },
 ];
-export const clipSizeOf = (s: string | undefined) => CLIP_SIZES.find((c) => c.id === s) ?? CLIP_SIZES[2];
+export const clipSizeOf = (s: string | undefined) => CLIP_SIZES.find((c) => c.id === s) ?? CLIP_SIZES[1];
 export type Reach = { host: string; state: "ok" | "blocked" | "unreachable" | "webhook" };
 
 export type MovePlan = {
