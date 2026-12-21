@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Layers, Plus, X } from "lucide-react";
 import { ClipFile, Collection, Settings } from "./api";
 import { HoverPreview } from "./ClipPreview";
+import { before, dealOut, stackUp } from "./collectionDeal";
 import { useThumb } from "./hooks";
 import { spoilerKey } from "./spoiler";
 
@@ -29,7 +30,7 @@ function Cover({ clips }: { clips: ClipFile[] }) {
   return (
     <span className="coll-cover" aria-hidden="true">
       {pics.map((src, i) => (
-        <span key={i} className={`coll-pic p${i}`}>
+        <span key={i} className={`coll-pic p${i}`} data-path={clips[2 - i]?.path}>
           {src && <img src={src} alt="" draggable={false} />}
         </span>
       ))}
@@ -57,6 +58,30 @@ export function CollectionsPage({
   const [naming, setNaming] = useState(false);
   const open = list.find((c) => c.id === openId) ?? null;
 
+  // Opening deals the clips out of the cover's stack; going back stacks them up again.
+  const page = useRef<HTMLDivElement>(null);
+  const turning = useRef<{ id: string; was: ReturnType<typeof before> } | null>(null);
+  const listTop = useRef(0);
+  const clearFlying = useRef(() => {});
+  const go = (id: string | null) => {
+    clearFlying.current();
+    if (page.current) {
+      if (id) listTop.current = page.current.scrollTop;
+      turning.current = { id: id ?? openId ?? "", was: before(page.current, id ?? openId ?? "") };
+    }
+    setOpenId(id);
+  };
+  useLayoutEffect(() => {
+    const t = turning.current;
+    turning.current = null;
+    if (!t || !page.current) return;
+    page.current.scrollTop = openId ? 0 : listTop.current;
+    if (!t.was) return;
+    if (openId) dealOut(page.current, t.was);
+    else clearFlying.current = stackUp(page.current, t.id, t.was);
+  }, [openId]);
+  useEffect(() => () => clearFlying.current(), []);
+
   const save = (next: Collection[]) => update({ collections: next });
   const create = (name: string) => {
     const c = { id: newId(), name, clips: [] };
@@ -68,9 +93,9 @@ export function CollectionsPage({
     const inIt = clipsOf(open, byKey);
     const gone = open.clips.length - inIt.length;
     return (
-      <div className="page coll-page">
+      <div className="page coll-page" ref={page}>
         <div className="toolbar">
-          <button className="btn small" onClick={() => setOpenId(null)}>
+          <button className="btn small" onClick={() => go(null)}>
             ← Collections
           </button>
           <h1 className="coll-title">
@@ -111,8 +136,8 @@ export function CollectionsPage({
         ) : (
           <div className="coll-grid">
             {inIt.map((clip) => (
-              <div key={clip.path} className="coll-clip">
-                <HoverPreview path={clip.path} className="coll-thumb" onOpen={() => onOpen(clip.path)} />
+              <div key={clip.path} className="coll-clip" data-path={clip.path}>
+                <HoverPreview path={clip.path} modified={clip.modified} className="coll-thumb" onOpen={() => onOpen(clip.path)} />
                 <div className="coll-clip-row">
                   <span className="coll-clip-name">{shownName(clip, settings.clipTitles)}</span>
                   <button
@@ -144,7 +169,7 @@ export function CollectionsPage({
   }
 
   return (
-    <div className="page coll-page">
+    <div className="page coll-page" ref={page}>
       <div className="toolbar">
         <h1>Collections</h1>
       </div>
@@ -171,7 +196,7 @@ export function CollectionsPage({
         {list.map((c) => {
           const inIt = clipsOf(c, byKey);
           return (
-            <button key={c.id} className="coll-tile" onClick={() => setOpenId(c.id)}>
+            <button key={c.id} className="coll-tile" data-coll={c.id} onClick={() => go(c.id)}>
               <Cover clips={inIt.slice(-3).reverse()} />
               <b>{c.name}</b>
               <small className="muted">

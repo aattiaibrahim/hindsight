@@ -11,8 +11,8 @@ import { useSpoiler } from "./spoiler";
  * (from about a third in, where the action usually is), and opens the player
  * when clicked. Nothing loads until you hover, so a long list stays light.
  */
-export function HoverPreview({ path, className = "", onOpen }: { path: string; className?: string; onOpen: () => void }) {
-  const thumb = useThumb(path);
+export function HoverPreview({ path, modified, className = "", onOpen }: { path: string; modified?: number; className?: string; onOpen: () => void }) {
+  const thumb = useThumb(path, modified);
   // A spoiler stays still (and blurred) until clicked; that click only shows it.
   const spoiler = useSpoiler(path);
   const [hover, setHover] = useState(false);

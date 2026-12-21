@@ -3111,6 +3111,9 @@ h2 + .page-row::before { display: none; }
 .coll-clip { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .coll-thumb { width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; }
 .coll-thumb img { width: 100%; height: 100%; object-fit: cover; }
+/* A clip's picture on its way back onto the collection's cover (collectionDeal.ts). */
+.coll-fly { position: fixed; overflow: hidden; border-radius: 10px; background: var(--raised); pointer-events: none; transform-origin: 0 0; }
+.coll-fly img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .coll-clip-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .coll-clip-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .coll-picker { width: min(440px, 92vw); display: flex; flex-direction: column; gap: 12px; }
