@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.269",
+    title: "Lighter on memory and while saving",
+    tag: "improved",
+    date: "2026-12-21T03:01:54Z",
+    notes: "Hindsight is lighter while it saves a clip: the sound is copied much faster, and a slow disk no longer holds up the recording. It also sets aside less memory for sound, and the tray panel no longer uses the processor in the background while the buffer fills.",
+  },
+  {
     version: "0.1.268",
     title: "Collections deal out their clips",
     tag: "new",
