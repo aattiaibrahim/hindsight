@@ -900,11 +900,15 @@ fn icon_url_in(dir: &Path, game: &str) -> Option<String> {
     {
         return Some(url.to_string());
     }
+    // The icon Discord has for it is 256 px; Steam's is 32 px, blurry at the status's size.
+    if let Some(u) = discord_icon(dir, &key) {
+        return Some(u);
+    }
     let ok = |u: String| {
         let u = u.trim().to_string();
         (u.starts_with("https://") && u.len() < 300 && !u.contains(char::is_whitespace)).then_some(u)
     };
-    // The same order as the logo in Hindsight: Steam's, then the website's.
+    // Then the same order as the logo in Hindsight: Steam's, then the website's.
     let steam = dir.join(format!("{key}.steam2.jpg"));
     if steam.exists()
         && let Some(u) = fs::read_to_string(steam.with_extension("url")).ok().and_then(ok)
@@ -915,8 +919,7 @@ fn icon_url_in(dir: &Path, game: &str) -> Option<String> {
     if let Some(u) = site.then(|| fs::read_to_string(dir.join(format!("{key}.site.url"))).ok().and_then(ok)).flatten() {
         return Some(u);
     }
-    // None of its own on the web (only its program's icon): the one Discord has for it.
-    discord_icon(dir, &key)
+    None
 }
 
 pub fn icon(game: &str, online: bool) -> Option<PathBuf> {
@@ -1094,12 +1097,12 @@ mod tests {
         fs::write(dir.join("lethalcompany.steam2.url"), "http://x/a.jpg").unwrap();
         assert_eq!(icon_url_in(&dir, "Lethal Company"), None);
         assert_eq!(icon_url_in(&dir, "Nothing Here"), None);
-        // No logo of its own on the web: the icon Discord has for it (League isn't on Steam).
+        // The icon Discord has for it comes first (sharper), with or without one of its own.
         let lol = "https://cdn.discordapp.com/app-icons/1402418696126992445/7c99428541032ac02ec6981d88b78fb7.png?size=256";
         let apex = "https://cdn.discordapp.com/app-icons/2/b.png?size=256";
         fs::write(discord_games_file(&dir), serde_json::to_vec(&HashMap::from([("leagueoflegends", lol), ("apexlegends", apex), ("valorant", apex)])).unwrap()).unwrap();
         assert_eq!(icon_url_in(&dir, "League of Legends").as_deref(), Some(lol));
-        assert_eq!(icon_url_in(&dir, "Apex Legends").as_deref(), Some(steam), "Steam's still comes first");
+        assert_eq!(icon_url_in(&dir, "Apex Legends").as_deref(), Some(apex), "Discord's comes before Steam's");
         assert_eq!(icon_url_in(&dir, "VALORANT"), None, "a logo you picked still means none");
         assert_eq!(icon_url_in(&dir, "Nothing Here"), None);
         let _ = fs::remove_dir_all(&dir);
