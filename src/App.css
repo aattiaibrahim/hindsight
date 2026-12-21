@@ -1840,6 +1840,11 @@ p.small { font-size: 12px; margin: 0; }
 .studio-top { container-type: inline-size; }
 .studio-top > .btn, .studio-top > .tip-anchor { flex-shrink: 0; }
 .studio-top > .studio-title { flex: 1 1 auto; min-width: 90px; }
+/* Its longest words ("copies after your game") give way first, so Save never leaves the window. */
+.studio-top > .studio-nas { flex: 0 9999 auto; min-width: 20px; }
+.studio-top > .studio-tags { flex-shrink: 50; min-width: 40px; }
+.studio-nas > .nas-badge { flex-shrink: 0; }
+.studio-nas-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @container (max-width: 1180px) { .studio-top .key-hint, .studio-top .tip-anchor > .btn .kbd { display: none; } }
 @container (max-width: 1040px) { .studio-nas-text { display: none; } .studio-top .studio-nas { margin-right: 0; } }
 
@@ -3025,6 +3030,7 @@ h2 + .page-row::before { display: none; }
 @container (max-width: 1180px) { .studio-auto-left { display: none; } }
 /* Keep and Delete need the room: the others show only their icon (the name on hover). */
 @container (max-width: 1080px) { .has-auto > .studio-slim { font-size: 0; gap: 0; padding: 0 12px; } }
+@container (max-width: 980px) { .studio-top > .studio-slim { font-size: 0; gap: 0; padding: 0 12px; } .studio-top > .studio-title { min-width: 60px; } }
 
 /* An auto clip's kills (Studio): buttons to jump to each, and numbered pins on the timeline. */
 .kill-jumps { display: flex; gap: 4px; min-width: 0; overflow: hidden; flex: 0 1 auto; }
