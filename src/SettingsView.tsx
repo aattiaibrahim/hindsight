@@ -588,28 +588,34 @@ export function SettingsView({
     }
   };
   // The update's download, counting up smoothly (like the game finder's download).
-  const updTotal = upd?.stage === "downloading" && upd.total ? upd.total : null;
-  const updPct = useSmoothPct(updTotal ? ((upd?.downloaded ?? 0) / updTotal) * 100 : null);
+  // A quick download is over while it's still counting: the count goes on to 100 before
+  // "is downloaded" takes its place.
+  const updSize = useRef<number | null>(null);
+  if (upd?.stage === "downloading") updSize.current = upd.total ?? null;
+  else if (upd?.stage !== "ready") updSize.current = null;
+  const updTotal = updSize.current;
+  const updPct = useSmoothPct(updTotal ? (upd?.stage === "ready" ? 100 : ((upd?.downloaded ?? 0) / updTotal) * 100) : null);
+  const updCounting = upd?.stage === "ready" && updPct != null && updPct < 100;
   const mb = (b: number) => (b / 1_000_000).toFixed(0);
   const updateLine = (() => {
     if (upd?.blocked && upd.error) return upd.error;
-    switch (upd?.stage) {
+    switch (updCounting ? "downloading" : upd?.stage) {
       case "checking":
         return "Checking…";
       case "downloading":
         return updTotal
-          ? `Downloading ${upd.version}… ${mb(((updPct ?? 0) / 100) * updTotal)} of ${mb(updTotal)} MB (${updPct ?? 0}%)`
-          : upd.downloaded
+          ? `Downloading ${upd?.version}… ${mb(((updPct ?? 0) / 100) * updTotal)} of ${mb(updTotal)} MB (${updPct ?? 0}%)`
+          : upd?.downloaded
             ? `Downloading ${upd.version}… ${mb(upd.downloaded)} MB`
-            : `Downloading ${upd.version}…`;
+            : `Downloading ${upd?.version}…`;
       case "ready":
-        return `Version ${upd.version} is downloaded. It installs when Hindsight restarts.`;
+        return `Version ${upd?.version} is downloaded. It installs when Hindsight restarts.`;
       case "available":
-        return `Version ${upd.version} is available.`;
+        return `Version ${upd?.version} is available.`;
       case "up-to-date":
         return "You're up to date.";
       case "error":
-        return `Couldn't check: ${upd.error}`;
+        return `Couldn't check: ${upd?.error}`;
       default:
         return "Checks GitHub after launch and every 6 hours.";
     }

@@ -7,7 +7,32 @@ Var HsDoneText
 !define MUI_INSTFILESPAGE_FINISHHEADER_TEXT "$HsDoneTitle"
 !define MUI_INSTFILESPAGE_FINISHHEADER_SUBTEXT "$HsDoneText"
 
+; The install page's bar moves one step per script line, so it sat still through the big
+; ffmpeg files and then jumped to the end. While files are copied it's a moving stripe
+; instead (PBS_MARQUEE), and full once done.
+Var HsBar
+!macro HsBarStripe
+  FindWindow $0 "#32770" "" $HWNDPARENT
+  GetDlgItem $HsBar $0 1004
+  System::Call 'user32::GetWindowLongW(p $HsBar, i -16) i .r0'
+  IntOp $0 $0 | 8
+  System::Call 'user32::SetWindowLongW(p $HsBar, i -16, i r0)'
+  SendMessage $HsBar 0x40A 1 30
+!macroend
+!macro HsBarFull
+  SendMessage $HsBar 0x40A 0 0
+  System::Call 'user32::GetWindowLongW(p $HsBar, i -16) i .r0'
+  IntOp $0 $0 & 0xFFFFFFF7
+  System::Call 'user32::SetWindowLongW(p $HsBar, i -16, i r0)'
+  SendMessage $HsBar 0x402 30000 0
+!macroend
+; Stopped halfway: a stripe still moving would look like it's still working.
+Function .onInstFailed
+  !insertmacro HsBarFull
+FunctionEnd
+
 !macro NSIS_HOOK_PREINSTALL
+  !insertmacro HsBarStripe
   ; An update (Hindsight starts the installer with /UPDATE) says so, instead of
   ; "Installing", on the page and in the window's title.
   StrCpy $HsDoneTitle "$(MUI_TEXT_FINISH_TITLE)"
@@ -50,6 +75,7 @@ Var HsDoneText
   ; logo shows in the Start menu and taskbar without signing out.
   nsExec::Exec `"$SYSDIR\ie4uinit.exe" -show`
   Pop $0
+  !insertmacro HsBarFull
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
