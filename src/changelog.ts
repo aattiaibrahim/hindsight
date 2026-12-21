@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.272",
+    title: "No yellow border after a game opens",
+    tag: "fixed",
+    date: "2026-12-21T04:57:59Z",
+    notes: "On AMD and Intel graphics cards, a game taking over the screen no longer brings up Windows' yellow border for the rest of the session: the normal capture starts again instead, and right away rather than after 7 seconds. It only changes to the other way of capturing if the screen is lost 3 times within 10 minutes. The About page thanks two more beta testers, jvnsao and Mavlot.",
+  },
+  {
     version: "0.1.271",
     title: "A timeline that opens year by year",
     tag: "improved",
