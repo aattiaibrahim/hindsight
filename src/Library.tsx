@@ -35,6 +35,7 @@ import { CardVideo } from "./CardVideo";
 import { titleOf, useTitles } from "./titles";
 import { blockRange } from "./blockRange";
 import { useContinues } from "./continues";
+import { ContinuesTip } from "./ContinuesTip";
 
 /** Where each list (all clips, damaged clips) was scrolled to, kept while you're in Studio (the page itself unmounts). */
 const memories: Record<string, { scroll: number; folder: string; query: string; filters?: Filters }> = {};
@@ -795,7 +796,10 @@ function LibraryView({
   sortList = [],
   onSortReview,
   onReviewList,
+  onSettings,
 }: {
+  /** Show the Settings page */
+  onSettings: () => void;
   /** Open the move review with a given list (a folder check's finds) */
   onReviewList?: (list: GameSuggestion[], heading: string) => void;
   /** Move the selected clips into a folder; resolves true once moved. */
@@ -2057,7 +2061,10 @@ clips === null ? null : clips.length === 0 && trimMode ? (
         )
       )}
 
-      <div className="lib-view-content" key={viewMode}>{cards}</div>
+      <div className="lib-view-content" key={viewMode}>
+        {cards}
+        <ContinuesTip page={scroller} layout={layout} active={active} onSettings={onSettings} />
+      </div>
     </div>
     <Timeline scroller={scroller} days={days} />
     </div>

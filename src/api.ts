@@ -243,7 +243,7 @@ export type Settings = {
   showStudioTools?: boolean;
   /** Show the first-run setup guide (new installs only) */
   setupGuide?: boolean;
-  /** One-time tips already seen (Studio: "tools", "audio", "hold"). Each shows once ever. */
+  /** One-time tips already seen (Studio: "tools", "audio", "hold"; Clips: "continues"). Each shows once ever. */
   tipsSeen?: string[];
   /** "system" (follow Windows), "on" (always, even if Windows has them off), "off". Empty: from reduceMotion. */
   animations?: "" | "system" | "on" | "off";

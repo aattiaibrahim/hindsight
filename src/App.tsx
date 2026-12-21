@@ -1170,6 +1170,7 @@ export default function App() {
             onCollect={setCollecting}
             onMoveTo={v === "damaged" ? undefined : moveClipsTo}
             sortList={sortList}
+            onSettings={() => setView("settings")}
             onSortReview={() => setSortOpen(true)}
             onReviewList={(list, heading) => {
               setFolderFinds({ list, heading });

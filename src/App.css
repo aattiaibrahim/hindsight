@@ -1012,7 +1012,7 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .lib-page { padding-right: 8px; gap: 22px; scrollbar-width: none; overflow-x: hidden; }
 /* The date timeline replaces the scrollbar (wheel and keys still scroll). */
 .lib-page::-webkit-scrollbar { width: 0; height: 0; }
-.lib-view-content { display: flex; flex-direction: column; gap: 22px; min-width: 0; animation: lib-view-in 0.18s ease-out; }
+.lib-view-content { position: relative; display: flex; flex-direction: column; gap: 22px; min-width: 0; animation: lib-view-in 0.18s ease-out; }
 @keyframes lib-view-in { from { opacity: 0; } to { opacity: 1; } }
 .lib .grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
 /* Names under the pictures: more room between rows. Library.tsx works out the list's height from these (UNDER_H, ROW_GAP). */
@@ -2733,6 +2733,17 @@ h2 + .page-row::before { display: none; }
 .tip-ring { position: absolute; inset: -3px; border-radius: 999px; pointer-events: none; z-index: 29; }
 .tip-anchor.block > .tip-ring { border-radius: 10px; }
 .tip-ok { align-self: flex-end; border: 0; border-radius: 999px; padding: 5px 14px; background: var(--accent); color: var(--on-accent, #001a2b); font-size: 12px; font-weight: 600; cursor: pointer; }
+.tip-actions { display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
+.tip-more { border: 0; border-radius: 999px; padding: 5px 10px; background: none; color: #bdbdbd; font-size: 12px; cursor: pointer; }
+.tip-more:hover { color: #fff; }
+.tip-right { left: calc(100% + 12px); top: 0; }
+.tip-right::after { left: -6px; top: 22px; border-right: 0; border-top: 0; }
+.tip-left { right: calc(100% + 12px); top: 0; }
+.tip-left::after { right: -6px; top: 22px; border-left: 0; border-bottom: 0; }
+/* Over a clip's picture (ContinuesTip): only the tip takes clicks, and it goes under the page's bar. */
+.continues-tip { position: absolute; z-index: 5; pointer-events: none; }
+.continues-tip > .tip { pointer-events: auto; }
+.continues-tip > .tip-ring { border-radius: 11px; }
 .tip-ok:hover { filter: brightness(1.1); }
 
 /* Settings → other recorders' folders: an "empty" tag, and a red Delete. */
