@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.268",
+    title: "Collections deal out their clips",
+    tag: "new",
+    date: "2026-12-21T02:26:38Z",
+    notes: "Opening a collection now deals its clips out of the stack on its cover, and going back stacks them up again (it follows the Animations setting). Going back also keeps your place in the list. The \"Open any video\" button is now \"Open file\", since it opens MP3s too.",
+  },
+  {
     version: "0.1.267",
     title: "Smoother save button",
     tag: "improved",
