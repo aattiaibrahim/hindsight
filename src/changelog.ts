@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.270",
+    title: "Smoother replay length, simpler clip sizes",
+    tag: "improved",
+    date: "2026-12-21T03:57:53Z",
+    notes: "Choosing how long the replay buffer keeps now slides the highlight across, like the other button rows in Settings. Custom opens its boxes under the buttons instead of pushing them aside, and a custom length is applied once you finish typing it. Clip sizes are now Small, Medium and Large: Tiny becomes Small and Huge becomes Large.",
+  },
+  {
     version: "0.1.269",
     title: "Lighter on memory and while saving",
     tag: "improved",
