@@ -774,8 +774,11 @@ pub fn capture_size(s: &Settings, m: &monitors::Monitor) -> (i32, i32) {
 /// screen with 887a0026 (DXGI_ERROR_ACCESS_LOST) over and over: a friend's RX 9070 XT
 /// with Ryzen graphics did every 10-60 s while gaming, 7-10 s of footage lost each
 /// time. Windows Graphics Capture (ffmpeg's gfxcapture, what the native engine uses)
-/// doesn't, so after the first loss the rest of the session grabs with it. Everyone
-/// else keeps ddagrab. If gfxcapture won't run, it's back to ddagrab for good.
+/// doesn't, so after LOSSES_TO_SWITCH losses close together the rest of the session
+/// grabs with it. Not after one: a game taking the screen loses it once, ddagrab works
+/// again when restarted, and gfxcapture can show Windows' yellow border (a friend's
+/// Windows 11 23H2 did, though ffmpeg asks for none). If gfxcapture won't run, it's back
+/// to ddagrab for good.
 static GRABBER: AtomicU8 = AtomicU8::new(GRAB_DDA);
 const GRAB_DDA: u8 = 0;
 const GRAB_WGC: u8 = 1;
@@ -784,17 +787,35 @@ const GRAB_WGC_FAILED: u8 = 2;
 static WGC_RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// A gfxcapture run that fails sooner than this after starting doesn't work here.
 const WGC_TRIAL: Duration = Duration::from_secs(30);
+/// When ddagrab lost the screen lately (within LOSS_WINDOW).
+static LOSSES: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
+const LOSSES_TO_SWITCH: usize = 3;
+const LOSS_WINDOW: Duration = Duration::from_secs(600);
+
+/// Notes a loss at `now`, forgets the old ones, and says how many are left.
+fn count_loss(losses: &mut Vec<Instant>, now: Instant) -> usize {
+    losses.retain(|t| now.duration_since(*t) < LOSS_WINDOW);
+    losses.push(now);
+    losses.len()
+}
 
 /// Did ddagrab lose the screen (rather than, say, a UAC prompt hanging it)?
 fn lost_the_screen(log: &VecDeque<String>) -> bool {
     log.iter().any(|l| l.contains("887a0026") || l.contains("DDA ReleaseFrame failed"))
 }
 
-/// Which grabber to use next, after a capture stopped or froze.
-fn next_grabber(now: u8, wgc: bool, ran_for: Duration, log: &VecDeque<String>) -> u8 {
+/// ddagrab lost the screen and has given up: no more video will come, so there's no use
+/// waiting for the watchdog.
+fn grabber_is_done(log: &VecDeque<String>) -> bool {
+    lost_the_screen(log) && log.iter().any(|l| l.contains("Error during demuxing"))
+}
+
+/// Which grabber to use next, after a capture stopped or froze. `losses`: how many times
+/// ddagrab lost the screen lately, this one included.
+fn next_grabber(now: u8, wgc: bool, ran_for: Duration, losses: usize) -> u8 {
     match now {
         GRAB_WGC if wgc && ran_for < WGC_TRIAL => GRAB_WGC_FAILED,
-        GRAB_DDA if !wgc && lost_the_screen(log) => GRAB_WGC,
+        GRAB_DDA if !wgc && losses >= LOSSES_TO_SWITCH => GRAB_WGC,
         other => other,
     }
 }
@@ -802,12 +823,17 @@ fn next_grabber(now: u8, wgc: bool, ran_for: Duration, log: &VecDeque<String>) -
 /// After a capture stopped or froze: switch grabbers if that's what it needs.
 fn grabber_after_failure(wgc: bool, ran_for: Duration, log: &VecDeque<String>) {
     let now = GRABBER.load(Ordering::Relaxed);
-    let next = next_grabber(now, wgc, ran_for, log);
+    let losses = if !wgc && lost_the_screen(log) {
+        count_loss(&mut LOSSES.lock().unwrap_or_else(|e| e.into_inner()), Instant::now())
+    } else {
+        0
+    };
+    let next = next_grabber(now, wgc, ran_for, losses);
     if next == now || GRABBER.compare_exchange(now, next, Ordering::Relaxed, Ordering::Relaxed).is_err() {
         return;
     }
     if next == GRAB_WGC {
-        crate::diag::event("compatibility capture: Desktop Duplication lost the screen (887a0026): Windows Graphics Capture for this session");
+        crate::diag::event("compatibility capture: Desktop Duplication keeps losing the screen (887a0026): Windows Graphics Capture for this session");
     } else {
         crate::log!("[rewind] Windows Graphics Capture failed {} s after starting: back to ddagrab", ran_for.as_secs());
     }
@@ -1162,6 +1188,20 @@ fn supervise(
                 Ok(None) if !want || r.sig != sig => {
                     crate::log!("[rewind] restarting capture: settings or displays/devices changed");
                     stop(cur.take().unwrap())
+                }
+                // The screen was lost (a game took it): start again at once.
+                Ok(None) if !r.wgc && grabber_is_done(&r.log.lock().unwrap_or_else(|e| e.into_inner())) => {
+                    {
+                        let log = r.log.lock().unwrap_or_else(|e| e.into_inner());
+                        crate::diag::event(&format!("capture lost the screen, restarting{}", freeze_note(&log)));
+                        grabber_after_failure(r.wgc, r.started.elapsed(), &log);
+                    }
+                    let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
+                    st.last_error = Some("Windows took the screen from the capture for a moment, and it was restarted automatically.".into());
+                    st.restarts += 1;
+                    drop(st);
+                    stop(cur.take().unwrap());
+                    retry_at = Instant::now() + Duration::from_secs(1);
                 }
                 // Watchdog: ffmpeg is alive but no new video is coming out
                 // (e.g. a UAC prompt / lock screen hung the screen grabber).
@@ -1773,23 +1813,32 @@ mod tests {
     }
 
     #[test]
-    fn only_a_lost_screen_switches_to_windows_graphics_capture() {
+    fn only_a_screen_lost_again_and_again_switches_to_windows_graphics_capture() {
         let log = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<VecDeque<String>>();
         let lost = log(&["[Parsed_ddagrab_0 @ 0001] AcquireNextFrame failed: 887a0026", "EOF timestamp not reliable"]);
         let release = log(&["[Parsed_ddagrab_0 @ 0001] DDA ReleaseFrame failed!"]);
         let uac = log(&["something else"]);
         let long = Duration::from_secs(600);
         let short = Duration::from_secs(5);
-        assert_eq!(next_grabber(GRAB_DDA, false, long, &lost), GRAB_WGC);
-        assert_eq!(next_grabber(GRAB_DDA, false, long, &release), GRAB_WGC);
-        assert_eq!(next_grabber(GRAB_DDA, false, long, &uac), GRAB_DDA, "a freeze for another reason keeps ddagrab");
+        assert!(lost_the_screen(&lost) && lost_the_screen(&release) && !lost_the_screen(&uac));
+        // Restarted at once only when ddagrab has really stopped.
+        assert!(!grabber_is_done(&lost) && !grabber_is_done(&uac));
+        assert!(grabber_is_done(&log(&["[Parsed_ddagrab_0 @ 0001] AcquireNextFrame failed: 887a0026", "[in#0/lavfi @ 0002] Error during demuxing: Generic error in an external library"])));
+        assert!(!grabber_is_done(&log(&["Error during demuxing: Generic error"])));
+        // One loss (a game opening) keeps ddagrab, which never has a yellow border.
+        assert_eq!(next_grabber(GRAB_DDA, false, long, 0), GRAB_DDA, "a freeze for another reason keeps ddagrab");
+        assert_eq!(next_grabber(GRAB_DDA, false, long, 1), GRAB_DDA);
+        assert_eq!(next_grabber(GRAB_DDA, false, long, LOSSES_TO_SWITCH), GRAB_WGC);
+        let (mut seen, t) = (Vec::new(), Instant::now());
+        assert_eq!([0, 30, 60].map(|s| count_loss(&mut seen, t + Duration::from_secs(s))), [1, 2, 3]);
+        assert_eq!(count_loss(&mut seen, t + LOSS_WINDOW + Duration::from_secs(45)), 2, "old losses are forgotten");
         // gfxcapture failing straight away: back to ddagrab, and never again.
-        assert_eq!(next_grabber(GRAB_WGC, true, short, &uac), GRAB_WGC_FAILED);
-        assert_eq!(next_grabber(GRAB_WGC_FAILED, false, long, &lost), GRAB_WGC_FAILED);
+        assert_eq!(next_grabber(GRAB_WGC, true, short, 0), GRAB_WGC_FAILED);
+        assert_eq!(next_grabber(GRAB_WGC_FAILED, false, long, LOSSES_TO_SWITCH), GRAB_WGC_FAILED);
         // gfxcapture failing after running a while: keep it, just restart.
-        assert_eq!(next_grabber(GRAB_WGC, true, long, &uac), GRAB_WGC);
+        assert_eq!(next_grabber(GRAB_WGC, true, long, 0), GRAB_WGC);
         // A ddagrab run that was already going when the switch happened changes nothing.
-        assert_eq!(next_grabber(GRAB_WGC, false, short, &lost), GRAB_WGC);
+        assert_eq!(next_grabber(GRAB_WGC, false, short, LOSSES_TO_SWITCH), GRAB_WGC);
     }
 
     /// The real recorder with the real camera drawn in (needs a camera), on both engines,
