@@ -15,6 +15,7 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
       - "tests/**"
+      - "scripts/test-lag.mjs"
       - ".github/workflows/desktop-tests.yml"
   pull_request:
     paths:
@@ -23,6 +24,7 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
       - "tests/**"
+      - "scripts/test-lag.mjs"
   workflow_dispatch:
 
 permissions:
@@ -50,6 +52,10 @@ jobs:
           pnpm build
           pnpm test
           pnpm lint
+
+      # Scrolls and clicks through 3,000 clips in a hidden browser: fails on a freeze.
+      - name: Lag
+        run: pnpm test:lag
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2

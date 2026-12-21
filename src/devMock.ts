@@ -136,6 +136,8 @@ export function installDevMock() {
     // ?liveOn: Live turned on without being set up. ?ingame: a game is open, so previews pause.
     liveEnabled: ["live", "reconnecting", "streamReady", "liveOn"].some((k) => new URLSearchParams(location.search).has(k)),
     pausePreviewInGame: true, hoverPlay: true,
+    // ?streamers: streamers turned on (scripts/test-lag.mjs checks the list both ways).
+    streamers: new URLSearchParams(location.search).has("streamers"),
   };
   if (settings.streamReady) secrets.stream_key = true;
   const q = new URLSearchParams(location.search);

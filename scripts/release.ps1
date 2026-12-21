@@ -79,6 +79,11 @@ if ($Push) {
 # Known now rather than after the build (which would also slow the game down).
 Assert-MayClose
 
+# Never release a laggy app: scrolls and clicks through 3,000 clips in a hidden browser.
+Write-Host "Checking for lag..."
+pnpm test:lag
+if ($LASTEXITCODE -ne 0) { throw "The lag check failed (run: pnpm test:lag). Nothing was built." }
+
 Write-Host "Building Hindsight $version (signed)..."
 $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content $KeyPath -Raw
 # The key has no password. Windows PowerShell can't hold an empty variable
