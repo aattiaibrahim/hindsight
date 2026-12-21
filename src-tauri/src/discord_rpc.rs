@@ -109,8 +109,8 @@ pub enum Shown {
     /// Playing `game` since `since` (ms), with `clips` saved since then; `icon`: its logo's
     /// web address, shown as the big picture (Hindsight's logo in the corner); `clip`: the
     /// the clip to link with a button; `song`: the song playing too, with its cover if found
-    /// (only with the songs switch on).
-    Game { game: String, since: i64, clips: u32, icon: Option<String>, clip: Option<Clip>, song: Option<(Song, Option<Cover>)> },
+    /// (only with the songs switch on); `live`: the match being played ("Round 6 · 3–2 · 1.5 K/D").
+    Game { game: String, since: i64, clips: u32, icon: Option<String>, clip: Option<Clip>, song: Option<(Song, Option<Cover>)>, live: Option<String> },
     /// A song in a music app.
     Listening { song: Song, brand: Brand, cover: Option<Cover> },
     /// In the Studio since `since` (ms).
@@ -135,8 +135,8 @@ impl Shown {
     fn same(&self, other: &Shown) -> bool {
         match (self, other) {
             (Shown::Listening { song: a, brand: x, cover: p }, Shown::Listening { song: b, brand: y, cover: q }) => x == y && p == q && a.same(b),
-            (Shown::Game { game, since, clips, icon, clip, song: a }, Shown::Game { game: g2, since: s2, clips: c2, icon: i2, clip: k2, song: b }) => {
-                (game, since, clips, icon, clip) == (g2, s2, c2, i2, k2)
+            (Shown::Game { game, since, clips, icon, clip, song: a, live }, Shown::Game { game: g2, since: s2, clips: c2, icon: i2, clip: k2, song: b, live: l2 }) => {
+                (game, since, clips, icon, clip, live) == (g2, s2, c2, i2, k2, l2)
                     && match (a, b) {
                         (Some((x, p)), Some((y, q))) => p == q && x.same(y),
                         (a, b) => a.is_none() && b.is_none(),
@@ -239,6 +239,11 @@ pub fn activity(shown: &Shown) -> Option<Value> {
         Shown::Studio { since } => ("Editing clips".to_string(), "In the Studio".to_string(), *since),
         Shown::Browsing { since } => ("Browsing clips".to_string(), "In the library".to_string(), *since),
         Shown::Nothing | Shown::Listening { .. } => return None,
+    };
+    // The match takes the first line: the game is in the card's title.
+    let details = match shown {
+        Shown::Game { live: Some(live), .. } => live.clone(),
+        _ => details,
     };
     // The game's logo big with Hindsight's in the corner; without the game's, Hindsight's alone.
     let mut assets = match logo {
@@ -373,7 +378,8 @@ impl Pace {
 /// Hindsight to put on it and where its picture may come from (None: off); works on its own too.
 /// `online_logos`: Settings' Online game logos, which lets a game's logo be looked up for the badge.
 /// `linked_clip`: the clip to link in a game, if there's one to show.
-pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -> Option<(Brand, Pictures)> + Send + 'static, online_logos: impl Fn() -> bool + Send + 'static, linked_clip: impl Fn() -> Option<Clip> + Send + 'static) {
+/// `matches`: the setting to show the match being played (Siege's round, score and K/D; Valorant's round and score).
+pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -> Option<(Brand, Pictures)> + Send + 'static, online_logos: impl Fn() -> bool + Send + 'static, linked_clip: impl Fn() -> Option<Clip> + Send + 'static, matches: impl Fn() -> bool + Send + 'static) {
     if DISCORD_APP_ID.is_empty() {
         return;
     }
@@ -383,6 +389,8 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
         // The game being played: its name, when it started, the clip count then, its logo's address.
         let mut session: Option<(String, i64, u32, Option<String>)> = None;
         let mut tried: Option<Instant> = None;
+        let mut siege = crate::siege_replay::Live::default();
+        let mut valorant = crate::valorant_live::Live::default();
         // A game with no logo yet (never clipped, so never shown in the library): its logo
         // is looked up, at most once a minute. game_icons::icon never goes online while the
         // game is in front, so that happens when you switch away from it.
@@ -413,6 +421,8 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
                     if session.as_ref().map(|s| &s.0) != Some(&g) {
                         session = Some((g.clone(), now_ms(), clips, crate::game_icons::icon_url(&g)));
                         logo_tried = None;
+                        siege = Default::default();
+                        valorant = Default::default();
                     }
                     if let Some(s) = session.as_mut()
                         && s.3.is_none()
@@ -431,7 +441,13 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
                         let cover = cover_of(&song, pictures, Duration::from_millis(2500));
                         Some((song, cover))
                     });
-                    Shown::Game { game: g, since: *since, clips: clips.saturating_sub(*base), icon: icon.clone(), clip: linked_clip(), song }
+                    let live = match g.to_lowercase() {
+                        _ if !matches() => None,
+                        n if n.contains("rainbow six") => siege.line(now_ms()),
+                        n if n.contains("valorant") => valorant.line(),
+                        _ => None,
+                    };
+                    Shown::Game { game: g, since: *since, clips: clips.saturating_sub(*base), icon: icon.clone(), clip: linked_clip(), song, live }
                 }
                 None => {
                     session = None;
@@ -546,7 +562,7 @@ mod tests {
     fn live() {
         let mut p = connect().expect("Discord isn't running");
         handshake(&mut p, DISCORD_APP_ID).unwrap();
-        set_activity(&mut p, &Shown::Game { game: "Valorant".into(), since: now_ms(), clips: 3, icon: None, clip: None, song: None }, 1).unwrap();
+        set_activity(&mut p, &Shown::Game { game: "Valorant".into(), since: now_ms(), clips: 3, icon: None, clip: None, song: None, live: None }, 1).unwrap();
         std::thread::sleep(Duration::from_secs(20));
         set_activity(&mut p, &Shown::Nothing, 2).unwrap();
     }
@@ -574,7 +590,7 @@ mod tests {
 
     #[test]
     fn the_status_says_the_game_and_the_clips_this_session() {
-        let a = activity(&Shown::Game { game: "Valorant".into(), since: 1000, clips: 3, icon: None, clip: None, song: None }).unwrap();
+        let a = activity(&Shown::Game { game: "Valorant".into(), since: 1000, clips: 3, icon: None, clip: None, song: None, live: None }).unwrap();
         assert_eq!(a["name"], "Valorant with Hindsight");
         assert_eq!(a["details"], "Clipping Valorant");
         assert_eq!(a["state"], "3 clips saved this session");
@@ -588,21 +604,21 @@ mod tests {
         assert!(a["assets"].get("small_image").is_none());
         let url = "https://shared.akamai.steamstatic.com/community_assets/images/apps/1/abc.jpg";
         let clip = "https://files.catbox.moe/abc123.mp4";
-        let b = activity(&Shown::Game { game: "VALORANT".into(), since: 0, clips: 0, icon: Some(url.into()), clip: Some(Clip { url: clip.into(), favorite: false }), song: None }).unwrap();
-        let fav = activity(&Shown::Game { game: "VALORANT".into(), since: 0, clips: 0, icon: None, clip: Some(Clip { url: clip.into(), favorite: true }), song: None }).unwrap();
+        let b = activity(&Shown::Game { game: "VALORANT".into(), since: 0, clips: 0, icon: Some(url.into()), clip: Some(Clip { url: clip.into(), favorite: false }), song: None, live: None }).unwrap();
+        let fav = activity(&Shown::Game { game: "VALORANT".into(), since: 0, clips: 0, icon: None, clip: Some(Clip { url: clip.into(), favorite: true }), song: None, live: None }).unwrap();
         assert_eq!(fav["buttons"][0], json!({ "label": "Watch my favorite clip", "url": clip }));
         assert_eq!((b["assets"]["large_image"].as_str(), b["assets"]["large_text"].as_str()), (Some(url), Some("VALORANT")), "the game is the big picture");
         assert_eq!((b["assets"]["small_image"].as_str(), b["assets"]["small_text"].as_str()), (Some(BADGE), Some("Hindsight")), "Hindsight in the corner");
         assert_eq!(b["buttons"], json!([{ "label": "Watch my last clip", "url": clip }, { "label": "Get Hindsight", "url": SITE }]));
         let studio = activity(&Shown::Studio { since: 5 }).unwrap();
         assert!(studio["assets"].get("small_image").is_none() && studio.get("name").is_none(), "the Studio keeps Hindsight's name and logo");
-        assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 1, icon: None, clip: None, song: None }).unwrap()["state"], "1 clip saved this session");
-        assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 0, icon: None, clip: None, song: None }).unwrap()["state"], "Replay buffer on");
+        assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 1, icon: None, clip: None, song: None, live: None }).unwrap()["state"], "1 clip saved this session");
+        assert_eq!(activity(&Shown::Game { game: "Valorant".into(), since: 0, clips: 0, icon: None, clip: None, song: None, live: None }).unwrap()["state"], "Replay buffer on");
         assert_eq!(activity(&Shown::Studio { since: 5 }).unwrap()["details"], "Editing clips");
         assert_eq!(activity(&Shown::Browsing { since: 5 }).unwrap()["details"], "Browsing clips");
         assert!(activity(&Shown::Nothing).is_none());
         // Discord turns down text over 128 characters or under 2.
-        let long = activity(&Shown::Game { game: "x".repeat(300), since: 0, clips: 0, icon: None, clip: None, song: None }).unwrap();
+        let long = activity(&Shown::Game { game: "x".repeat(300), since: 0, clips: 0, icon: None, clip: None, song: None, live: None }).unwrap();
         assert_eq!(long["details"].as_str().unwrap().chars().count(), 128);
         assert_eq!(long["name"].as_str().unwrap().chars().count(), 128);
     }
@@ -612,7 +628,7 @@ mod tests {
         let song = Song { app: "Apple Music", title: "A Song".into(), artist: "Someone".into(), album: "An Album".into(), times: Some((1000, Some(201_000))) };
         let cover = Cover { url: "https://cdn-images.dzcdn.net/images/cover/1/500x500.jpg".into(), album: "An Album".into(), length: None, link: None, artist: false };
         let logo = "https://shared.akamai.steamstatic.com/community_assets/images/apps/1/abc.jpg";
-        let game = |clips, song: Option<(Song, Option<Cover>)>| Shown::Game { game: "VALORANT".into(), since: 7, clips, icon: Some(logo.into()), clip: None, song };
+        let game = |clips, song: Option<(Song, Option<Cover>)>| Shown::Game { game: "VALORANT".into(), since: 7, clips, icon: Some(logo.into()), clip: None, song, live: None };
         let a = activity(&game(3, Some((song.clone(), Some(cover.clone()))))).unwrap();
         assert_eq!((a["name"].as_str(), a["details"].as_str(), a["state"].as_str()), (Some("VALORANT with Hindsight"), Some("Clipping VALORANT · 3 clips"), Some("♪ A Song · Someone")));
         assert_eq!(a["timestamps"], json!({ "start": 1000 }), "the song's time, counting up");
@@ -628,6 +644,12 @@ mod tests {
         assert_eq!(activity(&game(0, Some((song.clone(), None)))).unwrap()["assets"]["small_image"], BADGE);
         let bare = Song { artist: String::new(), ..song.clone() };
         assert_eq!(activity(&game(0, Some((bare, None)))).unwrap()["state"], "♪ A Song");
+        // A match being played takes the first line, with a song or without.
+        let playing = |song| Shown::Game { game: "VALORANT".into(), since: 7, clips: 3, icon: None, clip: None, song, live: Some("Round 6 · 3–2 · 1.5 K/D".into()) };
+        let (with, without) = (activity(&playing(Some((song.clone(), None)))).unwrap(), activity(&playing(None)).unwrap());
+        assert_eq!((with["details"].as_str(), with["state"].as_str()), (Some("Round 6 · 3–2 · 1.5 K/D"), Some("♪ A Song · Someone")));
+        assert_eq!((without["details"].as_str(), without["state"].as_str()), (Some("Round 6 · 3–2 · 1.5 K/D"), Some("3 clips saved this session")));
+        assert!(!playing(None).same(&game(3, None)), "a new round is sent");
         // No song: the card as it always was.
         assert_eq!(activity(&game(3, None)).unwrap()["state"], "3 clips saved this session");
         // The song's place wobbling isn't news; a new song is.

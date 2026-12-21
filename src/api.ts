@@ -257,6 +257,8 @@ export type Settings = {
   kickStreamers?: boolean;
   /** Show what you're clipping as your Discord status */
   discordPresence?: boolean;
+  /** On that status, the match being played: Siege's round, score and K/D, Valorant's round and score (off until turned on) */
+  discordMatch?: boolean;
   /** Show the song playing in a music app as your Discord status (off until turned on) */
   discordListening?: boolean;
   /** Hindsight's marks on that song status: the corner logo and Get Hindsight button, only the button, or neither */

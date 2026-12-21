@@ -106,6 +106,9 @@ pub struct Settings {
     pub league_region: String,
     /// Show what you're clipping as your Discord status (Settings → Sharing): on unless turned off
     pub discord_presence: bool,
+    /// On that status, the match being played: Siege's round, score and K/D, Valorant's round
+    /// and score (see `siege_replay::Live` and `valorant_live`): off until turned on
+    pub discord_match: bool,
     /// Show the song playing in a music app as your Discord status, when you're not in a game: off until turned on
     pub discord_listening: bool,
     /// Hindsight's own marks on that song status: "all" (the corner logo and the Get Hindsight
@@ -379,6 +382,7 @@ impl Default for Settings {
             riot_region: "na".into(),
             league_region: String::new(),
             discord_presence: true,
+            discord_match: false,
             discord_listening: false,
             discord_listening_brand: "all".into(),
             discord_listening_covers: false,
@@ -737,6 +741,7 @@ mod tests {
         // Saved before the setting existed: on. Turned off: stays off.
         assert!(serde_json::from_str::<Settings>("{}").unwrap().discord_presence);
         assert!(!serde_json::from_str::<Settings>(r#"{"discordPresence":false}"#).unwrap().discord_presence);
+        assert!(!serde_json::from_str::<Settings>("{}").unwrap().discord_match, "your score only once turned on");
     }
 
     #[test]

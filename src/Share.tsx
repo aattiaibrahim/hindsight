@@ -477,6 +477,14 @@ export function SharingSettings({
       {presence && s.discordPresence && (
         <label className="setting sub">
           <span>
+            <SettingLabel help="Your status shows the round and score in Valorant, and the round, score and your K/D in Rainbow Six Siege, updated after each round. Anyone who can see your status sees them. For Siege, Match Replay has to be on in its settings. Both are read on this PC, and nothing in the game changes.">Show your match on your status</SettingLabel>
+          </span>
+          <Toggle label="Show your match on your status" checked={!!s.discordMatch} onChange={(v) => set({ discordMatch: v })} />
+        </label>
+      )}
+      {presence && s.discordPresence && (
+        <label className="setting sub">
+          <span>
             <SettingLabel help="A button on your status while you play that opens one of your shared clips. Anyone who sees your status can open it. Clips marked as spoilers are never linked.">Clip button on your status</SettingLabel>
           </span>
           <Select className="select" value={s.discordClip ?? "none"} onChange={(e) => set({ discordClip: e.target.value as Settings["discordClip"] })} aria-label="Clip button on your status">

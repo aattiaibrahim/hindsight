@@ -1013,8 +1013,8 @@ pub fn account_in_log(log: &str, at_ms: i64) -> Option<String> {
     last.or(first)
 }
 
-/// Base64 text → a Riot id ("8-4-4-4-12" hex), or None if it isn't one.
-fn unbase64(b64: &str) -> Option<String> {
+/// Base64 text → its bytes, or None if it isn't base64.
+pub(crate) fn base64_bytes(b64: &str) -> Option<Vec<u8>> {
     let mut bits = 0u32;
     let mut n = 0;
     let mut out = Vec::new();
@@ -1034,7 +1034,12 @@ fn unbase64(b64: &str) -> Option<String> {
             out.push((bits >> n) as u8);
         }
     }
-    let id = String::from_utf8(out).ok()?.to_lowercase();
+    Some(out)
+}
+
+/// Base64 text → a Riot id ("8-4-4-4-12" hex), or None if it isn't one.
+fn unbase64(b64: &str) -> Option<String> {
+    let id = String::from_utf8(base64_bytes(b64)?).ok()?.to_lowercase();
     let parts: Vec<&str> = id.split('-').collect();
     (parts.iter().map(|p| p.len()).eq([8, 4, 4, 4, 12]) && id.chars().all(|c| c == '-' || c.is_ascii_hexdigit())).then_some(id)
 }

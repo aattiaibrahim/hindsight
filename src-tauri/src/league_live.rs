@@ -43,12 +43,13 @@ pub fn saved(dir: &Path) -> Vec<Saved> {
     std::fs::read_to_string(games_file(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-/// A client for League's address only: its certificate is Riot's own, not one Windows
+/// A client for Riot's programs on this PC only (League's game, the Riot app): its certificate is Riot's own, not one Windows
 /// trusts, so it isn't checked. Short timeouts: it's this PC.
 pub fn client() -> Result<reqwest::blocking::Client, String> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::blocking::Client::builder()
         .danger_accept_invalid_certs(true)
+        .no_proxy()
         .connect_timeout(Duration::from_secs(2))
         .timeout(Duration::from_secs(5))
         .build()

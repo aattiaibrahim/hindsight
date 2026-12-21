@@ -13,6 +13,7 @@
 
 use crate::streamers::{Match, Player};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -47,6 +48,9 @@ pub struct Round {
     /// Each team's rounds won before this round and after it (by team "0" and "1")
     pub before: [Option<u32>; 2],
     pub after: [Option<u32>; 2],
+    /// The match's rounds, and the most overtime adds (0: not said)
+    pub rounds: u32,
+    pub overtime_rounds: u32,
 }
 
 const PLAYER_KEYS: &[&str] = &["playerid", "profileid", "playername", "team", "heroname", "alliance", "roleimage", "rolename", "roleportrait"];
@@ -134,6 +138,8 @@ pub fn parse_header(b: &[u8]) -> Option<Round> {
             "startingteamscore1" => round.before[1] = v.parse().ok(),
             "teamscore0" => round.after[0] = v.parse().ok(),
             "teamscore1" => round.after[1] = v.parse().ok(),
+            "roundspermatch" => round.rounds = v.parse().unwrap_or(0),
+            "roundspermatchovertime" => round.overtime_rounds = v.parse().unwrap_or(0),
             // The last string of the header.
             "endtime" => break,
             _ => {}
@@ -272,6 +278,11 @@ fn mtime_ms(p: &Path) -> Option<i64> {
 
 /// The matches saved in these folders, newest first.
 pub fn saved(dirs: &[PathBuf]) -> Vec<Saved> {
+    newest(dirs, MATCHES_MAX)
+}
+
+/// The newest `max` matches of each folder, newest first.
+fn newest(dirs: &[PathBuf], max: usize) -> Vec<Saved> {
     let mut out = Vec::new();
     for d in dirs {
         let mut folders: Vec<(PathBuf, i64)> = fs::read_dir(d)
@@ -282,7 +293,7 @@ pub fn saved(dirs: &[PathBuf]) -> Vec<Saved> {
             .filter_map(|e| Some((e.path(), mtime_ms(&e.path())?)))
             .collect();
         folders.sort_by_key(|(_, t)| std::cmp::Reverse(*t));
-        for (f, _) in folders.into_iter().take(MATCHES_MAX) {
+        for (f, _) in folders.into_iter().take(max) {
             let mut rounds: Vec<(PathBuf, i64)> = fs::read_dir(&f)
                 .into_iter()
                 .flatten()
@@ -329,9 +340,168 @@ pub fn as_match(saved: &Saved, round: &Round) -> (Match, String) {
     )
 }
 
+/// The match being played, for your Discord status, as its rounds are saved (Siege writes
+/// each one about 8 seconds after it ends).
+#[derive(Default)]
+pub struct Live {
+    dirs: Option<Vec<PathBuf>>,
+    /// Your kills and deaths in each round read so far (None: it couldn't be read).
+    kd: HashMap<PathBuf, Option<(u32, u32)>>,
+    /// The last round's file, and what it came to.
+    last: Option<(PathBuf, Option<String>)>,
+}
+
+impl Live {
+    /// "Round 6 · 3–2 · 1.5 K/D" (your score first). None: no match on, or its first round.
+    pub fn line(&mut self, now_ms: i64) -> Option<String> {
+        let dirs = self.dirs.get_or_insert_with(replay_dirs);
+        let m = newest(dirs, 1).into_iter().next()?;
+        let (file, written) = m.rounds.last()?;
+        // Long after its last round: you left it.
+        if now_ms - written > BEFORE_MS {
+            return None;
+        }
+        // Nothing new, or it may still be being written.
+        if now_ms - written < 3000 || self.last.as_ref().is_some_and(|(f, _)| f == file) {
+            return self.last.as_ref().and_then(|(_, line)| line.clone());
+        }
+        let line = read_header(file).and_then(|h| {
+            let mut s = standing(&h)?;
+            for (p, _) in &m.rounds {
+                if !self.kd.contains_key(p) {
+                    self.kd.insert(p.clone(), quietly(|| your_kd(p)));
+                }
+            }
+            // Every round's, or none: part of them would be a wrong number.
+            if let Some(all) = m.rounds.iter().map(|(p, _)| self.kd[p]).collect::<Option<Vec<_>>>() {
+                s = format!("{s} · {} K/D", ratio(all.iter().map(|k| k.0).sum(), all.iter().map(|k| k.1).sum()));
+            }
+            Some(s)
+        });
+        self.last = Some((file.clone(), line.clone()));
+        line
+    }
+}
+
+/// The round being played after this one, and the score. None: the match is over, or the
+/// replay doesn't say.
+fn standing(h: &Round) -> Option<String> {
+    let me: usize = h.players.iter().find(|p| p.id == h.recorder)?.team.parse().ok().filter(|t| *t < 2)?;
+    let (you, them) = (h.after[me]?, h.after[1 - me]?);
+    let half = h.rounds / 2;
+    let (most, least) = (you.max(them), you.min(them));
+    // Won outright (4–2), or in overtime (5–4), or every round played (a draw).
+    let over = h.rounds > 0 && ((most > half && least < half) || most > half + h.overtime_rounds / 2 || you + them >= h.rounds + h.overtime_rounds);
+    (!over).then(|| format!("Round {} · {you}–{them}", you + them + 1))
+}
+
+/// Your kills and deaths in a round. None: not read, or no kills in it (a format Siege
+/// changed reads as none).
+fn your_kd(path: &Path) -> Option<(u32, u32)> {
+    let h = read_header(path)?;
+    let me = &h.players.iter().find(|p| p.id == h.recorder)?.name;
+    let kills = kills_in(&round_data(path)?);
+    let count = |f: fn(&Kill) -> &String| kills.iter().filter(|k| f(k) == me).count() as u32;
+    (!kills.is_empty()).then(|| (count(|k| &k.killer), count(|k| &k.victim)))
+}
+
+/// "1.5", "2"; with no deaths, the kills.
+fn ratio(kills: u32, deaths: u32) -> String {
+    format!("{:.1}", kills as f64 / deaths.max(1) as f64).trim_end_matches(".0").to_string()
+}
+
+/// Runs `f` only on time the game leaves over (processor, disk and memory).
+fn quietly<T>(f: impl FnOnce() -> T) -> T {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END};
+        struct Normal;
+        impl Drop for Normal {
+            fn drop(&mut self) {
+                let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END) };
+            }
+        }
+        let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
+        let _normal = Normal;
+        f()
+    }
+    #[cfg(not(windows))]
+    f()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn round(me: &str, score: [u32; 2], rounds: u32, overtime_rounds: u32) -> Round {
+        let p = |id: &str, team: &str| SiegePlayer { id: id.into(), name: id.into(), team: team.into(), operator: String::new() };
+        Round { recorder: "me".into(), players: vec![p("me", me), p("x", "0")], after: score.map(Some), rounds, overtime_rounds, ..Default::default() }
+    }
+
+    #[test]
+    fn the_match_so_far_and_when_its_over() {
+        let ranked = |me, score| standing(&round(me, score, 6, 3));
+        assert_eq!(ranked("0", [3, 2]).as_deref(), Some("Round 6 · 3–2"));
+        assert_eq!(ranked("1", [3, 2]).as_deref(), Some("Round 6 · 2–3"), "your score first");
+        assert_eq!(ranked("1", [3, 3]).as_deref(), Some("Round 7 · 3–3"), "overtime");
+        assert_eq!(ranked("1", [4, 3]).as_deref(), Some("Round 8 · 3–4"));
+        assert_eq!(ranked("1", [4, 4]).as_deref(), Some("Round 9 · 4–4"));
+        for over in [[4, 0], [2, 4], [5, 3], [4, 5]] {
+            assert_eq!(ranked("0", over), None, "{over:?}");
+        }
+        // First to three, with one overtime round; and a mode that can draw.
+        assert_eq!(standing(&round("0", [2, 2], 4, 1)).as_deref(), Some("Round 5 · 2–2"));
+        assert_eq!(standing(&round("0", [3, 2], 4, 1)), None);
+        assert_eq!(standing(&round("0", [2, 2], 4, 0)), None);
+        assert_eq!(standing(&round("0", [4, 0], 0, 0)).as_deref(), Some("Round 5 · 4–0"), "not said how many: no guess");
+        assert_eq!(standing(&round("7", [1, 0], 6, 3)), None);
+    }
+
+    #[test]
+    fn kd_reads_short() {
+        assert_eq!([ratio(3, 2), ratio(4, 2), ratio(5, 0), ratio(0, 3), ratio(2, 3)], ["1.5", "2", "5", "0", "0.7"]);
+    }
+
+    #[test]
+    fn a_match_shows_until_you_leave_it() {
+        let dir = std::env::temp_dir().join(format!("hindsight-live-{}", std::process::id()));
+        let m = dir.join("Match-1");
+        fs::create_dir_all(&m).unwrap();
+        let mut live = Live { dirs: Some(vec![dir.clone()]), ..Default::default() };
+        assert_eq!(live.line(0), None, "nothing saved yet");
+        fs::write(m.join("R01.rec"), header()).unwrap();
+        let at = mtime_ms(&m.join("R01.rec")).unwrap();
+        assert_eq!(live.line(at + 1000), None, "just written: not read yet");
+        // No kills in it: the score alone.
+        assert_eq!(live.line(at + 5000).as_deref(), Some("Round 4 · 2–1"));
+        assert_eq!(live.line(at + BEFORE_MS + 1), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Plays this PC's real matches again, a round at a time, and times each (ignored:
+    /// needs Siege's replays here).
+    #[test]
+    #[ignore]
+    fn live_line() {
+        for m in saved(&replay_dirs()).iter().take(2) {
+            let dir = std::env::temp_dir().join(format!("hindsight-replay-{}", std::process::id()));
+            let to = dir.join(&m.name);
+            fs::create_dir_all(&to).unwrap();
+            let mut live = Live { dirs: Some(vec![dir.clone()]), ..Default::default() };
+            for (p, _) in &m.rounds {
+                let f = to.join(p.file_name().unwrap());
+                fs::write(&f, fs::read(p).unwrap()).unwrap();
+                let now = mtime_ms(&f).unwrap() + 5000;
+                let t = std::time::Instant::now();
+                let line = live.line(now);
+                let first = t.elapsed();
+                let t = std::time::Instant::now();
+                assert_eq!(live.line(now), line);
+                println!("{line:?} in {} ms, then {} us", first.as_millis(), t.elapsed().as_micros());
+            }
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
 
     fn s(out: &mut Vec<u8>, t: &str) {
         out.push(t.len() as u8);
