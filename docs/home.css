@@ -98,6 +98,18 @@ h2 { font-family: var(--head); font-weight: 720; font-size: 34px; line-height: 1
 .head .mono { color: var(--muted); }
 .caption { color: var(--muted); margin-top: 10px; }
 
+/* Save twice, nothing repeats: two clips on one line of time (3:17 long, 0:43 of it shared) */
+.head.sub { margin-top: 64px; }
+.head.sub h2 { grid-column: 2; }
+.twice { display: grid; grid-template-columns: 140px 1fr; align-items: center; gap: 12px 32px; margin-top: 32px; }
+.twice .mono { color: var(--muted); }
+.bars { display: flex; height: 40px; border-radius: 6px; overflow: hidden; }
+.bars i { display: grid; place-items: center; min-width: 0; font-style: normal; font-size: 13px; white-space: nowrap; }
+.bars .first { flex: 1; background: #2b2b2b; }
+.bars .both { width: 22%; background: #5a2a28; color: #ffd0cc; }
+.bars .second { width: 39%; background: #3a3a3a; }
+.bars .new { width: 39%; background: var(--accent); color: #04283a; font-weight: 600; }
+
 /* Screenshot switcher */
 .picker { display: flex; flex-wrap: wrap; border: 1px solid var(--rule); border-radius: 6px; width: max-content; max-width: 100%; margin-top: 18px; overflow: hidden; }
 .picker button { all: unset; cursor: pointer; padding: 7px 14px; font-size: 13px; color: var(--text-2); border-left: 1px solid var(--rule); }
@@ -185,6 +197,10 @@ footer .sp { flex: 1; }
   .specs div:nth-child(3) { border-left: 0; padding-left: 0; }
   .specs div:nth-child(-n + 2) { border-bottom: 1px solid var(--rule); }
   .list div, .sends li { grid-template-columns: 1fr; gap: 4px; }
+  .head.sub h2 { grid-column: auto; }
+  .twice { grid-template-columns: 1fr; gap: 6px; }
+  .twice .bars + .mono { margin-top: 10px; }
+  .bars i { font-size: 11px; }
   .flow { grid-template-columns: 1fr; }
   .flow i { transform: rotate(90deg); justify-self: start; }
   .log a { grid-template-columns: 70px 1fr; }

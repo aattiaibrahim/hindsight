@@ -100,7 +100,7 @@
 // Quiet motion: sections fade up once as they scroll in (the CSS skips it with reduced motion).
 (function () {
   if (!("IntersectionObserver" in window)) return;
-  var items = document.querySelectorAll("main section .head, main section .shot, main section .points, main section .list, main section .flow, main section .table-wrap, main section .log, main section .sends, main section .faq, .specs, .last");
+  var items = document.querySelectorAll("main section .head, main section .shot, main section .points, main section .list, main section .flow, main section .twice, main section .table-wrap, main section .log, main section .sends, main section .faq, .specs, .last");
   var seen = new IntersectionObserver(function (entries) {
     entries.forEach(function (en) {
       if (en.isIntersecting) {
