@@ -713,6 +713,9 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
   );
 }
 
+/** Always the same object: a new one each redraw made the clip list sort the whole library again. */
+const NO_BADGES: Record<string, string[]> = {};
+
 /** For the clip lists: streamer names per Valorant, Siege and League clip, from what's already known, after
  *  looking up the last three days' clips (once per list, never while a game is running). */
 export function useStreamerBadges(clips: ClipFile[] | null, on: boolean) {
@@ -754,5 +757,5 @@ export function useStreamerBadges(clips: ClipFile[] | null, on: boolean) {
       alive = false;
     };
   }, [clips, on]);
-  return on ? badges : {};
+  return on ? badges : NO_BADGES;
 }

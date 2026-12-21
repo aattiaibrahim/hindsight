@@ -63,6 +63,8 @@ const MORE_CARDS = 80;
 /** Gallery: rows per block, how far past the screen blocks are built, and the sizes used to guess heights. */
 const BLOCK_ROWS = 5;
 const NEAR = 1400;
+/** A built block stays built until it's this much further away than NEAR (see updateRange). */
+const KEEP = 300;
 export const CARD_GAP = 6;
 /** Under each picture (every size): the name and details, and a wider gap to the next row (App.css .card-under, .grid.named). */
 const UNDER_H = 42;
@@ -1121,12 +1123,12 @@ function LibraryView({
   }, [blocks, gridWidth, cols, measureTick]);
   /** Which blocks are built: those within a couple of screens of where you are. */
   const rangeFor = useCallback(
-    (scrollTop: number, viewH: number) => {
+    (scrollTop: number, viewH: number, near: number) => {
       const start = daysTop.current && scroller.current
         ? daysTop.current.getBoundingClientRect().top - scroller.current.getBoundingClientRect().top + scroller.current.scrollTop
         : 400;
-      const lo = scrollTop - start - NEAR;
-      const hi = scrollTop - start + viewH + NEAR;
+      const lo = scrollTop - start - near;
+      const hi = scrollTop - start + viewH + near;
       let from = layout.findIndex((l) => l.top + l.h >= lo);
       if (from < 0) from = Math.max(0, layout.length - 1);
       let to = from;
@@ -1139,8 +1141,16 @@ function LibraryView({
   const updateRange = useCallback(() => {
     const sc = scroller.current;
     const top = sc && sc.clientHeight ? sc.scrollTop : memory.scroll;
-    const next = rangeFor(top, sc?.clientHeight || 900);
-    setRange((r) => (r[0] === next[0] && r[1] === next[1] ? r : next));
+    const viewH = sc?.clientHeight || 900;
+    const need = rangeFor(top, viewH, NEAR);
+    const keep = rangeFor(top, viewH, NEAR + KEEP);
+    // Building or dropping a block can move the page a pixel. With one limit for both, that
+    // pixel could undo the change, over and over; so blocks are dropped later than they're built.
+    setRange((r) => {
+      const from = Math.min(need[0], Math.max(r[0], keep[0]));
+      const to = Math.max(need[1], Math.min(r[1], keep[1]));
+      return r[0] === from && r[1] === to ? r : [from, to];
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rangeFor]);
   useLayoutEffect(() => updateRange(), [updateRange]);

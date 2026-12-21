@@ -1096,11 +1096,14 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 @starting-style {
   .card:hover .card-more, .card:focus-within .card-more { opacity: 0; }
 }
-.card-tags { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 4px; flex-wrap: wrap; max-width: 70%; transition: opacity var(--fast); }
+.card-tags { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 4px; flex-wrap: wrap; max-width: calc(100% - 78px); transition: opacity var(--fast); }
 /* The game's logo, bottom left (the tags move over to make room). */
 .card-game { position: absolute; left: 7px; bottom: 7px; z-index: 2; display: flex; padding: 3px; border-radius: 7px; background: rgba(14, 16, 20, 0.85); transition: opacity var(--fast); } /* no blur: one per card is costly to repaint while scrolling */
 .card-game .game-icon { border-radius: 4px; }
-.thumb.has-game .card-tags { left: 38px; max-width: calc(70% - 30px); }
+.thumb.has-game .card-tags { left: 38px; max-width: calc(100% - 108px); }
+/* The clip length and the NAS mark keep their corner, whatever the size of the card. */
+.thumb.has-nas .card-tags { max-width: calc(100% - 104px); }
+.thumb.has-nas.has-game .card-tags { max-width: calc(100% - 134px); }
 .card-tags .src-tag { margin: 0; background: rgba(0, 0, 0, 0.78); border-color: rgba(255, 255, 255, 0.18); color: #fff; }
 .card-tags .src-tag.ok { color: var(--accent); }
 .card-tags .src-tag.bad { color: #ff9a8a; }
