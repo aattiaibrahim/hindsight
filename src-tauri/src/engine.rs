@@ -2030,7 +2030,8 @@ mod tests {
         println!("clip: {:.2}s {} audio tracks {}", p.duration, p.codec, p.audio_tracks);
         assert!((5.5..=8.5).contains(&p.duration), "clip length {}", p.duration);
         assert_eq!(p.codec, "av1");
-        assert_eq!(p.audio_tracks as usize, st.audio.len());
+        // The native engine puts all of them mixed first, when there are several ("All audio").
+        assert_eq!(p.audio_tracks as usize, st.audio.len() + usize::from(engine_kind == "native" && st.audio.len() >= 2));
 
         // 3. Record ~7 s.
         let rec_out = clips.join("Desktop").join("recording.mkv");

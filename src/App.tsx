@@ -32,7 +32,6 @@ import { fmtSize, hostRefuses, UPLOAD_HOSTS } from "./api";
 import { hideAll, setMarked, spoilerKey } from "./spoiler";
 import { OldFolderDialog } from "./OldFolder";
 import { useAppearance, useClips, useMediaReady, useSettings, useStatus, useUpdate } from "./hooks";
-import { SetupGuide } from "./SetupGuide";
 import { settingsGoTo } from "./settingsPages";
 import { Library } from "./Library";
 import logo from "./logo.svg";
@@ -50,6 +49,8 @@ const loadPerformance = () => import("./Performance");
 const Studio = lazy(() => loadStudio().then((m) => ({ default: m.Studio })));
 const MontageView = lazy(() => loadMontage().then((m) => ({ default: m.MontageView })));
 const SettingsView = lazy(() => loadSettings().then((m) => ({ default: m.SettingsView })));
+// Only a new install sees it; it also brings the settings page along.
+const SetupGuide = lazy(() => import("./SetupGuide").then((m) => ({ default: m.SetupGuide })));
 const Performance = lazy(() => loadPerformance().then((m) => ({ default: m.Performance })));
 function usePreloadPages() {
   useEffect(() => {
@@ -1354,7 +1355,11 @@ export default function App() {
           </div>
         </div>
       )}
-      {settings?.setupGuide && <SetupGuide settings={settings} update={update} />}
+      {settings?.setupGuide && (
+        <Suspense fallback={null}>
+          <SetupGuide settings={settings} update={update} />
+        </Suspense>
+      )}
       {collecting && settings && <CollectPicker paths={collecting} settings={settings} update={update} onClose={() => setCollecting(null)} onToast={toast} />}
       {pendingDelete && (
         <ConfirmDelete

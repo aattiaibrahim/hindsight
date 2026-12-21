@@ -14,7 +14,7 @@ export function useHealth(clips: ClipFile[] | null) {
   useEffect(() => {
     if (!key) return;
     const paths = key.split("\n").map((l) => l.slice(0, l.lastIndexOf("|")));
-    const load = () => api.clipHealth(paths).then(setHealth).catch(() => {});
+    const load = () => api.clipHealth(paths).then((h) => setHealth((was) => (JSON.stringify(was) === JSON.stringify(h) ? was : h))).catch(() => {});
     load();
     // New results arrive as the background check goes (it re-emits clips-changed on damage).
     const t = setInterval(load, 60_000);

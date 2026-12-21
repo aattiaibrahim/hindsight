@@ -726,14 +726,16 @@ fn mux_span(s: &Span, out: &Path, staging: &Path, resumable: bool) -> Result<(),
     let v = s.buffers.video.lock().unwrap_or_else(|e| e.into_inner());
     let start = v.time(s.from);
     let frames = s.to - s.from + 1;
+    let (fps, format) = (v.fps, v.codec.raw_format());
+    // Written with the buffer let go: recording goes on meanwhile, however slow the disk is.
+    let packets: Vec<Arc<Vec<u8>>> = v.packets.iter().filter(|p| p.index >= s.from && p.index <= s.to).map(|p| p.data.clone()).collect();
+    drop(v);
     let video_path = staging.join("video.raw");
     let mut vf = File::create(&video_path).map_err(|e| e.to_string())?;
-    for p in v.packets.iter().filter(|p| p.index >= s.from && p.index <= s.to) {
-        vf.write_all(&p.data).map_err(|e| e.to_string())?;
+    for p in &packets {
+        vf.write_all(p).map_err(|e| e.to_string())?;
     }
-    drop(vf);
-    let (fps, format) = (v.fps, v.codec.raw_format());
-    drop(v);
+    drop((vf, packets));
     let secs = frames as f64 / fps as f64;
     let mut tracks = Vec::new();
     for (i, t) in s.buffers.audio.iter().enumerate() {
@@ -747,10 +749,12 @@ fn mux_span(s: &Span, out: &Path, staging: &Path, resumable: bool) -> Result<(),
         };
         let ring = t.ring.lock().unwrap_or_else(|e| e.into_inner());
         let pcm = ring.slice(start, (secs * ring.rate as f64).round() as usize);
+        let (rate, channels) = (ring.rate, ring.channels);
+        drop(ring);
         let path = staging.join(format!("a{i}.raw"));
         let bytes: Vec<u8> = pcm.iter().flat_map(|x| x.to_le_bytes()).collect();
         fs::write(&path, bytes).map_err(|e| e.to_string())?;
-        tracks.push((path, TrackMeta { title, bitrate: t.bitrate.into(), rate: ring.rate, channels: ring.channels }));
+        tracks.push((path, TrackMeta { title, bitrate: t.bitrate.into(), rate, channels }));
     }
     if resumable {
         let meta = SaveMeta { out: out.to_path_buf(), format: format.to_string(), fps, tracks: tracks.iter().map(|(_, t)| t.clone()).collect() };

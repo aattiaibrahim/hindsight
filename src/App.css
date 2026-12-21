@@ -648,6 +648,8 @@ table.bench td.verdict.dim { color: var(--muted); }
 .fly-held { font-weight: 400; font-size: 12px; color: var(--muted); }
 .fly-meta { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fly-sub { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+/* It grows once a second for the buffer's first minutes, mostly while the panel is hidden: no slide. */
+.fly-card .meter > div { transition: none; }
 .fly-clips { display: flex; flex-direction: column; gap: 2px; }
 .fly-clips .mini-clip { margin: 0 -4px; }
 /* On the card, a button needs a shade of its own to look like one. */

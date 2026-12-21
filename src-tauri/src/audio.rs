@@ -396,6 +396,7 @@ pub struct AudioRing {
 
 impl AudioRing {
     fn push(&mut self, frames: &[f32]) {
+        self.make_room(frames.len());
         self.data.extend(frames.iter().copied());
         self.trim();
     }
@@ -408,10 +409,19 @@ impl AudioRing {
             self.push_silence(frames);
         }
     }
-    /// Let go of everything held (it was all silence): the timeline carries on.
+    /// Let go of everything held (it was all silence), its memory too: the timeline carries on.
     pub(crate) fn forget(&mut self) {
         self.base = self.head() as u64;
-        self.data.clear();
+        self.data = VecDeque::new();
+    }
+    /// The last time it grows, to what a full ring needs (and a second over) rather than
+    /// double: about 14 MB less per stereo track with a 2-minute buffer.
+    fn make_room(&mut self, more: usize) {
+        let full = (self.max_frames + self.rate as usize) * self.channels as usize;
+        let len = self.data.len();
+        if len + more > self.data.capacity() && len + more <= full && len >= full / 3 {
+            self.data.reserve_exact(full - len);
+        }
     }
     pub(crate) fn push_mixed(&mut self, frames: &[f32]) {
         self.push(frames);
@@ -420,7 +430,15 @@ impl AudioRing {
     pub(crate) fn empty(rate: u32, channels: u16, seconds: u32) -> AudioRing {
         AudioRing { rate, channels, start: Instant::now(), base: 0, data: VecDeque::new(), max_frames: rate as usize * seconds as usize }
     }
-    fn push_silence(&mut self, frames: usize) {
+    fn push_silence(&mut self, mut frames: usize) {
+        // Longer than the ring holds (the PC slept): only the end of it is kept, so don't
+        // make hours of it first.
+        if frames > self.max_frames {
+            self.base = self.head() as u64 + (frames - self.max_frames) as u64;
+            self.data.clear();
+            frames = self.max_frames;
+        }
+        self.make_room(frames * self.channels as usize);
         self.data.resize(self.data.len() + frames * self.channels as usize, 0.0);
         self.trim();
     }
@@ -453,14 +471,13 @@ impl AudioRing {
         } else {
             -(((self.start - from).as_secs_f64() * self.rate as f64).round() as i64)
         };
-        let held_from = self.base as i64;
-        let held_to = held_from + (self.data.len() / ch) as i64;
-        for i in 0..frames as i64 {
-            let abs = first + i;
-            if abs >= held_from && abs < held_to {
-                let src = ((abs - held_from) as usize) * ch;
-                out[i as usize * ch..][..ch].copy_from_slice(&self.data.range(src..src + ch).copied().collect::<Vec<_>>());
-            }
+        let base = self.base as i64;
+        let from = first.max(base);
+        let to = (first + frames as i64).min(self.head());
+        if from < to {
+            // In one go: the capture waits for this ring while a clip is saved.
+            let held = self.data.range((from - base) as usize * ch..(to - base) as usize * ch);
+            out[(from - first) as usize * ch..].iter_mut().zip(held).for_each(|(o, x)| *o = *x);
         }
         out
     }
@@ -802,6 +819,42 @@ mod tests {
 
     fn ring() -> AudioRing {
         AudioRing { rate: RATE, channels: 1, start: Instant::now(), base: 0, data: VecDeque::new(), max_frames: RATE as usize * 600 }
+    }
+
+    /// What a clip gets from a ring that has wrapped round, before, across and after what's held.
+    #[test]
+    fn slice_gives_every_held_sample_in_place_and_zeros_elsewhere() {
+        let mut r = AudioRing::new_for_test(100, 2, Instant::now(), 10);
+        for i in 0..150 {
+            let v: Vec<f32> = (0..20).map(|k| (i * 20 + k + 1) as f32).collect();
+            r.push(&v);
+        }
+        assert_eq!((r.base, r.head(), r.data.len()), (500, 1500, 2000));
+        for (first, frames) in [(0u64, 400usize), (450, 100), (500, 1000), (700, 33), (1490, 60), (1500, 10), (400, 1300)] {
+            let got = r.slice(r.start + Duration::from_millis(first * 10), frames);
+            let want: Vec<f32> = (first * 2..(first + frames as u64) * 2).map(|s| if (1000..3000).contains(&s) { (s + 1) as f32 } else { 0.0 }).collect();
+            assert_eq!(got, want, "{frames} frames from {first}");
+        }
+        let early = r.start.checked_sub(Duration::from_secs(1)).unwrap();
+        assert!(r.slice(early, 650).iter().take(1200).all(|x| *x == 0.0));
+        assert_eq!(r.slice(early, 650)[1200], 1001.0);
+    }
+
+    #[test]
+    fn a_long_silence_and_a_full_ring_stay_small() {
+        let mut r = AudioRing::new_for_test(1000, 2, Instant::now(), 135);
+        for _ in 0..200 {
+            r.push(&vec![0.5; 2000]);
+        }
+        assert!(r.data.capacity() <= 136 * 2000, "holds room for {}", r.data.capacity());
+        let head = r.head();
+        r.push_silence(3_600_000); // an hour asleep
+        assert_eq!((r.head(), r.data.len()), (head + 3_600_000, 135 * 2000));
+        assert!(r.data.capacity() <= 136 * 2000 && r.data.iter().all(|x| *x == 0.0));
+        r.push(&[1.0, 1.0]);
+        assert_eq!(r.head(), head + 3_600_001);
+        r.forget();
+        assert_eq!((r.head(), r.data.capacity()), (head + 3_600_001, 0));
     }
 
     /// A ramp, so any repeated, skipped or zeroed sample is easy to find.
