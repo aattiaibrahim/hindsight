@@ -1022,6 +1022,13 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .card-under .card-meta { font-size: 11.5px; line-height: 16px; }
 /* Less room: only what fits (the game's logo is on the picture). */
 .lib .grid:is(.size-small, .size-medium) .card-under .where, .lib .grid.size-small .card-under .codec { display: none; }
+/* Settings → Look: clips as big as the lists show them; the row runs on past the edge. */
+.size-preview { display: flex; overflow: hidden; padding: 4px 0 14px; mask-image: linear-gradient(to right, #000 88%, transparent); }
+.size-sample { flex: none; width: var(--card); transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+.size-pic { display: block; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--raised); }
+.size-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.size-sample .card-under > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.size-sample .card-meta { color: var(--muted); }
 /* Clip size: − Medium + */
 .clip-size { display: flex; align-items: center; height: 32px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); }
 .clip-size button { width: 28px; height: 100%; display: grid; place-items: center; color: var(--text); background: none; border: 0; border-radius: 7px; cursor: pointer; }
@@ -1127,8 +1134,11 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
   content: ""; position: absolute; top: 0; bottom: 0; right: 10px; width: 1px;
   background: color-mix(in srgb, var(--muted) 22%, transparent);
 }
-.tl-day { position: absolute; right: 8px; width: 5px; height: 1px; background: color-mix(in srgb, var(--muted) 55%, transparent); pointer-events: none; }
+.tl-day { position: absolute; top: 0; right: 8px; width: 5px; height: 1px; background: color-mix(in srgb, var(--muted) 55%, transparent); pointer-events: none; }
 .tl-day.month { width: 9px; right: 6px; background: var(--muted); }
+/* Another year opens: the years slide to their places, its months and days fade in. */
+.tl-day.year, .tl-view.slide { transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), height 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+.tl-day:not(.year) { animation: fade-in 0.32s ease-out; }
 .tl-day em {
   position: absolute; right: 14px; top: -7px; font-style: normal; font-size: 10.5px; font-weight: 600;
   color: var(--muted); white-space: nowrap; line-height: 14px; text-align: right;

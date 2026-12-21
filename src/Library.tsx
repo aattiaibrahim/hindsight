@@ -63,7 +63,7 @@ const MORE_CARDS = 80;
 /** Gallery: rows per block, how far past the screen blocks are built, and the sizes used to guess heights. */
 const BLOCK_ROWS = 5;
 const NEAR = 1400;
-const CARD_GAP = 6;
+export const CARD_GAP = 6;
 /** Under each picture (every size): the name and details, and a wider gap to the next row (App.css .card-under, .grid.named). */
 const UNDER_H = 42;
 const ROW_GAP = 12;

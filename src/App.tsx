@@ -1249,6 +1249,7 @@ export default function App() {
           <SettingsView
             settings={settings}
             update={update}
+            clips={clips}
             onError={(m) => toast(m, true)}
             onInstall={requestInstall}
             installing={installing}

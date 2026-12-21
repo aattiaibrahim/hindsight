@@ -7,7 +7,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import { StreamerSettings } from "./Streamers";
-import { Accent, api, bufferEstimateMb, CLIP_SIZES, clipSizeOf, DOWNLOAD_PAGE, errText, estimateMbps, fmtDb, fmtReplayLength, GpuEncoders, Monitor, monitorLabel, DEFAULT_SAVE_SOUND, Settings, Theme } from "./api";
+import { Accent, api, bufferEstimateMb, ClipFile, CLIP_SIZES, clipSizeOf, DOWNLOAD_PAGE, errText, estimateMbps, fmtDb, fmtReplayLength, GpuEncoders, Monitor, monitorLabel, DEFAULT_SAVE_SOUND, Settings, Theme } from "./api";
 import { ConfirmDialog } from "./ConfirmUpdate";
 import { BehindTheScenes, LibrarySettings } from "./LibrarySettings";
 import { hostLabel, SharingSettings } from "./Share";
@@ -15,6 +15,7 @@ import { Slider } from "./Slider";
 import { useUpdate } from "./hooks";
 import { useSmoothPct } from "./smoothPct";
 import { SlidingPill } from "./SlidingPill";
+import { ClipSizePreview } from "./ClipSizePreview";
 import { About } from "./About";
 import { CustomThemeSetting } from "./CustomThemeSetting";
 import { AutoClipsSettings } from "./AutoClips";
@@ -508,12 +509,15 @@ function markMatches(grid: HTMLElement, query: string): number {
 export function SettingsView({
   settings,
   update,
+  clips,
   onError,
   onInstall,
   installing,
 }: {
   settings: Settings;
   update: (p: Partial<Settings>) => Promise<void>;
+  /** The library's clips, for the clip size's preview */
+  clips: ClipFile[] | null;
   onError: (msg: string) => void;
   onInstall: () => void;
   installing: boolean;
@@ -1161,6 +1165,7 @@ export function SettingsView({
             </span>
             <Seg label="Clip size" value={clipSizeOf(s.clipSize).id} options={CLIP_SIZES.map((c) => [c.id, c.label] as const)} onPick={(clipSize) => set({ clipSize })} />
           </div>
+          {shown("look") && !searching && <ClipSizePreview size={clipSizeOf(s.clipSize).id} clips={clips} />}
           <MoreOptions id="look" searching={searching}>
             <div className="setting">
               <span>
