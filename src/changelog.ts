@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.276",
+    title: "See what a setting does",
+    tag: "new",
+    date: "2026-12-22T14:54:52Z",
+    notes: "Settings now show what they change: small previews for recording, sound, look and Discord, including your Discord status card as others see it. New switch in Settings > Recording: Hide my screen when I tab out, which puts an Alt-tabbed picture in your clips while you're out of a fullscreen game, with the length and sound kept (NVIDIA cards, off by default). Your music status on Discord always has Hindsight's logo and button now, so that choice is gone.",
+  },
+  {
     version: "0.1.275",
     title: "Bring your old clips with you",
     tag: "new",
