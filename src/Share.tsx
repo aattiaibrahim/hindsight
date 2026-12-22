@@ -478,7 +478,7 @@ export function SharingSettings({
       {presence && s.discordPresence && (
         <label className="setting sub">
           <span>
-            <SettingLabel help="Your status shows the round and score in Valorant, the round, score and your K/D in Rainbow Six Siege, and the map, mode, round, score and your K/D in Counter-Strike 2. Anyone who can see your status sees them. For Siege, Match Replay has to be on in its settings. For CS2, Hindsight adds a file to CS2's cfg folder so CS2 sends it the match (Valve's Game State Integration); it works from the next time CS2 starts, and turning this off removes the file. Nothing else in any game changes.">Show your match on your status</SettingLabel>
+            <SettingLabel help="Your status shows the mode, round and score in Valorant, the round, score and your K/D in Rainbow Six Siege, and the map, mode, round, score and your K/D in Counter-Strike 2. Anyone who can see your status sees them. For Siege, Match Replay has to be on in its settings. For CS2, Hindsight adds a file to CS2's cfg folder so CS2 sends it the match (Valve's Game State Integration); it works from the next time CS2 starts, and turning this off removes the file. Nothing else in any game changes.">Show your match on your status</SettingLabel>
           </span>
           <Toggle label="Show your match on your status" checked={s.discordMatchOn !== false} onChange={(v) => set({ discordMatchOn: v })} />
         </label>

@@ -25,7 +25,7 @@ pub struct Live {
 }
 
 impl Live {
-    /// "Round 14 | Up 8-5" (your score first). None: not in a match with rounds.
+    /// "Swiftplay | Round 6 | Up 3-2" (your score first). None: not in a match with rounds.
     pub fn line(&mut self) -> Option<String> {
         if self.asked.is_none_or(|t| t.elapsed() >= EVERY) {
             self.asked = Some(Instant::now());
@@ -67,16 +67,21 @@ fn yours(all: &Value, me: &str) -> Option<Value> {
 fn standing(d: &Value) -> Option<String> {
     let (game, party) = (&d["matchPresenceData"], &d["partyPresenceData"]);
     // Only modes played in rounds: a Deathmatch score isn't one.
-    let queue = game["queueId"].as_str()?;
-    if !["unrated", "competitive", "swiftplay", "spikerush", "newmap"].contains(&queue) && !queue.starts_with("premier") {
-        return None;
-    }
+    let mode = match game["queueId"].as_str()? {
+        "unrated" => "Unrated",
+        "competitive" => "Competitive",
+        "swiftplay" => "Swiftplay",
+        "spikerush" => "Spike Rush",
+        "newmap" => "New Map",
+        q if q.starts_with("premier") => "Premier",
+        _ => return None,
+    };
     // The score is the party leader's: yours only while you're in the same match.
     if game["sessionLoopState"] != "INGAME" || party["partyOwnerSessionLoopState"] != "INGAME" || game["matchMap"] != party["partyOwnerMatchMap"] {
         return None;
     }
     let (you, them) = (party["partyOwnerMatchScoreAllyTeam"].as_u64()?, party["partyOwnerMatchScoreEnemyTeam"].as_u64()?);
-    Some(crate::discord_rpc::score(you, them))
+    Some(format!("{mode} | {}", crate::discord_rpc::score(you, them)))
 }
 
 #[cfg(test)]
@@ -93,8 +98,9 @@ mod tests {
             })
         };
         let here = "/Game/Maps/Canyon/Canyon";
-        assert_eq!(standing(&d("INGAME", "competitive", here)).as_deref(), Some("Round 14 | Up 8-5"));
-        assert_eq!(standing(&d("INGAME", "premier-seasonmatch", here)).as_deref(), Some("Round 14 | Up 8-5"));
+        assert_eq!(standing(&d("INGAME", "competitive", here)).as_deref(), Some("Competitive | Round 14 | Up 8-5"));
+        assert_eq!(standing(&d("INGAME", "swiftplay", here)).as_deref(), Some("Swiftplay | Round 14 | Up 8-5"));
+        assert_eq!(standing(&d("INGAME", "premier-seasonmatch", here)).as_deref(), Some("Premier | Round 14 | Up 8-5"));
         assert_eq!(standing(&d("MENUS", "competitive", here)), None);
         assert_eq!(standing(&d("INGAME", "deathmatch", here)), None);
         assert_eq!(standing(&d("INGAME", "competitive", "/Game/Maps/Ascent/Ascent")), None, "the leader is in another match");
