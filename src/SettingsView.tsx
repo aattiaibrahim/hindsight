@@ -21,6 +21,7 @@ import { CustomThemeSetting } from "./CustomThemeSetting";
 import { AutoClipsSettings } from "./AutoClips";
 import { FileNamePc, FileNameSetting } from "./FileNameSetting";
 import { SettingLabel } from "./SettingLabel";
+import { FpsPreview, MonitorsPreview, MotionPreview, PlayingPreview, RepeatPreview, ScreenPreview, SidebarPreview, StudioPreview, TracksPreview } from "./SettingPreviews";
 import { SaveSoundPicker } from "./SoundCutter";
 import { isPage, lastPlace, onSettingsGoTo, PageId, PAGES, Place, rememberPlace, TABS } from "./settingsPages";
 import { StreamSetup } from "./Live";
@@ -489,7 +490,7 @@ function markMatches(grid: HTMLElement, query: string): number {
     }
     let any = false;
     for (const part of Array.from(section.children)) {
-      if (part === title || part.contains(title)) continue;
+      if (part === title || part.contains(title) || part.matches(".set-preview")) continue;
       const settings = part.matches(".setting") ? [part] : Array.from(part.querySelectorAll(".setting"));
       const matching = settings.filter(has);
       if (matching.length) {
@@ -735,6 +736,7 @@ export function SettingsView({
             checked={s.noRepeatClips}
             onChange={(v) => set({ noRepeatClips: v })}
           />
+          <RepeatPreview noRepeat={s.noRepeatClips} seconds={s.bufferSeconds} />
           <div className="setting">
             <span>
               <SettingLabel help="Higher means sharper but bigger files. Fine-tune it under more options.">Quality</SettingLabel>
@@ -743,6 +745,7 @@ export function SettingsView({
             <Seg label="Quality" value={preset[1]} options={QUALITY_PRESETS.map(([name, cq]) => [cq, name] as const)} onPick={(quality) => set({ quality })} />
           </div>
           <FrameRate s={s} onPick={(fps) => set({ fps })} />
+          <FpsPreview fps={s.fps} />
           <label className="setting">
             <span>
               <SettingLabel
@@ -793,6 +796,7 @@ export function SettingsView({
               </div>
             </div>
           )}
+          <MonitorsPreview monitors={monitors} mode={s.monitorMode} fixed={fixedScreen} />
           {row("auto", s.autoClips ? "On" : "Off")}
           <MoreOptions id="recording" searching={searching}>
             <label className="setting">
@@ -910,6 +914,7 @@ export function SettingsView({
               checked={s.recordGameOnly ?? false}
               onChange={(v) => set({ recordGameOnly: v })}
             />
+            <ScreenPreview cursor={s.drawCursor} gameOnly={s.recordGameOnly ?? false} />
             <Switch
               label="Play a sound when a clip is saved"
               name="Save sound"
@@ -1008,6 +1013,7 @@ export function SettingsView({
               </div>
             </>
           )}
+          <TracksPreview s={s} />
           <MoreOptions id="sound" searching={searching}>
             {s.desktopAudio && (
               <Switch
@@ -1098,7 +1104,7 @@ export function SettingsView({
             {row("deck", "")}
           </section>
         )}
-        <SharingSettings s={s} set={set} Toggle={Toggle} hidden={{ share: !shown("share"), discord: !shown("discord") }} onDiscord={() => go("discord")} onError={onError} />
+        <SharingSettings s={s} set={set} Toggle={Toggle} hidden={{ share: !shown("share"), discord: !shown("discord") }} onDiscord={() => go("discord")} onError={onError} lastGame={clips?.find((c) => c.folder && c.folder !== "Desktop")?.folder} />
         <section className="group" hidden={!shown("stream")}>
           <h2>Live streaming</h2>
           <Switch
@@ -1192,6 +1198,7 @@ export function SettingsView({
             checked={!!s.showAudioControls}
             onChange={(showAudioControls) => set({ showAudioControls })}
           />
+          <StudioPreview tools={!!s.showStudioTools} audio={!!s.showAudioControls} />
           {!searching && <h3 className="settings-sub">Previews</h3>}
           <Switch
             label="Play clips when you point at them"
@@ -1205,6 +1212,7 @@ export function SettingsView({
             checked={s.pausePreviewInGame ?? true}
             onChange={(v) => set({ pausePreviewInGame: v })}
           />
+          <PlayingPreview hover={s.hoverPlay ?? true} pause={s.pausePreviewInGame ?? true} />
           <MoreOptions id="look" searching={searching}>
             <div className="setting">
               <span>
@@ -1226,6 +1234,7 @@ export function SettingsView({
                 onPick={(iconStyle) => set({ iconStyle })}
               />
             </div>
+            <SidebarPreview iconsOnly={s.sidebar === "icons"} icons={s.iconStyle ?? "plain"} />
             <div className="setting">
               <span>
                 <SettingLabel help="Follow Windows uses Windows' Animation effects setting. On keeps them in Hindsight even when Windows has them off. Off: no fades, slides or hover effects.">
@@ -1239,6 +1248,7 @@ export function SettingsView({
                 onPick={(v) => set({ animations: v, reduceMotion: v === "off" })}
               />
             </div>
+            <MotionPreview />
             <div className="setting stacked">
               <span>More themes</span>
               <ThemeCards list={OLDER_THEMES} label="More themes" s={s} set={set} />

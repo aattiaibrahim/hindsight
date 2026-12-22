@@ -262,8 +262,6 @@ export type Settings = {
   discordMatchOn?: boolean;
   /** Show the song playing in a music app as your Discord status (off until turned on) */
   discordListening?: boolean;
-  /** Hindsight's marks on that song status: the corner logo and Get Hindsight button, only the button, or neither */
-  discordListeningBrand?: "all" | "button" | "none";
   /** Look up the song's album cover online by its name and artist (off until turned on) */
   discordListeningCovers?: boolean;
   /** Upload the music app's own cover to Litterbox when the song isn't online (off until turned on) */

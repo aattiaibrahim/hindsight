@@ -9,6 +9,7 @@ import { HoverPreview } from "./ClipPreview";
 import { canFly, flyToClips, spotOf, stillOf } from "./flyToClips";
 import { Icon } from "./icons";
 import { SettingLabel } from "./SettingLabel";
+import { LeadPreview } from "./SettingPreviews";
 import { useTitles } from "./titles";
 import { useContinues } from "./continues";
 
@@ -242,6 +243,7 @@ export function AutoClipsSettings({ s, set, hidden }: { s: Settings; set: (p: Pa
             </span>
             <Choice label="Before the first kill" value={s.autoLead ?? 10} options={[[5, "5 s"], [10, "10 s"], [20, "20 s"]]} onPick={(autoLead) => set({ autoLead })} />
           </div>
+          <LeadPreview lead={s.autoLead ?? 10} />
           <div className="setting">
             <span>
               <SettingLabel help={<>They go to the Recycle Bin. Until you keep one, it isn't copied to your NAS.</>}>Delete if not kept</SettingLabel>

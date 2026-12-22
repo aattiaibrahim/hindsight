@@ -3216,3 +3216,85 @@ button.file-chip:focus-visible, .file-chip-x:focus-visible { outline: 2px solid 
 .lobby-op img { width: 13px; height: 13px; object-fit: contain; }
 .lobby-op.on { outline: 1.5px solid var(--text); outline-offset: -1px; color: var(--text); }
 .lobby-op.dead, .lobby-ag.dead { opacity: 0.4; }
+
+/* ---------- Setting previews (SettingPreviews.tsx) ---------- */
+.set-preview { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 2px 0 12px; padding: 12px; border-radius: 10px; background: var(--bg); color: var(--text-2); font-size: 12px; overflow: hidden; }
+.settings-grid.searching .set-preview { display: none; }
+.set-preview.still * { animation-play-state: paused !important; }
+.set-preview > * { max-width: 100%; }
+.pv-note { font-size: 11px; color: var(--muted); }
+.pv-time { position: relative; width: min(420px, 100%); display: flex; flex-direction: column; gap: 4px; }
+.pv-lane { position: relative; height: 20px; border-radius: 5px; background: var(--raised); }
+.pv-bar { position: absolute; inset-block: 0; display: flex; align-items: center; padding: 0 8px; border-radius: 5px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 600; overflow: hidden; white-space: nowrap; transition: left var(--med) var(--ease), width var(--med) var(--ease); }
+.pv-bar.two { background: color-mix(in srgb, var(--accent) 65%, var(--text)); }
+.pv-kill { position: absolute; inset-block: -3px; width: 3px; margin-left: -1px; border-radius: 2px; background: var(--rec); }
+.pv-time.kills { margin: 3px 0; }
+.pv-fps { width: min(420px, 100%); display: flex; flex-direction: column; gap: 6px; }
+.pv-fps-lane { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.pv-fps-lane.on { color: var(--text); font-weight: 600; }
+.pv-fps-lane > span { width: 48px; font-variant-numeric: tabular-nums; }
+.pv-fps-lane i { position: relative; flex: 1; height: 16px; border-radius: 8px; background: var(--raised); container-type: inline-size; }
+.pv-fps-lane b { position: absolute; left: 0; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
+.set-preview:not(.still):hover .pv-fps-lane b { animation: pv-cross 1.6s steps(var(--steps)) infinite alternate !important; }
+.pv-fps-lane.on b { background: var(--accent); }
+@keyframes pv-cross { to { transform: translateX(calc(100cqw - 12px)); } }
+.pv-screens { position: relative; }
+.pv-screens span { position: absolute; display: grid; place-items: center; border: 2px solid var(--bg); border-radius: 7px; background: var(--raised); color: var(--muted); }
+.pv-screens .on { background: var(--accent); color: var(--on-accent); }
+.pv-screens .maybe { background: color-mix(in srgb, var(--accent) 45%, var(--raised)); color: var(--text); }
+/* A stand-in game: hills under a sky. */
+.pv-screen { position: relative; display: block; width: 224px; aspect-ratio: 16 / 9; border-radius: 7px; overflow: hidden; color: #fff; background: radial-gradient(ellipse 60% 55% at 25% 108%, #2c5f4a 98%, transparent), radial-gradient(ellipse 70% 45% at 82% 108%, #3a7a5c 98%, transparent), linear-gradient(#345a86, #d99a6c); }
+.pv-screen.small { width: 150px; }
+.pv-screen.paused { display: grid; place-items: center; background: var(--raised); color: var(--muted); }
+.pv-toast { position: absolute; right: 6px; bottom: 6px; display: flex; align-items: center; gap: 5px; padding: 5px 8px; border-radius: 5px; background: #202020; font-size: 10px; }
+.pv-toast i { width: 8px; height: 8px; border-radius: 50%; background: #5865f2; }
+.pv-cursor { position: absolute; left: 46%; top: 42%; fill: #fff; color: #000; }
+.pv-progress { position: absolute; inset: auto 6px 6px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.35); }
+.pv-progress i { display: block; height: 100%; border-radius: 2px; background: #fff; transform-origin: left; animation: pv-play 3s linear infinite; }
+@keyframes pv-play { from { transform: scaleX(0); } }
+.pv-pair { display: flex; flex-wrap: wrap; gap: 14px; }
+.pv-pair figure { margin: 0; width: 150px; display: flex; flex-direction: column; gap: 6px; }
+.pv-pair figcaption { font-size: 11px; color: var(--muted); }
+.pv-tracks { width: min(420px, 100%); display: flex; flex-direction: column; gap: 6px; }
+.pv-tracks > div { padding: 6px 10px; border-radius: 7px; background: var(--raised); }
+.pv-tracks span { color: var(--muted); font-size: 11px; }
+.pv-tracks b { color: var(--text); font-weight: 600; margin-right: 4px; }
+.pv-tracks i { display: flex; align-items: center; gap: 2px; height: 18px; margin-top: 3px; }
+.pv-tracks u { flex: 1; border-radius: 1px; background: var(--accent); }
+.pv-studio { width: 240px; display: grid; grid-template-columns: 1fr; gap: 5px; }
+.pv-studio.tools { grid-template-columns: 1fr 58px; }
+.pv-studio > span { border-radius: 5px; background: var(--raised); }
+.pv-video { height: 92px; display: grid; place-items: center; color: var(--muted); }
+.pv-side { padding: 7px; display: flex; flex-direction: column; gap: 5px; }
+.pv-side i { height: 14px; border-radius: 3px; background: var(--track); }
+.pv-studio > .pv-line { grid-column: 1 / -1; height: 14px; background: var(--accent); }
+.pv-audio { grid-column: 1 / -1; padding: 5px; display: flex; flex-direction: column; gap: 4px; }
+.pv-audio i { height: 7px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 50%, var(--raised)); }
+.pv-app { display: flex; gap: 6px; }
+.pv-nav { display: flex; flex-direction: column; gap: 2px; }
+.pv-nav span { display: flex; align-items: center; gap: 7px; padding: 3px 5px; border-radius: 6px; color: var(--muted); font-size: 11px; }
+.pv-nav span:not(:empty) { padding-right: 8px; }
+.pv-nav .on { background: var(--pill-on); color: var(--text); }
+.pv-nav i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; }
+.pv-page { width: 150px; padding: 7px; border-radius: 7px; background: var(--panel); display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; align-content: start; }
+.pv-page i { aspect-ratio: 16 / 10; border-radius: 3px; background: var(--raised); }
+.pv-motion { width: 180px; height: 28px; border-radius: 8px; background: var(--raised); padding: 4px; }
+.pv-motion i { display: block; width: 84px; height: 20px; border-radius: 5px; background: var(--accent); transition: transform 0.32s var(--ease); }
+.pv-motion .there { transform: translateX(88px); }
+/* Discord's own dark colours, whatever Hindsight's theme is. */
+.pv-discord { width: 320px; box-sizing: border-box; margin-bottom: 8px; padding: 12px; border-radius: 9px; background: #2b2d31; color: #dbdee1; display: flex; flex-direction: column; gap: 8px; }
+.pv-discord.none { color: #a5a8ae; }
+.pv-discord small { font-size: 11px; font-weight: 600; }
+.pv-discord-main { display: flex; gap: 12px; align-items: center; }
+.pv-art { position: relative; flex: none; width: 64px; height: 64px; display: grid; place-items: center; border-radius: 8px; background: #1e1f22; }
+.pv-art > .pv-cover { width: 64px; height: 64px; border-radius: 8px; }
+.pv-cover { width: 100%; height: 100%; display: grid; place-items: center; background: linear-gradient(135deg, #a356cc, #f2542d); color: #fff; }
+.pv-corner { position: absolute; right: -6px; bottom: -6px; width: 22px; height: 22px; display: grid; place-items: center; overflow: hidden; border: 3px solid #2b2d31; border-radius: 50%; background: #111214; color: #fff; }
+.pv-lines { min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.pv-lines b { color: #fff; font-weight: 600; font-size: 13px; }
+.pv-clock { color: #57c17c; font-family: var(--mono); font-size: 11px; }
+.pv-button { padding: 6px; border-radius: 6px; background: #4e5058; color: #fff; text-align: center; }
+.pv-post { width: 320px; box-sizing: border-box; padding: 12px; border-radius: 9px; background: #313338; color: #dbdee1; display: flex; gap: 10px; }
+.pv-face { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: #5865f2; color: #fff; }
+.pv-link { color: #00a8fc; }
+.pv-post .pv-screen { margin-top: 4px; }

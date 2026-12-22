@@ -1,5 +1,6 @@
 import { Select } from "./Select";
 import { SettingLabel } from "./SettingLabel";
+import { DiscordCard, DiscordPostPreview } from "./SettingPreviews";
 import { useSmoothPct } from "./smoothPct";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -268,6 +269,7 @@ export function SharingSettings({
   hidden,
   onDiscord,
   onError,
+  lastGame,
 }: {
   s: Settings;
   set: (p: Partial<Settings>) => void;
@@ -277,6 +279,8 @@ export function SharingSettings({
   /** Open the Discord page */
   onDiscord: () => void;
   onError: (m: string) => void;
+  /** The game of your newest clip, for the status preview */
+  lastGame?: string;
 }) {
   const [have, setHave] = useState({ discordWebhook: false, streamablePassword: false });
   const [hook, setHook] = useState("");
@@ -465,6 +469,7 @@ export function SharingSettings({
     </section>
     <section className="group" hidden={hidden.discord}>
       <h2>Discord</h2>
+      {presence && <DiscordCard s={s} lastGame={lastGame} />}
       {presence && (
         <label className="setting">
           <span>
@@ -522,18 +527,6 @@ export function SharingSettings({
           <Toggle label="Upload covers that aren't online" checked={!!s.discordListeningOwnCovers} onChange={(v) => set({ discordListeningOwnCovers: v })} />
         </label>
       )}
-      {presence && s.discordListening && (
-        <label className="setting sub">
-          <span>
-            <SettingLabel help="Only for your music status. While you're in a game, the status always has Hindsight's logo and button.">Hindsight on your music status</SettingLabel>
-          </span>
-          <Select className="select" value={s.discordListeningBrand ?? "all"} onChange={(e) => set({ discordListeningBrand: e.target.value as Settings["discordListeningBrand"] })} aria-label="Hindsight on your music status">
-            <option value="all">Logo and button</option>
-            <option value="button">Button only</option>
-            <option value="none">Nothing</option>
-          </Select>
-        </label>
-      )}
       <div className="setting stack-setting">
         <span>
           Channel webhook
@@ -578,6 +571,9 @@ export function SharingSettings({
           </span>
           <Toggle label="Post links to Discord" checked={s.postLinkToDiscord && have.discordWebhook} onChange={(v) => set({ postLinkToDiscord: v })} />
         </label>
+      )}
+      {have.discordWebhook && (s.uploadHost === "discord" || s.postLinkToDiscord) && (
+        <DiscordPostPreview name={s.discordWebhookName} link={{ catbox: "https://files.catbox.moe/abc123.mp4", litterbox: "https://litter.catbox.moe/abc123.mp4", streamable: "https://streamable.com/abc123", discord: "" }[s.uploadHost]} />
       )}
     </section>
     </>
