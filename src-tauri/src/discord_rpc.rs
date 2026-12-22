@@ -48,6 +48,21 @@ pub fn window(studio: Option<bool>) {
     };
 }
 
+/// "Round 6 | Up 3-2" (your score first).
+pub fn score(you: u64, them: u64) -> String {
+    let how = match you.cmp(&them) {
+        std::cmp::Ordering::Greater => "Up",
+        std::cmp::Ordering::Less => "Down",
+        std::cmp::Ordering::Equal => "Tied",
+    };
+    format!("Round {} | {how} {you}-{them}", you + them + 1)
+}
+
+/// "K/D 1.5".
+pub fn kd(kills: u64, deaths: u64) -> String {
+    format!("K/D {:.1}", kills as f64 / deaths.max(1) as f64)
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
@@ -109,7 +124,7 @@ pub enum Shown {
     /// Playing `game` since `since` (ms), with `clips` saved since then; `icon`: its logo's
     /// web address, shown as the big picture (Hindsight's logo in the corner); `clip`: the
     /// the clip to link with a button; `song`: the song playing too, with its cover if found
-    /// (only with the songs switch on); `live`: the match being played ("Round 6 · 3–2 · 1.5 K/D").
+    /// (only with the songs switch on); `live`: the match being played ("Round 6 | Up 3-2 | K/D 1.5").
     Game { game: String, since: i64, clips: u32, icon: Option<String>, clip: Option<Clip>, song: Option<(Song, Option<Cover>)>, live: Option<String> },
     /// A song in a music app.
     Listening { song: Song, brand: Brand, cover: Option<Cover> },
@@ -653,10 +668,10 @@ mod tests {
         let bare = Song { artist: String::new(), ..song.clone() };
         assert_eq!(activity(&game(0, Some((bare, None)))).unwrap()["state"], "♪ A Song");
         // A match being played takes the first line, with a song or without.
-        let playing = |song| Shown::Game { game: "VALORANT".into(), since: 7, clips: 3, icon: None, clip: None, song, live: Some("Round 6 · 3–2 · 1.5 K/D".into()) };
+        let playing = |song| Shown::Game { game: "VALORANT".into(), since: 7, clips: 3, icon: None, clip: None, song, live: Some("Round 6 | Up 3-2 | K/D 1.5".into()) };
         let (with, without) = (activity(&playing(Some((song.clone(), None)))).unwrap(), activity(&playing(None)).unwrap());
-        assert_eq!((with["details"].as_str(), with["state"].as_str()), (Some("Round 6 · 3–2 · 1.5 K/D"), Some("♪ A Song · Someone")));
-        assert_eq!((without["details"].as_str(), without["state"].as_str()), (Some("Round 6 · 3–2 · 1.5 K/D"), Some("3 clips saved this session")));
+        assert_eq!((with["details"].as_str(), with["state"].as_str()), (Some("Round 6 | Up 3-2 | K/D 1.5"), Some("♪ A Song · Someone")));
+        assert_eq!((without["details"].as_str(), without["state"].as_str()), (Some("Round 6 | Up 3-2 | K/D 1.5"), Some("3 clips saved this session")));
         assert!(!playing(None).same(&game(3, None)), "a new round is sent");
         // No song: the card as it always was.
         assert_eq!(activity(&game(3, None)).unwrap()["state"], "3 clips saved this session");

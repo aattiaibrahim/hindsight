@@ -25,7 +25,7 @@ pub struct Live {
 }
 
 impl Live {
-    /// "Round 14 · 8–5" (your score first). None: not in a match with rounds.
+    /// "Round 14 | Up 8-5" (your score first). None: not in a match with rounds.
     pub fn line(&mut self) -> Option<String> {
         if self.asked.is_none_or(|t| t.elapsed() >= EVERY) {
             self.asked = Some(Instant::now());
@@ -76,7 +76,7 @@ fn standing(d: &Value) -> Option<String> {
         return None;
     }
     let (you, them) = (party["partyOwnerMatchScoreAllyTeam"].as_u64()?, party["partyOwnerMatchScoreEnemyTeam"].as_u64()?);
-    Some(format!("Round {} · {you}–{them}", you + them + 1))
+    Some(crate::discord_rpc::score(you, them))
 }
 
 #[cfg(test)]
@@ -93,8 +93,8 @@ mod tests {
             })
         };
         let here = "/Game/Maps/Canyon/Canyon";
-        assert_eq!(standing(&d("INGAME", "competitive", here)).as_deref(), Some("Round 14 · 8–5"));
-        assert_eq!(standing(&d("INGAME", "premier-seasonmatch", here)).as_deref(), Some("Round 14 · 8–5"));
+        assert_eq!(standing(&d("INGAME", "competitive", here)).as_deref(), Some("Round 14 | Up 8-5"));
+        assert_eq!(standing(&d("INGAME", "premier-seasonmatch", here)).as_deref(), Some("Round 14 | Up 8-5"));
         assert_eq!(standing(&d("MENUS", "competitive", here)), None);
         assert_eq!(standing(&d("INGAME", "deathmatch", here)), None);
         assert_eq!(standing(&d("INGAME", "competitive", "/Game/Maps/Ascent/Ascent")), None, "the leader is in another match");

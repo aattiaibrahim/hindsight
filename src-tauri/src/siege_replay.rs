@@ -352,7 +352,7 @@ pub struct Live {
 }
 
 impl Live {
-    /// "Round 6 · 3–2 · 1.5 K/D" (your score first). None: no match on, or its first round.
+    /// "Round 6 | Up 3-2 | K/D 1.5" (your score first). None: no match on, or its first round.
     pub fn line(&mut self, now_ms: i64) -> Option<String> {
         let dirs = self.dirs.get_or_insert_with(replay_dirs);
         let m = newest(dirs, 1).into_iter().next()?;
@@ -374,7 +374,7 @@ impl Live {
             }
             // Every round's, or none: part of them would be a wrong number.
             if let Some(all) = m.rounds.iter().map(|(p, _)| self.kd[p]).collect::<Option<Vec<_>>>() {
-                s = format!("{s} · {} K/D", ratio(all.iter().map(|k| k.0).sum(), all.iter().map(|k| k.1).sum()));
+                s = format!("{s} | {}", crate::discord_rpc::kd(all.iter().map(|k| u64::from(k.0)).sum(), all.iter().map(|k| u64::from(k.1)).sum()));
             }
             Some(s)
         });
@@ -392,7 +392,7 @@ fn standing(h: &Round) -> Option<String> {
     let (most, least) = (you.max(them), you.min(them));
     // Won outright (4–2), or in overtime (5–4), or every round played (a draw).
     let over = h.rounds > 0 && ((most > half && least < half) || most > half + h.overtime_rounds / 2 || you + them >= h.rounds + h.overtime_rounds);
-    (!over).then(|| format!("Round {} · {you}–{them}", you + them + 1))
+    (!over).then(|| crate::discord_rpc::score(you.into(), them.into()))
 }
 
 /// Your kills and deaths in a round. None: not read, or no kills in it (a format Siege
@@ -406,10 +406,6 @@ fn your_kd(path: &Path) -> Option<(u32, u32)> {
 }
 
 /// "1.5", "2"; with no deaths, the kills.
-fn ratio(kills: u32, deaths: u32) -> String {
-    format!("{:.1}", kills as f64 / deaths.max(1) as f64).trim_end_matches(".0").to_string()
-}
-
 /// Runs `f` only on time the game leaves over (processor, disk and memory).
 fn quietly<T>(f: impl FnOnce() -> T) -> T {
     #[cfg(windows)]
@@ -441,25 +437,27 @@ mod tests {
     #[test]
     fn the_match_so_far_and_when_its_over() {
         let ranked = |me, score| standing(&round(me, score, 6, 3));
-        assert_eq!(ranked("0", [3, 2]).as_deref(), Some("Round 6 · 3–2"));
-        assert_eq!(ranked("1", [3, 2]).as_deref(), Some("Round 6 · 2–3"), "your score first");
-        assert_eq!(ranked("1", [3, 3]).as_deref(), Some("Round 7 · 3–3"), "overtime");
-        assert_eq!(ranked("1", [4, 3]).as_deref(), Some("Round 8 · 3–4"));
-        assert_eq!(ranked("1", [4, 4]).as_deref(), Some("Round 9 · 4–4"));
+        assert_eq!(ranked("0", [3, 2]).as_deref(), Some("Round 6 | Up 3-2"));
+        assert_eq!(ranked("1", [3, 2]).as_deref(), Some("Round 6 | Down 2-3"), "your score first");
+        assert_eq!(ranked("1", [3, 3]).as_deref(), Some("Round 7 | Tied 3-3"), "overtime");
+        assert_eq!(ranked("1", [4, 3]).as_deref(), Some("Round 8 | Down 3-4"));
+        assert_eq!(ranked("1", [4, 4]).as_deref(), Some("Round 9 | Tied 4-4"));
         for over in [[4, 0], [2, 4], [5, 3], [4, 5]] {
             assert_eq!(ranked("0", over), None, "{over:?}");
         }
         // First to three, with one overtime round; and a mode that can draw.
-        assert_eq!(standing(&round("0", [2, 2], 4, 1)).as_deref(), Some("Round 5 · 2–2"));
+        assert_eq!(standing(&round("0", [2, 2], 4, 1)).as_deref(), Some("Round 5 | Tied 2-2"));
         assert_eq!(standing(&round("0", [3, 2], 4, 1)), None);
         assert_eq!(standing(&round("0", [2, 2], 4, 0)), None);
-        assert_eq!(standing(&round("0", [4, 0], 0, 0)).as_deref(), Some("Round 5 · 4–0"), "not said how many: no guess");
+        assert_eq!(standing(&round("0", [4, 0], 0, 0)).as_deref(), Some("Round 5 | Up 4-0"), "not said how many: no guess");
         assert_eq!(standing(&round("7", [1, 0], 6, 3)), None);
     }
 
     #[test]
     fn kd_reads_short() {
-        assert_eq!([ratio(3, 2), ratio(4, 2), ratio(5, 0), ratio(0, 3), ratio(2, 3)], ["1.5", "2", "5", "0", "0.7"]);
+        use crate::discord_rpc::kd;
+        assert_eq!([kd(3, 2), kd(4, 2), kd(5, 0), kd(0, 3), kd(2, 3)], ["K/D 1.5", "K/D 2.0", "K/D 5.0", "K/D 0.0", "K/D 0.7"]);
+        assert_eq!([crate::discord_rpc::score(3, 2), crate::discord_rpc::score(2, 3), crate::discord_rpc::score(3, 3)], ["Round 6 | Up 3-2", "Round 6 | Down 2-3", "Round 7 | Tied 3-3"]);
     }
 
     #[test]
@@ -473,7 +471,7 @@ mod tests {
         let at = mtime_ms(&m.join("R01.rec")).unwrap();
         assert_eq!(live.line(at + 1000), None, "just written: not read yet");
         // No kills in it: the score alone.
-        assert_eq!(live.line(at + 5000).as_deref(), Some("Round 4 · 2–1"));
+        assert_eq!(live.line(at + 5000).as_deref(), Some("Round 4 | Up 2-1"));
         assert_eq!(live.line(at + BEFORE_MS + 1), None);
         let _ = fs::remove_dir_all(&dir);
     }

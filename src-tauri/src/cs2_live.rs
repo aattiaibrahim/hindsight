@@ -130,7 +130,7 @@ pub fn line() -> Option<String> {
     LAST.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|(at, _)| at.elapsed() < STALE).and_then(|(_, l)| l.clone())
 }
 
-/// "Mirage · Competitive · Round 14 · 8–5 · 1.4 K/D" (your score first). None: no match.
+/// "Mirage | Competitive | Round 14 | Up 8-5 | K/D 1.4" (your score first). None: no match.
 fn standing(d: &Value, you: &mut Option<(u64, u64, String)>) -> Option<String> {
     let map = &d["map"];
     let phase = map["phase"].as_str()?;
@@ -146,7 +146,7 @@ fn standing(d: &Value, you: &mut Option<(u64, u64, String)>) -> Option<String> {
     if phase == "warmup" {
         *you = None;
         parts.push("Warmup".into());
-        return Some(parts.join(" · "));
+        return Some(parts.join(" | "));
     }
     // CS2 describes whoever you're watching: only your own numbers count.
     let me = d["provider"]["steamid"].as_str();
@@ -159,19 +159,18 @@ fn standing(d: &Value, you: &mut Option<(u64, u64, String)>) -> Option<String> {
     }
     // Deathmatch and the like have no rounds to count.
     if !["competitive", "casual", "scrimcomp2v2", "premier"].contains(&mode) {
-        return Some(parts.join(" · "));
+        return Some(parts.join(" | "));
     }
     let (ct, t) = (map["team_ct"]["score"].as_u64()?, map["team_t"]["score"].as_u64()?);
     let (us, them) = match you.as_ref().map(|y| y.2.as_str()) {
         Some("T") => (t, ct),
         _ => (ct, t),
     };
-    parts.push(format!("Round {}", ct + t + 1));
-    parts.push(format!("{us}–{them}"));
+    parts.push(crate::discord_rpc::score(us, them));
     if let Some((k, dd, _)) = you {
-        parts.push(format!("{} K/D", format!("{:.1}", *k as f64 / (*dd).max(1) as f64).trim_end_matches(".0")));
+        parts.push(crate::discord_rpc::kd(*k, *dd));
     }
-    Some(parts.join(" · "))
+    Some(parts.join(" | "))
 }
 
 /// "de_mirage" → "Mirage", "de_dust2" → "Dust II", "workshop/123/aim_map" → "Aim Map".
@@ -218,16 +217,16 @@ mod tests {
     #[test]
     fn your_match_and_only_your_numbers() {
         let mut you = None;
-        assert_eq!(standing(&update("live", "competitive", "7656", "T", 14, 10), &mut you).as_deref(), Some("Mirage · Competitive · Round 14 · 5–8 · 1.4 K/D"));
+        assert_eq!(standing(&update("live", "competitive", "7656", "T", 14, 10), &mut you).as_deref(), Some("Mirage | Competitive | Round 14 | Down 5-8 | K/D 1.4"));
         // Dead and watching a teammate: still your K/D and your side.
-        assert_eq!(standing(&update("live", "competitive", "1111", "CT", 30, 2), &mut you).as_deref(), Some("Mirage · Competitive · Round 14 · 5–8 · 1.4 K/D"));
-        assert_eq!(standing(&update("intermission", "scrimcomp2v2", "7656", "CT", 4, 0), &mut you).as_deref(), Some("Mirage · Wingman · Round 14 · 8–5 · 4 K/D"));
-        assert_eq!(standing(&update("warmup", "competitive", "7656", "CT", 0, 0), &mut you).as_deref(), Some("Mirage · Competitive · Warmup"));
-        assert_eq!(standing(&update("live", "deathmatch", "7656", "CT", 20, 9), &mut you).as_deref(), Some("Mirage · Deathmatch"));
+        assert_eq!(standing(&update("live", "competitive", "1111", "CT", 30, 2), &mut you).as_deref(), Some("Mirage | Competitive | Round 14 | Down 5-8 | K/D 1.4"));
+        assert_eq!(standing(&update("intermission", "scrimcomp2v2", "7656", "CT", 4, 0), &mut you).as_deref(), Some("Mirage | Wingman | Round 14 | Up 8-5 | K/D 4.0"));
+        assert_eq!(standing(&update("warmup", "competitive", "7656", "CT", 0, 0), &mut you).as_deref(), Some("Mirage | Competitive | Warmup"));
+        assert_eq!(standing(&update("live", "deathmatch", "7656", "CT", 20, 9), &mut you).as_deref(), Some("Mirage | Deathmatch"));
         assert_eq!(standing(&update("gameover", "competitive", "7656", "CT", 20, 9), &mut you), None);
         // Watching someone from the start: the score, no K/D.
         let mut you = None;
-        assert_eq!(standing(&update("live", "casual", "1111", "T", 3, 3), &mut you).as_deref(), Some("Mirage · Casual · Round 14 · 8–5"));
+        assert_eq!(standing(&update("live", "casual", "1111", "T", 3, 3), &mut you).as_deref(), Some("Mirage | Casual | Round 14 | Up 8-5"));
         // In the menu: no map.
         assert_eq!(standing(&json!({ "provider": { "steamid": "7656" } }), &mut None), None);
     }
@@ -260,7 +259,7 @@ mod tests {
         assert_eq!(line(), None, "not from our file: ignored");
         u["auth"] = json!({ "token": "tok" });
         send(u.to_string());
-        assert_eq!(line().as_deref(), Some("Mirage · Competitive · Round 14 · 8–5 · 3 K/D"));
+        assert_eq!(line().as_deref(), Some("Mirage | Competitive | Round 14 | Up 8-5 | K/D 3.0"));
     }
 
     #[test]
