@@ -6,7 +6,7 @@ import { useHealth } from "./Health";
 import type { UploadHost, UploadProgress } from "./api";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
-import { AutoClip, api, ClipFile, DOWNLOAD_PAGE, errText, forDesktop, GameSuggestion, logUi } from "./api";
+import { AutoClip, api, ClipFile, DOWNLOAD_PAGE, errText, forDesktop, GameSuggestion, logUi, studioUnsaved } from "./api";
 import { finished, leave, started, stay, useJobs } from "./activity";
 import { bufferClusters } from "./trimRules";
 import { setTagActions, setTagState, tagKey } from "./tags";
@@ -22,7 +22,7 @@ import { canFly, flyToClips } from "./flyToClips";
 import { Cleanup } from "./Cleanup";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { CollectionsPage, CollectPicker } from "./Collections";
-import { ConfirmUpdate, updateInterrupts } from "./ConfirmUpdate";
+import { ConfirmDialog, ConfirmUpdate, updateInterrupts } from "./ConfirmUpdate";
 import { MergeDialog, spellings, useSimilarFolders } from "./FolderMerge";
 import { Notice, NotificationsPage, useActivityLog, useNoticeState, useWhatsNew } from "./Notifications";
 import { GameSortDialog, useGameSuggestions } from "./GameSort";
@@ -112,7 +112,15 @@ function wholeFoldersOf(paths: string[], clips: ClipFile[]): string[] {
 
 export default function App() {
   usePreloadPages();
-  const [view, setView] = useState<View>("clips");
+  const [view, setViewNow] = useState<View>("clips");
+  const viewNow = useRef(view);
+  viewNow.current = view;
+  // Leaving Studio with edits that aren't saved asks first.
+  const [askLeave, setAskLeave] = useState<View | null>(null);
+  const setView = useCallback((v: View) => {
+    if (viewNow.current === "studio" && v !== "studio" && studioUnsaved.current) setAskLeave(v);
+    else setViewNow(v);
+  }, []);
   useEffect(() => {
     logUi(`navigation: section rendered: ${view}`);
   }, [view]);
@@ -121,7 +129,7 @@ export default function App() {
     const go = (e: Event) => setView((e as CustomEvent<View>).detail);
     window.addEventListener("hindsight-go", go);
     return () => window.removeEventListener("hindsight-go", go);
-  }, []);
+  }, [setView]);
   const [studioPath, setStudioPath] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const navRef = useRef<HTMLElement>(null);
@@ -247,13 +255,11 @@ export default function App() {
   // Studio's Back goes to the page the clip was opened from (a list, Cleanup, Montage…),
   // where that clip flickers for a moment (Library does its own, with its scroll spot).
   const [backView, setBackView] = useState<View>("clips");
-  const viewNow = useRef(view);
-  viewNow.current = view;
   const openInStudio = useCallback((path: string) => {
     if (viewNow.current !== "studio") setBackView(viewNow.current);
     setStudioPath(path);
     setView("studio");
-  }, []);
+  }, [setView]);
   // The Discord status says "Editing clips" in the Studio and "Browsing clips" elsewhere,
   // while the window shows.
   useEffect(() => {
@@ -511,7 +517,7 @@ export default function App() {
     return () => {
       [a, b, ac, c, d, u, sn, ss].forEach((p) => p.then((f) => f()));
     };
-  }, [toast, openInStudio]);
+  }, [toast, openInStudio, setView]);
 
   // Live: Go live (the first time, the setup opens instead).
   const [streamSetup, setStreamSetup] = useState(false);
@@ -532,7 +538,7 @@ export default function App() {
   const liveOn = !!settings?.liveEnabled || stream?.state === "live" || stream?.state === "reconnecting";
   useEffect(() => {
     if (settings && !liveOn && view === "live") setView("clips");
-  }, [settings, liveOn, view]);
+  }, [settings, liveOn, view, setView]);
 
   // Studio has no tab of its own: it opens when you click a clip. Performance
   // only shows in Benchmark mode (Settings → Advanced).
@@ -1020,7 +1026,7 @@ export default function App() {
   // Where Studio's Back goes: the page it was opened from (a list goes back to the list you were on).
   const backTo: View = isList(backView) ? listView : backView;
   const navOn = (id: View) => view === id || (id === backTo && view === "studio");
-  const backToClips = useCallback(() => setView(backTo), [backTo]);
+  const backToClips = useCallback(() => setView(backTo), [backTo, setView]);
   // Mouse back / forward (buttons 4 and 5) and Alt+← / Alt+→, like a browser:
   // back = Studio → your clips, and on the clips → the top;
   // forward = from the clips, reopen the clip you just left.
@@ -1055,7 +1061,7 @@ export default function App() {
       window.removeEventListener("mouseup", onMouse);
       window.removeEventListener("keydown", onKey);
     };
-  }, [view, studioPath, backTo]);
+  }, [view, studioPath, backTo, setView]);
   // The open clip's copy on this PC was freed up (it's safely on the NAS): carry on
   // with the NAS copy, same game folder and file name, instead of a dead player.
   const [movedFrom, setMovedFrom] = useState<{ from: string; to: string } | null>(null);
@@ -1076,7 +1082,7 @@ export default function App() {
     // The clip open in Studio was deleted: back to the list you opened it from (NAS
     // clips, To trim, a folder…), not always Clips.
     else if (view === "studio" && !studioPath) setView(backTo);
-  }, [view, settings, studioPath, backTo]);
+  }, [view, settings, studioPath, backTo, setView]);
 
   return (
     // In Studio the clip gets the room: the sidebar shows icons only and the status bar
@@ -1214,6 +1220,22 @@ export default function App() {
           />
         )}
         {view === "notifications" && <NotificationsPage state={noticeState} whatsNew={whatsNew} clips={clips} log={activityLog} onOpen={openInStudio} />}
+        {askLeave && (
+          <ConfirmDialog
+            title="Leave without saving?"
+            confirmLabel="Leave"
+            cancelLabel="Keep editing"
+            danger
+            onConfirm={() => {
+              studioUnsaved.current = false;
+              setViewNow(askLeave);
+              setAskLeave(null);
+            }}
+            onCancel={() => setAskLeave(null)}
+          >
+            Your changes to this clip aren't saved. Leaving drops them.
+          </ConfirmDialog>
+        )}
         {view === "studio" && (
           <Studio
             path={studioPath}

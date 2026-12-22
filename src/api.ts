@@ -1236,3 +1236,6 @@ export function estimateMbps(s: Pick<Settings, "quality" | "encoder"> & { fps?: 
   const base = { auto: 22, av1: 22, hevc: 28, h264: 40 }[s.encoder] ?? 22; // Mbps at CQ 20, busy 1440p60 game
   return base * Math.pow(0.88, s.quality - 20) * Math.pow((s.fps ?? 60) / 60, 0.75);
 }
+
+/** True while the clip open in Studio has edits that aren't saved: the app asks before leaving Studio. */
+export const studioUnsaved = { current: false };

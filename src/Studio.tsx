@@ -38,7 +38,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, AutoClip, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc } from "./api";
+import { api, AutoClip, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc, studioUnsaved } from "./api";
 import { AudioLanes, hasAudioEdits, isMutedAt } from "./AudioLanes";
 import { mediaCors, setLevel } from "./boost";
 import { finished, jobLabel, progress, started, useJob } from "./activity";
@@ -673,6 +673,11 @@ export function Studio({
   const spoiler = useSpoiler(path ?? "");
   const tagsHere = useTags().of(path ?? "");
   const saveButton = useRef<HTMLButtonElement>(null);
+  // What the edit was when it was last saved (as a copy, the edits stay on screen).
+  const savedSig = useRef<string | null>(null);
+  const sigNow = useRef("");
+  studioUnsaved.current = false;
+  useEffect(() => () => void (studioUnsaved.current = false), []);
   // A menu left open for the clip before closes when another clip opens.
   useEffect(() => closeTagMenu, [path]);
   useEffect(() => {
@@ -1464,6 +1469,7 @@ export function Studio({
     try {
       const out = await fn(from);
       made = out;
+      savedSig.current = sigNow.current;
       // Saved: the button runs on to 100% before the saved clip opens (it's cleared a
       // moment later, below), so it finishes instead of snapping back.
       setJob((j) => (j && j.id === id ? { ...j, pct: 100 } : j));
@@ -1744,6 +1750,8 @@ export function Studio({
   // A new shape that is the clip's own shape changes nothing.
   const cropped = !isWhole(crop) && !(crop?.fit && Math.abs(crop.fit.ratio - (ar || 16 / 9)) < 0.01);
   const cropForSave = cropped ? crop! : undefined;
+  sigNow.current = JSON.stringify([path, a, b, editsForSave ?? null, cropForSave ?? null, parts]);
+  studioUnsaved.current = (!wholeFile || !!audioEdited || cropped || cutting || joining) && sigNow.current !== savedSig.current;
   const fitMode = crop?.fit ? (crop.fit.blur ? "blur" : "bars") : "crop";
   const pickRatio = (r: number | null) => {
     setCropRatio(r);
