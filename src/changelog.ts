@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.275",
+    title: "Bring your old clips with you",
+    tag: "new",
+    date: "2026-12-22T14:08:41Z",
+    notes: "Setup now finds your old clips from Medal, NVIDIA, OBS and other recorders, and shows them where they are or copies them in. Copying is refused if it would leave less than 10 GB free. New switch in Settings > Recording: Record only the game, which keeps notifications and other windows out of your clips while a game fills the screen (NVIDIA cards, off by default). Leaving Studio with edits you haven't saved asks first. Your match on your Discord status is easier to read, like Round 6 | Up 3-2, and Valorant shows the mode too.",
+  },
+  {
     version: "0.1.274",
     title: "Counter-Strike 2 on your Discord status",
     tag: "new",
