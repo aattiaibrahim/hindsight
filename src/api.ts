@@ -101,6 +101,7 @@ export type Settings = {
   fixedMonitorId: string;
   drawCursor: boolean;
   recordGameOnly?: boolean;
+  hideWhenAway?: boolean;
   /** Part of the screen to record (fractions); null = all of it. */
   captureArea: CropRect | null;
   hotkey: string;

@@ -272,6 +272,7 @@ impl Pipeline {
                 let mut counter = super::watch::Counter::new();
                 let frame = Duration::from_secs_f64(1.0 / fps as f64);
                 let mut n: u64 = 0;
+                let mut cover = super::away::Cover::default();
                 let mut camera = CameraOverlay::default();
                 let mut stream: Option<StreamEnc> = None;
                 let tracks: Vec<(&'static str, Arc<Mutex<AudioRing>>)> = tracks_for_thread.iter().map(|t| (t.title, t.ring.clone())).collect();
@@ -298,6 +299,8 @@ impl Pipeline {
                         return;
                     }
                     counter.frame(pictures, now > due + frame);
+                    // Tabbed out, with "Hide my screen" on. A recorded window shows only itself anyway.
+                    let src = if window.is_none() { cover.draw(&g, &src, recorded, &monitor_name).unwrap_or(src) } else { src };
                     // The camera box (if it's on) goes onto a copy of the screen frame.
                     let src = camera.draw(&g, &src, recorded).unwrap_or(src);
                     let packet = conv

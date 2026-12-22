@@ -67,26 +67,6 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
-/// Hindsight's own marks on a song's status (a game's always has both).
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Brand {
-    /// The logo in the corner and the "Get Hindsight" button.
-    All,
-    Button,
-    Nothing,
-}
-
-impl Brand {
-    /// From Settings' `discord_listening_brand`.
-    pub fn of(setting: &str) -> Brand {
-        match setting {
-            "button" => Brand::Button,
-            "none" => Brand::Nothing,
-            _ => Brand::All,
-        }
-    }
-}
-
 /// Where a song's picture may come from (neither: the app's icon).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Pictures {
@@ -127,7 +107,7 @@ pub enum Shown {
     /// (only with the songs switch on); `live`: the match being played ("Round 6 | Up 3-2 | K/D 1.5").
     Game { game: String, since: i64, clips: u32, icon: Option<String>, clip: Option<Clip>, song: Option<(Song, Option<Cover>)>, live: Option<String> },
     /// A song in a music app.
-    Listening { song: Song, brand: Brand, cover: Option<Cover> },
+    Listening { song: Song, cover: Option<Cover> },
     /// In the Studio since `since` (ms).
     Studio { since: i64 },
     /// Hindsight open on another page since `since` (ms).
@@ -149,7 +129,7 @@ impl Shown {
     /// Nothing worth telling Discord again.
     fn same(&self, other: &Shown) -> bool {
         match (self, other) {
-            (Shown::Listening { song: a, brand: x, cover: p }, Shown::Listening { song: b, brand: y, cover: q }) => x == y && p == q && a.same(b),
+            (Shown::Listening { song: a, cover: p }, Shown::Listening { song: b, cover: q }) => p == q && a.same(b),
             (Shown::Game { game, since, clips, icon, clip, song: a, live }, Shown::Game { game: g2, since: s2, clips: c2, icon: i2, clip: k2, song: b, live: l2 }) => {
                 (game, since, clips, icon, clip, live) == (g2, s2, c2, i2, k2, l2)
                     && match (a, b) {
@@ -165,29 +145,17 @@ impl Shown {
 /// "Listening to Apple Music", with the song, who it's by, the album and Discord's own
 /// progress bar (type 2 is Listening). The picture is the album's cover if it was found,
 /// else the app's icon.
-fn song_activity(song: &Song, brand: Brand, cover: Option<&Cover>) -> Value {
-    let mut assets = json!({});
-    // An app whose icon isn't known shows Hindsight's logo, unless that's turned off.
-    let icon = crate::listening::icon(song.app);
-    if let Some(picture) = cover.map(|c| c.url.as_str()).or(icon).or((brand == Brand::All).then_some(LOGO)) {
-        assets["large_image"] = json!(picture);
-    }
-    if brand == Brand::All {
-        assets["small_image"] = json!(BADGE);
-        assets["small_text"] = json!("Hindsight");
-        assets["small_url"] = json!(SITE);
-    } else if let (Some(_), Some(icon)) = (cover, icon) {
-        // The corner is free: the app's icon goes there when the cover is the picture.
-        assets["small_image"] = json!(icon);
-        assets["small_text"] = json!(song.app);
-    }
+fn song_activity(song: &Song, cover: Option<&Cover>) -> Value {
+    // An app whose icon isn't known shows Hindsight's logo.
+    let picture = cover.map(|c| c.url.as_str()).or(crate::listening::icon(song.app)).unwrap_or(LOGO);
+    let mut assets = json!({ "large_image": picture, "small_image": BADGE, "small_text": "Hindsight", "small_url": SITE });
     // The app's own album name first; Feishin's title has none.
     let album = Some(&song.album).filter(|a| !a.is_empty()).or(cover.map(|c| &c.album)).filter(|a| !a.is_empty());
     if let Some(album) = album {
         assets["large_text"] = json!(fit(album));
     }
     let link = crate::listening::link(song, cover.and_then(|c| c.link.as_deref()));
-    if let Some(link) = link.as_ref().filter(|_| assets.get("large_image").is_some()) {
+    if let Some(link) = &link {
         assets["large_url"] = json!(link);
     }
     let mut a = json!({
@@ -195,13 +163,11 @@ fn song_activity(song: &Song, brand: Brand, cover: Option<&Cover>) -> Value {
         "name": song.app,
         "details": fit(&song.title),
         "assets": assets,
+        "buttons": [{ "label": "Get Hindsight", "url": SITE }],
     });
     // Clicking the song's name (or its cover) opens it.
     if let Some(link) = link {
         a["details_url"] = json!(link);
-    }
-    if brand != Brand::Nothing {
-        a["buttons"] = json!([{ "label": "Get Hindsight", "url": SITE }]);
     }
     if !song.artist.is_empty() {
         a["state"] = json!(fit(&song.artist));
@@ -222,8 +188,8 @@ fn song_line(song: &Song) -> String {
 
 /// The activity for SET_ACTIVITY (None clears it).
 pub fn activity(shown: &Shown) -> Option<Value> {
-    if let Shown::Listening { song, brand, cover } = shown {
-        return Some(song_activity(song, *brand, cover.as_ref()));
+    if let Shown::Listening { song, cover } = shown {
+        return Some(song_activity(song, cover.as_ref()));
     }
     let logo = match shown {
         Shown::Game { game, icon: Some(url), .. } => Some((url.clone(), fit(game))),
@@ -394,7 +360,7 @@ impl Pace {
 /// `online_logos`: Settings' Online game logos, which lets a game's logo be looked up for the badge.
 /// `linked_clip`: the clip to link in a game, if there's one to show.
 /// `matches`: the setting to show the match being played (Siege's and CS2's round, score and K/D; Valorant's round and score).
-pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -> Option<(Brand, Pictures)> + Send + 'static, online_logos: impl Fn() -> bool + Send + 'static, linked_clip: impl Fn() -> Option<Clip> + Send + 'static, matches: impl Fn() -> bool + Send + 'static) {
+pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -> Option<Pictures> + Send + 'static, online_logos: impl Fn() -> bool + Send + 'static, linked_clip: impl Fn() -> Option<Clip> + Send + 'static, matches: impl Fn() -> bool + Send + 'static) {
     if DISCORD_APP_ID.is_empty() {
         return;
     }
@@ -458,7 +424,7 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
                     }
                     let (_, since, base, icon) = session.as_ref().unwrap();
                     // The song playing too, on a line of the game's card.
-                    let song = look.and_then(|(_, pictures)| {
+                    let song = look.and_then(|pictures| {
                         let song = crate::listening::now_playing()?;
                         let cover = cover_of(&song, pictures, Duration::from_millis(2500));
                         Some((song, cover))
@@ -476,11 +442,11 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
                     session = None;
                     // Discord's game icons, for games with no logo on the web (once a month).
                     crate::game_icons::discord_games_refresh(online_logos());
-                    let song = look.and_then(|(brand, pictures)| {
+                    let song = look.and_then(|pictures| {
                         let song = crate::listening::now_playing()?;
                         let cover = cover_of(&song, pictures, Duration::from_millis(2500));
                         let song = song.ending(cover.as_ref().and_then(|c| c.length), now_ms());
-                        Some(Shown::Listening { song, brand, cover })
+                        Some(Shown::Listening { song, cover })
                     });
                     let window = *WINDOW.lock().unwrap_or_else(|e| e.into_inner());
                     match window {
@@ -686,32 +652,24 @@ mod tests {
     #[test]
     fn a_song_shows_as_listening_with_its_place() {
         let song = Song { app: "Apple Music", title: "A Song".into(), artist: "Someone".into(), album: "An Album".into(), times: Some((1000, Some(201_000))) };
-        let a = activity(&Shown::Listening { song: song.clone(), brand: Brand::All, cover: None }).unwrap();
+        let a = activity(&Shown::Listening { song: song.clone(), cover: None }).unwrap();
         assert_eq!((a["type"].as_i64(), a["name"].as_str()), (Some(2), Some("Apple Music")), "Listening to Apple Music");
         assert_eq!((a["details"].as_str(), a["state"].as_str()), (Some("A Song"), Some("Someone")));
         assert_eq!(a["assets"]["large_text"], "An Album");
         assert!(a["assets"]["large_image"].as_str().unwrap().starts_with("https://is1-ssl.mzstatic.com/"));
         assert_eq!(a["timestamps"], json!({ "start": 1000, "end": 201_000 }));
-        let counting = activity(&Shown::Listening { song: Song { times: Some((1000, None)), ..song.clone() }, brand: Brand::All, cover: None }).unwrap();
+        let counting = activity(&Shown::Listening { song: Song { times: Some((1000, None)), ..song.clone() }, cover: None }).unwrap();
         assert_eq!(counting["timestamps"], json!({ "start": 1000 }), "no length known: counts up");
         // An app that says little: no empty lines, which Discord would turn down.
         let bare = Song { app: "MusicBee", artist: String::new(), album: String::new(), times: None, ..song.clone() };
-        let b = activity(&Shown::Listening { song: bare.clone(), brand: Brand::All, cover: None }).unwrap();
+        let b = activity(&Shown::Listening { song: bare.clone(), cover: None }).unwrap();
         assert!(b.get("state").is_none() && b.get("timestamps").is_none() && b["assets"].get("large_text").is_none());
         assert_eq!(b["assets"]["large_image"], LOGO);
         // Told again only for another song or a skip.
-        let wobble = Shown::Listening { song: Song { times: Some((1900, Some(201_900))), ..song.clone() }, brand: Brand::All, cover: None };
-        assert!(Shown::Listening { song: song.clone(), brand: Brand::All, cover: None }.same(&wobble) && !Shown::Listening { song: song.clone(), brand: Brand::All, cover: None }.same(&Shown::Nothing));
-        // Hindsight's logo off, then its button too; the song itself stays as it was.
-        let with = |song: &Song, brand: Brand| activity(&Shown::Listening { song: song.clone(), brand, cover: None }).unwrap();
-        let (button, nothing) = (with(&song, Brand::Button), with(&song, Brand::Nothing));
-        assert!(button["assets"].get("small_image").is_none() && button["buttons"][0]["label"] == "Get Hindsight");
-        assert!(nothing["assets"].get("small_image").is_none() && nothing.get("buttons").is_none());
-        assert!(!nothing.to_string().to_lowercase().contains("hindsight"), "{nothing}");
-        assert!(!with(&bare, Brand::Nothing).to_string().to_lowercase().contains("hindsight"), "nor as the stand-in picture");
-        assert_eq!((&nothing["details"], &nothing["assets"]["large_image"]), (&a["details"], &a["assets"]["large_image"]));
-        // Picking another choice is worth telling Discord about.
-        assert!(!Shown::Listening { song: song.clone(), brand: Brand::All, cover: None }.same(&Shown::Listening { song, brand: Brand::Nothing, cover: None }));
+        let wobble = Shown::Listening { song: Song { times: Some((1900, Some(201_900))), ..song.clone() }, cover: None };
+        assert!(Shown::Listening { song: song.clone(), cover: None }.same(&wobble) && !Shown::Listening { song: song.clone(), cover: None }.same(&Shown::Nothing));
+        // Like a game's status: Hindsight's logo in the corner, and its button.
+        assert_eq!((a["assets"]["small_image"].as_str(), a["buttons"][0]["label"].as_str()), (Some(BADGE), Some("Get Hindsight")));
     }
 
     #[test]
@@ -729,19 +687,18 @@ mod tests {
     fn a_found_cover_is_the_picture() {
         let cover = Cover { url: "https://cdn-images.dzcdn.net/images/cover/1/500x500.jpg".into(), album: "Found Album".into(), length: None, link: Some("https://music.apple.com/us/album/t/1?i=2".into()), artist: false };
         let song = Song { app: "Feishin", title: "T1".into(), artist: "A1".into(), album: String::new(), times: None };
-        let show = |song: &Song, brand: Brand, cover: Option<Cover>| Shown::Listening { song: song.clone(), brand, cover };
-        let a = activity(&show(&song, Brand::All, Some(cover.clone()))).unwrap();
+        let show = |song: &Song, cover: Option<Cover>| Shown::Listening { song: song.clone(), cover };
+        let a = activity(&show(&song, Some(cover.clone()))).unwrap();
         assert_eq!((a["assets"]["large_image"].as_str(), a["assets"]["large_text"].as_str()), (Some(cover.url.as_str()), Some("Found Album")));
         assert_eq!(a["assets"]["small_image"], BADGE);
         assert_eq!((a["details_url"].as_str(), a["assets"]["large_url"].as_str()), (cover.link.as_deref(), cover.link.as_deref()), "a click opens the song");
-        assert!(activity(&show(&song, Brand::All, None)).unwrap().get("details_url").is_none());
-        // Hindsight's logo off: the app's icon in the corner, and the app's own album name wins.
+        assert!(activity(&show(&song, None)).unwrap().get("details_url").is_none());
+        // The app's own album name wins.
         let own = Song { album: "Own Album".into(), ..song.clone() };
-        let b = activity(&show(&own, Brand::Nothing, Some(cover.clone()))).unwrap();
-        assert_eq!((b["assets"]["small_text"].as_str(), b["assets"]["large_text"].as_str()), (Some("Feishin"), Some("Own Album")));
-        assert!(!b.to_string().to_lowercase().contains("hindsight"));
+        let b = activity(&show(&own, Some(cover.clone()))).unwrap();
+        assert_eq!(b["assets"]["large_text"], "Own Album");
         // The cover coming in is worth telling Discord about.
-        assert!(!show(&song, Brand::All, None).same(&show(&song, Brand::All, Some(cover))));
+        assert!(!show(&song, None).same(&show(&song, Some(cover))));
     }
 
     /// Shows the song playing now on this PC's Discord for 20 seconds, then clears it.
@@ -766,7 +723,7 @@ mod tests {
         let song = Song { times: song.times.or(Some((now_ms(), None))), ..song }.ending(cover.as_ref().and_then(|c| c.length), now_ms());
         println!("cover: {}, bar: {}", cover.is_some(), song.times.is_some_and(|t| t.1.is_some()));
         // Discord's answer is the status as it took it: is the link still there?
-        let shown = activity(&Shown::Listening { song, brand: Brand::All, cover }).unwrap();
+        let shown = activity(&Shown::Listening { song, cover }).unwrap();
         p.write_all(&frame(OP_FRAME, &json!({ "cmd": "SET_ACTIVITY", "args": { "pid": std::process::id(), "activity": shown }, "nonce": "1" }))).unwrap();
         let v = answer(&mut p).unwrap();
         assert!(v["evt"] != "ERROR", "{}", v["data"]);

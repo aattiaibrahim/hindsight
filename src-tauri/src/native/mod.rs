@@ -1,6 +1,7 @@
 //! Hindsight's native recording engine: screen capture → GPU colour
 //! convert/resize → NVENC, everything on the GPU and stamped on one clock.
 
+pub mod away;
 mod blend;
 pub mod capture;
 pub mod comeback;

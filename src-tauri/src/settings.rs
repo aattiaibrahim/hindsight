@@ -27,6 +27,8 @@ pub struct Settings {
     pub draw_cursor: bool,
     /// The game's own window instead of the screen while a game fills it (needs NVIDIA).
     pub record_game_only: bool,
+    /// An "Alt-tabbed" picture in clips instead of the screen while tabbed out of a game (needs NVIDIA).
+    pub hide_when_away: bool,
     /// Part of the screen to record, as fractions of the monitor; None = all of it.
     pub capture_area: Option<Area>,
     /// "" = no hotkey (save from the app, tray or Stream Deck only).
@@ -114,9 +116,6 @@ pub struct Settings {
     pub discord_match_on: bool,
     /// Show the song playing in a music app as your Discord status, when you're not in a game: off until turned on
     pub discord_listening: bool,
-    /// Hindsight's own marks on that song status: "all" (the corner logo and the Get Hindsight
-    /// button), "button" or "none". The status in a game always has both.
-    pub discord_listening_brand: String,
     /// Look up that song's album cover online, by its name and artist (see `covers`): off until turned on
     pub discord_listening_covers: bool,
     /// Upload the music app's own cover for a song that isn't online (see `own_cover`): off until turned on
@@ -348,6 +347,7 @@ impl Default for Settings {
             fixed_monitor_id: String::new(),
             draw_cursor: true,
             record_game_only: false,
+            hide_when_away: false,
             capture_area: None,
             hotkey: "Alt+F10".into(),
             record_hotkey: "Alt+F9".into(),
@@ -388,7 +388,6 @@ impl Default for Settings {
             discord_presence: true,
             discord_match_on: true,
             discord_listening: false,
-            discord_listening_brand: "all".into(),
             discord_listening_covers: false,
             discord_listening_own_covers: false,
             discord_clip: "none".into(),
@@ -488,9 +487,6 @@ impl Settings {
         }
         if !["none", "favorite", "newest"].contains(&self.discord_clip.as_str()) {
             self.discord_clip = d.discord_clip.clone();
-        }
-        if !["all", "button", "none"].contains(&self.discord_listening_brand.as_str()) {
-            self.discord_listening_brand = d.discord_listening_brand.clone();
         }
         if !["plain", "color", "tiles", "accent"].contains(&self.icon_style.as_str()) {
             self.icon_style = d.icon_style.clone();
@@ -756,10 +752,6 @@ mod tests {
         assert!(serde_json::from_str::<Settings>(r#"{"discordListening":true}"#).unwrap().discord_listening);
         assert!(!serde_json::from_str::<Settings>(r#"{"discordListening":true}"#).unwrap().discord_listening_covers, "songs aren't looked up unless asked");
         assert!(!serde_json::from_str::<Settings>(r#"{"discordListening":true,"discordListeningCovers":true}"#).unwrap().discord_listening_own_covers, "nothing is uploaded unless asked");
-        // Hindsight's logo and button stay unless taken off.
-        let brand = |v: &str| Settings { discord_listening_brand: v.into(), ..Settings::default() }.sanitized().discord_listening_brand;
-        assert_eq!(serde_json::from_str::<Settings>("{}").unwrap().discord_listening_brand, "all");
-        assert_eq!((brand("button").as_str(), brand("none").as_str(), brand("odd").as_str()), ("button", "none", "all"));
     }
 
     #[test]

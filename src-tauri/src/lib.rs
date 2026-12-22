@@ -902,6 +902,7 @@ fn set_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     apply_log(&app, &settings);
     audio::set_mic_gain_db(settings.mic_gain_db);
     native::window::set_game_only(settings.record_game_only);
+    native::away::set_on(settings.hide_when_away);
     let st = app.state::<AppState>();
     let old = st.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
     pin_monitor(&mut settings, Some(&old));
@@ -4397,6 +4398,7 @@ pub fn run() {
             pin_monitor(&mut s, None);
             audio::set_mic_gain_db(s.mic_gain_db);
             native::window::set_game_only(s.record_game_only);
+            native::away::set_on(s.hide_when_away);
             if s.clips_dir.is_empty() {
                 let videos = app.path().video_dir().unwrap_or_else(|_| cfg_dir.clone());
                 s.clips_dir = videos.join("Hindsight").to_string_lossy().into_owned();
@@ -4444,7 +4446,7 @@ pub fn run() {
                 let h3 = h.clone();
                 let h4 = h.clone();
                 let h5 = h.clone();
-                discord_rpc::start(move || settings_of(&h).discord_presence, move || Some(settings_of(&h4)).filter(|s| s.discord_listening).map(|s| (discord_rpc::Brand::of(&s.discord_listening_brand), discord_rpc::Pictures { online: s.discord_listening_covers, own: s.discord_listening_covers && s.discord_listening_own_covers })), move || settings_of(&h2).online_game_logos, move || discord_clip(&h3), move || settings_of(&h5).discord_match_on);
+                discord_rpc::start(move || settings_of(&h).discord_presence, move || Some(settings_of(&h4)).filter(|s| s.discord_listening).map(|s| discord_rpc::Pictures { online: s.discord_listening_covers, own: s.discord_listening_covers && s.discord_listening_own_covers }), move || settings_of(&h2).online_game_logos, move || discord_clip(&h3), move || settings_of(&h5).discord_match_on);
             }
             // Remember the game you're playing, so a clip saved while tabbed out still goes to it.
             thread::spawn(|| loop {

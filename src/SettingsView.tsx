@@ -914,7 +914,13 @@ export function SettingsView({
               checked={s.recordGameOnly ?? false}
               onChange={(v) => set({ recordGameOnly: v })}
             />
-            <ScreenPreview cursor={s.drawCursor} gameOnly={s.recordGameOnly ?? false} />
+            <Switch
+              label="Hide my screen when I tab out"
+              help={'While a fullscreen game is open but you\'re in something else on the recorded screen, clips, recordings and live streams show an "Alt-tabbed" picture instead, until you go back or close the game. The length and sound stay the same. With Record only the game on, the game stays in the clip instead, unless you minimize it. Needs an NVIDIA graphics card.'}
+              checked={s.hideWhenAway ?? false}
+              onChange={(v) => set({ hideWhenAway: v })}
+            />
+            <ScreenPreview cursor={s.drawCursor} gameOnly={s.recordGameOnly ?? false} hideAway={s.hideWhenAway ?? false} />
             <Switch
               label="Play a sound when a clip is saved"
               name="Save sound"

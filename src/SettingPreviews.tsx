@@ -96,12 +96,25 @@ export function MonitorsPreview({ monitors, mode, fixed }: { monitors: Monitor[]
 }
 
 /** What ends up in a clip on top of the game. */
-export function ScreenPreview({ cursor, gameOnly }: { cursor: boolean; gameOnly: boolean }) {
+export function ScreenPreview({ cursor, gameOnly, hideAway }: { cursor: boolean; gameOnly: boolean; hideAway: boolean }) {
   return (
-    <Preview note={`In your clip: the game${cursor ? ", your cursor" : ""}${gameOnly ? "" : ", and anything on top of it"}.`}>
-      <div className="pv-screen">
-        {!gameOnly && <span className="pv-toast"><i />New message</span>}
-        {cursor && <MousePointer2 className="pv-cursor" size={16} />}
+    <Preview>
+      <div className="pv-pair wide">
+        <figure>
+          <span className="pv-screen">
+            {!gameOnly && <span className="pv-toast"><i />New message</span>}
+            {cursor && <MousePointer2 className="pv-cursor" size={16} />}
+          </span>
+          <figcaption>{`In your clip: the game${cursor ? ", your cursor" : ""}${gameOnly ? "" : ", and anything on top of it"}`}</figcaption>
+        </figure>
+        <figure>
+          {gameOnly ? <span className="pv-screen" /> : (
+            <span className="pv-screen paused">
+              {hideAway ? <span className="pv-away"><Icon name="eyeOff" size={18} />Alt-tabbed</span> : <span className="pv-window"><i /><i /><i /></span>}
+            </span>
+          )}
+          <figcaption>{gameOnly ? "Tabbed out: still the game" : hideAway ? "Tabbed out: your screen is hidden" : "Tabbed out: whatever is on your screen"}</figcaption>
+        </figure>
       </div>
     </Preview>
   );

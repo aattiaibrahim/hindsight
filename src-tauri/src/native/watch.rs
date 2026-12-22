@@ -446,7 +446,14 @@ fn watch(w: &Watched, stop: &AtomicBool) {
             }
             l.pictures
         };
+        let seen = super::away::front();
         let (front, text) = in_front(&w.monitor);
+        // The game to hide the screen for once you tab out (the same window, before and after).
+        match (front, seen) {
+            (GAME_FILLS, Some(id)) if super::away::front() == seen => super::away::set_game(Some((id, w.monitor.as_str()))),
+            (GAME_WINDOWED | GAME_ELSEWHERE, _) => super::away::set_game(None),
+            _ => {}
+        }
         FRONT.store(front, Ordering::Relaxed);
         if text != said {
             event(&format!("in front: {text}"));

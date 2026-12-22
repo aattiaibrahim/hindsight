@@ -23,6 +23,10 @@ pub mod window {
     pub fn list() -> Vec<CaptureWindow> { Vec::new() }
 }
 
+pub mod away {
+    pub fn set_on(_: bool) {}
+}
+
 pub mod watch {
     pub fn take_notices() -> Vec<String> { Vec::new() }
     pub fn take_frozen_save() -> bool { false }
