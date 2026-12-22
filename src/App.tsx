@@ -1381,7 +1381,7 @@ export default function App() {
       )}
       {settings?.setupGuide && (
         <Suspense fallback={null}>
-          <SetupGuide settings={settings} update={update} />
+          <SetupGuide settings={settings} update={update} onToast={toast} />
         </Suspense>
       )}
       {collecting && settings && <CollectPicker paths={collecting} settings={settings} update={update} onClose={() => setCollecting(null)} onToast={toast} />}

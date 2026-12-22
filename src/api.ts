@@ -589,7 +589,7 @@ export type MovePlan = {
 };
 /** A folder with clips found on one of the drives (an external HDD too). */
 export type FoundFolder = { path: string; label: string; drive: string; clips: number; bytes: number; shown: boolean };
-export type MoveOutcome = { moved: number; failed: [string, string][] };
+export type MoveOutcome = { moved: number; failed: [string, string][]; stopped?: number };
 export type LastMove = { label: string; count: number; when: number };
 
 /** Part of the picture to keep, as fractions of the frame. */
