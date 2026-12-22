@@ -1625,6 +1625,13 @@ async fn import_folder(app: AppHandle, path: String, copy: bool) -> Result<conso
     let a = app.clone();
     let out = blocking(move || {
         let plan = import_plan(&s, &path, copy)?;
+        // Keep 10 GB free: new clips are saved on that drive too.
+        if copy
+            && let Some(free) = ffmpeg::free_bytes(Path::new(&s.clips_dir))
+            && free < plan.bytes + 10_000_000_000
+        {
+            return Err(format!("{} wasn't copied: it needs {:.0} GB and the clips drive has {:.0} GB free.", plan.label, plan.bytes as f64 / 1e9, free as f64 / 1e9));
+        }
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
         let tag = format!("{}{}", plan.label, if copy { "+copied" } else { "" })
             .replace(|c: char| !c.is_ascii_alphanumeric() && c != '+', "_");
