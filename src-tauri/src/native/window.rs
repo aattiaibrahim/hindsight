@@ -98,6 +98,17 @@ pub fn auto() -> Option<WindowId> {
     *AUTO.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Settings' "Record only the game": the game's window, not the screen, while it fills the screen.
+static GAME_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_game_only(on: bool) {
+    GAME_ONLY.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn game_only() -> bool {
+    GAME_ONLY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn set_auto(id: Option<WindowId>) {
     *AUTO.lock().unwrap_or_else(|e| e.into_inner()) = id;
 }
@@ -112,10 +123,11 @@ pub fn source() -> Option<WindowId> {
 pub fn end_auto_if_left() -> bool {
     let Some(id) = auto() else { return false };
     let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
-    if front == id.hwnd() && id.dimensions().is_some() {
+    // Record only the game: kept while you're tabbed out, until it closes or is minimized.
+    if id.dimensions().is_some() && (front == id.hwnd() || game_only()) {
         return false;
     }
     set_auto(None);
-    crate::diag::event("the game left the front: recording the screen again");
+    crate::diag::event(if game_only() { "the game closed or was minimized: recording the screen again" } else { "the game left the front: recording the screen again" });
     true
 }

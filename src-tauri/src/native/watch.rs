@@ -453,6 +453,18 @@ fn watch(w: &Watched, stop: &AtomicBool) {
             *FRONT_TEXT.lock().unwrap_or_else(|e| e.into_inner()) = text.clone();
             said = text;
         }
+        // Record only the game: its own window once a capture of it gets pictures.
+        if front == GAME_FILLS && super::window::game_only() && may_try_window() {
+            match game_window_sees(&w.monitor) {
+                Ok((id, n)) if n >= 10 => {
+                    event(&format!("Record only the game: the game's window gives {n} new pictures in a second, recording it"));
+                    super::window::set_auto(Some(id));
+                    return;
+                }
+                Ok((_, n)) => event(&format!("Record only the game: the game's window gives {n} new pictures in a second, so the screen stays")),
+                Err(e) => event(&format!("Record only the game: couldn't look at the game's window: {e}")),
+            }
+        }
         let tried = t.renewed;
         let step = t.due(Instant::now(), front == GAME_FILLS, pictures, duplication::losses());
         if tried > 0 && t.renewed == 0 && front == GAME_FILLS {
@@ -541,6 +553,17 @@ fn may_start_over() -> bool {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     if last.is_some_and(|t| t.elapsed() < Duration::from_secs(60)) {
+        return false;
+    }
+    *last = Some(Instant::now());
+    true
+}
+
+/// Looking at the game's window takes a second of capture: every 15 s at most.
+fn may_try_window() -> bool {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.is_some_and(|t| t.elapsed() < Duration::from_secs(15)) {
         return false;
     }
     *last = Some(Instant::now());

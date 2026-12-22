@@ -18,6 +18,7 @@ pub mod window {
     pub fn auto() -> Option<WindowId> { None }
     pub fn source() -> Option<WindowId> { None }
     pub fn set_auto(_: Option<WindowId>) {}
+    pub fn set_game_only(_: bool) {}
     pub fn end_auto_if_left() -> bool { false }
     pub fn list() -> Vec<CaptureWindow> { Vec::new() }
 }

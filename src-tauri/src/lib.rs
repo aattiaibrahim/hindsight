@@ -901,6 +901,7 @@ fn set_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     let mut settings = settings.sanitized();
     apply_log(&app, &settings);
     audio::set_mic_gain_db(settings.mic_gain_db);
+    native::window::set_game_only(settings.record_game_only);
     let st = app.state::<AppState>();
     let old = st.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
     pin_monitor(&mut settings, Some(&old));
@@ -4388,6 +4389,7 @@ pub fn run() {
             apply_log(&handle, &s);
             pin_monitor(&mut s, None);
             audio::set_mic_gain_db(s.mic_gain_db);
+            native::window::set_game_only(s.record_game_only);
             if s.clips_dir.is_empty() {
                 let videos = app.path().video_dir().unwrap_or_else(|_| cfg_dir.clone());
                 s.clips_dir = videos.join("Hindsight").to_string_lossy().into_owned();

@@ -905,6 +905,12 @@ export function SettingsView({
             {row("area", `${s.captureArea ? "Part of the screen" : "Whole screen"}${s.cameraEnabled ? ", camera on" : ""}`)}
             <Switch label="Show mouse cursor in clips" name="Capture cursor" checked={s.drawCursor} onChange={(v) => set({ drawCursor: v })} />
             <Switch
+              label="Record only the game"
+              help="While a game fills your screen, clips show just the game's window, so notifications and windows on top of it stay out, and tabbing out keeps the game in the clip. Games in a window, and everything outside games, record the whole screen as before. Needs an NVIDIA graphics card."
+              checked={s.recordGameOnly ?? false}
+              onChange={(v) => set({ recordGameOnly: v })}
+            />
+            <Switch
               label="Play a sound when a clip is saved"
               name="Save sound"
               help="A short chime when a clip or recording is saved, and a low tone if saving fails. Desktop audio records everything you hear, so the chime is also in later clips."

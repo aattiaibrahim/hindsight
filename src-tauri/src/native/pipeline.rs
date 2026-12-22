@@ -256,6 +256,7 @@ impl Pipeline {
                 crate::diag::event(&format!(
                     "recording started: {} on {}, {monitor_name}, {}x{} as {out_w}x{out_h} at {fps} fps, {codec:?}",
                     match window {
+                        Some(_) if super::window::selected().is_none() && super::window::game_only() => "the game's window (Record only the game)".into(),
                         Some(_) if super::window::selected().is_none() => "the game's window, as the screen capture got no pictures of it".into(),
                         Some(_) => "a chosen app window".into(),
                         None => super::capture::method(),

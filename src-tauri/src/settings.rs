@@ -25,6 +25,8 @@ pub struct Settings {
     /// when Windows renumbers the displays. "" = only the name is known.
     pub fixed_monitor_id: String,
     pub draw_cursor: bool,
+    /// The game's own window instead of the screen while a game fills it (needs NVIDIA).
+    pub record_game_only: bool,
     /// Part of the screen to record, as fractions of the monitor; None = all of it.
     pub capture_area: Option<Area>,
     /// "" = no hotkey (save from the app, tray or Stream Deck only).
@@ -345,6 +347,7 @@ impl Default for Settings {
             fixed_monitor: String::new(),
             fixed_monitor_id: String::new(),
             draw_cursor: true,
+            record_game_only: false,
             capture_area: None,
             hotkey: "Alt+F10".into(),
             record_hotkey: "Alt+F9".into(),
