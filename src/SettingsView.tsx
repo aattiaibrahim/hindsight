@@ -581,6 +581,8 @@ export function SettingsView({
   });
   const [askRamOff, setAskRamOff] = useState(false);
   const keepRam = useCallback(() => setAskRamOff(false), []);
+  const [askMicOff, setAskMicOff] = useState(false);
+  const keepMic = useCallback(() => setAskMicOff(false), []);
   const checkNow = async () => {
     setChecking(true);
     try {
@@ -712,6 +714,14 @@ export function SettingsView({
         <section className="group" hidden={!shown("recording")}>
           <h2>Recording</h2>
           <Switch label="Replay buffer" name="Replay buffer on" checked={s.bufferEnabled} onChange={(v) => set({ bufferEnabled: v })} />
+          {!s.micEnabled && !searching && (
+            <div className="mic-off">
+              <span>Your mic isn't recorded.</span>
+              <button type="button" className="btn small" onClick={() => set({ micEnabled: true })}>
+                Turn on
+              </button>
+            </div>
+          )}
           <ReplayLength value={s.bufferSeconds} onPick={(v) => set({ bufferSeconds: v })} />
           {s.bufferInRam && bufferEstimateMb(s) > 4000 && (
             <div className="err-text settings-warn">
@@ -907,12 +917,6 @@ export function SettingsView({
                 <SaveSoundPicker value={s.saveSoundKind || DEFAULT_SAVE_SOUND} onPick={(kind) => set({ saveSoundKind: kind })} />
               </div>
             )}
-            <Switch
-              label="Pause previews while a game is open"
-              help="The Live and recording-area previews stop while a game runs, even behind Hindsight, so the game gets your graphics card. Show anyway turns one back on. Turn this off to always show them."
-              checked={s.pausePreviewInGame ?? true}
-              onChange={(v) => set({ pausePreviewInGame: v })}
-            />
           </MoreOptions>
         </section>
 
@@ -948,8 +952,23 @@ export function SettingsView({
             label="Microphone"
             help="Recorded on its own track (track 2), so you can turn it down later. Exports and Discord-size compresses mix the tracks into one so they play everywhere."
             checked={s.micEnabled}
-            onChange={(v) => set({ micEnabled: v })}
+            onChange={(v) => (v ? set({ micEnabled: true }) : setAskMicOff(true))}
           />
+          {askMicOff && (
+            <ConfirmDialog
+              title="Stop recording your mic?"
+              confirmLabel="Turn mic off"
+              cancelLabel="Keep it on"
+              danger
+              onConfirm={() => {
+                setAskMicOff(false);
+                set({ micEnabled: false });
+              }}
+              onCancel={keepMic}
+            >
+              <p>Clips you save from now on won't have your voice, and it can't be added back to them later.</p>
+            </ConfirmDialog>
+          )}
           {s.micEnabled && (
             <>
               <label className="setting">
@@ -1003,18 +1022,6 @@ export function SettingsView({
             {s.micEnabled && (
               <Switch label="Mono microphone" help="Your voice in both ears instead of one side." checked={s.micMono} onChange={(v) => set({ micMono: v })} />
             )}
-            <Switch
-              label="Show editing tools when a clip opens"
-              help="On: the Studio opens with its side panel (trim, share, match lobby) showing. Off: it opens in focus view with a bigger video. T switches either way."
-              checked={!!s.showStudioTools}
-              onChange={(showStudioTools) => set({ showStudioTools })}
-            />
-            <Switch
-              label="Show audio tracks when a clip opens"
-              help="Off: in Studio and Montage they stay folded under the timeline until you open the Audio tracks bar."
-              checked={!!s.showAudioControls}
-              onChange={(showAudioControls) => set({ showAudioControls })}
-            />
           </MoreOptions>
         </section>
 
@@ -1166,6 +1173,32 @@ export function SettingsView({
             <Seg label="Clip size" value={clipSizeOf(s.clipSize).id} options={CLIP_SIZES.map((c) => [c.id, c.label] as const)} onPick={(clipSize) => set({ clipSize })} />
           </div>
           {shown("look") && !searching && <ClipSizePreview size={clipSizeOf(s.clipSize).id} clips={clips} />}
+          {!searching && <h3 className="settings-sub">When a clip opens</h3>}
+          <Switch
+            label="Show editing tools when a clip opens"
+            help="On: the Studio opens with its side panel (trim, share, match lobby) showing. Off: it opens in focus view with a bigger video. T switches either way."
+            checked={!!s.showStudioTools}
+            onChange={(showStudioTools) => set({ showStudioTools })}
+          />
+          <Switch
+            label="Show audio tracks when a clip opens"
+            help="Off: in Studio and Montage they stay folded under the timeline until you open the Audio tracks bar."
+            checked={!!s.showAudioControls}
+            onChange={(showAudioControls) => set({ showAudioControls })}
+          />
+          {!searching && <h3 className="settings-sub">Previews</h3>}
+          <Switch
+            label="Play clips when you point at them"
+            help="Rest the mouse on a clip and it plays in its picture, without sound. It stops while you're in a game."
+            checked={s.hoverPlay ?? true}
+            onChange={(v) => set({ hoverPlay: v })}
+          />
+          <Switch
+            label="Pause previews while a game is open"
+            help="The Live and recording-area previews stop while a game runs, even behind Hindsight, so the game gets your graphics card. Show anyway turns one back on. Turn this off to always show them."
+            checked={s.pausePreviewInGame ?? true}
+            onChange={(v) => set({ pausePreviewInGame: v })}
+          />
           <MoreOptions id="look" searching={searching}>
             <div className="setting">
               <span>
@@ -1200,12 +1233,6 @@ export function SettingsView({
                 onPick={(v) => set({ animations: v, reduceMotion: v === "off" })}
               />
             </div>
-            <Switch
-              label="Play clips when you point at them"
-              help="Rest the mouse on a clip and it plays in its picture, without sound. It stops while you're in a game."
-              checked={s.hoverPlay ?? true}
-              onChange={(v) => set({ hoverPlay: v })}
-            />
             <div className="setting stacked">
               <span>More themes</span>
               <ThemeCards list={OLDER_THEMES} label="More themes" s={s} set={set} />

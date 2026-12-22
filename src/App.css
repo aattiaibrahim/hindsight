@@ -2530,6 +2530,8 @@ button.clip-title { flex-shrink: 0.2; min-width: 110px; }
 .settings-page :is(h2, h3, .about-head, .about-text) + .setting, .settings-page .setting:first-child { border-top: 0; }
 .settings-page .group.about { gap: 10px; }
 .settings-warn { padding: 4px 0 10px; font-size: 12px; }
+.group h3.settings-sub { margin: 16px 0 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.mic-off { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 0 8px; font-size: 13px; color: var(--muted); }
 .page-row {
   display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; padding: 8px 18px; margin: 0 -18px;
   border: 0; background: none; color: var(--text); font-size: 13.5px; text-align: left; position: relative;
