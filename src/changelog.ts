@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.274",
+    title: "Counter-Strike 2 on your Discord status",
+    tag: "new",
+    date: "2026-12-22T03:05:22Z",
+    notes: "Your match now shows on your Discord status unless you turn it off, and Counter-Strike 2 joins Valorant and Siege with the map, mode, round, score and your K/D. Game pictures on your status are sharper. If your mic is off, Settings > Recording says so, and turning it off now asks first. The Studio and preview options moved to Settings > Look. The first clip that continues another gets a one-time tip, and a shared clip's time left stays on one line on its card.",
+  },
+  {
     version: "0.1.273",
     title: "Your match on your Discord status",
     tag: "new",
