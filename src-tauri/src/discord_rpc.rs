@@ -401,7 +401,7 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
             }
             let clips = CLIPS.load(Ordering::Relaxed);
             // Apple Music full screen looks like a game: with songs on, it's the song that counts.
-            let game = crate::games::running_game().filter(|g| !(songs && crate::listening::is_music_app(g)));
+            let game = crate::games::running_or_opening().filter(|g| !(songs && crate::listening::is_music_app(g)));
             let want = match game {
                 // Games come first, and only the song's switch is on: nothing about the game.
                 Some(_) if !clipping => Shown::Nothing,

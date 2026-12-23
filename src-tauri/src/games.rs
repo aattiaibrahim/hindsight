@@ -237,12 +237,15 @@ pub fn filling_pid() -> Option<u32> {
     (!crate::listening::is_music_app(&game)).then_some(pid)
 }
 
+fn is_known(game: &str) -> bool {
+    KNOWN.iter().any(|(_, n)| *n == game)
+}
+
 /// `classify`, but a Steam or Epic game gets the name its store shows
 /// ("Counter-Strike 2", not the install folder's "Counter-Strike Global Offensive").
 pub fn detect(exe_path: &str, title: &str, fullscreen: bool) -> Option<String> {
     let base = classify(exe_path, title, fullscreen)?;
-    let known = KNOWN.iter().any(|(_, n)| *n == base);
-    Some(if known { base } else { store::name_for(exe_path).unwrap_or(base) })
+    Some(if is_known(&base) { base } else { store::name_for(exe_path).unwrap_or(base) })
 }
 
 /// The last game seen in front, so a clip saved while you're tabbed out (to
@@ -373,9 +376,20 @@ pub fn open_game() -> Option<String> {
     {
         return game.clone();
     }
-    let game = running_programs().iter().find_map(|p| open_game_of(p));
+    let game = known_first(running_programs().iter().filter_map(|p| open_game_of(p)).collect());
     *scan = Some((std::time::Instant::now(), game.clone()));
     game
+}
+
+/// A known game before anything else from a game library (a tool may be running from there).
+fn known_first(open: Vec<String>) -> Option<String> {
+    open.iter().find(|g| is_known(g)).or(open.first()).cloned()
+}
+
+/// `running_game`, or a known game that's open but hasn't been in front yet (still
+/// loading behind Discord). Only known ones: a tool from a game library can run all day.
+pub fn running_or_opening() -> Option<String> {
+    running_game().or_else(|| open_game().filter(|g| is_known(g)))
 }
 
 /// Full paths of the running programs (those Hindsight may look at).
@@ -589,6 +603,24 @@ unsafe fn is_fullscreen(hwnd: HWND) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_known_game_comes_before_a_tool() {
+        let open = |l: &[&str]| known_first(l.iter().map(|s| s.to_string()).collect());
+        assert_eq!(open(&["Soundpad", "VALORANT"]).as_deref(), Some("VALORANT"));
+        assert_eq!(open(&["Soundpad"]).as_deref(), Some("Soundpad"));
+        assert_eq!(open(&[]), None);
+        assert!(is_known("VALORANT") && !is_known("Soundpad"));
+    }
+
+    /// What the scan finds on this PC now, and how long it takes.
+    #[test]
+    #[ignore]
+    fn scan_time() {
+        let t = std::time::Instant::now();
+        let n = running_programs().len();
+        println!("{n} programs in {:?}; open: {:?}", t.elapsed(), running_or_opening());
+    }
 
     #[test]
     fn open_games_are_games_not_helpers() {

@@ -89,7 +89,7 @@ function Row({ clip, state, on, onPick }: { clip: { path: string; modified?: num
         {clip.modified != null && <small>{clipWhen(clip.modified)}</small>}
       </span>
       <small className={match ? "fix-yes" : "muted"}>
-        {match ? "Sound matches" : state === "no" ? "No match" : state === "waiting" ? "Waiting" : state ? "Couldn't read it" : "Checking…"}
+        {match ? "Sound matches" : state === "no" ? "Another moment" : state === "waiting" ? "Waiting" : state ? "Couldn't read it" : "Checking…"}
       </small>
     </button>
   );
