@@ -1064,7 +1064,7 @@ pub fn cache_file(dir: &Path) -> PathBuf {
 }
 
 /// Bring the matches up to date for a clip ending at `end_ms` (one page; older clips
-/// up to three pages back), then check the match's players on Twitch.
+/// up to six pages back), then check the match's players on Twitch.
 fn fill(c: &mut Cache, who: &Who, secrets: &Path, start_ms: i64, end_ms: i64, henrik: bool, links: &Links) -> Result<(), String> {
     // Whoever was signed in to Valorant then (an alt too), if its logs still say.
     let account = if henrik { valorant_account_at(start_ms) } else { None };
@@ -1075,7 +1075,7 @@ fn fill(c: &mut Cache, who: &Who, secrets: &Path, start_ms: i64, end_ms: i64, he
     }
     let newest = c.matches.iter().map(|m| m.started_ms + m.length_ms).max().unwrap_or(0);
     if henrik && match_of(&c.matches, start_ms, end_ms).is_none() && (end_ms > newest || c.fetched_ms < now_ms() - 60_000) {
-        for page in 0..3 {
+        for page in 0..6 {
             let got = match &account {
                 Some((id, _)) => henrik_matches_of(&who.key, &region, id, page * 10)?,
                 None => henrik_matches(&who.key, &region, &who.name, &who.tag, page * 10)?,
@@ -1185,7 +1185,17 @@ fn check_twitch_only(c: &mut Cache, m: &Match, me: &str, secrets: &Path, start_m
 /// (and no game running) it asks HenrikDev and Twitch for what isn't known yet;
 /// without, it answers from what is. None: no match found for the clip.
 /// How the "a game is open, so not looked up yet" message starts (the Studio watches for it).
-pub const WAITING_FOR_GAME: &str = "Hindsight looks this match up after you close ";
+const WAITING: &str = "Hindsight looks this match up ";
+
+/// The open game lookups wait for, so they never cost FPS. Not Valorant while it's in its menus.
+pub fn waiting_for() -> Option<String> {
+    crate::games::running_game().filter(|g| !(g.eq_ignore_ascii_case("valorant") && crate::valorant_live::in_menus()))
+}
+
+pub fn waiting_text(game: &str) -> String {
+    let when = if game.eq_ignore_ascii_case("valorant") { format!("when you're back in {game}'s menus") } else { format!("after you close {game}") };
+    format!("{WAITING}{when}, so it never costs you FPS. It'll show up here then.")
+}
 
 pub fn for_clip(dir: &Path, secrets: &Path, who: &Who, start_ms: i64, end_ms: i64, network: bool) -> Result<Option<Found>, String> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -1193,7 +1203,7 @@ pub fn for_clip(dir: &Path, secrets: &Path, who: &Who, start_ms: i64, end_ms: i6
     let mut c = load(&file, &who.owner());
     let links = load_links(dir);
     let mut err = None;
-    if network && !crate::games::game_running() {
+    if network && !waiting_for().is_some() {
         if let Err(e) = fill(&mut c, who, secrets, start_ms, end_ms, true, &links) {
             err = Some(e);
         }
@@ -1219,7 +1229,7 @@ pub fn for_clip(dir: &Path, secrets: &Path, who: &Who, start_ms: i64, end_ms: i6
 /// each match not checked yet. Stops at the first error (and says it). Nothing while a
 /// game is running.
 pub fn refresh(dir: &Path, secrets: &Path, who: &Who, clips: &[(i64, i64)]) -> Result<(), String> {
-    if crate::games::game_running() || clips.is_empty() {
+    if clips.is_empty() || waiting_for().is_some() {
         return Ok(());
     }
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -1398,7 +1408,7 @@ pub fn siege_for_clip(dir: &Path, secrets: &Path, replays: &[crate::siege_replay
     let Some((saved, file)) = crate::siege_replay::round_for(replays, start_ms, end_ms) else { return Ok(None) };
     let Some(round) = crate::siege_replay::read_header(file) else { return Ok(None) };
     let (m, me) = crate::siege_replay::as_match(saved, &round);
-    let online = network && !crate::games::game_running();
+    let online = network && !waiting_for().is_some();
     // Every round (and its kills, read once and kept) before the lock: reading kills takes seconds.
     let rounds = siege_rounds(dir, replays, saved, online);
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -1485,7 +1495,7 @@ fn siege_lobby(f: &mut Found, clip_round: &Path, rounds: &[(PathBuf, crate::sieg
 
 /// Siege clips (start, end) checked on Twitch, a match once, for the clip lists' badges.
 pub fn siege_refresh(dir: &Path, secrets: &Path, replays: &[crate::siege_replay::Saved], clips: &[(i64, i64)]) -> Result<(), String> {
-    if crate::games::game_running() || clips.is_empty() {
+    if clips.is_empty() || waiting_for().is_some() {
         return Ok(());
     }
     let mut done: Vec<String> = Vec::new();
@@ -1550,7 +1560,7 @@ pub fn league_for_clip(dir: &Path, secrets: &Path, start_ms: i64, end_ms: i64, n
     let mut c = load_shared(&path);
     let links = load_links(dir);
     let mut err = None;
-    if network && !crate::games::game_running() {
+    if network && !waiting_for().is_some() {
         err = check_twitch(&mut c, &g.m, &g.me, secrets, start_ms, &links).err();
         save(&path, &c);
     }
@@ -1566,7 +1576,7 @@ pub fn league_for_clip(dir: &Path, secrets: &Path, start_ms: i64, end_ms: i64, n
 
 /// League clips (start, end) checked on Twitch, a game once, for the clip lists' badges.
 pub fn league_refresh(dir: &Path, secrets: &Path, clips: &[(i64, i64)]) -> Result<(), String> {
-    if crate::games::game_running() || clips.is_empty() {
+    if clips.is_empty() || waiting_for().is_some() {
         return Ok(());
     }
     let games = crate::league_live::saved(dir);

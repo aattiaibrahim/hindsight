@@ -433,6 +433,7 @@ pub fn start(w: Watched, stop: Arc<AtomicBool>) {
 fn watch(w: &Watched, stop: &AtomicBool) {
     let mut t = Tracker::new(Instant::now(), w.fps, w.duplication.is_some());
     let mut said = String::new();
+    let mut noted_well = false;
     loop {
         std::thread::sleep(Duration::from_millis(500));
         let Some(latest) = w.latest.upgrade() else { return };
@@ -476,6 +477,12 @@ fn watch(w: &Watched, stop: &AtomicBool) {
         let step = t.due(Instant::now(), front == GAME_FILLS, pictures, duplication::losses());
         if tried > 0 && t.renewed == 0 && front == GAME_FILLS {
             event("new pictures are coming again");
+        }
+        if !t.proven {
+            noted_well = false;
+        } else if !noted_well && front == GAME_FILLS {
+            noted_well = true;
+            event(&format!("the game records well: {}", screen_facts(&w.monitor)));
         }
         let Some(step) = step else { continue };
         let dup = w.duplication.as_ref().and_then(Weak::upgrade);
@@ -523,6 +530,7 @@ fn watch(w: &Watched, stop: &AtomicBool) {
                 Ok((_, n)) => event(&format!("the game's window gives {n} new pictures in a second too")),
                 Err(e) => event(&format!("couldn't look at the game's window: {e}")),
             }
+            event(&format!("why the game can't be seen: {}", screen_facts(&w.monitor)));
             warn_blind(&said);
         }
         *LAST_LOOK.lock().unwrap_or_else(|e| e.into_inner()) = note;
@@ -615,6 +623,56 @@ fn exclusive() -> bool {
     unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN)
 }
 
+/// How the game has the recorded screen, for the history: the same line is noted when it
+/// records well and when it can't be seen, so the two can be compared.
+fn screen_facts(monitor: &str) -> String {
+    use windows::Win32::Graphics::Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW};
+    use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GWL_STYLE, GetForegroundWindow, GetWindowLongW};
+    let mut mode = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
+    let (style, ex) = unsafe {
+        let _ = EnumDisplaySettingsW(&windows::core::HSTRING::from(monitor), ENUM_CURRENT_SETTINGS, &mut mode);
+        let front = GetForegroundWindow();
+        (GetWindowLongW(front, GWL_STYLE), GetWindowLongW(front, GWL_EXSTYLE))
+    };
+    format!(
+        "{}; screen {}x{} at {} Hz; window style {style:08X}/{ex:08X}; {}",
+        owner_text(screen_owner(monitor)),
+        mode.dmPelsWidth,
+        mode.dmPelsHeight,
+        mode.dmDisplayFrequency,
+        super::capture::method()
+    )
+}
+
+/// Asks the graphics kernel whether a program owns this screen outright. Unlike
+/// exclusive(), which also says yes for a game you've tabbed out of. The raw status.
+fn screen_owner(monitor: &str) -> Option<i32> {
+    use windows::Wdk::Graphics::Direct3D::*;
+    let mut a = D3DKMT_OPENADAPTERFROMGDIDISPLAYNAME::default();
+    for (to, c) in a.DeviceName.iter_mut().take(31).zip(monitor.encode_utf16()) {
+        *to = c;
+    }
+    unsafe {
+        if D3DKMTOpenAdapterFromGdiDisplayName(&mut a).is_err() {
+            return None;
+        }
+        let s = D3DKMTCheckVidPnExclusiveOwnership(&D3DKMT_CHECKVIDPNEXCLUSIVEOWNERSHIP { hAdapter: a.hAdapter, VidPnSourceId: a.VidPnSourceId });
+        let _ = D3DKMTCloseAdapter(&D3DKMT_CLOSEADAPTER { hAdapter: a.hAdapter });
+        Some(s.0)
+    }
+}
+
+fn owner_text(status: Option<i32>) -> String {
+    /// STATUS_GRAPHICS_PRESENT_OCCLUDED: another program owns the screen.
+    const OWNED: i32 = 0xC01E_0006_u32 as i32;
+    match status {
+        Some(0) => "no program owns the screen".into(),
+        Some(OWNED) => "the game owns the screen outright".into(),
+        Some(s) => format!("who owns the screen is unclear (0x{s:08X})"),
+        None => "couldn't ask who owns the screen".into(),
+    }
+}
+
 /// Shrinks a picture to thumbnail size on the GPU and reads it back.
 struct Small {
     conv: Converter,
@@ -681,6 +739,22 @@ fn look(monitor: &str, ours: &Mutex<Latest>, dup: Option<&Duplication>) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn who_owns_the_screen_is_told_apart() {
+        assert_eq!(owner_text(Some(0)), "no program owns the screen");
+        assert_eq!(owner_text(Some(0xC01E_0006_u32 as i32)), "the game owns the screen outright");
+        assert!(owner_text(Some(0xC000_000D_u32 as i32)).contains("0xC000000D"));
+    }
+
+    /// cargo test --lib screen_facts_live -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn screen_facts_live() {
+        let at = Instant::now();
+        println!("{} ({:?})", screen_facts(r"\\.\DISPLAY1"), at.elapsed());
+        assert_eq!(screen_owner(r"\\.\DISPLAY1"), Some(0), "with no fullscreen game open");
+    }
 
     #[test]
     fn a_clip_of_a_game_hidden_from_capture_is_frozen() {

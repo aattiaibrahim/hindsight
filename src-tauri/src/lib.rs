@@ -2210,17 +2210,17 @@ fn streamer_who(app: &AppHandle) -> Result<streamers::Who, String> {
 }
 
 /// The streamers in a clip's match (the clip ran from `start_ms` to `end_ms`). With
-/// `network`, what isn't known yet is looked up, unless a game is running.
+/// `network`, what isn't known yet is looked up, unless you're playing.
 /// A Siege clip (`siege`) finds its match in Siege's replays on this PC instead, and a
 /// League clip (`league`) in the games noted while League ran.
 #[tauri::command]
 async fn streamers_for_clip(app: AppHandle, start_ms: i64, end_ms: i64, network: bool, siege: Option<bool>, league: Option<bool>) -> Result<Option<streamers::Found>, String> {
-    // Lookups never run while a game is open (they'd cost FPS). Nothing known yet then
-    // isn't "no match": say so, and the Studio asks again once the game is closed.
-    let waiting = if network { games::running_game() } else { None };
+    // Lookups wait while you play (they'd cost FPS). Nothing known yet then isn't "no
+    // match": say so, and the Studio asks again.
+    let waiting = if network { blocking(|| Ok(streamers::waiting_for())).await? } else { None };
     let got = streamers_lookup(app, start_ms, end_ms, network, siege, league).await;
     match (got, waiting) {
-        (Ok(None), Some(game)) => Err(format!("{}{game}, so it never costs you FPS. It'll show up here then.", streamers::WAITING_FOR_GAME)),
+        (Ok(None), Some(game)) => Err(streamers::waiting_text(&game)),
         (got, _) => got,
     }
 }
@@ -2304,14 +2304,14 @@ async fn streamers_refresh(app: AppHandle, clips: Vec<(i64, i64)>, siege_clips: 
 }
 
 /// The lobby's agent (Valorant) or operator (Siege) icons: name → file, downloaded once
-/// and kept here. Nothing is downloaded while a game is running.
+/// and kept here. Nothing is downloaded while you play.
 #[tauri::command]
 async fn agent_icons(app: AppHandle, game: String, names: Vec<String>) -> Result<std::collections::BTreeMap<String, String>, String> {
     let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("agent_icons");
     blocking(move || {
         // A match's every round can bring 40 or so operators: all of them, not just the first 30.
         let names: Vec<String> = names.into_iter().take(120).collect();
-        let got = agent_icons::icons(&dir, &game, &names, !crate::games::game_running());
+        let got = agent_icons::icons(&dir, &game, &names, streamers::waiting_for().is_none());
         Ok(got.into_iter().map(|(k, v)| (k, v.to_string_lossy().into_owned())).collect())
     })
     .await

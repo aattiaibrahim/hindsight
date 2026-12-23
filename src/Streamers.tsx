@@ -207,7 +207,7 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
         <span>
           <SettingLabel help={<>Valorant, Rainbow Six Siege and League of Legends.
             A clip shows everyone in its match by team, and which of them were streaming, with a link to their broadcast at that moment. It looks
-            after you close the game, never while you play. Names hidden with Valorant's streamer mode stay hidden.</>}>Find streamers in your matches</SettingLabel>
+            after you close the game (or in Valorant's menus), never while you play. Names hidden with Valorant's streamer mode stay hidden.</>}>Find streamers in your matches</SettingLabel>
           <small>See which players were streaming, and jump to their stream at that moment.</small>
         </span>
         <Toggle label="Find streamers in your matches" checked={!!s.streamers} onChange={(v) => set({ streamers: v })} />
@@ -498,9 +498,11 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
       alive = false;
     };
   }, [on, clip?.path, clip?.modified, duration, again]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A game is open, so nothing was looked up yet: ask again every 30 s (a quick local check,
-  // no internet while the game runs) and the match appears once it's closed.
-  const waiting = !!state.err?.startsWith("Hindsight looks this match up after you close ");
+  // A match that just ended takes a few minutes to be listed.
+  const tooSoon = !siege && !league && state.found === null && !!clip && Date.now() - clip.modified < 15 * 60_000;
+  // Not looked up yet, as you're playing (a quick local check, no internet), or not listed
+  // yet: ask again every 30 s until the match appears.
+  const waiting = tooSoon || !!state.err?.startsWith("Hindsight looks this match up ");
   useEffect(() => {
     if (!waiting) return;
     const t = setTimeout(() => setAgain((n) => n + 1), 30_000);
@@ -548,7 +550,9 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
             ? "No saved Siege replay covers this clip. Siege keeps only your recent matches' replays, so older clips can't be checked."
             : league
               ? "Hindsight didn't see this game: League only says who's in a game while it runs, so games played before this was on (or while Hindsight was closed) can't be checked."
-              : "No match found for this clip."}
+              : tooSoon
+                ? "This match isn't listed yet. That can take a few minutes after it ends, so Hindsight keeps looking."
+                : "No match found for this clip."}
         </small>
       )}
       {state.err && !f?.streamers.length && <small className="muted">{state.err}</small>}

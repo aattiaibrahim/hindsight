@@ -2,6 +2,7 @@
 //! The Riot app on this PC shares them with your friends list; this asks it for your own
 //! entry (127.0.0.1 only, with the password it leaves in its lockfile). Not an official
 //! API: if Riot changes it, there's no line. It has no kills or deaths.
+//! It also says when you're in the menus, where looking a lobby up costs no FPS in a match.
 
 use serde_json::Value;
 use std::time::{Duration, Instant};
@@ -25,7 +26,8 @@ pub struct Live {
 }
 
 impl Live {
-    /// "Swiftplay | Round 6 | Up 3-2" (your score first). None: not in a match with rounds.
+    /// "Swiftplay | Round 6 | Up 3-2" (your score first), or "Swiftplay | Agent select".
+    /// None: not in a match with rounds.
     pub fn line(&mut self) -> Option<String> {
         if self.asked.is_none_or(|t| t.elapsed() >= EVERY) {
             self.asked = Some(Instant::now());
@@ -41,6 +43,22 @@ impl Live {
         }
         self.line.clone()
     }
+}
+
+/// Is Valorant in its menus (not in agent select, a match or a replay)? No if it can't tell.
+pub fn in_menus() -> bool {
+    static LAST: std::sync::Mutex<Option<(Instant, bool)>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, was)) = last.filter(|(t, _)| t.elapsed() < Duration::from_secs(3)) {
+        return was;
+    }
+    let now = riot().and_then(|r| yours(&get(&r, "chat/v4/presences")?, &r.me)).is_some_and(|d| menus(&d));
+    *last = Some((Instant::now(), now));
+    now
+}
+
+fn menus(d: &Value) -> bool {
+    d["matchPresenceData"]["sessionLoopState"] == "MENUS"
 }
 
 fn riot() -> Option<Riot> {
@@ -76,6 +94,9 @@ fn standing(d: &Value) -> Option<String> {
         q if q.starts_with("premier") => "Premier",
         _ => return None,
     };
+    if game["sessionLoopState"] == "PREGAME" {
+        return Some(format!("{mode} | Agent select"));
+    }
     // The score is the party leader's: yours only while you're in the same match.
     if game["sessionLoopState"] != "INGAME" || party["partyOwnerSessionLoopState"] != "INGAME" || game["matchMap"] != party["partyOwnerMatchMap"] {
         return None;
@@ -101,10 +122,19 @@ mod tests {
         assert_eq!(standing(&d("INGAME", "competitive", here)).as_deref(), Some("Competitive | Round 14 | Up 8-5"));
         assert_eq!(standing(&d("INGAME", "swiftplay", here)).as_deref(), Some("Swiftplay | Round 14 | Up 8-5"));
         assert_eq!(standing(&d("INGAME", "premier-seasonmatch", here)).as_deref(), Some("Premier | Round 14 | Up 8-5"));
+        assert_eq!(standing(&d("PREGAME", "swiftplay", here)).as_deref(), Some("Swiftplay | Agent select"));
+        assert_eq!(standing(&d("PREGAME", "deathmatch", here)), None);
         assert_eq!(standing(&d("MENUS", "competitive", here)), None);
         assert_eq!(standing(&d("INGAME", "deathmatch", here)), None);
         assert_eq!(standing(&d("INGAME", "competitive", "/Game/Maps/Ascent/Ascent")), None, "the leader is in another match");
         assert_eq!(standing(&json!({})), None);
+    }
+
+    #[test]
+    fn lookups_only_in_the_menus() {
+        let d = |state: &str| json!({ "matchPresenceData": { "sessionLoopState": state } });
+        assert!(menus(&d("MENUS")));
+        assert!(!menus(&d("PREGAME")) && !menus(&d("INGAME")) && !menus(&json!({})));
     }
 
     #[test]
@@ -127,6 +157,6 @@ mod tests {
         let r = riot().expect("the Riot app");
         let t = Instant::now();
         let d = yours(&get(&r, "chat/v4/presences").expect("its list"), &r.me).expect("your entry");
-        println!("{} -> {:?} in {} ms", d["matchPresenceData"]["sessionLoopState"], standing(&d), t.elapsed().as_millis());
+        println!("{} -> {:?} in {} ms, in the menus: {}", d["matchPresenceData"]["sessionLoopState"], standing(&d), t.elapsed().as_millis(), in_menus());
     }
 }
