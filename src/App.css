@@ -2995,8 +2995,12 @@ h2 + .page-row::before { display: none; }
 .lobby-name { all: unset; cursor: pointer; color: var(--text); }
 /* The name shortens with … and the streamer mark after it always stays visible. */
 .lobby-who > span:first-child { display: flex; align-items: center; }
-.lobby-who > span:first-child > :not(.streamer-mark) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lobby-who > span:first-child > :not(.streamer-mark, .lobby-copy) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lobby-name:hover { text-decoration: underline; }
+.lobby-copy { all: unset; cursor: pointer; flex: none; display: grid; place-items: center; width: 20px; height: 18px; margin-left: 2px; border-radius: 4px; color: var(--muted); }
+.lobby-copy:hover { color: var(--text); background: color-mix(in srgb, var(--text) 12%, transparent); }
+.lobby-copy.done { color: var(--accent-ink, var(--accent)); }
+.lobby-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .lobby-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
 .lobby-kda { flex: none; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .lobby-ag.icon { background: transparent; overflow: hidden; }

@@ -94,6 +94,26 @@ export function trackerUrl(l: { name: string; tag: string }, siege: boolean, lea
     : `https://tracker.gg/valorant/profile/riot/${name}%23${encodeURIComponent(l.tag.trim())}/overview`;
 }
 
+/** Copies a player's name, to add them as a friend: Name#TAG, or just the name in Siege. */
+function CopyName({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <button
+      className={`lobby-copy${copied ? " done" : ""}`}
+      aria-label={copied ? `Copied ${id}` : `Copy ${id}`}
+      title={copied ? "Copied" : `Copy ${id}`}
+      onClick={() => api.copyText(id).then(() => setCopied(true)).catch(() => {})}
+    >
+      <Icon name={copied ? "check" : "copy"} size={12} />
+    </button>
+  );
+}
+
 /** How sure a match is, in words. */
 const howLabel = (p: StreamerHit) =>
   p.how === "linked" ? "Linked by you" : p.how === "same" ? "Same name" : p.how === "stripped" ? (/ttv|twitch/i.test(p.name) ? "Name without TTV" : "Same name, Twitch spelling") : p.how === "possible" ? "Possible" : "Likely";
@@ -576,6 +596,7 @@ export function StreamersPanel({ clip, duration, settings }: { clip: ClipFile | 
                         ) : (
                           <span title={l.agent || undefined}>{l.me ? "You" : l.name}</span>
                         )}
+                        {!l.me && !!l.name.trim() && (siege || !!l.tag.trim()) && <CopyName id={siege ? l.name.trim() : `${l.name.trim()}#${l.tag.trim()}`} />}
                         {p && (
                           <button
                             className={`streamer-mark ${p.platform === "kick" ? "kick" : "twitch"}${p.how === "likely" || p.how === "possible" ? " guess" : ""}`}
