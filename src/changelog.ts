@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.277",
+    title: "Fix a frozen clip with its replay",
+    tag: "new",
+    date: "2026-12-23T03:58:54Z",
+    notes: "Fix a clip whose picture froze: record the match's replay, and Hindsight puts your original sound on its picture, lined up by the game's sound. Open the frozen clip to start, or just save a clip of the replay and Hindsight offers it. Copy a player's Riot ID from a clip's lobby with one click. Valorant lobbies are now looked up while you're in its menus, and further back. Your Discord status shows the mode during Valorant's agent select. In Settings, only the switch itself turns something on or off, you can type your own accent colour, and folders you added to the game finder's lists can be taken off again. The capture history now notes why a game's picture couldn't be recorded.",
+  },
+  {
     version: "0.1.276",
     title: "See what a setting does",
     tag: "new",
