@@ -71,7 +71,7 @@ pub struct Settings {
     /// Night has been the default since 0.1.227. Not in older settings files: there, the
     /// old default look (Tinted in Windows blue) becomes Night, once.
     pub night_default: bool,
-    /// Highlight colour: "winblue" (default), "system" (follows Windows), "cyan", "rose", "lime", "amber", "violet", "emerald", "gold", "pink", "teal", "mono", "green"
+    /// Highlight colour: "winblue" (default), "system" (follows Windows), "cyan", "rose", "lime", "amber", "violet", "emerald", "gold", "pink", "teal", "mono", "green", or a colour of your own ("#rrggbb")
     pub accent: String,
     /// Settings › Look › Custom theme: your own CSS over Hindsight's look, and whether it's on
     pub custom_css: String,
@@ -469,6 +469,11 @@ pub fn spoiler_key(path: &str) -> String {
     path.rsplit(['\\', '/']).next().unwrap_or(path).to_lowercase()
 }
 
+/// "#rrggbb": an accent colour of your own.
+fn is_hex_colour(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 impl Settings {
     /// Is this clip marked as a spoiler?
     pub fn is_spoiler(&self, path: &str) -> bool {
@@ -593,7 +598,7 @@ impl Settings {
             "large" | "huge" => "large".into(),
             _ => d.clip_size.clone(),
         };
-        if !["winblue", "system", "theme", "cyan", "rose", "lime", "amber", "violet", "emerald", "gold", "pink", "teal", "mono", "green"].contains(&self.accent.as_str()) {
+        if !["winblue", "system", "theme", "cyan", "rose", "lime", "amber", "violet", "emerald", "gold", "pink", "teal", "mono", "green"].contains(&self.accent.as_str()) && !is_hex_colour(&self.accent) {
             self.accent = d.accent.clone();
         }
         self
@@ -723,6 +728,15 @@ mod tests {
         std::fs::write(&f, r#"{"streamReady": true, "liveEnabled": false}"#).unwrap();
         assert!(!load(&f).live_enabled, "turned off: stays off");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn your_own_accent_is_kept() {
+        let kept = |a: &str| Settings { accent: a.into(), ..Default::default() }.sanitized().accent;
+        assert_eq!((kept("#6cb8ff"), kept("rose")), ("#6cb8ff".into(), "rose".into()));
+        for odd in ["#6cb", "#6cb8fg", "6cb8ff", "#6cb8ff;", "red"] {
+            assert_eq!(kept(odd), Settings::default().accent, "{odd}");
+        }
     }
 
     #[test]

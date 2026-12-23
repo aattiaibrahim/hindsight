@@ -21,6 +21,7 @@ import { CustomThemeSetting } from "./CustomThemeSetting";
 import { AutoClipsSettings } from "./AutoClips";
 import { FileNamePc, FileNameSetting } from "./FileNameSetting";
 import { SettingLabel } from "./SettingLabel";
+import { parseHex } from "./accent";
 import { FpsPreview, MonitorsPreview, MotionPreview, PlayingPreview, RepeatPreview, ScreenPreview, SidebarPreview, StudioPreview, TracksPreview } from "./SettingPreviews";
 import { SaveSoundPicker } from "./SoundCutter";
 import { isPage, lastPlace, onSettingsGoTo, PageId, PAGES, Place, rememberPlace, TABS } from "./settingsPages";
@@ -370,6 +371,54 @@ export function Seg<T extends string | number>({ label, value, options, onPick }
   );
 }
 
+/** The accent in any colour: a picker, and a box for its hex code. */
+function OwnAccent({ accent, onPick }: { accent: string; onPick: (hex: Accent) => void }) {
+  const own = parseHex(accent);
+  const [text, setText] = useState(own ?? "");
+  const later = useRef(0);
+  // Another accent was picked (not while a change of our own is on its way).
+  useEffect(() => {
+    if (!later.current) setText(own ?? "");
+  }, [own]);
+  const pick = (v: string, done = false) => {
+    setText(v);
+    clearTimeout(later.current);
+    later.current = 0;
+    const hex = parseHex(v, done) as Accent | null;
+    // Dragging in the picker changes it many times a second: saved once it rests.
+    if (hex)
+      later.current = window.setTimeout(() => {
+        later.current = 0;
+        setText(hex);
+        onPick(hex);
+      }, done ? 0 : 200);
+  };
+  const bad = !!text && !parseHex(text, true);
+  return (
+    <div className="setting sub">
+      <span>
+        Your own colour
+        <small className={bad ? "err-text" : ""}>{bad ? "Six letters or numbers, like #6cb8ff." : "Pick one, or type its hex code."}</small>
+      </span>
+      <div className="own-accent">
+        <input type="color" className={`swatch${own ? " on" : ""}`} aria-label="Pick your own accent colour" value={parseHex(text) ?? own ?? "#6cb8ff"} onChange={(e) => pick(e.target.value)} />
+        <input
+          className="text-input"
+          aria-label="Accent colour's hex code"
+          aria-invalid={bad}
+          placeholder="#6cb8ff"
+          maxLength={9}
+          spellCheck={false}
+          value={text}
+          onChange={(e) => pick(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && pick(text, true)}
+          onBlur={() => text && text !== own && pick(text, true)}
+        />
+      </div>
+    </div>
+  );
+}
+
 /** A setting that's on or off. `name` is what screen readers call the switch. */
 function Switch({
   label,
@@ -398,7 +447,7 @@ function Switch({
 function PageRow({ to, value, go }: { to: PageId; value: string; go: (p: Place) => void }) {
   return (
     <button type="button" className="page-row" onClick={() => go(to)}>
-      <span>{PAGES[to].title}</span>
+      <span>{PAGES[to].title}{to === "stream" && <> <span className="beta-tag" title="Live streaming is in beta: it hasn't been tested much yet">BETA</span></>}</span>
       <span className="page-row-now">
         {value}
         <Icon name="chevron" size={15} />
@@ -451,9 +500,9 @@ function ThemeCards({ list, label, s, set }: { list: typeof THEMES; label: strin
           role="radio"
           aria-checked={s.theme === t.id}
           className={`theme-card ${s.theme === t.id ? "on" : ""}`}
-          // A theme with its own accent brings it along (changeable after); on one
+          // A theme with its own accent brings it along (changeable after), unless you made one; on one
           // without, "the theme's own" becomes Windows blue.
-          onClick={() => set(t.accent ? { theme: t.id, accent: "theme" } : { theme: t.id, ...(s.accent === "theme" ? { accent: "winblue" as Accent } : {}) })}
+          onClick={() => set(parseHex(s.accent) ? { theme: t.id } : t.accent ? { theme: t.id, accent: "theme" } : { theme: t.id, ...(s.accent === "theme" ? { accent: "winblue" as Accent } : {}) })}
         >
           <div
             className="theme-preview"
@@ -1112,7 +1161,7 @@ export function SettingsView({
         )}
         <SharingSettings s={s} set={set} Toggle={Toggle} hidden={{ share: !shown("share"), discord: !shown("discord") }} onDiscord={() => go("discord")} onError={onError} lastGame={clips?.find((c) => c.folder && c.folder !== "Desktop")?.folder} />
         <section className="group" hidden={!shown("stream")}>
-          <h2>Live streaming</h2>
+          <h2>Live streaming <span className="beta-tag" title="Live streaming is in beta: it hasn't been tested much yet">BETA</span></h2>
           <Switch
             label="Live streaming"
             help={
@@ -1165,7 +1214,7 @@ export function SettingsView({
             <span>
               Accent colour
               <small>
-                {accents.find((a) => a.id === s.accent)?.label ?? "Windows blue"}
+                {accents.find((a) => a.id === s.accent)?.label ?? (parseHex(s.accent) ? "Your own colour" : "Windows blue")}
                 {s.accent === "system" ? ": changes when you change your accent colour in Windows" : ""}
               </small>
             </span>
@@ -1184,6 +1233,7 @@ export function SettingsView({
               ))}
             </div>
           </div>
+          <OwnAccent accent={s.accent} onPick={(accent) => set({ accent })} />
           <div className="setting">
             <span>
               <SettingLabel help="How big clips are in your clip lists. The − and + above the clips, or Ctrl + and Ctrl − in a clip list, change it too.">Clip size</SettingLabel>

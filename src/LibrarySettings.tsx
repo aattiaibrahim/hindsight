@@ -8,6 +8,7 @@ import { NasProgress, useNasState } from "./NasProgress";
 import { NotGameFolders, useDetectStatus } from "./GameSort";
 import { HealthSetting } from "./Health";
 import { SettingLabel } from "./SettingLabel";
+import { Icon } from "./icons";
 import { NasSetup } from "./NasSetup";
 import { NasConnect, takeNasSignInRequest } from "./NasConnect";
 import { OldFolderDialog } from "./OldFolder";
@@ -518,7 +519,16 @@ export function BehindTheScenes({ s, set, Toggle }: { s: Settings; set: (p: Part
     <>
       <HealthSetting on={s.healthCheck} set={(v) => set({ healthCheck: v })} Toggle={Toggle} />
       <DetectSetting s={s} set={set} Toggle={Toggle} />
-      {s.gameDetect && <NotGameSetting count={s.notGameFolders?.length ?? 0} />}
+      {s.gameDetect && <NotGameSetting folders={s.notGameFolders ?? []} onChange={(notGameFolders) => set({ notGameFolders })} />}
+      {s.gameDetect && !!s.detectFolders?.length && (
+        <div className="setting sub">
+          <span>
+            Folders it also looks through
+            <small>You picked these with Find the game or Always look through it.</small>
+            <FolderChips folders={s.detectFolders} onChange={(detectFolders) => set({ detectFolders })} />
+          </span>
+        </div>
+      )}
 
       <label className="setting">
         <span>
@@ -558,15 +568,32 @@ export function BehindTheScenes({ s, set, Toggle }: { s: Settings; set: (p: Part
   );
 }
 
+/** Folders you added to a list, each with an × that takes it off again. */
+function FolderChips({ folders, onChange }: { folders: string[]; onChange: (f: string[]) => void }) {
+  return (
+    <span className="folder-chips">
+      {folders.map((f) => (
+        <span key={f} className="file-chip">
+          <span className="file-chip-name">{f}</span>
+          <button className="file-chip-x" aria-label={`Take ${f} off this list`} title="Take it off this list (its clips stay)" onClick={() => onChange(folders.filter((x) => x !== f))}>
+            <Icon name="close" size={11} />
+          </button>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** Your own folders the game finder should never take for a game: a sub-row of
  *  "Find the game in unsorted clips", shown while that's on. */
-function NotGameSetting({ count }: { count: number }) {
+function NotGameSetting({ folders, onChange }: { folders: string[]; onChange: (f: string[]) => void }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="setting sub">
       <span>
-        Folders that aren't games{count ? ` (${count})` : ""}
+        Folders that aren't games
         <small>Your own folders, like aim practice or a video you're making. It won't learn from them or offer them as a game.</small>
+        {!!folders.length && <FolderChips folders={folders} onChange={onChange} />}
       </span>
       <button className="btn small" onClick={() => setOpen(true)}>
         Choose…

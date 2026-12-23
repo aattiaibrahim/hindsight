@@ -108,7 +108,7 @@ export function MedalSetting() {
   return (
     <div className="setting">
       <span>
-        Your clips on Medal
+        Clips you uploaded to Medal
         <small>
           {account
             ? `Signed in to Medal as ${account.name}. Bring in your clips from medal.tv, unlisted and private ones too, at the quality Medal kept and without its watermark.`
@@ -242,9 +242,9 @@ function MedalPicker({ account, progress, onClose }: { account: MedalAccount; pr
 
   return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal medal-modal" role="dialog" aria-modal="true" aria-label="Your clips on Medal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal medal-modal" role="dialog" aria-modal="true" aria-label="Clips you uploaded to Medal" onClick={(e) => e.stopPropagation()}>
         <div className="medal-head">
-          <h2>Your clips on Medal</h2>
+          <h2>Clips you uploaded to Medal</h2>
           <span className="muted">
             {clipsNow
               ? `${clipsNow.length} clip${clipsNow.length === 1 ? "" : "s"} · ${have} in your library`

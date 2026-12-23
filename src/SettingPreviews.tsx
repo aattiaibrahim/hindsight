@@ -134,7 +134,8 @@ export function TracksPreview({ s }: { s: Settings }) {
     tracks.push(["Spotify", "your music"]);
   }
   return (
-    <Preview note={tracks.length ? "The tracks you can turn up or down in Studio, for a clip from a game." : "Clips have no sound."}>
+    <Preview note={tracks.length > 1 ? "Each one is saved separately, so in Studio you can turn one down or mute it and keep the rest." : null}>
+      <span className="pv-head">{tracks.length ? "Sounds in your clips" : "Your clips have no sound"}</span>
       {tracks.length > 0 && (
         <div className="pv-tracks">
           {tracks.map(([name, what], i) => (

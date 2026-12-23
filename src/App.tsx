@@ -1143,6 +1143,7 @@ export default function App() {
                 {noticeState.shown.length}
               </span>
             )}
+            {id === "live" && <span className="nav-badge beta-tag" title="Live streaming is in beta: it hasn't been tested much yet">BETA</span>}
             {id === "montage" && <span className="nav-badge beta-tag" title="Montage is in beta: it doesn't fully work yet">BETA</span>}
             {id === "damaged" && !!damagedClips?.length && (
               <span className="nav-badge" title={`${damagedClips.length} damaged clip${damagedClips.length === 1 ? "" : "s"}`}>

@@ -228,7 +228,7 @@ export function NotGameFolders({ folders, onClose }: { folders?: string[]; onClo
         <h2>Folders that aren't games</h2>
         <p className="muted" style={{ margin: 0 }}>
           Tick your own folders, like aim practice or a video you're making. The game finder won't learn from their clips or offer them
-          as a game. Folders with no game logo are listed first. Nothing is moved.
+          as a game. Untick one to take it off the list. Folders with no game logo are listed first. Nothing is moved.
         </p>
         {err && <small className="err-text">{err}</small>}
         <div className="notgame-list">

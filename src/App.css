@@ -83,6 +83,8 @@
 :root[data-accent="teal"] { --accent: #20c9c0; --on-accent: #00201e; }
 :root[data-accent="mono"] { --accent: #f2f4f7; --on-accent: #111317; }
 :root[data-accent="green"] { --accent: #76b900; --on-accent: #071000; }
+/* Your own colour (accent.ts), set by applyAppearance. */
+:root[data-accent="own"] { --accent: var(--own-accent, #4cc2ff); --on-accent: var(--on-own-accent, #001a2b); }
 :root[data-accent="system"] { --accent: var(--system-accent, #4cc2ff); --on-accent: #06101a; }
 /* "The theme's own": an editor theme's accent; on Hindsight's themes, Windows blue. */
 :root[data-accent="theme"] { --accent: #4cc2ff; --on-accent: #001a2b; }
@@ -722,6 +724,12 @@ table.bench td.verdict.dim { color: var(--muted); }
 }
 .swatch:hover { transform: scale(1.12); }
 .swatch.on { border-color: var(--text); }
+.own-accent { display: flex; align-items: center; gap: 8px; }
+.own-accent .text-input { width: 96px; font-family: var(--mono, monospace); }
+.own-accent input[type="color"] { cursor: pointer; overflow: hidden; }
+.own-accent input[type="color"]::-webkit-color-swatch-wrapper { padding: 2px; }
+.own-accent input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+.folder-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .themes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; padding: 4px 0 10px; }
 .theme-card {
   border: 1px solid var(--line-2); border-radius: 10px; padding: 8px; background: transparent; text-align: left;
@@ -822,6 +830,10 @@ input.switch::after {
 }
 input.switch:checked { background: var(--accent); box-shadow: none; }
 input.switch:checked::after { transform: translateX(18px); }
+/* Only the switch itself turns a setting on or off, so a stray click on its name can't. The
+   row stays a <label>, which names the switch for screen readers. */
+label:has(input.switch) { pointer-events: none; }
+label:has(input.switch) :is(input, button, select, a, [role="button"]) { pointer-events: auto; }
 
 /* Studio transport: plain round controls on a grey pill. */
 .transport { gap: 14px; }
@@ -903,7 +915,7 @@ body.razor-on, body.razor-on * { cursor: url("data:image/svg+xml,%3Csvg xmlns='h
 .timeline > .tl-range > .tl-handle:hover, .timeline > .tl-range > .tl-handle:active { transform: scaleX(1.15); }
 .tl-grip { width: 6px; height: 18px; border-left: 2px solid rgba(255, 255, 255, 0.85); border-right: 2px solid rgba(255, 255, 255, 0.85); pointer-events: none; }
 .tl-handle .tl-time {
-  position: absolute; bottom: calc(100% + 4px); padding: 2px 6px; border-radius: 6px; background: var(--accent); color: #fff;
+  position: absolute; bottom: calc(100% + 4px); padding: 2px 6px; border-radius: 6px; background: var(--accent); color: var(--on-accent);
   font-size: 11px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity var(--fast) var(--ease);
 }
 .tl-handle.in .tl-time { left: 0; }
@@ -976,7 +988,7 @@ body.razor-on, body.razor-on * { cursor: url("data:image/svg+xml,%3Csvg xmlns='h
 /* Counts sit on the icon's corner. */
 /* "Beta" on a part of the app that doesn't fully work yet. */
 h1 .beta-tag { margin-left: 10px; font-size: 11px; position: relative; top: -2px; }
-.nav .nav-badge.beta-tag { top: auto; bottom: 0; right: -3px; height: 12px; min-width: 0; padding: 0 3px; font-size: 7.5px; line-height: 12px; border-radius: 4px; letter-spacing: .04em; color: #10140a; background: var(--accent); }
+.nav .nav-badge.beta-tag { top: auto; bottom: 0; right: -3px; height: 12px; min-width: 0; padding: 0 3px; font-size: 7.5px; line-height: 12px; border-radius: 4px; letter-spacing: .04em; color: var(--on-accent); background: var(--accent); }
 .nav .nav-badge {
   position: absolute; top: 3px; right: 1px; margin: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
   font-size: 10px; line-height: 16px; font-weight: 700; text-align: center;
@@ -1485,7 +1497,7 @@ button.sb-item:hover { background: var(--bg); color: var(--text); }
 .move-to-item.hi { background: var(--raised); }
 .move-to-item:disabled { opacity: 0.5; cursor: default; }
 .move-to-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.move-to-plus { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 6px; background: var(--accent); color: #fff; font-weight: 700; line-height: 1; }
+.move-to-plus { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-weight: 700; line-height: 1; }
 .sort-games { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
 .sort-game { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; padding: 3px 9px 3px 4px; border-radius: 999px; background: var(--raised); border: 1px solid var(--line-2); font-size: 12.5px; }
 .sort-game > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1546,7 +1558,7 @@ p.small { font-size: 12px; margin: 0; }
 /* Beta tag and About */
 .beta-tag {
   display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; font-weight: 800; letter-spacing: 0.08em;
-  color: #10140a; background: var(--accent); vertical-align: middle; line-height: 15px;
+  color: var(--on-accent); background: var(--accent); vertical-align: middle; line-height: 15px;
 }
 .brand .beta-tag { margin-left: 6px; }
 .about-head { display: flex; gap: 14px; align-items: center; }
@@ -2440,7 +2452,7 @@ button.clip-title { flex-shrink: 0.2; min-width: 110px; }
 .thumb.sound-only { background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, var(--raised)), var(--raised)); }
 .sound-only-art { position: absolute; inset: 0; display: grid; place-items: center; color: color-mix(in srgb, var(--accent) 70%, var(--text)); opacity: 0.85; pointer-events: none; }
 /* An MP3 saved from Studio, in the Clips grid: plays on the card. */
-.audio-card .audio-tag { background: var(--accent); color: #061a24; font-weight: 700; letter-spacing: 0.04em; }
+.audio-card .audio-tag { background: var(--accent); color: var(--on-accent); font-weight: 700; letter-spacing: 0.04em; }
 .audio-card .audio-play { position: absolute; left: 50%; top: 50%; width: 42px; height: 42px; margin: -21px 0 0 -21px; display: grid; place-items: center; border-radius: 50%; background: #fff; color: #111; opacity: 0; transform: scale(0.9); transition: opacity 0.15s, transform 0.15s; pointer-events: none; }
 .audio-card .audio-play svg { margin-left: 2px; }
 .audio-card.playing .audio-play svg { margin-left: 0; }
@@ -2463,7 +2475,7 @@ button.clip-title { flex-shrink: 0.2; min-width: 110px; }
   background: color-mix(in srgb, var(--text) 10%, transparent); transition: transform 0.25s var(--ease), background-color var(--fast) var(--ease);
 }
 .memory-close:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.memory-close:hover .memory-close-x { background: var(--accent); color: #fff; transform: rotate(90deg); }
+.memory-close:hover .memory-close-x { background: var(--accent); color: var(--on-accent); transform: rotate(90deg); }
 .memory-close:active { transform: scale(0.97); }
 .memory-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -3260,6 +3272,7 @@ button.file-chip:focus-visible, .file-chip-x:focus-visible { outline: 2px solid 
 .pv-window { display: grid; gap: 6px; width: 70%; padding: 12px; border-radius: 6px; background: var(--bg); }
 .pv-window i { height: 6px; border-radius: 3px; background: var(--muted); }
 .pv-window i:last-child { width: 60%; }
+.pv-head { font-size: 13px; font-weight: 600; color: var(--text); }
 .pv-tracks { width: min(420px, 100%); display: flex; flex-direction: column; gap: 6px; }
 .pv-tracks > div { padding: 6px 10px; border-radius: 7px; background: var(--raised); }
 .pv-tracks span { color: var(--muted); font-size: 11px; }

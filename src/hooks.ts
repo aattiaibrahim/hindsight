@@ -1,3 +1,4 @@
+import { parseHex, textOn } from "./accent";
 import { listen } from "@tauri-apps/api/event";
 import { applyCustomTheme, setThemeSafeStart } from "./customTheme";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -393,7 +394,13 @@ export function useAppearance(settings: Settings | null) {
 export function applyAppearance(look: { theme: string; accent: string; motion: string; icons?: string }) {
   const el = document.documentElement;
   el.dataset.theme = look.theme;
-  el.dataset.accent = look.accent;
+  // A colour of your own is "#rrggbb"; the rest have their colours in App.css.
+  const own = parseHex(look.accent);
+  el.dataset.accent = own ? "own" : look.accent;
+  if (own) {
+    el.style.setProperty("--own-accent", own);
+    el.style.setProperty("--on-own-accent", textOn(own));
+  }
   el.dataset.motion = look.motion;
   el.dataset.icons = look.icons ?? "plain";
 }

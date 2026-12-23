@@ -566,7 +566,7 @@ export function LivePage({
   return (
     <div className="page live-page">
       <div className="toolbar">
-        <h1 style={{ flex: 1 }}>Live</h1>
+        <h1 style={{ flex: 1 }}>Live <span className="beta-tag" title="Live streaming is in beta: it hasn't been tested much yet">BETA</span></h1>
         <button className="btn small" onClick={onSetup} title="Where to stream, key, quality (Settings → Connections)">
           <Icon name="settings" size={14} />
           {s.streamReady ? `${platformLabel(s.streamPlatform)} · Stream setup` : "Set up streaming"}
