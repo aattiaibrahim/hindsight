@@ -1013,6 +1013,12 @@ export const api = {
   knownTrimMatches: () => invoke<Record<string, string>>("known_trim_matches"),
   /** Where a trim starts in its original, in seconds (null: can't tell, or not now: a game is running). */
   trimStart: (original: string, into: string) => invoke<number | null>("trim_start", { original, into }),
+  /** File names of saved clips whose picture froze in a game. */
+  frozenClips: () => invoke<string[]>("frozen_clips"),
+  /** Where a recording of the match's replay has the frozen clip's moment (null: another moment). Fails with "waiting" in a match. */
+  replayMatch: (clip: string, replay: string) => invoke<ReplayMatch | null>("replay_match", { clip, replay }),
+  /** The replay's picture with the clip's sound, moved `later` seconds: a new clip, or a copy to play first. */
+  replayCombine: (clip: string, replay: string, at: ReplayMatch, later: number, preview: boolean) => invoke<string>("replay_combine", { clip, replay, at, later, preview }),
   /** Check which originals were cut into one of their candidates (reads them; "game" / "busy": try later). */
   matchTrims: (list: { original: string; edits: string[] }[]) => invoke<Record<string, string>>("match_trims", { list }),
   /** Windows' accent colour ("#rrggbb"), for "Follow Windows" */
@@ -1189,6 +1195,8 @@ export function fmtDuration(sec: number) {
 }
 
 /** One audio track's loudness over time: levels[i] (0-255) covers `step` seconds. */
+/** Where a replay lines up with a frozen clip (replay_fix.rs): the clip's time minus the replay's, and the replay's part that has the moment. */
+export type ReplayMatch = { offset: number; from: number; to: number };
 export type Waveform = { step: number; levels: number[] };
 /** Studio's changes to one audio track: volume in dB and muted stretches (seconds of the original). */
 export type TrackEdit = { gainDb: number; mutes: [number, number][] };

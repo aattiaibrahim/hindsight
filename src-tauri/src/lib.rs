@@ -33,6 +33,7 @@ mod camera;
 mod cfa;
 mod segment;
 mod ramp;
+mod replay_fix;
 mod short;
 mod montage;
 mod montage_moments;
@@ -3158,6 +3159,59 @@ async fn trim_start(app: AppHandle, original: String, into: String) -> Result<Op
     .await
 }
 
+/// Names of saved clips whose picture froze in a game.
+#[tauri::command]
+async fn frozen_clips() -> Result<Vec<String>, String> {
+    blocking(|| Ok(diag::frozen_clips())).await
+}
+
+/// Where `replay` (a recording of the match's replay) has the moment of the frozen `clip`, by
+/// their sound; None: another moment. "waiting" while you're in a match.
+#[tauri::command]
+async fn replay_match(clip: String, replay: String) -> Result<Option<replay_fix::Match>, String> {
+    // One pair at a time.
+    static ONE: Mutex<()> = Mutex::new(());
+    blocking(move || {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        if streamers::waiting_for().is_some() {
+            return Err("waiting".into());
+        }
+        replay_fix::find(&clip, &replay)
+    })
+    .await
+}
+
+/// The replay's picture with the frozen clip's sound: a new clip next to the replay, or with
+/// `preview` a copy to play first. Both originals stay.
+#[tauri::command]
+async fn replay_combine(app: AppHandle, clip: String, replay: String, at: replay_fix::Match, later: f64, preview: bool) -> Result<String, String> {
+    let dir = app.state::<AppState>().thumbs_dir.with_file_name("replay-fix");
+    // One at a time: moving the sound again asks for the next copy while one is being made.
+    static ONE: Mutex<()> = Mutex::new(());
+    let out = blocking(move || {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let ext = library::ext_of(Path::new(&replay));
+        // Copies played before (one still open in the player goes next time).
+        for f in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let _ = std::fs::remove_file(f.path());
+        }
+        let out = if preview {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            library::unique(&dir.join("preview"), "", &ext)
+        } else {
+            // Named after the frozen clip, beside the replay (the clip may only be on the NAS).
+            let name = Path::new(&clip).file_name().unwrap_or_default();
+            library::unique(&Path::new(&replay).with_file_name(name), " (fixed)", &ext)
+        };
+        replay_fix::combine(&clip, &replay, at, later.clamp(-1.0, 1.0), &out)
+    })
+    .await?;
+    if !preview {
+        let _ = app.emit("clips-changed", ());
+    }
+    Ok(out)
+}
+
 static MATCHING_TRIMS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Which To trim clips were already trimmed into one of their candidates (a shorter
@@ -4821,6 +4875,9 @@ get_settings,
             edited_clips,
             known_trim_matches,
             trim_start,
+            frozen_clips,
+            replay_match,
+            replay_combine,
             match_trims,
             system_accent,
             compress_clip,

@@ -880,7 +880,7 @@ pub fn thumbnail_sharp(path: &str, cache: &Path) -> Result<String, String> {
 }
 
 /// "<dir>/<stem><suffix>.<ext>", adding (2), (3)â€¦ if it already exists.
-fn unique(src: &Path, suffix: &str, ext: &str) -> PathBuf {
+pub(crate) fn unique(src: &Path, suffix: &str, ext: &str) -> PathBuf {
     let dir = src.parent().unwrap_or(Path::new("."));
     let stem = src.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let mut p = dir.join(format!("{stem}{suffix}.{ext}"));
@@ -965,7 +965,7 @@ fn run_edit(args: &[OsString], out: &Path) -> Result<String, String> {
 
 /// Run ffmpeg into `out` (the last argument): written under a hidden name
 /// first, and only given its real name once it's finished.
-fn finish(mut args: Vec<OsString>, out: PathBuf) -> Result<String, String> {
+pub(crate) fn finish(mut args: Vec<OsString>, out: PathBuf) -> Result<String, String> {
     let part = part_of(&out);
     if args.last().map(|a| Path::new(a) == out).unwrap_or(false) {
         args.pop();

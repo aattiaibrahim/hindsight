@@ -55,6 +55,7 @@ import { HealReview } from "./HealReview";
 import { HealthNotice } from "./Health";
 import { StudioNas } from "./NasProgress";
 import { Tip } from "./Tip";
+import { FrozenNote } from "./ReplayFix";
 import { Slider } from "./Slider";
 import { closeTagMenu, menuPoint, openTagMenu, useTags } from "./tags";
 import "./keys.css";
@@ -464,6 +465,7 @@ export function Studio({
   links,
   onShare,
   health,
+  onFixReplay,
   onRescued,
   movedFrom = null,
   onSavedElsewhere,
@@ -486,6 +488,7 @@ export function Studio({
   /** This clip was open from that path until its copy on this PC was freed up: keep your place. */
   movedFrom?: string | null;
   health?: Health;
+  onFixReplay?: (path: string) => void;
   onRescued?: (path: string) => void;
   onShare?: (r: ShareRequest) => void;
   uploads?: Record<string, UploadProgress>;
@@ -1931,6 +1934,16 @@ export function Studio({
               const title = png ? new Uint8Array(await png.arrayBuffer()) : undefined;
               return api.makeShort(from, opts, trim ?? undefined, editsForSave, title);
             });
+          }}
+        />
+      )}
+      {path && !auto && onFixReplay && (
+        <FrozenNote
+          path={path}
+          clips={clips ?? []}
+          onFix={() => {
+            video.current?.pause();
+            onFixReplay(path);
           }}
         />
       )}

@@ -225,6 +225,7 @@ export function installDevMock() {
     }, 900);
   }  const emit = (event: string) =>
     (listeners.get(event) ?? []).forEach((id) => callbacks.get(id)?.({ event, id: 0, payload: null }));
+  const mockFrozen = new URLSearchParams(location.search).get("frozen");
   // mockSave() in the console: a clip saved with the hotkey.
   w.mockSave = () => {
     const path = `${settings.clipsDir}\\VALORANT\\VALORANT new ${Date.now()}.mkv`;
@@ -364,6 +365,17 @@ let mockAiEpoch = 0;
     start_checks: () => void (checkRun.at = Date.now()),
     stop_checks: () => void (checkRun.at = 0),
     trim_start: () => 12,
+    // ?frozen=1: the VALORANT clip froze (?frozen=waiting: you're in a match); mockSave() then saves its replay.
+    frozen_clips: () => (mockFrozen ? clips.filter((c) => c.name === "1v3 clutch").map((c) => c.path.split("\\").pop()) : []),
+    replay_match: async (a) => {
+      await new Promise((r) => setTimeout(r, 700));
+      if (mockFrozen === "waiting") throw "waiting";
+      return String(a.replay).includes(" new ") ? { offset: 4.31, from: 2, to: 43 } : null;
+    },
+    replay_combine: async (a) => {
+      await new Promise((r) => setTimeout(r, 900));
+      return a.preview ? "C:\\preview.mkv" : String(a.clip).replace(".mkv", " (fixed).mkv");
+    },
     system_accent: () => "#4cc2ff",
     hotkey_clashes: (a) =>
       String(a.key).toLowerCase() === "alt+f10" ? ["Alt+F10 is also the NVIDIA overlay's “save Instant Replay” hotkey by default, and the NVIDIA overlay is running: both may react."] : [],

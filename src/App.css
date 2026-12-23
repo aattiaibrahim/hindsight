@@ -3320,3 +3320,30 @@ button.file-chip:focus-visible, .file-chip-x:focus-visible { outline: 2px solid 
 .pv-face { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: #5865f2; color: #fff; }
 .pv-link { color: #00a8fc; }
 .pv-post .pv-screen { margin-top: 4px; }
+
+/* a frozen clip gets its picture from the match's replay (ReplayFix.tsx) */
+.frozen-note { display: flex; align-items: center; gap: 14px; margin: 12px 18px 0; padding: 10px 14px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--raised); font-size: 13px; }
+.frozen-note > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.frozen-note small { color: var(--muted); font-size: 12px; }
+.frozen-note .btn { flex: none; }
+.fix-modal { max-width: 560px; max-height: calc(100vh - 32px); overflow-y: auto; outline: none; }
+.fix-list { display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow-y: auto; }
+.fix-row { display: flex; align-items: center; gap: 12px; padding: 8px 12px 8px 8px; border: 1px solid var(--line); border-radius: 10px; background: none; color: inherit; font: inherit; font-size: 13px; text-align: left; }
+.fix-row:not(:disabled) { cursor: pointer; }
+.fix-row:not(:disabled):hover { background: var(--raised); }
+.fix-row.on { border-color: var(--accent); background: var(--raised); }
+.fix-thumb { flex: none; width: 80px; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: var(--bg); }
+.fix-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fix-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fix-name b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fix-name small { color: var(--muted); font-size: 12px; }
+.fix-yes { color: var(--ok, #3fb950); font-weight: 600; }
+.fix-video { aspect-ratio: 16 / 9; max-height: 40vh; display: grid; place-items: center; border-radius: 10px; overflow: hidden; background: #000; font-size: 13px; }
+.fix-video video { width: 100%; height: 100%; min-height: 0; }
+.fix-waves { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.fix-wave { width: 100%; height: 30px; border-radius: 6px; background: var(--bg); }
+.fix-wave path { stroke: var(--muted); stroke-width: 0.7; }
+.fix-wave.mine path { stroke: var(--accent); }
+.fix-move { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+.fix-move .slider { flex: 1; min-width: 0; }
+.fix-move small { width: 84px; text-align: right; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }

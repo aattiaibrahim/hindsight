@@ -232,6 +232,19 @@ fn history_of_clip<'a>(history: &'a [String], clip: &str) -> Option<&'a [String]
     Some(&history[at.saturating_sub(40)..(at + 6).min(history.len())])
 }
 
+/// The names of saved clips whose picture stood still in a game, from what the recorder
+/// noted as it saved them (as far back as the history goes).
+pub fn frozen_clips() -> Vec<String> {
+    capture_history().iter().filter_map(|l| frozen_clip(l)).collect()
+}
+
+/// A good clip gets about 60 new pictures a second, a frozen one under 1.
+fn frozen_clip(line: &str) -> Option<String> {
+    let (name, rest) = line.split_once("clip saved: \"")?.1.split_once('"')?;
+    let new: f64 = rest.split_once(" new pictures a second")?.0.rsplit(' ').next()?.parse().ok()?;
+    (new < 5.0 && rest.contains("SUSPICIOUS")).then(|| name.to_string())
+}
+
 /// `eprintln!` that is also kept for diagnostics.
 #[macro_export]
 macro_rules! log {
@@ -787,6 +800,16 @@ mod tests {
 
     // Windows paths (drive letters, backslashes); Linux and macOS: phase 2 of docs/platforms-plan.md.
     #[cfg(windows)]
+    #[test]
+    fn frozen_clips_from_the_history() {
+        let line = |new: &str, end: &str| format!("2026-12-22 02:11:33.057 clip saved: \"Valorant 2-11-30 AM.mkv\" (120 s, Windows Graphics Capture): {new} new pictures a second on average, longest without one 14 s, 0 frames late{end}");
+        let bad = "; SUSPICIOUS: the picture stood still for 14 s while a game filled the screen";
+        assert_eq!(frozen_clip(&line("0.7", bad)).as_deref(), Some("Valorant 2-11-30 AM.mkv"));
+        assert_eq!(frozen_clip(&line("51.0", bad)), None);
+        assert_eq!(frozen_clip(&line("0.2", "")), None);
+        assert_eq!(frozen_clip("in front: not a game"), None);
+    }
+
     #[test]
     fn user_folder_is_hidden_and_messages_are_kept() {
         let home = std::env::var("USERPROFILE").unwrap();

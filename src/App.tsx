@@ -27,13 +27,15 @@ import { MergeDialog, spellings, useSimilarFolders } from "./FolderMerge";
 import { Notice, NotificationsPage, useActivityLog, useNoticeState, useWhatsNew } from "./Notifications";
 import { GameSortDialog, useGameSuggestions } from "./GameSort";
 import { useNasState } from "./NasProgress";
-import type { CfaStatus, MoveOutcome, OldFolder } from "./api";
+import type { CfaStatus, MoveOutcome, OldFolder, ReplayMatch } from "./api";
 import { fmtSize, hostRefuses, UPLOAD_HOSTS } from "./api";
 import { hideAll, setMarked, spoilerKey } from "./spoiler";
 import { OldFolderDialog } from "./OldFolder";
 import { useAppearance, useClips, useMediaReady, useSettings, useStatus, useUpdate } from "./hooks";
 import { settingsGoTo } from "./settingsPages";
 import { Library } from "./Library";
+import { ReplayFix, watchForReplays } from "./ReplayFix";
+import { clipWhen } from "./miniClip";
 import logo from "./logo.svg";
 import { SlidingPill } from "./SlidingPill";
 import { flashClip } from "./flash";
@@ -454,6 +456,21 @@ export default function App() {
       return null;
     });
   }, []);
+
+  // A frozen clip getting its picture from the match's replay.
+  const [replayFix, setReplayFix] = useState<{ clip: string; found?: { replay: string; at: ReplayMatch } } | null>(null);
+  useEffect(
+    () =>
+      watchForReplays(
+        () => clipsNow.current ?? [],
+        (clip, replay, at) =>
+          toast(`This matches a clip that froze (${clipWhen(clip.modified)})`, false, "Same moment, matched by its sound. Put your sound on this picture?", undefined, [
+            { label: "Combine them", run: () => setReplayFix({ clip: clip.path, found: { replay, at } }) },
+            { label: "Not now", run: () => {} },
+          ]),
+      ),
+    [toast],
+  );
 
   useEffect(() => {
     const a = listen<string>("clip-saved", (e) => {
@@ -1258,6 +1275,7 @@ export default function App() {
             links={uploads.history}
             onShare={requestShare}
             health={health[studioPath ?? ""]}
+            onFixReplay={(clip) => setReplayFix({ clip })}
             onSavedElsewhere={(text, out, err) =>
               toast(text, !!err, out ? out.split("\\").pop() : undefined, out ? { label: "Open", run: () => openInStudio(out) } : undefined)
             }
@@ -1395,6 +1413,21 @@ export default function App() {
           onCancel={cancelDelete}
           nas={pendingDelete.paths.some((p) => clips?.find((c) => c.path === p && (c.onNas || c.location === "nas")))}
           wholeFolders={wholeFoldersOf(pendingDelete.paths, clips ?? [])}
+        />
+      )}
+      {replayFix && (
+        <ReplayFix
+          key={replayFix.clip}
+          clip={replayFix.clip}
+          clips={clips ?? []}
+          found={replayFix.found}
+          onClose={() => setReplayFix(null)}
+          onSaved={(p) => {
+            setReplayFix(null);
+            refresh();
+            openInStudio(p);
+            toast("Saved with your sound", false, p.split("\\").pop());
+          }}
         />
       )}
       <div className="toasts" aria-live="polite">
