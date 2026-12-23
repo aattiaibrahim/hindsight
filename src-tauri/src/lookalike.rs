@@ -39,11 +39,11 @@ pub fn moments(duration: f64) -> Vec<f64> {
     MOMENTS.iter().copied().filter(|t| *t < duration - 0.5).collect()
 }
 
-type Frames = Vec<(f64, Vec<u8>)>;
+pub(crate) type Frames = Vec<(f64, Vec<u8>)>;
 
 /// The tiny grey frames at `times`, all from one FFmpeg run (each moment is its own
 /// seek into the file, stacked into one picture), or one run each if that fails.
-fn frames(path: &str, times: &[f64]) -> Option<Frames> {
+pub(crate) fn frames(path: &str, times: &[f64]) -> Option<Frames> {
     if times.is_empty() {
         return None;
     }
@@ -103,7 +103,13 @@ fn same_picture(a: &[u8], b: &[u8]) -> bool {
 
 /// The same pictures at the moments both have: at least three with something on
 /// screen, and (allowing for a stray frame) four in five of them alike.
-pub(crate) fn same_pictures(a: &Frames, b: &Frames) -> bool {
+fn same_pictures(a: &Frames, b: &Frames) -> bool {
+    let (telling, alike) = alike(a, b);
+    telling >= 3 && alike * 5 >= telling * 4
+}
+
+/// Of the moments both have, how many have something on screen, and how many of those match.
+pub(crate) fn alike(a: &Frames, b: &Frames) -> (usize, usize) {
     let (mut telling, mut alike) = (0, 0);
     for (t, fa) in a {
         let Some((_, fb)) = b.iter().find(|(u, _)| (u - t).abs() < 0.01) else { continue };
@@ -115,7 +121,7 @@ pub(crate) fn same_pictures(a: &Frames, b: &Frames) -> bool {
             alike += 1;
         }
     }
-    telling >= 3 && alike * 5 >= telling * 4
+    (telling, alike)
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]

@@ -1535,6 +1535,9 @@ button.pair-facts:hover { background: color-mix(in srgb, var(--text) 5%, transpa
 .pair-foot > :first-child { flex: 1; min-width: 0; }
 .pair-frees { white-space: nowrap; }
 .pair-cut-bar { position: relative; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text) 12%, transparent); margin-bottom: 4px; }
+.pair-foot .btn { flex: none; }
+.overlap-bar i { opacity: 0.35; }
+.overlap-bar i.shared { opacity: 1; }
 .pair-cut-bar i { position: absolute; top: 0; bottom: 0; min-width: 4px; border-radius: 3px; background: var(--accent); }
 @media (max-width: 760px) { .pair-copies { grid-template-columns: minmax(0, 1fr); } }
 .kept-fold { margin-top: 14px; }
@@ -3347,3 +3350,7 @@ button.file-chip:focus-visible, .file-chip-x:focus-visible { outline: 2px solid 
 .fix-move { display: flex; align-items: center; gap: 12px; font-size: 13px; }
 .fix-move .slider { flex: 1; min-width: 0; }
 .fix-move small { width: 84px; text-align: right; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.fix-delete { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; cursor: pointer; }
+.fix-delete input { margin-top: 2px; }
+.fix-delete span { display: flex; flex-direction: column; gap: 2px; }
+.fix-delete small { color: var(--muted); font-size: 12px; }

@@ -225,6 +225,7 @@ export function installDevMock() {
     }, 900);
   }  const emit = (event: string) =>
     (listeners.get(event) ?? []).forEach((id) => callbacks.get(id)?.({ event, id: 0, payload: null }));
+  const mockOverlap = clips.slice(0, 6).map((c) => c.path);
   const mockFrozen = new URLSearchParams(location.search).get("frozen");
   // mockSave() in the console: a clip saved with the hotkey.
   w.mockSave = () => {
@@ -337,8 +338,15 @@ let mockAiEpoch = 0;
       return "Paired with the NAS app (412 clips there).";
     },
     run_diagnostics: () => "C:\\Users\\you\\Downloads\\Hindsight diagnostics 2026-11-06 12-00-00.txt",
+    // ?overlap: one clip inside another, two that share 16 s, and two that can't be joined.
     find_duplicates: () =>
-      new URLSearchParams(location.search).has("remux") && clips.length > 7
+      new URLSearchParams(location.search).has("overlap")
+        ? [
+            { kind: "overlap", paths: [mockOverlap[0], mockOverlap[1]], overlap: { lead: 8, lens: [42, 28], joins: true } },
+            { kind: "overlap", paths: [mockOverlap[2], mockOverlap[3]], overlap: { lead: 19, lens: [35, 51], joins: true } },
+            { kind: "overlap", paths: [mockOverlap[4], mockOverlap[5]], overlap: { lead: 50, lens: [111, 102], joins: false } },
+          ].filter((s) => s.paths.every(Boolean))
+        : new URLSearchParams(location.search).has("remux") && clips.length > 7
         ? [
             { kind: "remux", paths: [clips[0].path, clips[1].path] },
             { kind: "remux", paths: [clips[2].path, clips[3].path] },
@@ -372,9 +380,24 @@ let mockAiEpoch = 0;
       if (mockFrozen === "waiting") throw "waiting";
       return String(a.replay).includes(" new ") ? { offset: 4.31, from: 2, to: 43 } : null;
     },
+    join_overlap: async (a) => {
+      await new Promise((r) => setTimeout(r, 900));
+      const made = { ...clips.find((c) => c.path === a.first)! };
+      made.path = made.path.replace(/\.(\w+)$/, " (joined).$1");
+      made.name += " (joined)";
+      clips = [made, ...clips];
+      setTimeout(() => emit("clips-changed"));
+      return made.path;
+    },
     replay_combine: async (a) => {
       await new Promise((r) => setTimeout(r, 900));
-      return a.preview ? "C:\\preview.mkv" : String(a.clip).replace(".mkv", " (fixed).mkv");
+      if (a.preview) return "C:\\preview.mkv";
+      const made = { ...clips.find((c) => c.path === a.clip)! };
+      made.path = made.path.replace(".mkv", " (fixed).mkv");
+      made.name += " (fixed)";
+      clips = [made, ...clips];
+      setTimeout(() => emit("clips-changed"));
+      return made.path;
     },
     system_accent: () => "#4cc2ff",
     hotkey_clashes: (a) =>

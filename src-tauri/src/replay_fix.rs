@@ -35,10 +35,18 @@ pub struct Match {
     pub to: f64,
 }
 
-/// The game's own sound (the replay has no voices), as the change from sample to sample:
-/// shots and steps stand out from music and hum.
+/// The track with the game's own sound (the replay has no voices).
+fn game_track(path: &str) -> usize {
+    library::track_titles(path).iter().position(|t| t.to_lowercase().contains("desktop") || t.eq_ignore_ascii_case("game")).unwrap_or(0)
+}
+
 fn sound(path: &str) -> Result<Vec<f32>, String> {
-    let track = library::track_titles(path).iter().position(|t| t.to_lowercase().contains("desktop") || t.eq_ignore_ascii_case("game")).unwrap_or(0);
+    track_sound(path, game_track(path))
+}
+
+/// A track's sound, as the change from sample to sample: shots and steps stand out from
+/// music and hum.
+fn track_sound(path: &str, track: usize) -> Result<Vec<f32>, String> {
     let s = crate::audio_edit::samples(path, track as u32, RATE as u32)?;
     Ok(std::iter::once(0.0).chain(s.windows(2).map(|w| w[1] as f32 - w[0] as f32)).collect())
 }
@@ -170,6 +178,37 @@ fn line_up(replay: &[f32], clip: &[f32]) -> Option<Match> {
     Some(Match { offset, from, to })
 }
 
+/// Seconds with a sound of their own in `b`, from `lead` s into `a`.
+fn audible(a: &[f32], b: &[f32], lead: f64) -> usize {
+    b.chunks_exact(RATE).enumerate().filter(|(s, c)| (0.0..a.len() as f64 / RATE as f64 - 1.1).contains(&(*s as f64 + lead - 0.1)) && power(c) / RATE as f32 >= 4.0).count()
+}
+
+/// How far into `a` the clip `b` starts (under 0: before it), when they're the same
+/// recording all through the part they share, not just alike for a while.
+fn same_all_through(a: &[f32], b: &[f32]) -> Option<f64> {
+    if a.len().max(b.len()) > LONGEST * RATE {
+        return None;
+    }
+    likely(b, a).into_iter().find_map(|o| {
+        let h = hits(b, a, o);
+        let near = |o: f64| h.iter().filter(|x| (x.offset - o).abs() < 0.004).count();
+        let lead = h.iter().max_by_key(|x| near(x.offset))?.offset;
+        let same = near(lead);
+        (same >= 8 && same * 10 >= audible(a, b, lead) * 9).then_some(lead)
+    })
+}
+
+/// How far into `a` the clip `b` starts, by their sound; None: they share nothing.
+pub fn same_recording(a: &str, b: &str) -> Result<Option<f64>, String> {
+    let (ta, tb) = (game_track(a), game_track(b));
+    let found = same_all_through(&track_sound(a, ta)?, &track_sound(b, tb)?);
+    if found.is_some() || (ta, tb) == (0, 0) {
+        return Ok(found);
+    }
+    // The game's own track can be nearly silent: then everything together (the first track).
+    Ok(same_all_through(&track_sound(a, 0)?, &track_sound(b, 0)?))
+}
+
 /// Where the replay recorded in `replay` has the moment of `clip`; None: it doesn't.
 pub fn find(clip: &str, replay: &str) -> Result<Option<Match>, String> {
     Ok(line_up(&sound(replay)?, &sound(clip)?))
@@ -193,6 +232,11 @@ pub fn combine(clip: &str, replay: &str, m: Match, later: f64, out: &Path) -> Re
     a.extend(library::keep_track_names(clip));
     a.push(out.into());
     let made = library::finish(a, out.to_path_buf())?;
+    // The originals may be deleted once this is saved: it has to really play.
+    if let Err(e) = library::verify_output(out, Some(m.to - start)) {
+        let _ = std::fs::remove_file(out);
+        return Err(e);
+    }
     if let Some(d) = library::dates_of(Path::new(clip)) {
         library::set_dates(out, d);
     }
@@ -245,6 +289,20 @@ mod tests {
         replay[5 * RATE..12 * RATE].copy_from_slice(&clip[10 * RATE..17 * RATE]);
         assert!(line_up(&replay, &clip).is_none());
         assert!(line_up(&[], &clip).is_none() && line_up(&clip, &[]).is_none());
+    }
+
+    #[test]
+    fn clips_that_overlap() {
+        let all = game(7, 60);
+        let (a, b) = (&all[..40 * RATE], &all[22 * RATE..]);
+        assert!((same_all_through(a, b).expect("18 s shared") - 22.0).abs() < 0.002);
+        assert!((same_all_through(b, a).expect("the other way round") + 22.0).abs() < 0.002);
+        assert!((same_all_through(&all, &all[9 * RATE..30 * RATE]).expect("inside") - 9.0).abs() < 0.002);
+        // The same for a while, then something else: not one recording.
+        let mut other = game(8, 38);
+        other[..12 * RATE].copy_from_slice(&all[22 * RATE..34 * RATE]);
+        assert!(same_all_through(a, &other).is_none());
+        assert!(same_all_through(a, &game(9, 30)).is_none());
     }
 
     /// Real files: a frozen clip and its replay in, one clip out that lines up with both.

@@ -430,7 +430,13 @@ export type PreviewAudio ={ firstTitle: string; extra: { index: number; title: s
 export type MixTracksStatus = { running: boolean; checked: number; total: number; added: number; failed: number; lastError: string | null; finishedAt: number | null };
 
 /** "lookalike": the same clip by its pictures, under another name or in another folder. */
-export type DupeSet = { paths: string[]; kind: "copy" | "remux" | "smaller" | "lookalike" };
+/** "overlap": two clips that share some footage, the one that starts first first. */
+export type DupeSet = {
+  paths: string[];
+  kind: "copy" | "remux" | "smaller" | "lookalike" | "overlap";
+  /** `lead`: seconds into the first that the second starts; `joins`: they can be made one clip */
+  overlap?: { lead: number; lens: [number, number]; joins: boolean };
+};
 
 export type DeleteResult ={ deleted: string[]; failed: [string, string][] };
 
@@ -1018,6 +1024,8 @@ export const api = {
   /** Where a recording of the match's replay has the frozen clip's moment (null: another moment). Fails with "waiting" in a match. */
   replayMatch: (clip: string, replay: string) => invoke<ReplayMatch | null>("replay_match", { clip, replay }),
   /** The replay's picture with the clip's sound, moved `later` seconds: a new clip, or a copy to play first. */
+  /** Two clips that share footage as one new clip; both originals stay. */
+  joinOverlap: (first: string, second: string, lead: number) => invoke<string>("join_overlap", { first, second, lead }),
   replayCombine: (clip: string, replay: string, at: ReplayMatch, later: number, preview: boolean) => invoke<string>("replay_combine", { clip, replay, at, later, preview }),
   /** Check which originals were cut into one of their candidates (reads them; "game" / "busy": try later). */
   matchTrims: (list: { original: string; edits: string[] }[]) => invoke<Record<string, string>>("match_trims", { list }),

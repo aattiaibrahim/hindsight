@@ -40,6 +40,7 @@ import logo from "./logo.svg";
 import { SlidingPill } from "./SlidingPill";
 import { flashClip } from "./flash";
 import { asked, driveChecks, unfinished } from "./checks";
+import { overlapPairs } from "./overlapPairs";
 import { dupeKey, lastDupes, liveSets, lookForDupes, useDupesVersion, keptTogether } from "./dupes";
 
 // The big pages load when first opened, so the window comes up sooner. They're
@@ -408,6 +409,13 @@ export default function App() {
       setStudioPath(null);
       await new Promise((r) => setTimeout(r, 200));
     }
+    resolve(await removeClips(paths));
+    setDeleting(false);
+    setPendingDelete(null);
+  };
+
+  /** Deletes them (with Undo); true if any were. */
+  const removeClips = async (paths: string[]) => {
     leave(paths);
     try {
       const res = await api.deleteClips(paths);
@@ -439,14 +447,11 @@ export default function App() {
         );
       }
       refresh();
-      resolve(n > 0);
+      return n > 0;
     } catch (e) {
       stay(paths);
       toast(errText(e), true);
-      resolve(false);
-    } finally {
-      setDeleting(false);
-      setPendingDelete(null);
+      return false;
     }
   };
 
@@ -869,7 +874,8 @@ export default function App() {
     const both = keptTogether(settings?.dupesKept);
     const here = new Set(clips?.map((c) => c.path));
     return {
-      dupes: known && clips ? liveSets(known.sets, clips).filter((s) => !both(s.paths.filter((p) => here.has(p)))).length : 0,
+      overlaps: known && clips ? overlapPairs(known.sets, clips, both, alreadyTrimmed.map((p) => p.original.path)).length : 0,
+      dupes: known && clips ? liveSets(known.sets, clips).filter((s) => s.kind !== "overlap" && !both(s.paths.filter((p) => here.has(p)))).length : 0,
       trimmed: alreadyTrimmed.filter((p) => kept[p.original.path] !== p.original.size).length,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1141,18 +1147,19 @@ export default function App() {
                 {trimClips.length}
               </span>
             )}
-            {id === "cleanup" && cleanupCounts.dupes + cleanupCounts.trimmed + gameSorts.length > 0 && (
+            {id === "cleanup" && cleanupCounts.dupes + cleanupCounts.overlaps + cleanupCounts.trimmed + gameSorts.length > 0 && (
               <span
                 className="nav-badge quiet"
                 title={[
                   cleanupCounts.dupes && `${cleanupCounts.dupes} clip${cleanupCounts.dupes === 1 ? "" : "s"} saved more than once`,
+                  cleanupCounts.overlaps && `${cleanupCounts.overlaps} pair${cleanupCounts.overlaps === 1 ? "" : "s"} of clips that overlap`,
                   cleanupCounts.trimmed && `${cleanupCounts.trimmed} original${cleanupCounts.trimmed === 1 ? "" : "s"} already trimmed`,
                   gameSorts.length && `${gameSorts.length} clip${gameSorts.length === 1 ? "" : "s"} to sort into game folders`,
                 ]
                   .filter(Boolean)
                   .join(", ")}
               >
-                {cleanupCounts.dupes + cleanupCounts.trimmed + gameSorts.length}
+                {cleanupCounts.dupes + cleanupCounts.overlaps + cleanupCounts.trimmed + gameSorts.length}
               </span>
             )}
             {id === "notifications" && noticeState.shown.length > 0 && (
@@ -1210,6 +1217,7 @@ export default function App() {
             update={update}
             onOpen={openInStudio}
             onDelete={requestDelete}
+            onRemove={(p) => void removeClips(p)}
             onToast={toast}
             onChanged={refresh}
             sortList={sortList}
@@ -1422,8 +1430,10 @@ export default function App() {
           clips={clips ?? []}
           found={replayFix.found}
           onClose={() => setReplayFix(null)}
-          onSaved={(p) => {
+          onSaved={(p, done) => {
             setReplayFix(null);
+            // Once the players have let go of them.
+            if (done.length) setTimeout(() => void removeClips(done), 500);
             refresh();
             openInStudio(p);
             toast("Saved with your sound", false, p.split("\\").pop());

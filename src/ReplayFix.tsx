@@ -5,6 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { api, ClipFile, errText, fmtDuration, mediaSrc, ReplayMatch, Waveform } from "./api";
 import { clipTitle, clipWhen } from "./miniClip";
 import { useThumb } from "./hooks";
+import { remember, remembered } from "./Library";
 import { Slider } from "./Slider";
 import { titleOf, useTitles } from "./titles";
 import { frozenFor, isFixed, replaysFor } from "./replayPairs";
@@ -124,7 +125,8 @@ export function ReplayFix({
   clips: ClipFile[];
   found?: { replay: string; at: ReplayMatch };
   onClose: () => void;
-  onSaved: (path: string) => void;
+  /** `done`: the originals, when they should be deleted now. */
+  onSaved: (path: string, done: string[]) => void;
 }) {
   useTitles();
   const [list, setList] = useState<{ path: string; modified?: number }[] | null>(null);
@@ -134,6 +136,7 @@ export function ReplayFix({
   const [later, setLater] = useState(0);
   const [preview, setPreview] = useState<string | null>(null);
   const [waves, setWaves] = useState<[Waveform[], Waveform[]] | null>(null);
+  const [remove, setRemove] = useState(() => remembered<"yes" | "no">("fixDeletes", "no") === "yes");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
@@ -222,7 +225,9 @@ export function ReplayFix({
     setSaving(true);
     setErr(null);
     try {
-      onSaved(await api.replayCombine(clip, pick, at, later, false));
+      const made = await api.replayCombine(clip, pick, at, later, false);
+      // Only clips in the library: a file picked from elsewhere stays.
+      onSaved(made, remove ? [clip, pick].filter((p) => clips.some((c) => c.path === p)) : []);
     } catch (e) {
       setErr(errText(e));
       setSaving(false);
@@ -274,7 +279,22 @@ export function ReplayFix({
                 <Slider min={-0.5} max={0.5} step={0.01} value={later} disabled={saving} onValue={setLater} aria-valuetext={`${Math.abs(later).toFixed(2)} seconds ${later < 0 ? "earlier" : "later"}`} />
                 <small>{later ? `${Math.abs(later).toFixed(2)} s ${later < 0 ? "earlier" : "later"}` : "Lined up"}</small>
               </label>
-              <p className="muted">Saves a new clip of about {fmtDuration(at.to - at.from)}, with every sound still on its own track. Both originals stay.</p>
+              <p className="muted">Saves a new clip of about {fmtDuration(at.to - at.from)}, with every sound still on its own track.{remove ? "" : " Both originals stay."}</p>
+              <label className="fix-delete">
+                <input
+                  type="checkbox"
+                  checked={remove}
+                  disabled={saving}
+                  onChange={(e) => {
+                    setRemove(e.target.checked);
+                    remember("fixDeletes", e.target.checked ? "yes" : "no");
+                  }}
+                />
+                <span>
+                  Delete both originals after saving
+                  <small>The frozen clip and the replay's recording, on the NAS too. Only the part above is kept. You can undo it.</small>
+                </span>
+              </label>
               {err && <p className="err-text">{err}</p>}
               <div className="row">
                 <button className="btn" disabled={saving} onClick={() => { setPreview(null); setLater(0); setStep(1); }}>

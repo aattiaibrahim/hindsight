@@ -8,6 +8,7 @@ mod app_split;
 mod app_audio;
 mod encoders;
 mod no_repeat;
+mod overlap;
 #[cfg(windows)]
 mod audio_sessions;
 // Linux and macOS: stand-ins with the same functions (docs/platforms-plan.md).
@@ -3212,6 +3213,16 @@ async fn replay_combine(app: AppHandle, clip: String, replay: String, at: replay
     Ok(out)
 }
 
+/// Two clips that share footage as one new clip, dated like the second; `second` starts
+/// `lead` seconds into `first`. Both originals stay.
+#[tauri::command]
+async fn join_overlap(app: AppHandle, first: String, second: String, lead: f64) -> Result<String, String> {
+    let total = duration_of(&second).map(|d| lead + d);
+    let made = edit(app.clone(), second, false, total, move |p| library::join_overlap(&first, p, lead)).await?;
+    let _ = app.emit("clips-changed", ());
+    Ok(made)
+}
+
 static MATCHING_TRIMS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Which To trim clips were already trimmed into one of their candidates (a shorter
@@ -3710,7 +3721,21 @@ struct DupeSet {
     /// (OBS keeps the MKV next to the MP4 it remuxes to). "smaller": the same recording
     /// re-encoded smaller (an export next to its original). "lookalike": the same clip
     /// by its pictures under another name or in another folder (lookalike.rs).
+    /// "overlap": two clips that share some footage, the one that starts first first
+    /// (overlap.rs).
     kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    overlap: Option<Overlap>,
+}
+
+#[derive(serde::Serialize)]
+struct Overlap {
+    /// Seconds into the first clip that the second one starts
+    lead: f64,
+    /// Both lengths, in seconds
+    lens: (f64, f64),
+    /// They can be joined into one clip
+    joins: bool,
 }
 
 /// Sets of library paths that hold the same clip: copies (checked byte for byte),
@@ -3722,6 +3747,7 @@ async fn find_duplicates(app: AppHandle, full: Option<bool>) -> Result<Vec<DupeS
     let full = full.unwrap_or(false);
     let s = settings_of(&app);
     let look_file = data_file(&app, "lookalikes.json")?;
+    let overlap_file = data_file(&app, "overlaps.json")?;
     // It reads and probes every clip: never while you play (Cleanup says so and tries later).
     if games::game_running() {
         return Err("game".into());
@@ -3788,6 +3814,10 @@ async fn find_duplicates(app: AppHandle, full: Option<bool>) -> Result<Vec<DupeS
             .filter_map(|(p, _)| Some((p.clone(), prepare::probe(p).ok()?.duration)))
             .collect();
         let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
+        // Clips that share footage, on the NAS too: by date first, which reads nothing.
+        let details: Vec<(String, u64, i64)> = all.iter().map(|c| (c.path.clone(), c.size, c.modified)).collect();
+        let timed: Vec<(library::ClipFile, f64)> = all.iter().cloned().zip(prepare::known_lengths(&details)).collect();
+        let pairs = overlap::candidates(&timed);
         let lookalikes = lookalike::find(
             &look_file,
             &lens,
@@ -3801,6 +3831,28 @@ async fn find_duplicates(app: AppHandle, full: Option<bool>) -> Result<Vec<DupeS
             },
             &|| !full || checks_paused(&app) || !background::heavy_allowed(),
         );
+        let clip_lens: std::collections::HashMap<&str, f64> = timed.iter().map(|(c, l)| (c.path.as_str(), *l)).collect();
+        let before = ALIKE_AT.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or_default();
+        let overlaps = overlap::find(
+            &overlap_file,
+            pairs,
+            &clip_lens,
+            &mut |done, total| *ALIKE_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some((before.0 + done, before.1 + total)),
+            &|| !full || checks_paused(&app) || !background::heavy_allowed(),
+        );
+        // A short clip you trimmed yourself is inside its original on purpose.
+        let edited: std::collections::HashSet<String> = edited_clips(app.clone()).into_iter().map(|p| p.to_lowercase()).collect();
+        let overlaps: Vec<DupeSet> = overlaps
+            .into_iter()
+            .filter_map(|(p, s)| {
+                let (first, second) = if s.in_order { (p.a, p.b) } else { (p.b, p.a) };
+                let lens = (clip_lens[first.path.as_str()], clip_lens[second.path.as_str()]);
+                let short = if lens.0 < lens.1 { first } else { second };
+                let inside = s.lead + lens.1 <= lens.0 + 1.0 || (s.lead < 1.0 && lens.0 <= lens.1);
+                (!inside || !edited.contains(&short.path.to_lowercase()))
+                    .then(|| DupeSet { paths: vec![first.path.clone(), second.path.clone()], kind: "overlap", overlap: Some(Overlap { lead: s.lead, lens, joins: s.joins }) })
+            })
+            .collect();
         if full && ALIKE_AT.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|(done, total)| done == total) {
             background::finished(background::ALIKE);
         }
@@ -3845,10 +3897,11 @@ async fn find_duplicates(app: AppHandle, full: Option<bool>) -> Result<Vec<DupeS
         }
         Ok(copies
             .into_iter()
-            .map(|paths| DupeSet { paths, kind: "copy" })
-            .chain(remuxes.into_iter().map(|paths| DupeSet { paths, kind: "remux" }))
-            .chain(smaller.into_iter().map(|paths| DupeSet { paths, kind: "smaller" }))
-            .chain(lookalikes.into_iter().map(|paths| DupeSet { paths, kind: "lookalike" }))
+            .map(|paths| DupeSet { paths, kind: "copy", overlap: None })
+            .chain(remuxes.into_iter().map(|paths| DupeSet { paths, kind: "remux", overlap: None }))
+            .chain(smaller.into_iter().map(|paths| DupeSet { paths, kind: "smaller", overlap: None }))
+            .chain(lookalikes.into_iter().map(|paths| DupeSet { paths, kind: "lookalike", overlap: None }))
+            .chain(overlaps)
             .collect())
     })
     .await
@@ -4878,6 +4931,7 @@ get_settings,
             frozen_clips,
             replay_match,
             replay_combine,
+            join_overlap,
             match_trims,
             system_accent,
             compress_clip,

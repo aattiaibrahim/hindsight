@@ -506,7 +506,10 @@ fn steam_icon(game: &str, out: &Path) -> Result<(), String> {
 
 /// Games whose Steam page now belongs to their successor: their own icon, still on
 /// Steam's servers (game key → icon). CS:GO's page became Counter-Strike 2's in 2023.
-const FIXED_ICONS: [(&str, &str); 2] = [
+/// And TFT: not on Steam, and Discord replaced its entry with one that has no icon (the
+/// old address is dead), so it's the one from Riot's App Store page.
+const FIXED_ICONS: [(&str, &str); 3] = [
+    ("teamfighttactics", "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/2e/a4/1a/2ea41a63-9a2d-4452-72cb-b4a29ab135a9/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg"),
     ("counterstrikeglobaloffensive", "https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/730/69f7ebe2735c366c65c0b33dae00e12dc40edbe4.jpg"),
     ("csgo", "https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/730/69f7ebe2735c366c65c0b33dae00e12dc40edbe4.jpg"),
 ];
@@ -895,9 +898,8 @@ fn icon_url_in(dir: &Path, game: &str) -> Option<String> {
     if key.is_empty() || custom_logo(dir, &key).is_some() {
         return None;
     }
-    if let Some(url) = FIXED_ICONS.iter().find(|(k, _)| *k == key).map(|(_, u)| *u)
-        && dir.join(format!("{key}.fixed.jpg")).exists()
-    {
+    // Known without a lookup, so it needn't be on this PC yet.
+    if let Some((_, url)) = FIXED_ICONS.iter().find(|(k, _)| *k == key) {
         return Some(url.to_string());
     }
     // The icon Discord has for it is 256 px; Steam's is 32 px, blurry at the status's size.
@@ -1104,6 +1106,9 @@ mod tests {
         assert_eq!(icon_url_in(&dir, "League of Legends").as_deref(), Some(lol));
         assert_eq!(icon_url_in(&dir, "Apex Legends").as_deref(), Some(apex), "Discord's comes before Steam's");
         assert_eq!(icon_url_in(&dir, "VALORANT"), None, "a logo you picked still means none");
+        // Discord's old address for TFT is dead: its own comes before a kept list's.
+        fs::write(discord_games_file(&dir), serde_json::to_vec(&HashMap::from([("teamfighttactics", apex)])).unwrap()).unwrap();
+        assert!(icon_url_in(&dir, "Teamfight Tactics").is_some_and(|u| u != apex && u.len() < 256));
         assert_eq!(icon_url_in(&dir, "Nothing Here"), None);
         let _ = fs::remove_dir_all(&dir);
     }

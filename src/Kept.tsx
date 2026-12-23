@@ -83,7 +83,7 @@ export function KeptSection({
   const backToDupes = (paths: string[], c: ClipFile) => {
     const same = (s: string[]) => s.join("\n") === paths.join("\n");
     update({ dupesKept: (dupesKept ?? []).filter((s) => !same(s)) });
-    onToast("Back in Duplicates", false, c.name, { label: "Undo", run: () => update({ dupesKept: [...(now.current.dupesKept ?? []).filter((s) => !same(s)), paths] }) });
+    onToast("Back in Cleanup", false, c.name, { label: "Undo", run: () => update({ dupesKept: [...(now.current.dupesKept ?? []).filter((s) => !same(s)), paths] }) });
   };
 
   const count = whole.length + cleanup.length + both.length;
@@ -104,9 +104,9 @@ export function KeptSection({
             <KeptRow
               key={"b" + s.paths.join("\n")}
               clip={s.clips[0]}
-              why={s.clips.length > 2 ? `All ${s.clips.length} copies kept` : "Both copies kept"}
+              why={s.clips.length > 2 ? `All ${s.clips.length} kept` : `Kept with ${s.clips[1].name}`}
               onOpen={() => onOpen(s.clips[0].path)}
-              action="Back to Duplicates"
+              action="Back to Cleanup"
               onAction={() => backToDupes(s.paths, s.clips[0])}
             />
           ))}

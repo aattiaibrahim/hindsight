@@ -3,6 +3,9 @@ import { asked, checksTotal, startChecks, stopChecks, useChecks } from "./checks
 import { dupeKey, keptTogether, lastDupes, lookForDupes, useDupesVersion } from "./dupes";
 import { ClipPair } from "./ClipPair";
 import { KeptSection } from "./Kept";
+import { Overlaps } from "./Overlaps";
+import { overlapPairs } from "./overlapPairs";
+import { tagIdsOf, tagKey } from "./tags";
 import { api, ChecksState, ClipFile, errText, fmtSize, Settings, DupeSet, GameSuggestion, forDesktop } from "./api";
 import { GameIcon } from "./GameIcon";
 import { ConfirmDialog } from "./ConfirmUpdate";
@@ -273,6 +276,7 @@ function Duplicates({
     );
   }
   const found: Dupe[] = sets
+    .filter((s) => s.kind !== "overlap")
     .map((s) => ({ id: [...s.paths].sort().join("\n"), kind: s.kind, clips: s.paths.map((p) => byPath.get(p)).filter((c): c is ClipFile => !!c) }))
     .filter((s) => s.clips.length > 1 && !together(s.clips.map((c) => c.path)));
   if (!found.length) return null;
@@ -555,7 +559,7 @@ function CheckStatus({ s }: { s: ChecksState }) {
   const parts = [
     s.health && (h.started && h.total ? `Damage: ${n(h.checked)} of ${n(h.total)} clips` : "Damage: starting"),
     s.trims && (s.trimsAt?.[1] ? `Already trimmed: ${n(s.trimsAt[0])} of ${n(s.trimsAt[1])}` : "Already trimmed: starting"),
-    s.alike && (s.alikeAt?.[1] ? `Same clip, other name: ${n(s.alikeAt[0])} of ${n(s.alikeAt[1])}` : "Same clip, other name: starting"),
+    s.alike && (s.alikeAt?.[1] ? `Same or overlapping clips: ${n(s.alikeAt[0])} of ${n(s.alikeAt[1])}` : "Same or overlapping clips: starting"),
   ].filter(Boolean);
   return (
     <div className="scan-bar">
@@ -582,6 +586,7 @@ export function Cleanup({
   update,
   onOpen,
   onDelete,
+  onRemove,
   onToast,
   onChanged,
   sortList = [],
@@ -600,6 +605,8 @@ export function Cleanup({
   update: (p: Partial<Settings>) => void;
   onOpen: (path: string) => void;
   onDelete: (paths: string[]) => Promise<boolean>;
+  /** Deletes without asking, with Undo */
+  onRemove: (paths: string[]) => void;
   onToast: (t: string, err?: boolean, sub?: string, action?: { label: string; run: () => void }) => void;
   onChanged: () => void;
 }) {
@@ -617,9 +624,24 @@ export function Cleanup({
   now.current = settings;
   const keepBoth = (paths: string[]) => {
     update({ dupesKept: [...(settings.dupesKept ?? []), paths] });
-    onToast(paths.length > 2 ? "Keeping all copies" : "Keeping both copies", false, "They're under Kept clips, at the bottom of Cleanup.", {
+    onToast(paths.length > 2 ? "Keeping all of them" : "Keeping both", false, "They're under Kept clips, at the bottom of Cleanup.", {
       label: "Undo",
       run: () => update({ dupesKept: (now.current.dupesKept ?? []).filter((s) => s.join("\n") !== paths.join("\n")) }),
+    });
+  };
+  const dupes = useDupesVersion();
+  const overlaps = useMemo(
+    () => overlapPairs(lastDupes()?.sets ?? [], clips ?? [], keptTogether(settings.dupesKept), alreadyTrimmed.map((p) => p.original.path)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [clips, settings.dupesKept, alreadyTrimmed, dupes],
+  );
+  const joined = (made: string, from: string[]) => {
+    const s = now.current;
+    const tags = [...new Set(from.flatMap(tagIdsOf))];
+    const title = from.map((p) => s.clipTitles?.[tagKey(p)]).find(Boolean);
+    update({
+      ...(tags.length ? { clipTags: { ...s.clipTags, [tagKey(made)]: tags } } : {}),
+      ...(title ? { clipTitles: { ...s.clipTitles, [tagKey(made)]: title } } : {}),
     });
   };
   const checks = useChecks();
@@ -646,7 +668,7 @@ export function Cleanup({
           className="btn primary"
           disabled={checking}
           onClick={() => startChecks().catch((e) => onToast("Couldn't start the check", true, errText(e)))}
-          title="Check every clip now for damage, trims and duplicates, instead of when you're not using the PC (clips you kept stay kept)"
+          title="Check every clip now for damage, trims, duplicates and overlaps, instead of when you're not using the PC (clips you kept stay kept)"
         >
           {checking ? "Checking…" : "Run cleanup check"}
         </button>
@@ -672,6 +694,16 @@ export function Cleanup({
         onChanged={onChanged}
       />
       <Duplicates clips={all} onDelete={onDelete} onChanged={onChanged} onOpen={onOpen} dupesKept={settings.dupesKept ?? NONE} onKeepBoth={keepBoth} active={active} />
+      <Overlaps
+        pairs={overlaps}
+        onOpen={onOpen}
+        onDelete={onDelete}
+        onRemove={onRemove}
+        onKeepBoth={keepBoth}
+        onJoined={joined}
+        onToast={onToast}
+        onChanged={onChanged}
+      />
       {biggest.length > 0 && <h2 style={{ marginBottom: 0 }}>Biggest clips</h2>}
       <div className="clean-list">
         {biggest.map((c) => (

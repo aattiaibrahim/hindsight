@@ -85,14 +85,14 @@ function badgeIn(view: string | undefined, status: ReturnType<typeof nasStatus>)
   return status;
 }
 
-const remembered = <T extends string>(k: string, d: T): T => {
+export const remembered = <T extends string>(k: string, d: T): T => {
   try {
     return (localStorage.getItem(`rewind.${k}`) as T) || d;
   } catch {
     return d;
   }
 };
-const remember = (k: string, v: string) => {
+export const remember = (k: string, v: string) => {
   try {
     localStorage.setItem(`rewind.${k}`, v);
   } catch {

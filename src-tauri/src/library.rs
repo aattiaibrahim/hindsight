@@ -15,7 +15,7 @@ use std::time::UNIX_EPOCH;
 
 const VIDEO_EXT: &[&str] = &["mkv", "mp4", "mov", "webm", "m4v", "avi", "ts", "flv"];
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipFile {
     pub path: String,
@@ -2007,6 +2007,40 @@ pub fn cut_joined(path: &str, pieces: &[(f64, f64)], audio: &AudioEdit, crop: Op
     joined
 }
 
+/// Were these two recorded with the same settings, so they can play as one clip?
+pub fn can_join(first: &str, second: &str) -> bool {
+    let (Ok(a), Ok(b)) = (cut_info(first), cut_info(second)) else { return false };
+    a.sig == b.sig && a.fps == b.fps && a.audio == b.audio && ext_of(Path::new(first)) == ext_of(Path::new(second)) && track_titles(first) == track_titles(second)
+}
+
+/// Two clips that share footage as one: all of `first`, then `second` from where it ends.
+/// `second` starts `lead` seconds into it. Saved as "… (joined)" next to `first`.
+pub fn join_overlap(first: &str, second: &str, lead: f64) -> Result<String, String> {
+    if !can_join(first, second) {
+        return Err("These two were recorded with different settings, so they can't be joined. You can cut the repeat instead.".into());
+    }
+    let (a, b) = (probe(first)?.duration, probe(second)?.duration);
+    let from = a - lead;
+    if lead < 0.0 || from <= 0.0 || b - from < 0.5 {
+        return Err("These two clips don't follow each other.".into());
+    }
+    let mut parts: Vec<String> = Vec::new();
+    let joined = (|| {
+        let none = AudioEdit::default();
+        parts.push(cut_piece(first, 0.0, a, &none, None)?);
+        parts.push(cut_piece(second, from, b, &none, None)?);
+        if !can_join(&parts[0], &parts[1]) {
+            return Err("The two parts came out different, so they can't be joined. You can cut the repeat instead.".into());
+        }
+        let out = unique(Path::new(first), " (joined)", &ext_of(Path::new(&parts[0])));
+        join_files(&parts, &out, lead + b)
+    })();
+    for p in &parts {
+        let _ = fs::remove_file(p);
+    }
+    joined
+}
+
 /// Like `cut_joined`, but each join is a speed ramp (ramp.rs) instead of a hard cut:
 /// the pieces are cut as usual, then one pass ramps the sides next to each join and
 /// joins them, every sound track kept (with its name). Re-encoded in the clip's codec.
@@ -3157,6 +3191,34 @@ mod tests {
         assert!((p.duration - 3.0).abs() < 0.1, "{}", p.duration);
         assert_eq!(p.audio_tracks, 2);
         let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn overlapping_clips_join_without_the_repeat() {
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        let d = tmp("overlap");
+        let src = rewind_like(&d, "whole.mkv", "h264_nvenc");
+        let len = probe(&src).unwrap().duration;
+        let none = AudioEdit::default();
+        // The first clip ends 1.5 s after the second starts.
+        let (first, second) = (trim(&src, 0.0, len - 1.0, true, &none).unwrap(), trim(&src, len - 2.5, len, true, &none).unwrap());
+        assert!(can_join(&first, &second));
+        let made = join_overlap(&first, &second, len - 2.5).unwrap();
+        let p = probe(&made).unwrap();
+        assert!((p.duration - len).abs() < 0.15, "{} of {len}", p.duration);
+        assert_eq!((p.audio_tracks, track_titles(&made)), (2, track_titles(&src)));
+        assert!(made.contains(" (joined)"));
+        assert!(Path::new(&first).exists() && Path::new(&second).exists());
+        let mut a = ffmpeg::args(&["-v", "error", "-i"]);
+        a.push(made.into());
+        a.extend(ffmpeg::args(&["-f", "null", "-"]));
+        assert!(ffmpeg::cmd("ffmpeg").args(&a).output().unwrap().stderr.is_empty(), "plays through the join");
+        // One inside the other isn't joined.
+        assert!(join_overlap(&src, &second, len - 2.5).is_err());
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

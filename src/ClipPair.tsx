@@ -34,7 +34,8 @@ function Copy({
   clip: ClipFile;
   info: Probe | null | undefined;
   better: { quality: boolean; size: boolean };
-  stays: boolean;
+  /** Undefined: nothing's removed */
+  stays: boolean | undefined;
   label: string;
   near: boolean;
   /** Click to keep this copy instead; without it, the card isn't a choice */
@@ -46,7 +47,7 @@ function Copy({
   const facts = (
     <>
       <span className="pair-top">
-        <span className={`pair-badge ${stays ? "stays" : "goes"}`}>{stays ? "Keep" : "Remove"}</span>
+        {stays !== undefined && <span className={`pair-badge ${stays ? "stays" : "goes"}`}>{stays ? "Keep" : "Remove"}</span>}
         <small className="muted">{label}</small>
       </span>
       <span className="pair-name">{name}</span>
@@ -96,11 +97,12 @@ export function ClipPair({
   trim = false,
   onPick,
   onOpen,
+  foot,
   children,
 }: {
   clips: ClipFile[];
-  /** The copy that stays */
-  keep: string;
+  /** The copy that stays; undefined: both do */
+  keep?: string;
   label: (c: ClipFile) => string;
   /** A bigger file is a better one here (the same clip saved twice) */
   sizes?: boolean;
@@ -108,6 +110,8 @@ export function ClipPair({
   trim?: boolean;
   onPick?: (path: string) => void;
   onOpen: (path: string) => void;
+  /** Under the copies, on the left */
+  foot?: ReactNode;
   /** Buttons on the right */
   children?: ReactNode;
 }) {
@@ -160,7 +164,7 @@ export function ClipPair({
             clip={c}
             info={info[c.path]}
             better={better[i]}
-            stays={c.path === keep}
+            stays={keep === undefined ? undefined : c.path === keep}
             label={label(c)}
             near={near}
             onPick={onPick && (() => onPick(c.path))}
@@ -179,7 +183,7 @@ export function ClipPair({
             </small>
           </div>
         ) : (
-          <span />
+          (foot ?? <span />)
         )}
         {children}
       </div>
