@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.279",
+    title: "Auto clips in Teamfight Tactics",
+    tag: "new",
+    date: "2026-12-23T14:36:58Z",
+    notes: "Auto clips now work in the Teamfight Tactics app too: Hindsight saves your wins, your own 3-star units, and knockouts in fights you win once 3 or fewer players are left. Win and knockout clips show the whole fight, and they wait in Auto clips until you keep them. TFT doesn't say who caused a knockout, so some may be someone else's. The setup guide now says which games auto clips work in: League of Legends and Teamfight Tactics.",
+  },
+  {
     version: "0.1.278",
     title: "Cleanup finds overlapping clips",
     tag: "new",
