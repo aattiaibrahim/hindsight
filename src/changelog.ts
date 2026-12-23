@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.278",
+    title: "Cleanup finds overlapping clips",
+    tag: "new",
+    date: "2026-12-23T10:36:34Z",
+    notes: "Cleanup now finds clips that overlap: a short one inside a longer one, or two that share some footage. Remove the shorter one, join the two into one clip, or cut the repeat; it compares the sound and the picture, never during a game, and nothing is removed without asking. After fixing a frozen clip with its replay, Hindsight can delete both originals for you, with Undo. Your Discord status switches to a known game as soon as it opens, even while you're still looking at another window, and Teamfight Tactics has its picture again.",
+  },
+  {
     version: "0.1.277",
     title: "Fix a frozen clip with its replay",
     tag: "new",
