@@ -135,7 +135,7 @@ export function AutoClipsPage({
       {list && !list.length && (
         <div className="empty">
           <strong>{settings.autoClips ? "Nothing waiting" : "Auto clips are off"}</strong>
-          <span>{settings.autoClips ? "Your kills in League of Legends show up here as you play." : "Turn them on in Settings and your League of Legends kills save by themselves."}</span>
+          <span>{settings.autoClips ? "Your League of Legends kills and best Teamfight Tactics moments show up here as you play." : "Turn them on in Settings and your League of Legends kills and best Teamfight Tactics moments save by themselves."}</span>
         </div>
       )}
       <div className="grid auto-grid">
@@ -214,8 +214,8 @@ export function AutoClipsSettings({ s, set, hidden }: { s: Settings; set: (p: Pa
       <h2>Auto clips</h2>
       <label className="setting">
         <span>
-          <SettingLabel help="League itself tells Hindsight about your kills, and they're saved from your replay buffer to look through after the match.">Save my kills by themselves</SettingLabel>
-          <small>League of Legends only for now.</small>
+          <SettingLabel help="The game itself tells Hindsight about them, and they're saved from your replay buffer to look through after the match. TFT doesn't say who knocked a player out, so some of those may be someone else's.">Save my best moments by themselves</SettingLabel>
+          <small>League of Legends: your kills. Teamfight Tactics: wins, 3-star units, and knockouts in fights you win once 3 or fewer players are left.</small>
         </span>
         <input type="checkbox" className="switch" aria-label="Auto clips" checked={!!s.autoClips} onChange={(e) => set({ autoClips: e.target.checked })} />
       </label>
@@ -228,10 +228,10 @@ export function AutoClipsSettings({ s, set, hidden }: { s: Settings; set: (p: Pa
           )}
           <div className="setting">
             <span>
-              <SettingLabel help={<>Kills close together are one clip. Aces count when you got at least one of the kills.</>}>What to save</SettingLabel>
+              <SettingLabel help={<>Kills close together are one clip. Aces count when you got at least one of the kills. Teamfight Tactics isn't affected.</>}>League kills to save</SettingLabel>
             </span>
             <Choice
-              label="What to save"
+              label="League kills to save"
               value={s.autoMin ?? "double"}
               options={[["kill", "Every kill"], ["double", "Doubles +"], ["triple", "Triples +"], ["ace", "Aces and pentas"]]}
               onPick={(autoMin) => set({ autoMin })}
@@ -239,7 +239,7 @@ export function AutoClipsSettings({ s, set, hidden }: { s: Settings; set: (p: Pa
           </div>
           <div className="setting">
             <span>
-              <SettingLabel help={<>A clip ends about 10 seconds after the last kill, and is never longer than your replay buffer.</>}>Before the first kill</SettingLabel>
+              <SettingLabel help={<>A clip ends about 10 seconds after the last kill, and is never longer than your replay buffer. In Teamfight Tactics this is before the fight starts, or before the 3-star.</>}>Before the first kill</SettingLabel>
             </span>
             <Choice label="Before the first kill" value={s.autoLead ?? 10} options={[[5, "5 s"], [10, "10 s"], [20, "20 s"]]} onPick={(autoLead) => set({ autoLead })} />
           </div>

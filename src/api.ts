@@ -213,7 +213,7 @@ export type Settings = {
   hoverPlay?: boolean;
   cfaAllowed?: string[];
   markHotkey?: string;
-  /** Auto clips: your League kills saved by themselves. Off by default. */
+  /** Auto clips: your League kills and TFT moments saved by themselves. Off by default. */
   autoClips?: boolean;
   autoMin?: "kill" | "double" | "triple" | "ace";
   /** Seconds kept before the first kill */

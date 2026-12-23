@@ -237,14 +237,14 @@ export function SetupGuide({
     ],
     [
       "Clip your best plays by itself?",
-      "In Valorant and League, Hindsight can save your kills, multikills and aces for you, with nothing to press.",
+      "In League of Legends, Hindsight can save your kills, multikills and aces for you, and in Teamfight Tactics your wins, 3-star units and late knockouts, with nothing to press.",
       <>
         {toggle("Auto clips", "They wait on the Auto clips page; keep the ones you like", !!s.autoClips, (v) => update({ autoClips: v }))}
         {row(
-          "What to save",
+          "League kills to save",
           null,
           <Seg
-            label="What to save"
+            label="League kills to save"
             value={s.autoMin ?? "double"}
             options={[
               ["kill", "Every kill"],

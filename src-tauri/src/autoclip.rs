@@ -1,6 +1,6 @@
 //! Auto clips: your kills saved by themselves, from the replay buffer.
 //!
-//! League of Legends only so far. While a match runs, League answers on this PC with the
+//! League of Legends here; Teamfight Tactics has its own watcher (tft_live.rs). While a match runs, League answers on this PC with the
 //! match's events (league_live.rs): who killed whom, multikills and aces, each at the
 //! game's own clock. `Watcher` turns those into moments: kills close together are one
 //! moment, and it's over once no kill has followed for `WAIT_MS`. lib.rs then saves the
@@ -107,13 +107,13 @@ impl Moment {
         if self.champion.is_empty() { what.into() } else { format!("{what} · {}", self.champion) }
     }
 
-    /// How much of the buffer to save at `now_ms`: from `lead` seconds before the first
-    /// kill, as far as the buffer goes.
-    pub fn seconds(&self, now_ms: i64, lead: u32, buffer: u32) -> u32 {
-        let first = self.kills.first().copied().unwrap_or(now_ms);
-        let since = (now_ms - first).max(0) as u64;
-        (since.div_ceil(1000) + lead as u64).min(buffer as u64) as u32
-    }
+}
+
+/// How much of the buffer to save at `now_ms`: from `lead` seconds before `first` (the
+/// first kill), as far as the buffer goes.
+pub fn seconds(first: i64, now_ms: i64, lead: u32, buffer: u32) -> u32 {
+    let since = (now_ms - first).max(0) as u64;
+    (since.div_ceil(1000) + lead as u64).min(buffer as u64) as u32
 }
 
 /// Follows a match's events and says when there's a moment to save.
@@ -484,8 +484,8 @@ mod tests {
         assert_eq!(m.kills[0], 100_400, "on the wall clock, from the game's own");
         assert!((127..=129).contains(at), "about 11 s after the last kill: {at}");
         // From 10 s before the first kill; never more than the buffer holds.
-        assert_eq!(m.seconds(128_000, 10, 120), 38);
-        assert_eq!(m.seconds(128_000, 10, 30), 30);
+        assert_eq!(seconds(m.kills[0], 128_000, 10, 120), 38);
+        assert_eq!(seconds(m.kills[0], 128_000, 10, 30), 30);
     }
 
     #[test]

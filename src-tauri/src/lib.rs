@@ -23,6 +23,7 @@ mod session_end;
 #[path = "portable/session_end.rs"]
 mod session_end;
 mod autoclip;
+mod tft_live;
 mod background;
 mod prepare;
 mod game_icons;
@@ -317,17 +318,17 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
 
 // ---------- Auto clips (autoclip.rs) ----------
 
-/// Save a moment League reported, into the waiting folder. Same as the clip hotkey, but
-/// quiet: no toast, no upload, and not copied to the NAS until it's kept.
-fn save_moment(app: &AppHandle, m: &autoclip::Moment) -> Result<(), String> {
+/// Save a moment `game` reported, which began at `from`, into the waiting folder. Same as the
+/// clip hotkey, but quiet: no toast, no upload, and not copied to the NAS until it's kept.
+fn save_moment(app: &AppHandle, game: &str, title: String, from: i64, kills: &[i64]) -> Result<(), String> {
     let s = settings_of(app);
     let root = PathBuf::from(&s.clips_dir).join(autoclip::DIR);
-    let folder = merged_name(&s, "League of Legends".into());
+    let folder = merged_name(&s, game.into());
     let out = free_name(&s, &root, &clip_stem(&s, &folder, false));
     let now = chrono::Utc::now().timestamp_millis();
     let asked = Instant::now();
     let engine = &app.state::<AppState>().engine;
-    let want = m.seconds(now, s.auto_lead, s.buffer_seconds);
+    let want = autoclip::seconds(from, now, s.auto_lead, s.buffer_seconds);
     // Don't repeat the last clip: an auto clip only keeps what's new since it. Auto clips
     // are never made longer (their kills and title are noted when saved).
     let last = if s.no_repeat_clips { no_repeat::last() } else { None };
@@ -347,12 +348,12 @@ fn save_moment(app: &AppHandle, m: &autoclip::Moment) -> Result<(), String> {
     }
     let entry = autoclip::Entry {
         file: out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-        title: m.title(),
+        title,
         folder,
         saved_ms: now,
         seconds: library::probe(&out.to_string_lossy()).map(|p| p.duration).unwrap_or(0.0),
         // Kills before the clip's start are in the clip before it.
-        from_end: m.kills.iter().map(|k| (now - k) as f64 / 1000.0).filter(|f| *f <= secs as f64 + 1.0).collect(),
+        from_end: kills.iter().map(|k| (now - k) as f64 / 1000.0).filter(|f| *f <= secs as f64 + 1.0).collect(),
     };
     crate::log!("[rewind] auto clip: {} ({:.0} s)", entry.title, entry.seconds);
     if let Err(e) = autoclip::add(&data_file(app, "")?, &root, entry) {
@@ -404,7 +405,8 @@ fn follow_league(app: &AppHandle) {
             && auto
             && m.passes(&settings_of(app).auto_min)
         {
-            match save_moment(app, &m) {
+            let from = m.kills.first().copied().unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+            match save_moment(app, "League of Legends", m.title(), from, &m.kills) {
                 Ok(()) => saved += 1,
                 Err(e) => {
                     crate::log!("[rewind] couldn't save an auto clip ({}): {e}", m.title());
@@ -424,6 +426,47 @@ fn follow_league(app: &AppHandle) {
         }
         let busy = w.pending() || (playing && auto && silent < 3);
         thread::sleep(if busy { Duration::from_secs(1) } else if playing && auto { Duration::from_secs(5) } else { league_live::EVERY });
+    }
+}
+
+/// Teamfight Tactics' files while it runs, every second, for auto clips (tft_live).
+fn follow_tft(app: &AppHandle) {
+    let mut tft: Option<tft_live::Follower> = None;
+    let (mut saved, mut told) = (0u32, false);
+    loop {
+        let playing = settings_of(app).auto_clips && games::running_game().as_deref() == Some(tft_live::GAME);
+        if playing && tft.is_none() {
+            tft = tft_live::Follower::new();
+        }
+        if let Some(t) = &mut tft {
+            let now = chrono::Utc::now().timestamp_millis();
+            if playing {
+                t.look(now);
+            }
+            if let Some(m) = t.due(now) {
+                match save_moment(app, tft_live::GAME, m.title(), m.from, &[]) {
+                    Ok(()) => saved += 1,
+                    Err(e) => {
+                        crate::log!("[rewind] couldn't save an auto clip ({}): {e}", m.title());
+                        if !told {
+                            told = true;
+                            let _ = app.emit("clip-error", format!("An auto clip couldn't be saved: {e}"));
+                        }
+                    }
+                }
+            }
+            // The match is decided: say how many there are, once.
+            if !t.pending() && (!playing || t.over()) {
+                if saved > 0 {
+                    let _ = app.emit("auto-clips-ready", saved);
+                }
+                (saved, told) = (0, false);
+                if !playing {
+                    tft = None;
+                }
+            }
+        }
+        thread::sleep(if tft.is_some() { Duration::from_secs(1) } else { league_live::EVERY });
     }
 }
 
@@ -4755,6 +4798,8 @@ pub fn run() {
                 thread::sleep(league_live::EVERY);
                 follow_league(&h)
             });
+            let h = handle.clone();
+            thread::spawn(move || follow_tft(&h));
             let h = handle.clone();
             thread::spawn(move || tidy_auto_clips(&h));
 
