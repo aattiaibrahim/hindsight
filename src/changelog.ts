@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.281",
+    title: "To trim finds the right clips",
+    tag: "improved",
+    date: "2026-12-24T08:37:55Z",
+    notes: "To trim tells untrimmed clips apart better: it learns how long each app's saves are from your library, so changing your replay length no longer puts old clips on the list, and Hindsight now remembers which clips it saved whole. You can go back while a trim saves, without being asked about unsaved changes; the clip can't be edited until it's done. If a game disappears from the recording after you tab back in (seen with Valorant), Hindsight now tries to bring its picture back by itself.",
+  },
+  {
     version: "0.1.280",
     title: "A clearer match on your Discord status",
     tag: "improved",
