@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.282",
+    title: "Hide part of a clip",
+    tag: "new",
+    date: "2026-12-24T16:57:20Z",
+    notes: "Hide part of a clip in Studio: split around it, pick the part and choose Hide. A plain screen covers the picture (\"Private moment\", \"Alt-tabbed\" or your own words) and its sound is muted unless you turn it back on; the clip keeps its length. Sharing and exports wait until you've saved, because the original file still shows the part you hid.",
+  },
+  {
     version: "0.1.281",
     title: "To trim finds the right clips",
     tag: "improved",
