@@ -136,7 +136,7 @@ export function ReplayFix({
   const [later, setLater] = useState(0);
   const [preview, setPreview] = useState<string | null>(null);
   const [waves, setWaves] = useState<[Waveform[], Waveform[]] | null>(null);
-  const [remove, setRemove] = useState(() => remembered<"yes" | "no">("fixDeletes", "no") === "yes");
+  const [remove, setRemove] = useState(() => remembered<"yes" | "no">("fixDeletes", "yes") === "yes");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
