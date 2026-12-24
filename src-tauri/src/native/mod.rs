@@ -10,6 +10,7 @@ pub mod window;
 pub mod preview;
 pub mod gpu;
 pub mod hdr;
+mod nudge;
 pub mod nvenc;
 pub mod pipeline;
 pub mod watch;

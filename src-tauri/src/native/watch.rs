@@ -531,7 +531,20 @@ fn watch(w: &Watched, stop: &AtomicBool) {
                 Err(e) => event(&format!("couldn't look at the game's window: {e}")),
             }
             event(&format!("why the game can't be seen: {}", screen_facts(&w.monitor)));
-            warn_blind(&said);
+            let back = in_front(&w.monitor).0 == GAME_FILLS
+                && match nudge(&w.monitor, &latest, dup.as_deref()) {
+                    Ok((shown, after)) => {
+                        event(&format!("a dot on top of the game for a moment: {shown} new pictures in a second with it, {after} after it"));
+                        after >= 10
+                    }
+                    Err(e) => {
+                        event(&format!("couldn't put a dot on top of the game: {e}"));
+                        false
+                    }
+                };
+            if !back && in_front(&w.monitor).0 == GAME_FILLS {
+                warn_blind(&said);
+            }
         }
         *LAST_LOOK.lock().unwrap_or_else(|e| e.into_inner()) = note;
         // Still the same game in front? (It may have closed during the look.)
@@ -592,14 +605,35 @@ fn game_window_sees(monitor: &str) -> Result<(super::window::WindowId, u64), Str
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
     let id = super::window::WindowId { handle: hwnd.0 as usize, pid };
-    let (adapter, _, name) = gpu::find_output(monitor).ok_or("the screen is gone")?;
+    let (adapter, hmon, name) = gpu::find_output(monitor).ok_or("the screen is gone")?;
     let g = Gpu::new(&adapter, name).map_err(|e| e.to_string())?;
-    let cap = Capture::start_window(&g, id, false).map_err(|e| e.to_string())?;
+    // As a preview: it must not be noted as the way the recorder captures.
+    let cap = Capture::start_preview(&g, monitor, hmon, Some(id), false).map_err(|e| e.to_string())?;
     let count = || cap.latest.lock().unwrap_or_else(|e| e.into_inner()).pictures;
     std::thread::sleep(Duration::from_millis(300));
     let first = count();
     std::thread::sleep(Duration::from_secs(1));
     Ok((id, count() - first))
+}
+
+/// Get Windows to show the captures the game again (nudge.rs). The recorder's new pictures
+/// in a second with the dot on top, and in one after it.
+fn nudge(monitor: &str, ours: &Mutex<Latest>, dup: Option<&Duplication>) -> Result<(u64, u64), String> {
+    let (_, hmon, _) = gpu::find_output(monitor).ok_or("the screen is gone")?;
+    let count = || ours.lock().unwrap_or_else(|e| e.into_inner()).pictures;
+    let dot = super::nudge::Dot::show(hmon)?;
+    if let Some(d) = dup {
+        d.renew();
+    }
+    dot.wait(Duration::from_millis(300));
+    let first = count();
+    dot.wait(Duration::from_secs(1));
+    let shown = count().saturating_sub(first);
+    drop(dot);
+    std::thread::sleep(Duration::from_millis(500));
+    let first = count();
+    std::thread::sleep(Duration::from_secs(1));
+    Ok((shown, count().saturating_sub(first)))
 }
 
 /// What's in front, for counting and in words. Other programs than games aren't named.
