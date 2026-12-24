@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.283",
+    title: "Combining clips tidies up after itself",
+    tag: "improved",
+    date: "2026-12-24T17:12:01Z",
+    notes: "Combining a frozen clip with its match's replay now deletes both originals once the new clip is saved, unless you untick it. You can undo it, and your choice is remembered.",
+  },
+  {
     version: "0.1.282",
     title: "Hide part of a clip",
     tag: "new",
