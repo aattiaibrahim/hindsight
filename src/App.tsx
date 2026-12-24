@@ -8,7 +8,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import "./App.css";
 import { AutoClip, api, ClipFile, DOWNLOAD_PAGE, errText, forDesktop, GameSuggestion, logUi, studioUnsaved } from "./api";
 import { finished, leave, started, stay, useJobs } from "./activity";
-import { bufferClusters } from "./trimRules";
+import { wholeSaves } from "./trimRules";
 import { setTagActions, setTagState, tagKey } from "./tags";
 import { setTitleSaver, setTitleState } from "./titles";
 import { setDiscordClipSaver } from "./DiscordClip";
@@ -73,23 +73,6 @@ const LIST_VIEWS: ListView[] = ["clips", "totrim", "damaged"];
 const isList = (v: View): v is ListView => v === "clips" || v === "totrim" || v === "damaged";
 
 /** Files an edit made (trims, exports, repairs…), not clips waiting for one. */
-/** Replay buffer lengths (Hindsight's, and other recorders' usual ones), in seconds. */
-const BUFFER_LENGTHS = [60, 120, 180, 300, 600, 1200];
-/**
- * Is this length a whole buffer save, not cut down yet? A save is as long as the buffer
- * it came from (2, 3, 5 minutes…), or a few seconds less (it comes out at 176-179 s
- * for a 3-minute buffer). Anything else was trimmed, here or in another app. 0 =
- * length not known yet: counts as untrimmed until it is.
- */
-export function isWholeSave(seconds: number, buffer?: number) {
-  if (seconds <= 0) return true;
-  return [...BUFFER_LENGTHS, ...(buffer ? [buffer] : [])].some((l) => seconds >= l - 6 && seconds <= l + 2);
-}
-
-/** Hindsight's recordings ("Valorant Recording 2026-…"), any length. Not another app's
- *  "Screen Recording 2025-…" clips: those are judged by their length like any other. */
-const RECORDING = /(^|\s)(?<!screen\s)Recording(\s|$)/i;
-
 const MADE_BY_EDIT = /\((trim|remux|H\.264|repaired|smoothed|audio|\d+ MB)( \(\d+\))?\)|\((trimmed|good part)\)/i;
 /** Two weeks: how long after a clip a shorter one of the same game may have been cut from it. */
 const CUT_WINDOW = 14 * 86_400_000;
@@ -713,7 +696,9 @@ export default function App() {
 
   // To trim: saved clips nobody has trimmed or edited yet (and not marked "Keep whole").
   const [edited, setEdited] = useState<Set<string>>(new Set());
+  const [saves, setSaves] = useState<Set<string>>(new Set());
   useEffect(() => {
+    api.wholeSaves().then((l) => setSaves(new Set(l))).catch(() => {});
     api.editedClips().then((l) => setEdited(new Set(l.map((p) => p.toLowerCase())))).catch(() => {});
   }, [clips]);
   const keepWhole = settings?.keepWhole;
@@ -757,13 +742,9 @@ export default function App() {
     const untouched = clips.filter(
       (c) => !EDIT_FOLDERS.has(c.folder.toLowerCase()) && !MADE_BY_EDIT.test(c.name) && !done.has(tail(c.path)) && !keep.has(tail(c.path)),
     );
-    // Shorter than the buffer it was saved from: already trimmed (here or in another app).
-    // A recording (started and stopped by hand) has no buffer length: it stays until trimmed.
-    const whole = (c: ClipFile) => RECORDING.test(c.name) || isWholeSave(lengths.get(c.path) ?? 0, bufferLength);
-    // Another recorder's buffer length (85 s, say), told by many clips sharing it.
-    const saves = bufferClusters(untouched.filter((c) => !whole(c)).map((c) => ({ path: c.path, name: c.name, seconds: lengths.get(c.path) ?? 0 })));
-    return untouched.filter((c) => whole(c) || saves.has(c.path));
-  }, [clips, edited, keepWhole, lengths, bufferLength]);
+    const whole = wholeSaves(untouched.map((c) => ({ ...c, seconds: lengths.get(c.path) ?? 0 })), saves, bufferLength);
+    return untouched.filter((c) => whole.has(c.path));
+  }, [clips, edited, saves, keepWhole, lengths, bufferLength]);
   // Same "<game folder>\<file>" matching as above. Both the original and the cut leave
   // To trim: a cut of 55 seconds would otherwise pass for a whole 1-minute save.
   const tailOf = (p: string) => p.replace(/\//g, "\\").toLowerCase().split("\\").slice(-2).join("\\");

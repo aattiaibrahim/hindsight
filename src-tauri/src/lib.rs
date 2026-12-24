@@ -295,6 +295,10 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
             crate::log!("[rewind] couldn't keep {} marked moment(s) in the clip: {e}", marks.len());
         }
     }
+    // Asked for less than the buffer holds: that length was picked, so it's not one to trim.
+    if want >= s.buffer_seconds {
+        remember_save(app, &out);
+    }
     let path = out.to_string_lossy().into_owned();
     let _ = app.emit("clip-saved", &path);
     if frozen {
@@ -3141,6 +3145,28 @@ pub(crate) fn remember_edited(app: &AppHandle, path: &str) {
     }
 }
 
+/// Clips saved whole from the buffer, for To trim: their file names in lower case (a name
+/// has its date and time, and stays the same when a clip is moved or copied to the NAS).
+fn remember_save(app: &AppHandle, path: &Path) {
+    let Some(name) = path.file_name().map(|n| n.to_string_lossy().to_lowercase()) else { return };
+    let mut list = whole_saves(app.clone());
+    if !list.contains(&name)
+        && let Ok(file) = data_file(app, "saves.json")
+    {
+        list.push(name);
+        let _ = std::fs::write(&file, serde_json::to_string(&list).unwrap_or_default());
+    }
+}
+
+#[tauri::command]
+fn whole_saves(app: AppHandle) -> Vec<String> {
+    data_file(&app, "saves.json")
+        .ok()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
 /// Windows' accent colour as "#rrggbb", made light enough to read on a dark
 /// background (the way Windows' own dark mode shows it).
 #[cfg(windows)]
@@ -3688,6 +3714,10 @@ async fn rename_clip(app: AppHandle, path: String, name: String) -> Result<Strin
                 *p = to.clone();
                 let _ = std::fs::write(&f, serde_json::to_string(&list).unwrap_or_default());
             }
+        }
+        // The old name stays: harmless, and an undo needs it.
+        if Path::new(from).file_name().is_some_and(|n| whole_saves(app.clone()).contains(&n.to_string_lossy().to_lowercase())) {
+            remember_save(&app, Path::new(to));
         }
     }
     let _ = app.emit("uploads-changed", ());
@@ -4929,6 +4959,7 @@ get_settings,
             list_clips,
             probe_file,
             known_lengths,
+            whole_saves,
             search_games,
             thumbnail,
             thumbnail_sharp,

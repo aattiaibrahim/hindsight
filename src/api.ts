@@ -1015,6 +1015,8 @@ export const api = {
   cancelMontage: () => invoke<void>("cancel_montage"),
   /** Clips changed in the app (trimmed, healed, exported) */
   editedClips: () => invoke<string[]>("edited_clips"),
+  /** File names (lower case) of clips saved whole from the buffer. */
+  wholeSaves: () => invoke<string[]>("whole_saves"),
   /** Originals already found trimmed into another file: original path → the cut's path. */
   knownTrimMatches: () => invoke<Record<string, string>>("known_trim_matches"),
   /** Where a trim starts in its original, in seconds (null: can't tell, or not now: a game is running). */

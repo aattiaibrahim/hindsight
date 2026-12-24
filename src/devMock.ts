@@ -356,6 +356,7 @@ let mockAiEpoch = 0;
           ]
         : [],
     edited_clips: () => [],
+    whole_saves: () => [],
     // ?trimmed: the first clip was already trimmed into the second (To trim and Cleanup).
     known_trim_matches: () => (new URLSearchParams(location.search).has("trimmed") && clips.length > 1 ? { [clips[0].path]: clips[1].path } : {}),
     match_trims: () => ({}),
