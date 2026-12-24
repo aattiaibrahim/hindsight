@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.280",
+    title: "A clearer match on your Discord status",
+    tag: "improved",
+    date: "2026-12-24T01:08:49Z",
+    notes: "Your match is easier to read on your Discord status: the mode is in the title (\"VALORANT · Swiftplay\"), with who's winning below (\"Winning 3–2\"), your K/D in Rainbow Six Siege and Counter-Strike 2, and the map in Valorant and Counter-Strike 2. A song takes the map's line; the map then shows when someone points at the game's picture. On new installs, the song you're listening to shows on your status unless you turn it off; if you already have Hindsight, your choice stays as it is.",
+  },
+  {
     version: "0.1.279",
     title: "Auto clips in Teamfight Tactics",
     tag: "new",
