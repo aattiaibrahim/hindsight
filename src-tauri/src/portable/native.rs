@@ -25,6 +25,9 @@ pub mod window {
 
 pub mod away {
     pub fn set_on(_: bool) {}
+    pub fn cover_pixels(_: u32, _: u32, _: &str) -> Result<Vec<u8>, String> {
+        Err("Hiding part of a clip is only available on Windows.".into())
+    }
 }
 
 pub mod watch {

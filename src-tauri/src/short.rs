@@ -209,7 +209,7 @@ mod real {
         let title = std::fs::read(&png).unwrap();
         std::fs::remove_file(&png).unwrap();
         let path = src.to_string_lossy().into_owned();
-        let whole = ShortFrom { pieces: None, fast: &[], quiet: &[], shape: None };
+        let whole = ShortFrom { pieces: None, fast: &[], quiet: &[], shape: None, hides: &[] };
         let cam = Some(crate::library::Crop { x: 0.75, y: 0.0, w: 0.25, h: 0.25, fit: None });
         for (layout, cam) in [("crop", None), ("fit", None), ("cam", cam)] {
             let o = Opts { layout: layout.into(), x: 0.3, cam };
@@ -235,7 +235,7 @@ mod real {
         // Studio's trim: 0-2 s as it is, 2-6 s sped through at 4x.
         let pieces = [(0.0, 2.0), (2.0, 6.0)];
         let fast = [0.0, 4.0];
-        let from = ShortFrom { pieces: Some(&pieces), fast: &fast, quiet: &[false, true], shape: None };
+        let from = ShortFrom { pieces: Some(&pieces), fast: &fast, quiet: &[false, true], shape: None, hides: &[] };
         let out = make_short(&path, &from, &Default::default(), &o, None).unwrap();
         let p = probe(&out).unwrap();
         let want = crate::library::segments_len(&[(0.0, 2.0, 0.0), (2.0, 6.0, 4.0)], None);

@@ -93,7 +93,7 @@ impl Cover {
 fn picture(g: &Gpu, src: &ID3D11Texture2D, area: (u32, u32, u32, u32)) -> Result<ID3D11Texture2D, String> {
     let mut d = D3D11_TEXTURE2D_DESC::default();
     unsafe { src.GetDesc(&mut d) };
-    let px = pixels(d.Width, d.Height, area)?;
+    let px = pixels(d.Width, d.Height, area, "Alt-tabbed")?;
     let t = g
         .texture(d.Width, d.Height, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET)
         .map_err(|e| e.to_string())?;
@@ -102,8 +102,13 @@ fn picture(g: &Gpu, src: &ID3D11Texture2D, area: (u32, u32, u32, u32)) -> Result
     Ok(t)
 }
 
+/// The same picture with other words, for a part hidden in Studio (library.rs), as BGRA rows.
+pub fn cover_pixels(w: u32, h: u32, text: &str) -> Result<Vec<u8>, String> {
+    pixels(w, h, (0, 0, w, h), text)
+}
+
 /// Drawn by Windows' own text drawing, as BGRA rows.
-fn pixels(w: u32, h: u32, (ax, ay, aw, ah): (u32, u32, u32, u32)) -> Result<Vec<u8>, String> {
+fn pixels(w: u32, h: u32, (ax, ay, aw, ah): (u32, u32, u32, u32), words: &str) -> Result<Vec<u8>, String> {
     unsafe {
         let dc = CreateCompatibleDC(None);
         let info = BITMAPINFO {
@@ -139,9 +144,9 @@ fn pixels(w: u32, h: u32, (ax, ay, aw, ah): (u32, u32, u32, u32)) -> Result<Vec<
             SelectObject(dc, old);
             let _ = DeleteObject(f.into());
         };
-        let (middle, unit) = ((ay + ah / 2) as i32, (ah / 20).max(12) as i32);
+        let (middle, unit) = ((ay + ah / 2) as i32, (ah / 20).min(aw / 18).max(12) as i32); // narrow (9:16): the words still fit
         line("\u{ED1A}", w!("Segoe MDL2 Assets"), unit * 2, 400, middle - unit * 5 / 2); // an eye, crossed out
-        line("Alt-tabbed", w!("Segoe UI"), unit, 600, middle + unit / 4);
+        line(words, w!("Segoe UI"), unit, 600, middle + unit / 4);
         let _ = GdiFlush();
         let mut out = std::slice::from_raw_parts(bits.cast::<u8>(), (w * h * 4) as usize).to_vec();
         SelectObject(dc, before);
@@ -160,7 +165,7 @@ mod tests {
     fn the_text_is_in_the_middle_of_the_recorded_part() {
         // The right half of a screen is recorded.
         let (w, h) = (1280usize, 360usize);
-        let px = pixels(w as u32, h as u32, (640, 0, 640, 360)).unwrap();
+        let px = pixels(w as u32, h as u32, (640, 0, 640, 360), "Alt-tabbed").unwrap();
         assert_eq!(px.len(), w * h * 4);
         assert_eq!(px[..4], [0x1e, 0x1c, 0x1c, 255]);
         let bright: Vec<(usize, usize)> = (0..w * h).filter(|i| px[i * 4] > 150).map(|i| (i % w, i / w)).collect();
@@ -228,6 +233,6 @@ mod tests {
     #[test]
     #[ignore]
     fn write_picture() {
-        std::fs::write(std::env::var("HINDSIGHT_AWAY_OUT").unwrap(), pixels(1920, 1080, (0, 0, 1920, 1080)).unwrap()).unwrap();
+        std::fs::write(std::env::var("HINDSIGHT_AWAY_OUT").unwrap(), pixels(1920, 1080, (0, 0, 1920, 1080), "Alt-tabbed").unwrap()).unwrap();
     }
 }

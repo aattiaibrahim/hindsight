@@ -941,11 +941,12 @@ export const api = {
   /** `ramp`: join the pieces with speed ramps ("subtle" / "medium" / "strong") instead of hard cuts. */
   /** `fast`: each piece's top speed when it's sped through instead of played normally (0: normal). */
   /** `quiet`: which pieces are sped through without their sound. */
-  cutClip: (path: string, pieces: [number, number][], join: boolean, replace = false, audio?: TrackEdit[], crop?: CropRect, ramp?: string | null, fast?: number[], quiet?: boolean[]) =>
-    invoke<string[]>("cut_clip", { path, pieces, join, replace, audio: audio ?? null, crop: crop ?? null, ramp: ramp ?? null, fast: fast ?? null, quiet: quiet ?? null }),
+  /** `hides`: parts covered with a plain screen. */
+  cutClip: (path: string, pieces: [number, number][], join: boolean, replace = false, audio?: TrackEdit[], crop?: CropRect, ramp?: string | null, fast?: number[], quiet?: boolean[], hides?: Hide[]) =>
+    invoke<string[]>("cut_clip", { path, pieces, join, replace, audio: audio ?? null, crop: crop ?? null, ramp: ramp ?? null, fast: fast ?? null, quiet: quiet ?? null, hides: hides ?? null }),
   /** Make a Short: a 9:16 copy next to the clip ("… (Short).mp4"), of all of it or of a trim
    * (`pieces` with `fast` / `quiet` / `ramp` as in cutClip). `title`: a PNG laid at the top. */
-  makeShort: (path: string, short: ShortOpts, trim?: { pieces: [number, number][]; ramp?: string | null; fast?: number[]; quiet?: boolean[] }, audio?: TrackEdit[], title?: Uint8Array) =>
+  makeShort: (path: string, short: ShortOpts, trim?: { pieces: [number, number][]; ramp?: string | null; fast?: number[]; quiet?: boolean[]; hides?: Hide[] }, audio?: TrackEdit[], title?: Uint8Array) =>
     invoke<string>("make_short", {
       path,
       short,
@@ -953,6 +954,7 @@ export const api = {
       ramp: trim?.ramp ?? null,
       fast: trim?.fast ?? null,
       quiet: trim?.quiet ?? null,
+      hides: trim?.hides ?? null,
       audio: audio ?? null,
       title: title ? Array.from(title) : null,
     }),
@@ -1209,6 +1211,9 @@ export function fmtDuration(sec: number) {
 export type ReplayMatch = { offset: number; from: number; to: number };
 export type Waveform = { step: number; levels: number[] };
 /** Studio's changes to one audio track: volume in dB and muted stretches (seconds of the original). */
+/** A part of a clip hidden behind a plain screen with `text`, `start` to `end` in seconds. `quiet`: its sound too. */
+export type Hide = { start: number; end: number; text: string; quiet: boolean };
+
 export type TrackEdit = { gainDb: number; mutes: [number, number][] };
 
 export function fmtDb(db: number) {

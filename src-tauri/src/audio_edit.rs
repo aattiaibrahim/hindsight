@@ -126,6 +126,17 @@ impl AudioEdit {
         self.0.iter().all(|t| t.gain_db.abs() < 0.05 && t.mutes.is_empty())
     }
 
+    /// These stretches (seconds of the original) silent on all `tracks` too.
+    pub fn silence(&mut self, tracks: usize, spans: &[[f64; 2]]) {
+        if spans.is_empty() {
+            return;
+        }
+        if self.0.len() < tracks {
+            self.0.resize_with(tracks, TrackEdit::default);
+        }
+        self.0.iter_mut().for_each(|t| t.mutes.extend_from_slice(spans));
+    }
+
     /// ffmpeg filters for track `i` (comma-joined, ready to go before other
     /// filters), or None if it's unchanged. `offset` is subtracted from the
     /// mute times, for when the input's timestamps start at a cut point.

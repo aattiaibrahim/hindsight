@@ -875,6 +875,23 @@ label:has(input.switch) :is(input, button, select, a, [role="button"]) { pointer
   border-left: 1px dashed #e0784a; border-right: 1px dashed #e0784a;
 }
 .tl-fast span { margin-bottom: 3px; padding: 1px 6px; border-radius: 6px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 10px; white-space: nowrap; }
+/* A part hidden behind a plain screen: over the player as it will save (away.rs draws the real one), and on the timeline. */
+.hide-cover {
+  position: absolute; inset: -1px; container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: #1c1c1e; color: #e6e6e6; pointer-events: none; visibility: hidden;
+}
+/* The big play button would sit on its words: a click anywhere still plays. */
+.video-wrap.covered .vid-center:not(:focus-visible) { opacity: 0; }
+.hide-cover svg { width: 10cqh; height: 10cqh; }
+.hide-cover b { font-size: min(5cqh, 5.5cqw); font-weight: 600; white-space: nowrap; }
+.tl-hid {
+  position: absolute; top: 0; bottom: 0; z-index: 1; pointer-events: none; display: flex; align-items: center; justify-content: center; gap: 6px; overflow: hidden;
+  background: rgba(28, 28, 30, 0.86); color: #e6e6e6; font-size: 11px; white-space: nowrap;
+}
+.cut-chip.hid { background: var(--raised); color: var(--text); }
+.hide-why { display: block; margin-bottom: 8px; color: var(--text); }
+.hide-why + [inert] { opacity: 0.45; }
+.part-menu-text { width: 150px; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--accent); background: var(--raised); color: var(--text); font: inherit; font-size: 12.5px; }
 .cut-chip.fast { background: color-mix(in srgb, #e0784a 22%, transparent); color: var(--text); }
 /* The split tool (V): a line under the mouse on the timeline, and a tag saying it's on. */
 /* While it's on, the mouse is a pair of scissors everywhere in the app; V again puts it back. */
@@ -2698,6 +2715,7 @@ h2 + .page-row::before { display: none; }
 .fs-out { position: absolute; top: 0; bottom: 0; background: rgba(0, 0, 0, 0.55); }
 .fs-part { position: absolute; top: 0; bottom: 0; }
 .fs-part.cut { background: repeating-linear-gradient(135deg, rgba(0, 0, 0, 0.7) 0 3px, rgba(0, 0, 0, 0.25) 3px 6px); }
+.fs-part.hid { background: #1c1c1e; }
 .fs-part.fast { background: rgba(224, 120, 74, 0.75); }
 .fs-split { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: rgba(0, 0, 0, 0.85); }
 .fs-tip { display: flex; flex-direction: column; align-items: center; gap: 4px; }

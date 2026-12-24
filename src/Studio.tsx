@@ -38,7 +38,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, AutoClip, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc, studioUnsaved } from "./api";
+import { api, AutoClip, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, Hide, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc, studioUnsaved } from "./api";
 import { AudioLanes, hasAudioEdits, isMutedAt } from "./AudioLanes";
 import { mediaCors, setLevel } from "./boost";
 import { finished, jobLabel, progress, started, useJob } from "./activity";
@@ -166,6 +166,20 @@ function cutTime(pieces: [number, number][], style: JoinStyle, fast: number[] = 
     return at;
   };
 }
+
+/** What a hidden part's screen says, and whether its sound is off too. */
+type HideOpts = { text: string; quiet: boolean };
+const HIDE_TEXTS = ["Private moment", "Alt-tabbed"];
+/** The splits, and by part: cut out, sped through, the speed picked, sped through silently, hidden. */
+type Cuts = [number[], number[], number[], Record<number, number>, number[], Record<number, HideOpts>];
+/** What's kept by part, without part `i`. */
+const without = <T,>(by: Record<number, T>, i: number): Record<number, T> => Object.fromEntries(Object.entries(by).filter(([k]) => Number(k) !== i));
+/** The same after part `at` is split in two: both halves keep it, later parts move up one. */
+const splitBy = <T,>(by: Record<number, T>, at: number): Record<number, T> =>
+  Object.fromEntries(Object.entries(by).flatMap(([k, x]) => {
+    const i = Number(k);
+    return i < at ? [[i, x]] : i === at ? [[i, x], [i + 1, x]] : [[i + 1, x]];
+  }));
 
 /** How the kept parts were last joined (hard cut or a speed ramp), for the next clip too. */
 let lastJoin: JoinStyle = "cut";
@@ -789,14 +803,27 @@ export function Studio({
   // (by index, 0 = before the first split), and the steps back for Undo.
   const [splits, setSplits] = useState<number[]>([]);
   const [cutOut, setCutOut] = useState<number[]>([]);
-  const cutHistory = useRef<[number[], number[], number[], Record<number, number>, number[]][]>([]);
+  const cutHistory = useRef<Cuts[]>([]);
   // Parts sped through (played fast, about 1.5 s) instead of cut out.
   const [fastOut, setFastOut] = useState<number[]>([]);
   // The speed picked for a sped-through part (by part); without one it's autoSpeed's.
   const [speedPick, setSpeedPick] = useState<Record<number, number>>({});
   // Sped-through parts played without their sound (by part).
   const [quietOut, setQuietOut] = useState<number[]>([]);
-  // Where those are in the clip while previewing, so they're heard silent too.
+  // Parts hidden behind a plain screen (by part), and those screens over the player.
+  const [hideOut, setHideOut] = useState<Record<number, HideOpts>>({});
+  const covers = useRef<HTMLDivElement>(null);
+  const showCover = (t: number) => {
+    let on = false;
+    for (const el of covers.current?.children ?? []) {
+      const { s, e } = (el as HTMLElement).dataset;
+      const here = t >= Number(s) - 0.02 && t < Number(e);
+      (el as HTMLElement).style.visibility = here ? "visible" : "hidden";
+      on ||= here;
+    }
+    wrap.current?.classList.toggle("covered", on);
+  };
+  // Where the silent parts are in the clip while previewing, so they're heard silent too.
   const quietAt = useRef<[number, number][]>([]);
   const [saveApart, setSaveApart] = useState(false);
   // The kept parts joined with hard cuts, or with speed ramps (ramp.ts).
@@ -808,7 +835,7 @@ export function Studio({
   };
 
   // Where you were in the clip, for when it carries on from its NAS copy.
-  const snap = useRef<{ path: string | null; time: number; playing: boolean; range: [number, number]; edits: TrackEdit[]; crop: Crop | null; cuts: [number[], number[], number[], Record<number, number>, number[]] } | null>(null);
+  const snap = useRef<{ path: string | null; time: number; playing: boolean; range: [number, number]; edits: TrackEdit[]; crop: Crop | null; cuts: Cuts } | null>(null);
   const resume = useRef<{ path: string; time: number; playing: boolean } | null>(null);
   // Smooth scrubbing (scrub.rs): a clip with keyframes far apart plays from a copy
   // with one every half second. The original plays while the copy is made, then the
@@ -922,6 +949,7 @@ export function Studio({
     setFastOut(was?.cuts[2] ?? []);
     setSpeedPick(was?.cuts[3] ?? {});
     setQuietOut(was?.cuts[4] ?? []);
+    setHideOut(was?.cuts[5] ?? {});
     if (!was) cutHistory.current = [];
     setDuration(0);
     setTracks(null);
@@ -982,7 +1010,8 @@ export function Studio({
   useEffect(() => {
     // Once the file is gone (freed up) the player has already reset: keep the last good place.
     if (path && clips && !auto && !clips.some((c) => c.path === path)) return;
-    snap.current = { path, time: video.current?.currentTime ?? time, playing, range, edits: audioEdits, crop, cuts: [splits, cutOut, fastOut, speedPick, quietOut] };
+    snap.current = { path, time: video.current?.currentTime ?? time, playing, range, edits: audioEdits, crop, cuts: [splits, cutOut, fastOut, speedPick, quietOut, hideOut] };
+    showCover(video.current?.currentTime ?? time);
   });
 
   // Seeking: one seek at a time, always to the newest spot. Setting currentTime
@@ -1538,6 +1567,7 @@ export function Studio({
     let wasQuiet = false;
     const tick = () => {
       const qv = video.current;
+      if (qv) showCover(qv.currentTime);
       const quiet = !!qv && quietAt.current.some(([x, y]) => qv.currentTime >= x && qv.currentTime < y);
       if (quiet !== wasQuiet) {
         wasQuiet = quiet;
@@ -1636,8 +1666,13 @@ export function Studio({
   const parts = bounds.slice(0, -1).map((s, i) => {
     const e = bounds[i + 1];
     const fast = fastOut.includes(i) && !cutOut.includes(i);
-    return { i, s, e, cut: cutOut.includes(i), fast, speed: fast ? speedPick[i] ?? autoSpeed(e - s) : 0, quiet: fast && quietOut.includes(i) };
+    return { i, s, e, cut: cutOut.includes(i), fast, speed: fast ? speedPick[i] ?? autoSpeed(e - s) : 0, quiet: fast && quietOut.includes(i), hide: cutOut.includes(i) ? undefined : (hideOut[i] as HideOpts | undefined) };
   });
+  // Parts hidden behind a plain screen. Exports and sharing read the file itself, where they still show.
+  const hidden = parts.filter((p) => p.hide);
+  const hides: Hide[] = hidden.map((p) => ({ start: p.s, end: p.e, ...p.hide! }));
+  const hiding = hidden.some((p) => p.e > a + 0.01 && p.s < b - 0.01);
+  const saveFirst = "Save first: this file still shows the part you hid.";
   const partIndexAt = (t: number) => Math.max(0, parts.findIndex((p) => t >= p.s && t < p.e) === -1 ? parts.length - 1 : parts.findIndex((p) => t >= p.s && t < p.e));
   const keptParts = parts
     .filter((p) => !p.cut)
@@ -1657,24 +1692,25 @@ export function Studio({
   // Make a Short of the trim: the kept parts joined (never saved apart), as Save would join them.
   const shortRamp = keptPieces.length > 1 && joinStyle !== "cut" ? joinStyle : null;
   const shortTrim: ShortTrim | null =
-    (!wholeFile || cutting || speeding) && keptPieces.length
+    (!wholeFile || cutting || speeding || hiding) && keptPieces.length
       ? {
           len: shortRamp || speeding ? segmentsLen(keptParts, shortRamp ?? "cut") : keptPieces.reduce((n, [x, y]) => n + (y - x), 0),
           pieces: keptPieces,
           ramp: shortRamp,
           fast: speeding ? keptFast : undefined,
           quiet: speeding && keptQuiet.some(Boolean) ? keptQuiet : undefined,
+          hides: hiding ? hides : undefined,
         }
       : null;
   rampPlay.current = { on: joining, pieces: keptPieces, fast: keptFast, style: ramping ? joinStyle : "cut" };
-  quietAt.current = joining ? keptPieces.filter((_, k) => keptQuiet[k]) : [];
+  quietAt.current = [...(joining ? keptPieces.filter((_, k) => keptQuiet[k]) : []), ...hidden.filter((p) => p.hide!.quiet).map((p): [number, number] => [p.s, p.e])];
   // The part the menu and Delete act on: the one the playhead is in. While the mouse is on
   // the menu it stays on that part, so playing into the next one can't swap it under a click.
   const activePart = () => (menuHold && menuHold.of === parts.length ? menuHold.i : partIndexAt(time));
   const currentPart = parts[activePart()];
   cutRef.current = parts.filter((p) => p.cut);
   const remember = () => {
-    cutHistory.current.push([splits, cutOut, fastOut, speedPick, quietOut]);
+    cutHistory.current.push([splits, cutOut, fastOut, speedPick, quietOut, hideOut]);
     if (cutHistory.current.length > 50) cutHistory.current.shift();
   };
   const splitAt = (t: number) => {
@@ -1687,10 +1723,19 @@ export function Studio({
     setCutOut(cutOut.flatMap((i) => (i < at ? [i] : i === at ? [i, i + 1] : [i + 1])));
     setFastOut(fastOut.flatMap((i) => (i < at ? [i] : i === at ? [i, i + 1] : [i + 1])));
     setQuietOut(quietOut.flatMap((i) => (i < at ? [i] : i === at ? [i, i + 1] : [i + 1])));
-    setSpeedPick(Object.fromEntries(Object.entries(speedPick).flatMap(([k, x]) => {
-      const i = Number(k);
-      return i < at ? [[i, x]] : i === at ? [[i, x], [i + 1, x]] : [[i + 1, x]];
-    })));
+    setSpeedPick(splitBy(speedPick, at));
+    setHideOut(splitBy(hideOut, at));
+  };
+  // Hide the part the playhead is in behind a plain screen (null: show it again). Its length
+  // stays, so it can't be sped through too. `typing`: one step back for the whole text.
+  const setHide = (h: HideOpts | null, typing = false) => {
+    if (!splits.length) return;
+    if (!typing) remember();
+    const i = activePart();
+    setHideOut(h ? { ...hideOut, [i]: h } : without(hideOut, i));
+    setFastOut(fastOut.filter((x) => x !== i));
+    setSpeedPick(without(speedPick, i));
+    setQuietOut(quietOut.filter((x) => x !== i));
   };
   // A speed picked for the part the playhead is in (sped through from then on).
   const pickSpeed = (x: number) => {
@@ -1727,7 +1772,8 @@ export function Studio({
     if (!fastOut.includes(i) && parts[i]) showFast(parts[i], autoSpeed(parts[i].e - parts[i].s));
     else setPartFx(null);
     // Back to normal forgets a picked speed and the mute: speeding it up again starts fresh.
-    if (i in speedPick) setSpeedPick(Object.fromEntries(Object.entries(speedPick).filter(([k]) => Number(k) !== i)));
+    if (i in speedPick) setSpeedPick(without(speedPick, i));
+    setHideOut(without(hideOut, i));
     if (quietOut.includes(i)) setQuietOut(quietOut.filter((x) => x !== i));
   };
   const toggleCut = () => {
@@ -1739,7 +1785,8 @@ export function Studio({
     const p = parts[i];
     setPartFx(cutOut.includes(i) || !p ? null : { kind: "cut", s: p.s, e: p.e, n: Date.now(), ratio: 0, label: `−${fmtTime(p.e - p.s)}` });
     if (quietOut.includes(i)) setQuietOut(quietOut.filter((x) => x !== i));
-    if (i in speedPick) setSpeedPick(Object.fromEntries(Object.entries(speedPick).filter(([k]) => Number(k) !== i)));
+    if (i in speedPick) setSpeedPick(without(speedPick, i));
+    setHideOut(without(hideOut, i));
   };
   const undoCut = () => {
     const last = cutHistory.current.pop();
@@ -1751,6 +1798,7 @@ export function Studio({
     setFastOut(last[2] ?? []);
     setSpeedPick(last[3] ?? {});
     setQuietOut(last[4] ?? []);
+    setHideOut(last[5] ?? {});
   };
   const clearCuts = () => {
     if (!splits.length) return;
@@ -1760,13 +1808,14 @@ export function Studio({
     setFastOut([]);
     setSpeedPick({});
     setQuietOut([]);
+    setHideOut({});
   };
   cutKeys.current = { split: splitAt, toggle: toggleCut, undo: undoCut };
   // A new shape that is the clip's own shape changes nothing.
   const cropped = !isWhole(crop) && !(crop?.fit && Math.abs(crop.fit.ratio - (ar || 16 / 9)) < 0.01);
   const cropForSave = cropped ? crop! : undefined;
   sigNow.current = JSON.stringify([path, a, b, editsForSave ?? null, cropForSave ?? null, parts]);
-  studioUnsaved.current = (!wholeFile || !!audioEdited || cropped || cutting || joining) && sigNow.current !== savedSig.current && !(job && job.id === savingJob.current);
+  studioUnsaved.current = (!wholeFile || !!audioEdited || cropped || cutting || joining || hiding) && sigNow.current !== savedSig.current && !(job && job.id === savingJob.current);
   const fitMode = crop?.fit ? (crop.fit.blur ? "blur" : "bars") : "crop";
   const pickRatio = (r: number | null) => {
     setCropRatio(r);
@@ -1899,16 +1948,16 @@ export function Studio({
           ref={saveButton}
           className={`btn save-main ${auto && !job ? "" : "primary"} ${job ? "saving" : ""}`}
           style={jobFill != null ? ({ "--pct": `${jobFill}%` } as React.CSSProperties) : undefined}
-          disabled={busy || (wholeFile && !audioEdited && !cropped && !cutting && !joining) || (cutting && keptPieces.length === 0)}
+          disabled={busy || (wholeFile && !audioEdited && !cropped && !cutting && !joining && !hiding) || (cutting && keptPieces.length === 0)}
           title={soundFile ? "Saves the parts you kept as an MP3, with your volume changes and muted stretches." : "Cuts exactly at your start and end frames, with your audio changes. Only the moment before the first keyframe is re-encoded (under a second for Hindsight's clips); the rest of the video is copied untouched, so it's quick and keeps full quality."}
           onClick={() => {
             savingJob.current = jobSeq.current + 1;
-            void (cutting || joining
+            void (cutting || joining || hiding
               ? cutting && saveApart
-                ? run("Saving parts…", (p) => api.cutClip(p, keptPieces, false, false, editsForSave, cropForSave).then((made) => made[0]))
+                ? run("Saving parts…", (p) => api.cutClip(p, keptPieces, false, false, editsForSave, cropForSave, null, undefined, undefined, hides).then((made) => made[0]))
                 : run(
-                    speeding ? "Speeding up parts…" : ramping ? "Making the speed ramps…" : "Cutting…",
-                    (p) => api.cutClip(p, keptPieces, true, replace, editsForSave, cropForSave, ramping ? joinStyle : null, speeding ? keptFast : undefined, speeding && keptQuiet.some(Boolean) ? keptQuiet : undefined).then((made) => made[0]),
+                    speeding ? "Speeding up parts…" : ramping ? "Making the speed ramps…" : cutting ? "Cutting…" : "Hiding…",
+                    (p) => api.cutClip(p, keptPieces, true, replace, editsForSave, cropForSave, ramping ? joinStyle : null, speeding ? keptFast : undefined, speeding && keptQuiet.some(Boolean) ? keptQuiet : undefined, hides).then((made) => made[0]),
                     replace,
                     cutTime(keptPieces, ramping ? joinStyle : "cut", keptFast),
                   )
@@ -1920,14 +1969,16 @@ export function Studio({
               jobPct != null && jobPct >= 100
               ? "Saved"
               : job.label
-            : cutting || joining
+            : cutting || joining || hiding
               ? cutting && saveApart
                 ? `Save ${keptPieces.length} part${keptPieces.length === 1 ? "" : "s"}`
                 : cutting
                   ? "Save cut"
                   : speeding
                     ? "Save sped up"
-                    : "Save with ramps"
+                    : ramping
+                      ? "Save with ramps"
+                      : "Save hidden part"
               : wholeFile && cropped ? "Save crop" : wholeFile && audioEdited ? "Save audio changes" : "Save trim"}
           {!job && <kbd className="key-hint">Ctrl+S</kbd>}
         </button>
@@ -1945,7 +1996,7 @@ export function Studio({
             run("Making the Short…", async (from) => {
               const png = titlePic ? await new Promise<Blob | null>((r) => titlePic.toBlob(r, "image/png")) : null;
               const title = png ? new Uint8Array(await png.arrayBuffer()) : undefined;
-              return api.makeShort(from, opts, trim ?? undefined, editsForSave, title);
+              return api.makeShort(from, opts, trim ?? (hides.length ? { pieces: [[0, duration]], hides } : undefined), editsForSave, title);
             });
           }}
         />
@@ -2083,6 +2134,16 @@ export function Studio({
             {(cropping || cropped) && !crop?.fit && !fullscreen && !playError && (
               <CropBox value={crop ?? WHOLE} onChange={setCrop} ratio={cropRatio} videoAr={ar || 16 / 9} editing={cropping} label={cropping ? cropLabel() : undefined} />
             )}
+            {hidden.length > 0 && !playError && (
+              <div ref={covers}>
+                {hidden.map((p) => (
+                  <div key={p.i} className="hide-cover" data-s={p.s} data-e={p.e}>
+                    <EyeOff strokeWidth={2} aria-hidden="true" />
+                    <b>{p.hide!.text}</b>
+                  </div>
+                ))}
+              </div>
+            )}
             {!playError && !cropping && (
               <div
                 className={`vid-overlay ${playing ? "playing" : "paused"}`}
@@ -2139,8 +2200,8 @@ export function Studio({
                           {duration > 0 && b < duration - 0.05 && <div className="fs-out" style={{ left: pct(b), right: 0 }} />}
                           {parts.length > 1 &&
                             parts.map((p) =>
-                              p.cut || p.fast ? (
-                                <div key={p.i} className={`fs-part ${p.cut ? "cut" : "fast"}`} style={{ left: pct(p.s), width: `calc(${pct(p.e)} - ${pct(p.s)})` }} />
+                              p.cut || p.fast || p.hide ? (
+                                <div key={p.i} className={`fs-part ${p.cut ? "cut" : p.fast ? "fast" : "hid"}`} style={{ left: pct(p.s), width: `calc(${pct(p.e)} - ${pct(p.s)})` }} />
                               ) : null,
                             )}
                           {splits.map((s) => (
@@ -2251,7 +2312,7 @@ export function Studio({
                   >
                     Try again
                   </button>
-                  <button className="btn" disabled={busy} onClick={() => run("Exporting…", (p) => api.exportH264(p))}>
+                  <button className="btn" disabled={busy} onClick={() => (hidden.length ? setResult({ text: saveFirst, err: true }) : run("Exporting…", (p) => api.exportH264(p)))}>
                     Export H.264
                   </button>
                 </div>
@@ -2274,7 +2335,7 @@ export function Studio({
                   <button className="btn" disabled={busy} onClick={() => run("Remuxing…", (p) => api.remuxMp4(p))}>
                     Remux to MP4
                   </button>
-                  <button className="btn" disabled={busy} onClick={() => run("Exporting…", (p) => api.exportH264(p))}>
+                  <button className="btn" disabled={busy} onClick={() => (hidden.length ? setResult({ text: saveFirst, err: true }) : run("Exporting…", (p) => api.exportH264(p)))}>
                     Export H.264
                   </button>
                 </div>
@@ -2446,6 +2507,11 @@ export function Studio({
                   <div key={`f${p.s}`} className="tl-fast" style={{ left: pct(p.s), width: `calc(${pct(p.e)} - ${pct(p.s)})` }} title="Sped through">
                     <span className="mono">{through(p.e - p.s, p.speed) ? `${p.speed}×${p.quiet ? " · muted" : ""} · ${fmtTime(p.e - p.s)} → ${throughLen(through(p.e - p.s, p.speed)!).toFixed(1)} s` : "too short to speed up"}</span>
                   </div>
+                ) : p.hide ? (
+                  <div key={`h${p.s}`} className="tl-hid" style={{ left: pct(p.s), width: `calc(${pct(p.e)} - ${pct(p.s)})` }}>
+                    <EyeOff size={14} strokeWidth={2} aria-hidden="true" />
+                    <span>{p.hide.text || "Hidden"}{p.hide.quiet ? " · muted" : ""}</span>
+                  </div>
                 ) : null,
               )}
             {parts.length > 1 && currentPart && (
@@ -2508,6 +2574,7 @@ export function Studio({
                 onFast={soundFile ? undefined : toggleFast}
                 onSpeed={pickSpeed}
                 onQuiet={toggleQuiet}
+                onHide={soundFile ? undefined : setHide}
                 onHold={(on) => setMenuHold(on ? { i: currentPart.i, of: parts.length } : null)}
               />
             )}
@@ -2519,6 +2586,7 @@ export function Studio({
               </span>
               {cutting && <span className="cut-chip out">{parts.filter((p) => p.cut).length} cut out</span>}
               {speeding && <span className="cut-chip fast">{keptParts.filter((p) => p.fast).length} sped through</span>}
+              {hiding && <span className="cut-chip hid">{hidden.length} hidden</span>}
               <span className="muted">
                 New length <b>{fmtTime(keptLength)}</b> of {fmtTime(Math.max(0, b - a))}
               </span>
@@ -2842,7 +2910,10 @@ export function Studio({
           <>
           <div className={group("share")}>
           <div className="label">Share</div>
+          {hidden.length > 0 && <span className="file-why hide-why">{saveFirst}</span>}
+          <div inert={hidden.length > 0}>
           <SharePanel path={path} size={(clips ?? []).find((c) => c.path === path)?.size ?? auto?.size} settings={settings} progress={uploads?.[path]} links={links?.[path]} onShare={(r) => (auto ? keepAuto().then((p) => onShare?.({ ...r, path: p })).catch((e) => setResult({ text: errText(e), err: true })) : onShare?.(r))} />
+          </div>
           </div>
           <div className={group("save")}>
           <div className="label">This file only</div>
@@ -2866,7 +2937,8 @@ export function Studio({
           </div>
           <details className="file-more">
             <summary>More options</summary>
-            <div className="stack">
+            {hidden.length > 0 && <span className="file-why hide-why">{saveFirst}</span>}
+            <div className="stack" inert={hidden.length > 0}>
               <div className="row">
                 <button
                   className="btn block"
@@ -2993,14 +3065,16 @@ export function Studio({
 /** What to do with the part of the clip the playhead is in, just above it on the
  *  timeline: cut it out, speed through it (at a speed picked from its length, or
  *  yours), or keep it as it is. */
-function PartMenu({ part, left, onCut, onFast, onSpeed, onQuiet, onHold }: {
-  part: { s: number; e: number; cut: boolean; fast: boolean; speed: number; quiet: boolean };
+function PartMenu({ part, left, onCut, onFast, onSpeed, onQuiet, onHide, onHold }: {
+  part: { i: number; s: number; e: number; cut: boolean; fast: boolean; speed: number; quiet: boolean; hide?: HideOpts };
   left: string;
   onCut: () => void;
   /** Missing for an MP3 (no speeding through). */
   onFast?: () => void;
   onSpeed: (x: number) => void;
   onQuiet: () => void;
+  /** Missing for an MP3 (no picture to hide). null: show it again. */
+  onHide?: (h: HideOpts | null, typing?: boolean) => void;
   /** The mouse is over it (or left) */
   onHold: (on: boolean) => void;
 }) {
@@ -3010,6 +3084,10 @@ function PartMenu({ part, left, onCut, onFast, onSpeed, onQuiet, onHold }: {
   useEffect(() => () => hold.current(false), []);
   const len = part.e - part.s;
   const th = through(len, part.speed);
+  const hide = part.hide;
+  // "Your own" picked: stays open while the words happen to match a ready-made one.
+  const [ownFor, setOwnFor] = useState<number | null>(null);
+  const own = !!hide && (ownFor === part.i || !HIDE_TEXTS.includes(hide.text));
   // Centred over its part, but never past the timeline's edges: near the end of a clip the
   // wide Speed row would run off the right side, out of reach.
   const box = useRef<HTMLDivElement>(null);
@@ -3031,7 +3109,7 @@ function PartMenu({ part, left, onCut, onFast, onSpeed, onQuiet, onHold }: {
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  }, [left, part.cut, part.fast, part.speed, part.quiet]);
+  }, [left, part.cut, part.fast, part.speed, part.quiet, part.hide, own]);
   return (
     <div ref={box} className="part-menu" style={{ left, transform: `translateX(calc(-50% + ${nudge}px))` }} role="group" aria-label="This part" onPointerEnter={() => onHold(true)} onPointerLeave={() => onHold(false)} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
       {part.cut ? (
@@ -3064,6 +3142,39 @@ function PartMenu({ part, left, onCut, onFast, onSpeed, onQuiet, onHold }: {
             Normal
           </button>
         </>
+      ) : hide && onHide ? (
+        <>
+          {HIDE_TEXTS.map((t) => (
+            <button key={t} className={`btn pill ${!own && hide.text === t ? "on" : ""}`} aria-pressed={!own && hide.text === t} onClick={() => (setOwnFor(null), onHide({ ...hide, text: t }))}>
+              {t}
+            </button>
+          ))}
+          {own ? (
+            <input
+              className="part-menu-text"
+              aria-label="What the hidden part says"
+              autoFocus={ownFor === part.i}
+              maxLength={30}
+              value={hide.text}
+              onChange={(e) => onHide({ ...hide, text: e.target.value }, true)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
+              }}
+            />
+          ) : (
+            <button className="btn pill" onClick={() => (setOwnFor(part.i), onHide(hide))} title="Write what it says">
+              Your own
+            </button>
+          )}
+          <button className={`btn pill ${hide.quiet ? "on" : ""}`} aria-pressed={hide.quiet} onClick={() => onHide({ ...hide, quiet: !hide.quiet })} title={hide.quiet ? "Play this part's sound again" : "Mute this part"}>
+            {hide.quiet ? <VolumeX size={14} strokeWidth={2} aria-hidden="true" /> : <Volume2 size={14} strokeWidth={2} aria-hidden="true" />}
+            {hide.quiet ? "Muted" : "Sound"}
+          </button>
+          <button className="btn pill" onClick={() => onHide(null)} title="Show this part's picture again">
+            Show again
+          </button>
+        </>
       ) : (
         <>
           <button className="btn pill" onClick={onCut} title="Cut this part out (Delete)">
@@ -3074,6 +3185,12 @@ function PartMenu({ part, left, onCut, onFast, onSpeed, onQuiet, onHold }: {
             <button className="btn pill" onClick={onFast} disabled={len < 1} title={len < 1 ? "Too short to speed up" : "Speed through this part instead of cutting it out: it speeds up smoothly, then slows back down"}>
               <FastForward size={14} strokeWidth={2} aria-hidden="true" />
               Speed up · {autoSpeed(len)}×
+            </button>
+          )}
+          {onHide && (
+            <button className="btn pill" onClick={() => (setOwnFor(null), onHide({ text: HIDE_TEXTS[0], quiet: true }))} title="Cover this part with a plain screen, and mute it. The clip keeps its length">
+              <EyeOff size={14} strokeWidth={2} aria-hidden="true" />
+              Hide
             </button>
           )}
         </>

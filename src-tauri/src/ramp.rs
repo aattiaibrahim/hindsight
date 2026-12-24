@@ -412,7 +412,7 @@ mod real {
         assert!(made.success());
         let shape = shape("medium").unwrap();
         let pieces = [(0.0, 4.0), (6.0, 12.0)];
-        let out = crate::library::cut_ramped(&src.to_string_lossy(), &pieces, &Default::default(), None, shape).unwrap();
+        let out = crate::library::cut_ramped(&src.to_string_lossy(), &pieces, &Default::default(), None, shape, &[]).unwrap();
         let p = crate::library::probe(&out).unwrap();
         let want = joined_len(&[4.0, 6.0], shape);
         eprintln!("ramped: {:.3}s (expected {want:.3}), {} tracks {:?}", p.duration, p.audio_tracks, crate::library::track_titles(&out));
@@ -449,7 +449,7 @@ mod real {
         // Speed through: the middle 6 s at 4x (about 1.95 s with its ramps), with normal parts either side.
         let segs = [(0.0, 3.0, 0.0), (3.0, 9.0, 4.0), (9.0, 12.0, 0.0)];
         let fast_out = Through::new(6.0, 4.0).unwrap().out_len();
-        let out = crate::library::cut_segments(&src.to_string_lossy(), &segs, &[], &Default::default(), None, None).unwrap();
+        let out = crate::library::cut_segments(&src.to_string_lossy(), &segs, &[], &Default::default(), None, None, &[]).unwrap();
         let p = crate::library::probe(&out).unwrap();
         let want = crate::library::segments_len(&segs, None);
         eprintln!("speed through: {:.3}s (expected {want:.3}), {} tracks", p.duration, p.audio_tracks);
@@ -473,7 +473,7 @@ mod real {
         let _ = std::fs::remove_file(&out);
         // The same with the fast part muted: same length, silent while it flies by (on every
         // track), sound either side.
-        let out = crate::library::cut_segments(&src.to_string_lossy(), &segs, &[false, true, false], &Default::default(), None, None).unwrap();
+        let out = crate::library::cut_segments(&src.to_string_lossy(), &segs, &[false, true, false], &Default::default(), None, None, &[]).unwrap();
         let p = crate::library::probe(&out).unwrap();
         assert!((p.duration - want).abs() < 0.12, "{}", p.duration);
         for k in 0..2 {
@@ -497,7 +497,7 @@ mod real {
         // join are a blend (in between two brightness levels), the ones far from it aren't.
         let strong = super::shape("strong").unwrap();
         let t0 = std::time::Instant::now();
-        let out = crate::library::cut_ramped(&src.to_string_lossy(), &pieces, &Default::default(), None, strong).unwrap();
+        let out = crate::library::cut_ramped(&src.to_string_lossy(), &pieces, &Default::default(), None, strong, &[]).unwrap();
         let p = crate::library::probe(&out).unwrap();
         let want = joined_len(&[4.0, 6.0], strong);
         eprintln!("strong: {:.3}s (expected {want:.3}) in {:?}", p.duration, t0.elapsed());
@@ -518,7 +518,7 @@ mod look {
         let Ok(src) = std::env::var("RAMP_SRC") else { return };
         crate::ffmpeg::init(None);
         let t = std::time::Instant::now();
-        let out = crate::library::cut_ramped(&src, &[(0.0, 4.0), (6.0, 10.0)], &Default::default(), None, super::shape("strong").unwrap()).unwrap();
+        let out = crate::library::cut_ramped(&src, &[(0.0, 4.0), (6.0, 10.0)], &Default::default(), None, super::shape("strong").unwrap(), &[]).unwrap();
         eprintln!("made {out} in {:?}", t.elapsed());
     }
 }

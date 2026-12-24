@@ -1893,11 +1893,19 @@ impl Crop {
             return fit.filter(width, height);
         }
         let even = |v: f64| ((v.round() as i64) / 2 * 2).max(2);
-        let w = even((self.w.clamp(0.02, 1.0) * width as f64).min(width as f64));
-        let h = even((self.h.clamp(0.02, 1.0) * height as f64).min(height as f64));
+        let (w, h) = self.size(width, height);
         let x = even(self.x.clamp(0.0, 1.0) * width as f64).min(width - w).max(0);
         let y = even(self.y.clamp(0.0, 1.0) * height as f64).min(height - h).max(0);
         format!("crop={w}:{h}:{x}:{y}")
+    }
+
+    /// The size `filter` makes a `width` × `height` video.
+    fn size(&self, width: i64, height: i64) -> (i64, i64) {
+        if let Some(fit) = self.fit {
+            return fit_frame(fit.ratio, width, height);
+        }
+        let even = |v: f64| ((v.round() as i64) / 2 * 2).max(2);
+        (even((self.w.clamp(0.02, 1.0) * width as f64).min(width as f64)), even((self.h.clamp(0.02, 1.0) * height as f64).min(height as f64)))
     }
 
     /// The whole frame (or near enough): nothing to crop. A new shape is never whole.
@@ -1927,9 +1935,28 @@ impl Fit {
     }
 }
 
-/// Trim (or keep the whole clip) and crop the picture: the video has to be
-/// re-encoded to crop it, in the clip's own format; audio edits apply too.
-pub fn trim_cropped(path: &str, start: f64, end: f64, audio: &AudioEdit, crop: Crop) -> Result<String, String> {
+/// A part hidden in Studio: a plain screen with `text` instead of the picture, from `start`
+/// to `end` (seconds of the original), without its sound too when `quiet`.
+#[derive(serde::Deserialize, Clone, Debug)]
+pub struct Hide {
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+    pub quiet: bool,
+}
+
+/// `audio` with the hidden parts' sound silenced, on every track.
+pub fn silence_hidden(path: &str, mut audio: AudioEdit, hides: &[Hide]) -> Result<AudioEdit, String> {
+    let spans: Vec<[f64; 2]> = hides.iter().filter(|h| h.quiet).map(|h| [h.start, h.end]).collect();
+    if !spans.is_empty() {
+        audio.silence(probe(path)?.audio_tracks as usize, &spans);
+    }
+    Ok(audio)
+}
+
+/// Trim (or keep the whole clip), crop the picture and cover the hidden parts: the video has
+/// to be re-encoded for that, in the clip's own format; audio edits apply too.
+pub fn trim_cropped(path: &str, start: f64, end: f64, audio: &AudioEdit, crop: Option<Crop>, hides: &[Hide]) -> Result<String, String> {
     if end <= start {
         return Err("The end point has to be after the start point.".into());
     }
@@ -1942,12 +1969,29 @@ pub fn trim_cropped(path: &str, start: f64, end: f64, audio: &AudioEdit, crop: C
         "mkv" | "mp4" | "webm" | "mov" => ext_of(src),
         _ => "mp4".into(),
     };
-    let out = unique(src, " (crop)", &ext);
+    let out = unique(src, if crop.is_some() { " (crop)" } else { " (trim)" }, &ext);
     let (ss, to) = (format!("{start:.3}"), format!("{end:.3}"));
     let mut args = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-ss", &ss, "-to", &to, "-i"]);
     args.push(path.into());
     let n = p.audio_tracks as usize;
-    let mut graph = vec![format!("[0:v:0]{}[v]", crop.filter(p.width, p.height))];
+    let look = crop.map_or("null".into(), |c| c.filter(p.width, p.height));
+    let mut graph = vec![format!("[0:v:0]{look}[c0]")];
+    // The plain screens go on after the crop, so their words stay in the middle.
+    let (w, h) = crop.map_or((p.width, p.height), |c| c.size(p.width, p.height));
+    // A frame and a half more on both sides: never a glimpse of what's hidden.
+    let pad = 1.5 / if p.fps > 1.0 { p.fps } else { 60.0 };
+    let mut covers = Covers(Vec::new());
+    for hide in hides.iter().filter(|x| x.end > start && x.start < end) {
+        let k = covers.0.len();
+        let file = std::env::temp_dir().join(format!("hindsight-cover-{}-{}.bgra", std::process::id(), COVER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        covers.0.push(file.clone());
+        fs::write(&file, crate::native::away::cover_pixels(w as u32, h as u32, &hide.text)?).map_err(|e| format!("Couldn't make the hidden part: {e}"))?;
+        args.extend(ffmpeg::args(&["-f", "rawvideo", "-pixel_format", "bgra", "-video_size", &format!("{w}x{h}"), "-i"]));
+        args.push(file.into());
+        let (from, to) = (hide.start - start - pad, hide.end - start + pad);
+        graph.push(format!("[c{k}][{}:v]overlay=0:0:eof_action=repeat:enable='between(t,{from:.4},{to:.4})'[c{}]", k + 1, k + 1));
+    }
+    graph.push(format!("[c{}]null[v]", covers.0.len()));
     for i in 0..n {
         // The input starts at the cut (-ss before -i), so mute times shift by `start`.
         graph.push(format!("{}anull[a{i}]", audio.chain(i, start)));
@@ -1967,14 +2011,25 @@ pub fn trim_cropped(path: &str, start: f64, end: f64, audio: &AudioEdit, crop: C
     finish(args, out)
 }
 
+/// The pictures of hidden parts, given to ffmpeg as files: deleted when it's done.
+struct Covers(Vec<PathBuf>);
+static COVER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+impl Drop for Covers {
+    fn drop(&mut self) {
+        for f in &self.0 {
+            let _ = fs::remove_file(f);
+        }
+    }
+}
+
 /// An H.264 + AAC MP4 that plays everywhere (audio tracks mixed into one).
 /// One kept piece of a clip, cut exactly (as Save trim does), with the audio edits
-/// and crop. Written next to the clip as "… (trim).ext".
-fn cut_piece(path: &str, start: f64, end: f64, audio: &AudioEdit, crop: Option<Crop>) -> Result<String, String> {
-    let out = match crop.filter(|c| !c.is_whole()) {
-        Some(c) => trim_cropped(path, start, end, audio, c)?,
-        None => trim(path, start, end, true, audio)?,
-    };
+/// and crop. Written next to the clip as "… (trim).ext". With anything hidden, every piece
+/// is re-encoded the same way, so they still line up to be joined.
+fn cut_piece(path: &str, start: f64, end: f64, audio: &AudioEdit, crop: Option<Crop>, hides: &[Hide]) -> Result<String, String> {
+    let crop = crop.filter(|c| !c.is_whole());
+    let out = if crop.is_some() || !hides.is_empty() { trim_cropped(path, start, end, audio, crop, hides)? } else { trim(path, start, end, true, audio)? };
     if !audio.is_empty() {
         refresh_mix_track(&out)?;
     }
@@ -1985,16 +2040,24 @@ fn cut_piece(path: &str, start: f64, end: f64, audio: &AudioEdit, crop: Option<C
 /// into one clip: "… (cut).ext". Each piece is cut exactly; they're then joined
 /// without re-encoding when they line up (the usual case: same clip, same settings),
 /// else re-encoded together.
-pub fn cut_joined(path: &str, pieces: &[(f64, f64)], audio: &AudioEdit, crop: Option<Crop>) -> Result<String, String> {
-    let pieces = check_pieces(path, pieces)?;
+pub fn cut_joined(path: &str, pieces: &[(f64, f64)], audio: &AudioEdit, crop: Option<Crop>, hides: &[Hide]) -> Result<String, String> {
+    // Pieces only split, with nothing cut out between them, are one piece.
+    let mut whole: Vec<(f64, f64)> = Vec::new();
+    for p in check_pieces(path, pieces)? {
+        match whole.last_mut() {
+            Some(last) if p.0 - last.1 < 0.001 => last.1 = p.1,
+            _ => whole.push(p),
+        }
+    }
+    let pieces = whole;
     if pieces.len() == 1 {
-        return cut_piece(path, pieces[0].0, pieces[0].1, audio, crop);
+        return cut_piece(path, pieces[0].0, pieces[0].1, audio, crop, hides);
     }
     let src = Path::new(path);
     let mut parts: Vec<String> = Vec::new();
     let joined = (|| {
         for &(a, b) in &pieces {
-            parts.push(cut_piece(path, a, b, audio, crop)?);
+            parts.push(cut_piece(path, a, b, audio, crop, hides)?);
         }
         let ext = ext_of(Path::new(&parts[0]));
         let out = unique(src, " (cut)", &ext);
@@ -2027,8 +2090,8 @@ pub fn join_overlap(first: &str, second: &str, lead: f64) -> Result<String, Stri
     let mut parts: Vec<String> = Vec::new();
     let joined = (|| {
         let none = AudioEdit::default();
-        parts.push(cut_piece(first, 0.0, a, &none, None)?);
-        parts.push(cut_piece(second, from, b, &none, None)?);
+        parts.push(cut_piece(first, 0.0, a, &none, None, &[])?);
+        parts.push(cut_piece(second, from, b, &none, None, &[])?);
         if !can_join(&parts[0], &parts[1]) {
             return Err("The two parts came out different, so they can't be joined. You can cut the repeat instead.".into());
         }
@@ -2044,16 +2107,16 @@ pub fn join_overlap(first: &str, second: &str, lead: f64) -> Result<String, Stri
 /// Like `cut_joined`, but each join is a speed ramp (ramp.rs) instead of a hard cut:
 /// the pieces are cut as usual, then one pass ramps the sides next to each join and
 /// joins them, every sound track kept (with its name). Re-encoded in the clip's codec.
-pub fn cut_ramped(path: &str, pieces: &[(f64, f64)], audio: &AudioEdit, crop: Option<Crop>, shape: crate::ramp::Shape) -> Result<String, String> {
+pub fn cut_ramped(path: &str, pieces: &[(f64, f64)], audio: &AudioEdit, crop: Option<Crop>, shape: crate::ramp::Shape, hides: &[Hide]) -> Result<String, String> {
     let pieces = check_pieces(path, pieces)?;
     if pieces.len() == 1 {
-        return cut_piece(path, pieces[0].0, pieces[0].1, audio, crop);
+        return cut_piece(path, pieces[0].0, pieces[0].1, audio, crop, hides);
     }
     let src = Path::new(path);
     let mut parts: Vec<String> = Vec::new();
     let made = (|| {
         for &(a, b) in &pieces {
-            parts.push(cut_piece(path, a, b, audio, crop)?);
+            parts.push(cut_piece(path, a, b, audio, crop, hides)?);
         }
         let info = probe(&parts[0])?;
         let titles = track_titles(&parts[0]);
@@ -2116,7 +2179,8 @@ pub fn cut_ramped(path: &str, pieces: &[(f64, f64)], audio: &AudioEdit, crop: Op
 /// played normally, and, with `shape`, speed ramps at the joins between two normal parts.
 /// Every sound track kept (with its name). Re-encoded in the clip's codec.
 /// `quiet`: which parts (in the order given) are silent; only a sped-through part can be.
-pub fn cut_segments(path: &str, segs: &[(f64, f64, f64)], quiet: &[bool], audio: &AudioEdit, crop: Option<Crop>, shape: Option<crate::ramp::Shape>) -> Result<String, String> {
+#[allow(clippy::too_many_arguments)]
+pub fn cut_segments(path: &str, segs: &[(f64, f64, f64)], quiet: &[bool], audio: &AudioEdit, crop: Option<Crop>, shape: Option<crate::ramp::Shape>, hides: &[Hide]) -> Result<String, String> {
     let mut order: Vec<((f64, f64, f64), bool)> = segs.iter().enumerate().map(|(i, s)| (*s, quiet.get(i).copied().unwrap_or(false))).collect();
     order.sort_by(|x, y| x.0.0.total_cmp(&y.0.0));
     let segs: Vec<(f64, f64, f64)> = order.iter().map(|x| x.0).collect();
@@ -2129,7 +2193,7 @@ pub fn cut_segments(path: &str, segs: &[(f64, f64, f64)], quiet: &[bool], audio:
     let mut parts: Vec<String> = Vec::new();
     let made = (|| {
         for &(a, b) in &pieces {
-            parts.push(cut_piece(path, a, b, audio, crop)?);
+            parts.push(cut_piece(path, a, b, audio, crop, hides)?);
         }
         let info = probe(&parts[0])?;
         let titles = track_titles(&parts[0]);
@@ -2242,12 +2306,12 @@ pub fn segments_len(segs: &[(f64, f64, f64)], shape: Option<crate::ramp::Shape>)
 }
 
 /// Each kept piece as a clip of its own: "… (part 1).ext", "… (part 2).ext"…
-pub fn cut_separately(path: &str, pieces: &[(f64, f64)], audio: &AudioEdit, crop: Option<Crop>) -> Result<Vec<String>, String> {
+pub fn cut_separately(path: &str, pieces: &[(f64, f64)], audio: &AudioEdit, crop: Option<Crop>, hides: &[Hide]) -> Result<Vec<String>, String> {
     let pieces = check_pieces(path, pieces)?;
     let src = Path::new(path);
     let mut out = Vec::new();
     for (i, &(a, b)) in pieces.iter().enumerate() {
-        let made = cut_piece(path, a, b, audio, crop)?;
+        let made = cut_piece(path, a, b, audio, crop, hides)?;
         let to = unique(src, &format!(" (part {})", i + 1), &ext_of(Path::new(&made)));
         rename_patiently(Path::new(&made), &to).map_err(|e| format!("Couldn't name piece {}: {e}", i + 1))?;
         out.push(to.to_string_lossy().into_owned());
@@ -2343,6 +2407,7 @@ pub struct ShortFrom<'a> {
     pub fast: &'a [f64],
     pub quiet: &'a [bool],
     pub shape: Option<crate::ramp::Shape>,
+    pub hides: &'a [Hide],
 }
 
 /// A vertical 9:16 copy for Shorts, TikTok and Reels (short.rs): "… (Short).mp4" next to
@@ -2359,11 +2424,11 @@ pub fn make_short(path: &str, from: &ShortFrom, audio: &AudioEdit, opts: &crate:
         let _first = ffmpeg::stage(0.0, 0.3);
         if from.fast.len() == pieces.len() && from.fast.iter().any(|f| *f > 1.0) {
             let segs: Vec<(f64, f64, f64)> = pieces.iter().zip(from.fast).map(|(&(a, b), &f)| (a, b, f)).collect();
-            cut_segments(path, &segs, from.quiet, audio, None, from.shape)?
+            cut_segments(path, &segs, from.quiet, audio, None, from.shape, from.hides)?
         } else if let Some(shape) = from.shape.filter(|_| pieces.len() > 1) {
-            cut_ramped(path, pieces, audio, None, shape)?
+            cut_ramped(path, pieces, audio, None, shape, from.hides)?
         } else {
-            cut_joined(path, pieces, audio, None)?
+            cut_joined(path, pieces, audio, None, from.hides)?
         }
     };
     // Out of sight straight away: the library skips names starting with a dot.
@@ -3163,7 +3228,7 @@ mod tests {
         let src = rewind_like(&d, "f.mkv", "hevc_nvenc");
         let whole = Crop { x: 0.0, y: 0.0, w: 1.0, h: 1.0, fit: None };
         // Blurred 9:16 through the trim, black-bar square through Export H.264 and Compress.
-        let tall = trim_cropped(&src, 1.0, 4.0, &AudioEdit::default(), Crop { fit: Some(Fit { ratio: 9.0 / 16.0, blur: true }), ..whole }).unwrap();
+        let tall = trim_cropped(&src, 1.0, 4.0, &AudioEdit::default(), Some(Crop { fit: Some(Fit { ratio: 9.0 / 16.0, blur: true }), ..whole }), &[]).unwrap();
         let p = probe(&tall).unwrap();
         assert_eq!((p.width, p.height), (720, 1280));
         assert!((p.duration - 3.0).abs() < 0.1, "{}", p.duration);
@@ -3185,7 +3250,7 @@ mod tests {
         }
         let d = tmp("crop");
         let src = rewind_like(&d, "c.mkv", "hevc_nvenc");
-        let out = trim_cropped(&src, 1.0, 4.0, &AudioEdit::default(), Crop { x: 0.25, y: 0.0, w: 0.5, h: 1.0, fit: None }).unwrap();
+        let out = trim_cropped(&src, 1.0, 4.0, &AudioEdit::default(), Some(Crop { x: 0.25, y: 0.0, w: 0.5, h: 1.0, fit: None }), &[]).unwrap();
         let p = probe(&out).unwrap();
         assert_eq!((p.width, p.height), (640, 720));
         assert!((p.duration - 3.0).abs() < 0.1, "{}", p.duration);
@@ -3234,7 +3299,7 @@ mod tests {
             // Keep 0.5-2.0 and 3.0-end: a 1 s middle part is cut out.
             let pieces = [(0.5, 2.0), (3.0, len)];
             let want = 1.5 + (len - 3.0);
-            let joined = cut_joined(&src, &pieces, &AudioEdit::default(), None).unwrap();
+            let joined = cut_joined(&src, &pieces, &AudioEdit::default(), None, &[]).unwrap();
             let p = probe(&joined).unwrap();
             println!("{codec}: joined {:.3} s (want {want:.3}), {} audio tracks", p.duration, p.audio_tracks);
             assert!((p.duration - want).abs() < 0.15, "{codec}: joined length");
@@ -3249,12 +3314,83 @@ mod tests {
             // No leftover pieces next to the clip.
             let leftovers: Vec<_> = fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.contains("(trim)")).collect();
             assert!(leftovers.is_empty(), "{leftovers:?}");
-            let parts = cut_separately(&src, &pieces, &AudioEdit::default(), None).unwrap();
+            let parts = cut_separately(&src, &pieces, &AudioEdit::default(), None, &[]).unwrap();
             assert_eq!(parts.len(), 2);
             assert!(parts[0].contains(" (part 1)") && parts[1].contains(" (part 2)"), "{parts:?}");
             assert!((probe(&parts[0]).unwrap().duration - 1.5).abs() < 0.1);
         }
         assert!(check_pieces(&rewind_like(&d, "c.mkv", "av1_nvenc"), &[(1.0, 1.02)]).is_err(), "nothing kept");
+        let _ = fs::remove_dir_all(d);
+    }
+
+    /// For each frame: is its top left corner one plain colour (a hidden part's screen)?
+    fn plain_frames(path: &str) -> Vec<bool> {
+        let raw = ffmpeg::cmd("ffmpeg")
+            .args(["-v", "error", "-i", path, "-map", "0:v:0", "-vf", "crop=160:160:0:0,fps=60", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        raw.chunks_exact(160 * 160).map(|f| f.iter().max().unwrap() - f.iter().min().unwrap() < 10 && f[0] < 45).collect()
+    }
+
+    /// The loudest sample of track `t` between two moments.
+    fn loudest(path: &str, t: usize, from: f64, to: f64) -> u16 {
+        let raw = ffmpeg::cmd("ffmpeg")
+            .args(["-v", "error", "-i", path, "-map", &format!("0:a:{t}"), "-ac", "1", "-ar", "8000", "-f", "s16le", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        let s: Vec<u16> = raw.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]).unsigned_abs()).collect();
+        *s[(from * 8000.0) as usize..(to * 8000.0) as usize].iter().max().unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_hidden_part_never_shows_or_sounds() {
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        let d = tmp("hide");
+        for (codec, name) in [("av1_nvenc", "a.mkv"), ("h264_nvenc", "x.mp4")] {
+            let src = rewind_like(&d, name, codec);
+            let len = probe(&src).unwrap().duration;
+            let hides = [Hide { start: 2.0, end: 4.0, text: "Private moment".into(), quiet: true }];
+            let audio = silence_hidden(&src, AudioEdit::default(), &hides).unwrap();
+            let split = [(0.0, 2.0), (2.0, 4.0), (4.0, len)];
+            // Hidden from 2 to 4 s of what's made, in every way of saving it.
+            let check = |what: &str, out: &str, want: f64, from: f64| {
+                let p = probe(out).unwrap();
+                assert!((p.duration - want).abs() < 0.15, "{codec} {what}: {} s, not {want}", p.duration);
+                assert_eq!(p.audio_tracks, 2, "{codec} {what}");
+                let plain = plain_frames(out);
+                let at = |t: f64| (t * 60.0) as usize;
+                assert!(plain[at(from)..at(from + 2.0)].iter().all(|x| *x), "{codec} {what}: a hidden frame shows");
+                assert!(!plain[..at(from) - 5].iter().any(|x| *x), "{codec} {what}: hidden too early");
+                assert!(!plain[at(from + 2.0) + 6..].iter().any(|x| *x), "{codec} {what}: hidden too long");
+                for t in 0..2 {
+                    assert!(loudest(out, t, from + 0.1, from + 1.9) < 40, "{codec} {what}: track {t} is heard");
+                    assert!(loudest(out, t, 0.2, from - 0.2) > 1000, "{codec} {what}: track {t} is silent");
+                }
+            };
+            check("split", &cut_joined(&src, &split, &audio, None, &hides).unwrap(), len, 2.0);
+            check("cut", &cut_joined(&src, &[(0.5, 2.0), (2.0, 4.0), (5.0, len)], &audio, None, &hides).unwrap(), len - 1.5, 1.5);
+            let crop = Crop { x: 0.0, y: 0.0, w: 0.5, h: 1.0, fit: None };
+            check("crop", &cut_joined(&src, &split, &audio, Some(crop), &hides).unwrap(), len, 2.0);
+            let segs = [(0.0, 2.0, 0.0), (2.0, 4.0, 0.0), (4.0, len, 4.0)];
+            check("speed", &cut_segments(&src, &segs, &[], &audio, None, None, &hides).unwrap(), segments_len(&segs, None), 2.0);
+            let ramped = cut_ramped(&src, &split, &audio, None, crate::ramp::shape("strong").unwrap(), &hides).unwrap();
+            let middle = (probe(&ramped).unwrap().duration * 30.0) as usize;
+            assert!(plain_frames(&ramped)[middle - 20..middle + 20].iter().all(|x| *x), "{codec} ramps");
+            let apart = cut_separately(&src, &split, &audio, None, &hides).unwrap();
+            assert!(plain_frames(&apart[1]).iter().all(|x| *x) && !plain_frames(&apart[2])[6..].iter().any(|x| *x), "{codec} apart");
+            // Only the picture hidden: still heard.
+            let heard = [Hide { quiet: false, ..hides[0].clone() }];
+            let audio = silence_hidden(&src, AudioEdit::default(), &heard).unwrap();
+            assert!(loudest(&cut_joined(&src, &split, &audio, None, &heard).unwrap(), 1, 2.2, 3.8) > 1000);
+        }
+        let left: Vec<_> = fs::read_dir(std::env::temp_dir()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("hindsight-cover-{}-", std::process::id()))).collect();
+        assert!(left.is_empty(), "the pictures are cleaned up");
         let _ = fs::remove_dir_all(d);
     }
 
@@ -3270,7 +3406,7 @@ mod tests {
             let len = p.duration;
             let pieces = [(len * 0.1, len * 0.4), (len * 0.6, len * 0.9)];
             let t = std::time::Instant::now();
-            let out = cut_joined(src, &pieces, &AudioEdit::default(), None).unwrap();
+            let out = cut_joined(src, &pieces, &AudioEdit::default(), None, &[]).unwrap();
             let q = probe(&out).unwrap();
             let mut a = ffmpeg::args(&["-v", "error", "-i"]);
             a.push(out.clone().into());

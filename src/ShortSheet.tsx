@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { CropRect, ShortOpts } from "./api";
+import type { CropRect, Hide, ShortOpts } from "./api";
 
 /** Make a Short: a vertical 9:16 copy of the clip, framed here (short.rs makes it). */
 
@@ -86,7 +86,7 @@ export function defaultCam(s: { cameraX?: number; cameraY?: number; cameraSize?:
   return { x, y, w: size, h };
 }
 
-export type ShortTrim = { len: number; pieces: [number, number][]; ramp: string | null; fast?: number[]; quiet?: boolean[] };
+export type ShortTrim = { len: number; pieces: [number, number][]; ramp: string | null; fast?: number[]; quiet?: boolean[]; hides?: Hide[] };
 
 export function ShortSheet({
   name,

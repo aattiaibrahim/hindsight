@@ -135,6 +135,7 @@ export function jobLabel(label: string) {
   if (l.startsWith("saving trim")) return "Trimming";
   if (l.startsWith("cutting")) return "Cutting";
   if (l.startsWith("saving parts")) return "Splitting";
+  if (l.startsWith("hiding")) return "Hiding a part";
   if (l.startsWith("saving crop")) return "Cropping";
   if (l.startsWith("saving audio")) return "Saving audio";
   if (l.startsWith("compress")) return "Compressing";

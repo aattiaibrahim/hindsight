@@ -2916,7 +2916,7 @@ async fn trim_clip(
         Ok(out)
     };
     match crop.filter(|c| !c.is_whole()) {
-        Some(c) => edit(app, path, replace, Some(end - start), move |p| library::trim_cropped(p, start, end, &audio, c).and_then(remix)).await,
+        Some(c) => edit(app, path, replace, Some(end - start), move |p| library::trim_cropped(p, start, end, &audio, Some(c), &[]).and_then(remix)).await,
         None => edit(app, path, replace, Some(end - start), move |p| library::trim(p, start, end, exact, &audio).and_then(remix)).await,
     }
 }
@@ -2928,8 +2928,9 @@ fn is_mp3(path: &str) -> bool {
 /// Cut parts out of a clip: `pieces` are the parts kept (seconds of the original).
 /// `join`: one clip of them all (it can replace the original, like a trim); else
 /// each piece is saved as a clip of its own ("… (part 1)"), next to the original.
-/// Returns the clip(s) made.
+/// `hides`: parts covered with a plain screen. Returns the clip(s) made.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn cut_clip(
     app: AppHandle,
     path: String,
@@ -2941,8 +2942,10 @@ async fn cut_clip(
     ramp: Option<String>,
     fast: Option<Vec<f64>>,
     quiet: Option<Vec<bool>>,
+    hides: Option<Vec<library::Hide>>,
 ) -> Result<Vec<String>, String> {
-    let audio = audio.unwrap_or_default();
+    let hides = hides.unwrap_or_default();
+    let audio = library::silence_hidden(&path, audio.unwrap_or_default(), &hides)?;
     let total: f64 = pieces.iter().map(|(a, b)| (b - a).max(0.0)).sum();
     // An MP3: the pieces joined (no speed changes: there's no picture to speed through),
     // or each saved on its own.
@@ -2966,7 +2969,7 @@ async fn cut_clip(
         let shape = ramp.as_deref().and_then(ramp::shape);
         // Sped-through parts played without their sound.
         let quiet = quiet.unwrap_or_default();
-        let out = edit(app, path, replace, Some(library::segments_len(&segs, shape)), move |p| library::cut_segments(p, &segs, &quiet, &audio, crop, shape)).await?;
+        let out = edit(app, path, replace, Some(library::segments_len(&segs, shape)), move |p| library::cut_segments(p, &segs, &quiet, &audio, crop, shape, &hides)).await?;
         return Ok(vec![out]);
     }
     if join {
@@ -2975,17 +2978,17 @@ async fn cut_clip(
             && pieces.len() > 1
         {
             let lens: Vec<f64> = pieces.iter().map(|(a, b)| (b - a).max(0.0)).collect();
-            let out = edit(app, path, replace, Some(ramp::joined_len(&lens, shape)), move |p| library::cut_ramped(p, &pieces, &audio, crop, shape)).await?;
+            let out = edit(app, path, replace, Some(ramp::joined_len(&lens, shape)), move |p| library::cut_ramped(p, &pieces, &audio, crop, shape, &hides)).await?;
             return Ok(vec![out]);
         }
-        let out = edit(app, path, replace, Some(total), move |p| library::cut_joined(p, &pieces, &audio, crop)).await?;
+        let out = edit(app, path, replace, Some(total), move |p| library::cut_joined(p, &pieces, &audio, crop, &hides)).await?;
         return Ok(vec![out]);
     }
     // Several new clips: made in one go (progress covers them all), each keeping the clip's date.
     let dates = library::dates_of(std::path::Path::new(&path));
     let report = progress_to(&app, &path, Some(total));
     let p = path.clone();
-    let made = blocking(move || ffmpeg::with_progress(report, || library::cut_separately(&p, &pieces, &audio, crop))).await?;
+    let made = blocking(move || ffmpeg::with_progress(report, || library::cut_separately(&p, &pieces, &audio, crop, &hides))).await?;
     for m in &made {
         if let Some(d) = dates {
             keep_dates(m, d).await;
@@ -3010,8 +3013,10 @@ async fn make_short(
     fast: Option<Vec<f64>>,
     quiet: Option<Vec<bool>>,
     title: Option<Vec<u8>>,
+    hides: Option<Vec<library::Hide>>,
 ) -> Result<String, String> {
-    let audio = audio.unwrap_or_default();
+    let hides = hides.unwrap_or_default();
+    let audio = library::silence_hidden(&path, audio.unwrap_or_default(), &hides)?;
     let fast = fast.unwrap_or_default();
     let quiet = quiet.unwrap_or_default();
     let shape = ramp.as_deref().and_then(ramp::shape);
@@ -3027,7 +3032,7 @@ async fn make_short(
         None => None,
     };
     edit(app, path, false, len, move |p| {
-        let from = library::ShortFrom { pieces: pieces.as_deref(), fast: &fast, quiet: &quiet, shape };
+        let from = library::ShortFrom { pieces: pieces.as_deref(), fast: &fast, quiet: &quiet, shape, hides: &hides };
         library::make_short(p, &from, &audio, &short, title.as_deref())
     })
     .await
