@@ -153,13 +153,15 @@ $latest = "src-tauri\target\release\bundle\nsis\latest.json"
 [IO.File]::WriteAllText((Join-Path $root $latest), ($manifest | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
 
 $notesFile = New-TemporaryFile
-@"
+# UTF-8: Set-Content's own encoding broke dashes and dots in the notes.
+$body = @"
 $Notes
 
 ### Install
 Download **$exeName** below and run it. Already have Hindsight? It updates itself.
-Windows SmartScreen may warn because the app isn't code-signed yet: click **More info → Run anyway**.
-"@ | Set-Content $notesFile
+Windows SmartScreen may warn because the app isn't code-signed yet: click **More info $([char]0x2192) Run anyway**.
+"@
+[IO.File]::WriteAllText($notesFile.FullName, $body, (New-Object Text.UTF8Encoding $false))
 
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "package-streamdeck.ps1")
 $plugin = "streamdeck\dist\Hindsight.streamDeckPlugin"
