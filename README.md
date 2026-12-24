@@ -51,8 +51,11 @@
 
 - **Save the moment**: the last 15 seconds to 20 minutes with `Alt+F10`, or record with `Alt+F9`. The buffer lives in RAM, so there are no constant SSD writes.
 - **Light on your game**: encoding runs on the graphics card (about 2.5 ms a frame and 3% of one CPU core at 1080p60).
-- **Sorted for you**: clips go into a folder per game, with the game's official logo. Clips from Medal, OBS, NVIDIA and other recorders show up too.
-- **Studio**: frame-exact trims in seconds, crop, split, cut, audio lanes for game, mic and Discord, and shortcut keys.
+- **Auto clips**: League of Legends kills, and Teamfight Tactics wins, 3-star units and late knockouts, save themselves for you to keep or drop.
+- **Sorted for you**: clips go into a folder per game, with the game's official logo. Setup finds your clips from Medal, OBS, NVIDIA and other recorders too.
+- **Studio**: frame-exact trims in seconds, crop, split, cut, speed up, audio lanes for game, mic and Discord, vertical Shorts, and shortcut keys.
+- **Fix a frozen clip**: if the picture froze but the sound saved, record the match's replay and Hindsight puts your sound on it, lined up for you.
+- **Your match**: Valorant, Rainbow Six Siege and League clips show the whole lobby and who was streaming. Your Discord status shows the mode, score and song while you play.
 - **Share**: one click uploads and copies a link that plays in Discord (Catbox, Litterbox, a Discord webhook or Streamable).
 - **Live streaming**: Twitch, YouTube, Kick or any RTMP server, with a connection test and automatic reconnects. Turn it on in Settings → Connections.
 - **Your NAS**: clips copy to a network folder in the background, checked byte for byte, and never while you're playing.
@@ -63,6 +66,10 @@
 
 - **Replay buffer on your GPU**: NVENC, AMD AMF or Intel Quick Sync (see [Graphics cards](#graphics-cards)). AV1, HEVC or H.264, 15 s to 20 min, constant-quality mode. **Auto** (the default) checks what your GPU can encode and uses the best: AV1 on an RTX 40/50, a Radeon RX 7000 or an Intel Arc, else HEVC, else H.264. A saved choice your GPU can't do falls back the same way.
 - **Buffer in RAM by default**: no constant SSD writes. A disk mode remains for very long buffers.
+- **Auto clips** (Settings → Recording → Auto clips, off by default): League of Legends kills, from every kill to only aces and pentas, and Teamfight Tactics wins, your 3-star units, and knockouts in fights you win once 3 or fewer players are left. TFT doesn't say who caused a knockout, so some may be someone else's. They wait on the Auto clips page; ones you don't keep go to the Recycle Bin after 7 days (you can change that).
+- **Clips that don't repeat**: saving again soon after a clip only keeps what's new, and within 10 seconds the last clip gets longer instead. Can be turned off.
+- **Record only the game** (NVIDIA, off by default): keeps notifications and other windows out of your clips while a game fills the screen.
+- **Hide my screen when I tab out** (NVIDIA, off by default): clips show an "Alt-tabbed" picture while you're out of a fullscreen game, with the length and sound kept.
 - **Tray icon shows a red dot** while capturing, like OBS.
 - **Save clip hotkey** (default `Alt+F10`). Clips from a detected game go to `Videos\Hindsight\<Game>\`; everything else goes to `Videos\Hindsight\Desktop\`.
 - **Full recording** (default `Alt+F9`, or the Record buttons). It reuses the same capture, so there's no second encoder. A crash mid-recording is recovered on the next start, and recording stops by itself if the disk drops below 1.5 GB free.
@@ -96,8 +103,14 @@
   - Edits stay in step: a clip you trim, heal or export in place replaces its NAS copy (verified the same way); the old NAS version is kept in a hidden `.hindsight-replaced` folder for 30 days. Clips that are only on the NAS are never replaced, since a network folder has no Recycle Bin.
   - **Hindsight Server** runs on the NAS (TrueNAS or any Docker host): the library in any browser at home, with share links, montages and "On this day". See [server/README.md](server/README.md).
   - Other recorders' clips (Medal, NVIDIA, OBS) aren't copied until you move them into Hindsight's folders; the setting says so and has a button for it.
+- **To trim**: the clips you haven't cut down yet. It learns how long each app's saves are from your library, so clips from other recorders are judged by their own length, and it remembers which clips Hindsight saved whole.
+- **Collections**: group clips from any game on their own page, without copying them.
+- **Lobbies and streamers** (Settings → Streamers, off by default): Valorant, Rainbow Six Siege and League of Legends clips show everyone in the match by team, with a link to each player's tracker page, a button that copies their name, and who was live on Twitch or Kick at that moment. It looks after you close the game, or in Valorant's menus. See the [setup guides](https://aattiaibrahim.github.io/hindsight/guides.html).
+- **Discord status** (Settings → Connections → Discord): the game you're playing, with the mode, score and who's winning in Valorant, Rainbow Six Siege and Counter-Strike 2, the map in Valorant and CS2, your K/D in Siege and CS2, and the song you're listening to. The match and the song can each be turned off.
+- **Medal uploads**: sign in on Medal's own page to bring in clips you uploaded to medal.tv, unlisted and private ones too, without the watermark.
 - **Clips from other recorders**: Medal, OBS, NVIDIA, Ascent, AMD ReLive, Xbox Game Bar, Outplayed, Insights Capture, SteelSeries Moments and Streamlabs folders are found (from their own settings where they keep them) and shown in the library in place, grouped by game. Nothing is moved or copied. Any other folder can be added too.
 - **Duplicates** (Cleanup): the same clip saved in two places (a copy instead of a move, Medal's Clips and Imported, Ascent's Clips and Downloads) is found by size and a fingerprint of its start and end, confirmed by reading it whole. OBS remuxes (the MKV next to the MP4 made from it, even named a few seconds apart) and smaller re-encodes are found too. One button removes every extra copy (the better one is kept), or review them one by one side by side. The search is remembered until your clips change and never runs while you play.
+- **Overlapping clips** (Cleanup): a short clip inside a longer one, or two that share footage, found by their sound and picture and never during a game. Remove the shorter one, join the two, or cut the repeat; nothing is removed without asking.
 - **Move into Hindsight**: tidies a linked folder into Hindsight's layout (`<Game>\<Game> <date time>`), merging game names across spellings.
   - Same-drive moves are instant renames. Other drives copy, read the copy back and compare it byte for byte, and only then remove the original.
   - It runs in the background with progress and Stop in the status bar, and waits while you play or a clip is saved.
@@ -115,6 +128,10 @@
 - **Mic volume** (Settings → Sound): makes the microphone louder or quieter for everything you record, ±20 dB, applied straight away without restarting the buffer.
 - **Damaged section**: every clip the health check finds broken, in one place, with the same date timeline as the library. A badge on the sidebar shows how many there are.
 - **Studio**: preview, drag in/out handles, one frame-exact **Save trim** that re-encodes only the moment before the first keyframe (under a second) and copies the rest untouched, so it takes a few seconds and keeps full quality.
+  - **Split, cut out, speed up**: split at the playhead, then cut a part out or run it at 2x to 16x, muted if you like.
+  - **Make a Short**: a vertical 9:16 copy for YouTube Shorts, TikTok and Reels: cropped, fitted over a blurred fill, or with your facecam on top.
+  - **Fix a frozen clip**: record the match's replay and Hindsight puts the clip's original sound on the replay's picture, lined up by the game's sound. Open the frozen clip to start, or save a clip of the replay and Hindsight offers it.
+  - **Leave while it saves**: go back to your library during a save; the clip can't be edited until it's done. Leaving with unsaved edits asks first.
   - **Smooth scrubbing**: clips from other recorders that keep keyframes far apart (dragging through them looked frozen or torn) get a preview copy made on the GPU with a keyframe every half second, kept in a cache. Edits still use the original.
 - **Per-file tools**: change to .mp4 (instant, lossless), export H.264 (plays everywhere), audio only (MP3), compress to 10, 25, 50, 100, 200, 300 or 500 MB. Originals are never changed.
 - **Montage** (the Montage page): pick a length (30 s to 10 min), which clips (random, a date range, trimmed or untrimmed ones), a game, and how much of each clip (the end, where a replay's action usually is, the middle or the start). Then edit it on a timeline: a preview with play, previous and next clip (Space plays), Add clips, drag clips to reorder, drag their edges to trim, a music track with the song's waveform, a volume for each clip and the song, and cuts, fades through black or crossfades between clips. It's saved as an H.264 MP4, 720p to 4K at up to 120 fps, in `Videos\Hindsight\Montages`.
