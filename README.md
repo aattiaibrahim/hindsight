@@ -53,7 +53,7 @@
 - **Light on your game**: encoding runs on the graphics card (about 2.5 ms a frame and 3% of one CPU core at 1080p60).
 - **Auto clips**: League of Legends kills, and Teamfight Tactics wins, 3-star units and late knockouts, save themselves for you to keep or drop.
 - **Sorted for you**: clips go into a folder per game, with the game's official logo. Setup finds your clips from Medal, OBS, NVIDIA and other recorders too.
-- **Studio**: frame-exact trims in seconds, crop, split, cut, speed up, audio lanes for game, mic and Discord, vertical Shorts, and shortcut keys.
+- **Studio**: frame-exact trims in seconds, crop, split, cut, speed up, hide a private moment, audio lanes for game, mic and Discord, vertical Shorts, and shortcut keys.
 - **Fix a frozen clip**: if the picture froze but the sound saved, record the match's replay and Hindsight puts your sound on it, lined up for you.
 - **Your match**: Valorant, Rainbow Six Siege and League clips show the whole lobby and who was streaming. Your Discord status shows the mode, score and song while you play.
 - **Share**: one click uploads and copies a link that plays in Discord (Catbox, Litterbox, a Discord webhook or Streamable).
@@ -129,8 +129,9 @@
 - **Damaged section**: every clip the health check finds broken, in one place, with the same date timeline as the library. A badge on the sidebar shows how many there are.
 - **Studio**: preview, drag in/out handles, one frame-exact **Save trim** that re-encodes only the moment before the first keyframe (under a second) and copies the rest untouched, so it takes a few seconds and keeps full quality.
   - **Split, cut out, speed up**: split at the playhead, then cut a part out or run it at 2x to 16x, muted if you like.
+  - **Hide a part**: split around a moment, pick the part and choose Hide. A plain screen ("Private moment", "Alt-tabbed" or your own words) covers the picture and its sound is muted unless you turn it back on; the clip keeps its length. Sharing and exports wait until you've saved, because the original file still shows the hidden part. With **Replace original** on, that original goes to the Recycle Bin; otherwise it stays in your library.
   - **Make a Short**: a vertical 9:16 copy for YouTube Shorts, TikTok and Reels: cropped, fitted over a blurred fill, or with your facecam on top.
-  - **Fix a frozen clip**: record the match's replay and Hindsight puts the clip's original sound on the replay's picture, lined up by the game's sound. Open the frozen clip to start, or save a clip of the replay and Hindsight offers it.
+  - **Fix a frozen clip**: record the match's replay and Hindsight puts the clip's original sound on the replay's picture, lined up by the game's sound. Open the frozen clip to start, or save a clip of the replay and Hindsight offers it. Both originals are deleted once the new clip is saved, unless you untick it, and you can undo it.
   - **Leave while it saves**: go back to your library during a save; the clip can't be edited until it's done. Leaving with unsaved edits asks first.
   - **Smooth scrubbing**: clips from other recorders that keep keyframes far apart (dragging through them looked frozen or torn) get a preview copy made on the GPU with a keyframe every half second, kept in a cache. Edits still use the original.
 - **Per-file tools**: change to .mp4 (instant, lossless), export H.264 (plays everywhere), audio only (MP3), compress to 10, 25, 50, 100, 200, 300 or 500 MB. Originals are never changed.
