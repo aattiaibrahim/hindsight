@@ -3354,3 +3354,10 @@ button.file-chip:focus-visible, .file-chip-x:focus-visible { outline: 2px solid 
 .fix-delete input { margin-top: 2px; }
 .fix-delete span { display: flex; flex-direction: column; gap: 2px; }
 .fix-delete small { color: var(--muted); font-size: 12px; }
+
+/* Studio while a clip saves: the editing is locked. */
+.studio .edit-bar[inert],
+.studio .cut-bar[inert],
+.studio #studio-audio-editing[inert] {
+  opacity: 0.45;
+}

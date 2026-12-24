@@ -750,6 +750,10 @@ export function Studio({
   const jobFillNow = useRef(jobFill);
   jobFillNow.current = jobFill;
   const jobSeq = useRef(0);
+  // The Save button's job (not an export): your edits are in it, so leaving loses nothing.
+  const savingJob = useRef(0);
+  // While a job runs you can watch and leave, but not edit.
+  const busyNow = useRef(false);
   const openPath = useRef(path);
   openPath.current = path;
   const mounted = useRef(true);
@@ -1294,6 +1298,12 @@ export function Studio({
     document.body.classList.toggle("razor-on", razor);
     return () => document.body.classList.remove("razor-on");
   }, [razor]);
+  const jobOn = !!job;
+  useEffect(() => {
+    if (!jobOn) return;
+    setRazor(false);
+    setCropping(false);
+  }, [jobOn]);
   // Keyboard: Space play, I / O set points, arrows step.
   useEffect(() => {
     if (!path) return;
@@ -1307,6 +1317,7 @@ export function Studio({
       if ((e.target as HTMLElement).tagName === "INPUT" || (e.target as HTMLElement).tagName === "SELECT") return;
       const v = video.current;
       if (!v) return;
+      if (busyNow.current && /^([iosvcz]|delete|backspace)$/i.test(e.key)) return;
       if ((e.key === "v" || e.key === "V") && !e.ctrlKey && !e.altKey && !e.metaKey) {
         setRazor((r) => !r);
         return;
@@ -1617,6 +1628,7 @@ export function Studio({
   };
   const pct = (t: number) => (duration ? `${Math.min(100, Math.max(0, (t / duration) * 100))}%` : "0%");
   const busy = !!job || keeping;
+  busyNow.current = busy;
   const autoLeft = auto ? ["Auto clip", daysLeft(auto.savedMs, settings?.autoDays ?? 7, Date.now())].filter(Boolean).join(", ") : "";
   const wholeFile = a <= 0.01 && duration - b <= 0.05;
   // The parts the splits make, which are cut out, and what's kept inside Start..End.
@@ -1754,7 +1766,7 @@ export function Studio({
   const cropped = !isWhole(crop) && !(crop?.fit && Math.abs(crop.fit.ratio - (ar || 16 / 9)) < 0.01);
   const cropForSave = cropped ? crop! : undefined;
   sigNow.current = JSON.stringify([path, a, b, editsForSave ?? null, cropForSave ?? null, parts]);
-  studioUnsaved.current = (!wholeFile || !!audioEdited || cropped || cutting || joining) && sigNow.current !== savedSig.current;
+  studioUnsaved.current = (!wholeFile || !!audioEdited || cropped || cutting || joining) && sigNow.current !== savedSig.current && !(job && job.id === savingJob.current);
   const fitMode = crop?.fit ? (crop.fit.blur ? "blur" : "bars") : "crop";
   const pickRatio = (r: number | null) => {
     setCropRatio(r);
@@ -1795,7 +1807,7 @@ export function Studio({
   return (
     <div className="studio studio-focus" ref={studioRef}>
       <div className={`studio-top ${auto ? "has-auto" : ""}`}>
-        <button className="btn back" onClick={onBack} title={`Back to ${backLabel} (Esc)`}>
+        <button className="btn back" onClick={onBack} title={job ? `Back to ${backLabel} (Esc). It carries on without you.` : `Back to ${backLabel} (Esc)`}>
           <ChevronLeft size={16} strokeWidth={2} aria-hidden="true" />
           {backLabel}
         </button>
@@ -1889,8 +1901,9 @@ export function Studio({
           style={jobFill != null ? ({ "--pct": `${jobFill}%` } as React.CSSProperties) : undefined}
           disabled={busy || (wholeFile && !audioEdited && !cropped && !cutting && !joining) || (cutting && keptPieces.length === 0)}
           title={soundFile ? "Saves the parts you kept as an MP3, with your volume changes and muted stretches." : "Cuts exactly at your start and end frames, with your audio changes. Only the moment before the first keyframe is re-encoded (under a second for Hindsight's clips); the rest of the video is copied untouched, so it's quick and keeps full quality."}
-          onClick={() =>
-            cutting || joining
+          onClick={() => {
+            savingJob.current = jobSeq.current + 1;
+            void (cutting || joining
               ? cutting && saveApart
                 ? run("Saving parts…", (p) => api.cutClip(p, keptPieces, false, false, editsForSave, cropForSave).then((made) => made[0]))
                 : run(
@@ -1899,8 +1912,8 @@ export function Studio({
                     replace,
                     cutTime(keptPieces, ramping ? joinStyle : "cut", keptFast),
                   )
-              : run(wholeFile ? (cropped ? "Saving crop…" : "Saving audio changes…") : "Saving trim…", (p) => api.trim(p, a, b, true, replace, editsForSave, cropForSave), replace, (t) => Math.min(Math.max(t - a, 0), b - a))
-          }
+              : run(wholeFile ? (cropped ? "Saving crop…" : "Saving audio changes…") : "Saving trim…", (p) => api.trim(p, a, b, true, replace, editsForSave, cropForSave), replace, (t) => Math.min(Math.max(t - a, 0), b - a)));
+          }}
         >
           {job
             ? // No ticking number: the fill shows how far it's got (the side panel has the %).
@@ -2269,7 +2282,7 @@ export function Studio({
             )}
           </div>
           </div>
-          <div className="transport edit-bar">
+          <div className="transport edit-bar" inert={busy}>
             {/* Cropping hides the picture's controls: play stays at hand here. */}
             {cropping && (
               <button className="round icon" aria-label={playing ? "Pause" : "Play"} title="Play / pause (Space)" onClick={toggle}>
@@ -2415,7 +2428,7 @@ export function Studio({
               </div>
             )}
             {tlHover != null && !razor && duration > 0 && <div className="tl-hover" style={{ left: pct(tlHover) }} />}
-            <div className="tl-range" style={{ left: pct(a), width: `calc(${pct(b)} - ${pct(a)})` }}>
+            <div className="tl-range" inert={busy} style={{ left: pct(a), width: `calc(${pct(b)} - ${pct(a)})` }}>
               <div className="tl-handle in" onPointerDown={drag("in")} title="Drag to set where the clip starts (I)">
                 <span className="tl-grip" />
                 <span className="tl-time mono">Start {fmtTime(a, true)}</span>
@@ -2471,7 +2484,7 @@ export function Studio({
                 </span>
               )}
             </div>
-            {!razor && duration > 0 && (
+            {!razor && !busy && duration > 0 && (
               <button
                 className="tl-snip"
                 // Out of the way while the split's own scissors fly through.
@@ -2487,7 +2500,7 @@ export function Studio({
                 <Scissors size={12} strokeWidth={2.4} aria-hidden="true" />
               </button>
             )}
-            {parts.length > 1 && currentPart && !razor && (
+            {parts.length > 1 && currentPart && !razor && !busy && (
               <PartMenu
                 part={currentPart}
                 left={`clamp(150px, calc((${pct(currentPart.s)} + ${pct(currentPart.e)}) / 2), calc(100% - 150px))`}
@@ -2500,7 +2513,7 @@ export function Studio({
             )}
           </div>
           {splits.length > 0 && (
-            <div className="cut-bar">
+            <div className="cut-bar" inert={busy}>
               <span className="cut-chip">
                 {keptPieces.length} part{keptPieces.length === 1 ? "" : "s"} kept
               </span>
@@ -2579,7 +2592,7 @@ export function Studio({
               <span className="audio-bar-hint">{audioEditingOpen ? "Fold away" : "Edit levels"}</span>
             </button>
             </div>
-            <div id="studio-audio-editing" hidden={!audioEditingOpen}>
+            <div id="studio-audio-editing" hidden={!audioEditingOpen} inert={busy}>
             {audioEditingOpen && <AudioLanes
               titles={trackTitles}
               waves={waves}
@@ -2930,7 +2943,7 @@ export function Studio({
               type="checkbox"
               className="switch"
               checked={replace}
-              disabled={noReplace}
+              disabled={noReplace || busy}
               onChange={(e) => update({ replaceOriginalOnEdit: e.target.checked })}
             />
             Replace the original with my edit
