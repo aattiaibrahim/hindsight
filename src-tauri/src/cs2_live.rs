@@ -3,6 +3,7 @@
 //! ours in CS2's cfg folder makes CS2 send the match, as it changes, to 127.0.0.1:PORT.
 //! CS2 reads the file when it starts. Turning the switch off removes the file.
 
+use crate::discord_rpc::Playing;
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -17,7 +18,7 @@ const STALE: Duration = Duration::from_secs(90);
 
 /// The token CS2 sends back (from our file), and what it last said.
 static TOKEN: Mutex<Option<String>> = Mutex::new(None);
-static LAST: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
+static LAST: Mutex<Option<(Instant, Option<Playing>)>> = Mutex::new(None);
 /// Your own kills, deaths and team: kept while CS2 shows someone else's (you're dead and watching).
 static YOU: Mutex<Option<(u64, u64, String)>> = Mutex::new(None);
 
@@ -126,12 +127,12 @@ fn take(mut s: TcpStream) -> std::io::Result<()> {
 }
 
 /// The line CS2 last gave, while it's still sending.
-pub fn line() -> Option<String> {
+pub fn line() -> Option<Playing> {
     LAST.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|(at, _)| at.elapsed() < STALE).and_then(|(_, l)| l.clone())
 }
 
-/// "Mirage | Competitive | Round 14 | Up 8-5 | K/D 1.4" (your score first). None: no match.
-fn standing(d: &Value, you: &mut Option<(u64, u64, String)>) -> Option<String> {
+/// Competitive, "Winning 8–5 · K/D 1.4" (your score first), Mirage. None: no match.
+fn standing(d: &Value, you: &mut Option<(u64, u64, String)>) -> Option<Playing> {
     let map = &d["map"];
     let phase = map["phase"].as_str()?;
     if phase == "gameover" {
@@ -139,14 +140,11 @@ fn standing(d: &Value, you: &mut Option<(u64, u64, String)>) -> Option<String> {
         return None;
     }
     let mode = map["mode"].as_str().unwrap_or("");
-    let mut parts = vec![map_name(map["name"].as_str()?)];
-    if !mode.is_empty() {
-        parts.push(mode_name(mode));
-    }
+    let place = map_name(map["name"].as_str()?);
+    let named = (!mode.is_empty()).then(|| mode_name(mode));
     if phase == "warmup" {
         *you = None;
-        parts.push("Warmup".into());
-        return Some(parts.join(" | "));
+        return Some(Playing { mode: named, result: "Warmup".into(), map: Some(place) });
     }
     // CS2 describes whoever you're watching: only your own numbers count.
     let me = d["provider"]["steamid"].as_str();
@@ -157,20 +155,20 @@ fn standing(d: &Value, you: &mut Option<(u64, u64, String)>) -> Option<String> {
             *you = Some((k, dd, team.to_string()));
         }
     }
-    // Deathmatch and the like have no rounds to count.
+    // Deathmatch and the like have no rounds to count: the map is all there is to say.
     if !["competitive", "casual", "scrimcomp2v2", "premier"].contains(&mode) {
-        return Some(parts.join(" | "));
+        return Some(Playing { mode: named, result: place, map: None });
     }
     let (ct, t) = (map["team_ct"]["score"].as_u64()?, map["team_t"]["score"].as_u64()?);
     let (us, them) = match you.as_ref().map(|y| y.2.as_str()) {
         Some("T") => (t, ct),
         _ => (ct, t),
     };
-    parts.push(crate::discord_rpc::score(us, them));
+    let mut result = crate::discord_rpc::score(us, them);
     if let Some((k, dd, _)) = you {
-        parts.push(crate::discord_rpc::kd(*k, *dd));
+        result = format!("{result} · {}", crate::discord_rpc::kd(*k, *dd));
     }
-    Some(parts.join(" | "))
+    Some(Playing { mode: named, result, map: Some(place) })
 }
 
 /// "de_mirage" → "Mirage", "de_dust2" → "Dust II", "workshop/123/aim_map" → "Aim Map".
@@ -214,19 +212,23 @@ mod tests {
         })
     }
 
+    fn on(mode: &str, result: &str) -> Option<Playing> {
+        Some(Playing { mode: Some(mode.into()), result: result.into(), map: Some("Mirage".into()) })
+    }
+
     #[test]
     fn your_match_and_only_your_numbers() {
         let mut you = None;
-        assert_eq!(standing(&update("live", "competitive", "7656", "T", 14, 10), &mut you).as_deref(), Some("Mirage | Competitive | Round 14 | Down 5-8 | K/D 1.4"));
+        assert_eq!(standing(&update("live", "competitive", "7656", "T", 14, 10), &mut you), on("Competitive", "Losing 5–8 · K/D 1.4"));
         // Dead and watching a teammate: still your K/D and your side.
-        assert_eq!(standing(&update("live", "competitive", "1111", "CT", 30, 2), &mut you).as_deref(), Some("Mirage | Competitive | Round 14 | Down 5-8 | K/D 1.4"));
-        assert_eq!(standing(&update("intermission", "scrimcomp2v2", "7656", "CT", 4, 0), &mut you).as_deref(), Some("Mirage | Wingman | Round 14 | Up 8-5 | K/D 4.0"));
-        assert_eq!(standing(&update("warmup", "competitive", "7656", "CT", 0, 0), &mut you).as_deref(), Some("Mirage | Competitive | Warmup"));
-        assert_eq!(standing(&update("live", "deathmatch", "7656", "CT", 20, 9), &mut you).as_deref(), Some("Mirage | Deathmatch"));
+        assert_eq!(standing(&update("live", "competitive", "1111", "CT", 30, 2), &mut you), on("Competitive", "Losing 5–8 · K/D 1.4"));
+        assert_eq!(standing(&update("intermission", "scrimcomp2v2", "7656", "CT", 4, 0), &mut you), on("Wingman", "Winning 8–5 · K/D 4.0"));
+        assert_eq!(standing(&update("warmup", "competitive", "7656", "CT", 0, 0), &mut you), on("Competitive", "Warmup"));
+        assert_eq!(standing(&update("live", "deathmatch", "7656", "CT", 20, 9), &mut you), Some(Playing { mode: Some("Deathmatch".into()), result: "Mirage".into(), map: None }));
         assert_eq!(standing(&update("gameover", "competitive", "7656", "CT", 20, 9), &mut you), None);
         // Watching someone from the start: the score, no K/D.
         let mut you = None;
-        assert_eq!(standing(&update("live", "casual", "1111", "T", 3, 3), &mut you).as_deref(), Some("Mirage | Casual | Round 14 | Up 8-5"));
+        assert_eq!(standing(&update("live", "casual", "1111", "T", 3, 3), &mut you), on("Casual", "Winning 8–5"));
         // In the menu: no map.
         assert_eq!(standing(&json!({ "provider": { "steamid": "7656" } }), &mut None), None);
     }
@@ -259,7 +261,7 @@ mod tests {
         assert_eq!(line(), None, "not from our file: ignored");
         u["auth"] = json!({ "token": "tok" });
         send(u.to_string());
-        assert_eq!(line().as_deref(), Some("Mirage | Competitive | Round 14 | Up 8-5 | K/D 3.0"));
+        assert_eq!(line(), on("Competitive", "Winning 8–5 · K/D 3.0"));
     }
 
     #[test]

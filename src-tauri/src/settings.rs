@@ -110,8 +110,8 @@ pub struct Settings {
     pub league_region: String,
     /// Show what you're clipping as your Discord status (Settings → Sharing): on unless turned off
     pub discord_presence: bool,
-    /// On that status, the match being played: Siege's round, score and K/D, Valorant's round
-    /// and score, CS2's map, mode, round, score and K/D (see `siege_replay::Live`, `valorant_live`,
+    /// On that status, the match being played: Siege's score and K/D, Valorant's mode, score
+    /// and map, CS2's mode, score, K/D and map (see `siege_replay::Live`, `valorant_live`,
     /// `cs2_live`): on unless turned off. A new name, so the off that 0.1.273 saved for everyone doesn't stick.
     pub discord_match_on: bool,
     /// Show the song playing in a music app on your Discord status, in a game and out of one: on for a new

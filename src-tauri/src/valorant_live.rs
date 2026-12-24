@@ -1,9 +1,10 @@
-//! The round and score of the Valorant match being played, for your Discord status.
+//! The mode, score and map of the Valorant match being played, for your Discord status.
 //! The Riot app on this PC shares them with your friends list; this asks it for your own
 //! entry (127.0.0.1 only, with the password it leaves in its lockfile). Not an official
 //! API: if Riot changes it, there's no line. It has no kills or deaths.
 //! It also says when you're in the menus, where looking a lobby up costs no FPS in a match.
 
+use crate::discord_rpc::Playing;
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -22,13 +23,13 @@ struct Riot {
 pub struct Live {
     riot: Option<Riot>,
     asked: Option<Instant>,
-    line: Option<String>,
+    line: Option<Playing>,
 }
 
 impl Live {
-    /// "Swiftplay | Round 6 | Up 3-2" (your score first), or "Swiftplay | Agent select".
+    /// Swiftplay, "Winning 3–2" (your score first) or "Agent select", Ascent.
     /// None: not in a match with rounds.
-    pub fn line(&mut self) -> Option<String> {
+    pub fn line(&mut self) -> Option<Playing> {
         if self.asked.is_none_or(|t| t.elapsed() >= EVERY) {
             self.asked = Some(Instant::now());
             if self.riot.is_none() {
@@ -82,7 +83,27 @@ fn yours(all: &Value, me: &str) -> Option<Value> {
     serde_json::from_slice(&crate::streamers::base64_bytes(mine["private"].as_str()?)?).ok()
 }
 
-fn standing(d: &Value) -> Option<String> {
+/// "/Game/Maps/Canyon/Canyon" → "Fracture". A map newer than this list: None.
+fn map_name(path: &str) -> Option<&'static str> {
+    Some(match path.rsplit('/').next()? {
+        "Ascent" => "Ascent",
+        "Bonsai" => "Split",
+        "Canyon" => "Fracture",
+        "Duality" => "Bind",
+        "Foxtrot" => "Breeze",
+        "Infinity" => "Abyss",
+        "Jam" => "Lotus",
+        "Juliett" => "Sunset",
+        "Pitt" => "Pearl",
+        "Plummet" => "Summit",
+        "Port" => "Icebox",
+        "Rook" => "Corrode",
+        "Triad" => "Haven",
+        _ => return None,
+    })
+}
+
+fn standing(d: &Value) -> Option<Playing> {
     let (game, party) = (&d["matchPresenceData"], &d["partyPresenceData"]);
     // Only modes played in rounds: a Deathmatch score isn't one.
     let mode = match game["queueId"].as_str()? {
@@ -94,15 +115,16 @@ fn standing(d: &Value) -> Option<String> {
         q if q.starts_with("premier") => "Premier",
         _ => return None,
     };
+    let show = |result: String| Some(Playing { mode: Some(mode.into()), result, map: game["matchMap"].as_str().and_then(map_name).map(Into::into) });
     if game["sessionLoopState"] == "PREGAME" {
-        return Some(format!("{mode} | Agent select"));
+        return show("Agent select".into());
     }
     // The score is the party leader's: yours only while you're in the same match.
     if game["sessionLoopState"] != "INGAME" || party["partyOwnerSessionLoopState"] != "INGAME" || game["matchMap"] != party["partyOwnerMatchMap"] {
         return None;
     }
     let (you, them) = (party["partyOwnerMatchScoreAllyTeam"].as_u64()?, party["partyOwnerMatchScoreEnemyTeam"].as_u64()?);
-    Some(format!("{mode} | {}", crate::discord_rpc::score(you, them)))
+    show(crate::discord_rpc::score(you, them))
 }
 
 #[cfg(test)]
@@ -119,10 +141,12 @@ mod tests {
             })
         };
         let here = "/Game/Maps/Canyon/Canyon";
-        assert_eq!(standing(&d("INGAME", "competitive", here)).as_deref(), Some("Competitive | Round 14 | Up 8-5"));
-        assert_eq!(standing(&d("INGAME", "swiftplay", here)).as_deref(), Some("Swiftplay | Round 14 | Up 8-5"));
-        assert_eq!(standing(&d("INGAME", "premier-seasonmatch", here)).as_deref(), Some("Premier | Round 14 | Up 8-5"));
-        assert_eq!(standing(&d("PREGAME", "swiftplay", here)).as_deref(), Some("Swiftplay | Agent select"));
+        let on = |mode: &str, result: &str| Some(Playing { mode: Some(mode.into()), result: result.into(), map: Some("Fracture".into()) });
+        assert_eq!(standing(&d("INGAME", "competitive", here)), on("Competitive", "Winning 8–5"));
+        assert_eq!(standing(&d("INGAME", "swiftplay", here)), on("Swiftplay", "Winning 8–5"));
+        assert_eq!(standing(&d("INGAME", "premier-seasonmatch", here)), on("Premier", "Winning 8–5"));
+        assert_eq!(standing(&d("PREGAME", "swiftplay", here)), on("Swiftplay", "Agent select"));
+        assert_eq!(map_name("/Game/Maps/New/New"), None, "not on the list: no guess");
         assert_eq!(standing(&d("PREGAME", "deathmatch", here)), None);
         assert_eq!(standing(&d("MENUS", "competitive", here)), None);
         assert_eq!(standing(&d("INGAME", "deathmatch", here)), None);

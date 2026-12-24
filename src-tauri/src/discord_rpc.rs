@@ -48,14 +48,25 @@ pub fn window(studio: Option<bool>) {
     };
 }
 
-/// "Round 6 | Up 3-2" (your score first).
+/// The match being played, a short piece for each place on the card.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Playing {
+    /// In the title: "VALORANT · Swiftplay".
+    pub mode: Option<String>,
+    /// The first line: "Winning 3–2 · K/D 1.5".
+    pub result: String,
+    /// The second, unless a song has it (then it's on the game's picture, when pointed at).
+    pub map: Option<String>,
+}
+
+/// "Winning 3–2" (your score first).
 pub fn score(you: u64, them: u64) -> String {
     let how = match you.cmp(&them) {
-        std::cmp::Ordering::Greater => "Up",
-        std::cmp::Ordering::Less => "Down",
+        std::cmp::Ordering::Greater => "Winning",
+        std::cmp::Ordering::Less => "Losing",
         std::cmp::Ordering::Equal => "Tied",
     };
-    format!("Round {} | {how} {you}-{them}", you + them + 1)
+    format!("{how} {you}–{them}")
 }
 
 /// "K/D 1.5".
@@ -104,8 +115,8 @@ pub enum Shown {
     /// Playing `game` since `since` (ms), with `clips` saved since then; `icon`: its logo's
     /// web address, shown as the big picture (Hindsight's logo in the corner); `clip`: the
     /// the clip to link with a button; `song`: the song playing too, with its cover if found
-    /// (only with the songs switch on); `live`: the match being played ("Round 6 | Up 3-2 | K/D 1.5").
-    Game { game: String, since: i64, clips: u32, icon: Option<String>, clip: Option<Clip>, song: Option<(Song, Option<Cover>)>, live: Option<String> },
+    /// (only with the songs switch on); `live`: the match being played.
+    Game { game: String, since: i64, clips: u32, icon: Option<String>, clip: Option<Clip>, song: Option<(Song, Option<Cover>)>, live: Option<Playing> },
     /// A song in a music app.
     Listening { song: Song, cover: Option<Cover> },
     /// In the Studio since `since` (ms).
@@ -192,7 +203,10 @@ pub fn activity(shown: &Shown) -> Option<Value> {
         return Some(song_activity(song, cover.as_ref()));
     }
     let logo = match shown {
-        Shown::Game { game, icon: Some(url), .. } => Some((url.clone(), fit(game))),
+        Shown::Game { game, icon: Some(url), live, .. } => Some((url.clone(), fit(&match live.as_ref().and_then(|l| l.map.as_ref()) {
+            Some(map) => format!("{game} · {map}"),
+            None => game.clone(),
+        }))),
         _ => None,
     };
     let (details, state, since) = match shown {
@@ -221,10 +235,11 @@ pub fn activity(shown: &Shown) -> Option<Value> {
         Shown::Browsing { since } => ("Browsing clips".to_string(), "In the library".to_string(), *since),
         Shown::Nothing | Shown::Listening { .. } => return None,
     };
-    // The match takes the first line: the game is in the card's title.
-    let details = match shown {
-        Shown::Game { live: Some(live), .. } => live.clone(),
-        _ => details,
+    // The match takes the first line: the game is in the card's title. Its map takes the
+    // second, unless a song has it.
+    let (details, state) = match shown {
+        Shown::Game { live: Some(live), song, .. } => (live.result.clone(), live.map.clone().filter(|_| song.is_none()).unwrap_or(state)),
+        _ => (details, state),
     };
     // The game's logo big with Hindsight's in the corner; without the game's, Hindsight's alone.
     let mut assets = match logo {
@@ -254,10 +269,14 @@ pub fn activity(shown: &Shown) -> Option<Value> {
         "assets": assets,
         "buttons": buttons,
     });
-    // The card's title and "Playing …" in the member list: "Valorant with Hindsight"
-    // (otherwise the app's name, Hindsight).
-    if let Shown::Game { game, .. } = shown {
-        a["name"] = json!(fit(&format!("{game} with Hindsight")));
+    // The card's title and "Playing …" in the member list: "Valorant with Hindsight", or in
+    // a match "Valorant · Swiftplay" (otherwise the app's name, Hindsight).
+    if let Shown::Game { game, live, .. } = shown {
+        a["name"] = json!(fit(&match live {
+            None => format!("{game} with Hindsight"),
+            Some(Playing { mode: Some(mode), .. }) => format!("{game} · {mode}"),
+            Some(_) => game.clone(),
+        }));
     }
     Some(a)
 }
@@ -359,7 +378,7 @@ impl Pace {
 /// Hindsight to put on it and where its picture may come from (None: off); works on its own too.
 /// `online_logos`: Settings' Online game logos, which lets a game's logo be looked up for the badge.
 /// `linked_clip`: the clip to link in a game, if there's one to show.
-/// `matches`: the setting to show the match being played (Siege's and CS2's round, score and K/D; Valorant's round and score).
+/// `matches`: the setting to show the match being played (the score, the mode and map where the game says, your K/D in Siege and CS2).
 pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -> Option<Pictures> + Send + 'static, online_logos: impl Fn() -> bool + Send + 'static, linked_clip: impl Fn() -> Option<Clip> + Send + 'static, matches: impl Fn() -> bool + Send + 'static) {
     if DISCORD_APP_ID.is_empty() {
         return;
@@ -431,7 +450,7 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
                     });
                     let live = match g.to_lowercase() {
                         _ if !matches() => None,
-                        n if n.contains("rainbow six") => siege.line(now_ms()),
+                        n if n.contains("rainbow six") => siege.line(now_ms()).map(|result| Playing { result, ..Default::default() }),
                         n if n.contains("valorant") => valorant.line(),
                         n if n.contains("counter-strike 2") || n == "cs2" => crate::cs2_live::line(),
                         _ => None,
@@ -634,10 +653,16 @@ mod tests {
         let bare = Song { artist: String::new(), ..song.clone() };
         assert_eq!(activity(&game(0, Some((bare, None)))).unwrap()["state"], "♪ A Song");
         // A match being played takes the first line, with a song or without.
-        let playing = |song| Shown::Game { game: "VALORANT".into(), since: 7, clips: 3, icon: None, clip: None, song, live: Some("Round 6 | Up 3-2 | K/D 1.5".into()) };
+        let playing = |song| Shown::Game { game: "VALORANT".into(), since: 7, clips: 3, icon: None, clip: None, song, live: Some(Playing { mode: Some("Swiftplay".into()), result: "Winning 3–2".into(), map: Some("Ascent".into()) }) };
         let (with, without) = (activity(&playing(Some((song.clone(), None)))).unwrap(), activity(&playing(None)).unwrap());
-        assert_eq!((with["details"].as_str(), with["state"].as_str()), (Some("Round 6 | Up 3-2 | K/D 1.5"), Some("♪ A Song · Someone")));
-        assert_eq!((without["details"].as_str(), without["state"].as_str()), (Some("Round 6 | Up 3-2 | K/D 1.5"), Some("3 clips saved this session")));
+        assert_eq!((with["name"].as_str(), with["details"].as_str(), with["state"].as_str()), (Some("VALORANT · Swiftplay"), Some("Winning 3–2"), Some("♪ A Song · Someone")));
+        assert_eq!((without["name"].as_str(), without["details"].as_str(), without["state"].as_str()), (Some("VALORANT · Swiftplay"), Some("Winning 3–2"), Some("Ascent")));
+        // The map is on the picture too, for when a song has its line.
+        let pictured = Shown::Game { game: "VALORANT".into(), since: 7, clips: 3, icon: Some(logo.into()), clip: None, song: Some((song.clone(), None)), live: Some(Playing { map: Some("Ascent".into()), ..Default::default() }) };
+        assert_eq!(activity(&pictured).unwrap()["assets"]["large_text"], "VALORANT · Ascent");
+        // Siege says neither mode nor map: the game alone, and the clips.
+        let siege = activity(&Shown::Game { game: "Rainbow Six Siege".into(), since: 7, clips: 3, icon: None, clip: None, song: None, live: Some(Playing { result: "Winning 3–2 · K/D 1.5".into(), ..Default::default() }) }).unwrap();
+        assert_eq!((siege["name"].as_str(), siege["details"].as_str(), siege["state"].as_str()), (Some("Rainbow Six Siege"), Some("Winning 3–2 · K/D 1.5"), Some("3 clips saved this session")));
         assert!(!playing(None).same(&game(3, None)), "a new round is sent");
         // No song: the card as it always was.
         assert_eq!(activity(&game(3, None)).unwrap()["state"], "3 clips saved this session");

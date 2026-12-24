@@ -259,7 +259,7 @@ export type Settings = {
   kickStreamers?: boolean;
   /** Show what you're clipping as your Discord status */
   discordPresence?: boolean;
-  /** On that status, the match being played: Siege's round, score and K/D, Valorant's round and score (on unless turned off) */
+  /** On that status, the match being played: Siege's score and K/D, Valorant's mode, score and map, CS2's all of them (on unless turned off) */
   discordMatchOn?: boolean;
   /** Show the song playing in a music app on your Discord status (on for new installs) */
   discordListening?: boolean;

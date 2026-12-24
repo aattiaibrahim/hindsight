@@ -237,11 +237,11 @@ export function LeadPreview({ lead }: { lead: number }) {
   );
 }
 
-/** Example match lines, worded as discord_rpc.rs's `score` and `kd` write them. */
-const MATCH: Record<string, string> = {
-  valorant: "Swiftplay | Round 6 | Up 3-2",
-  rainbowsixsiege: "Round 6 | Up 3-2 | K/D 1.5",
-  counterstrike2: "Mirage | Competitive | Round 6 | Up 3-2 | K/D 1.5",
+/** Example matches, worded as discord_rpc.rs's `Playing`, `score` and `kd` have them. */
+const MATCH: Record<string, { mode?: string; result: string; map?: string }> = {
+  valorant: { mode: "Swiftplay", result: "Winning 3–2", map: "Ascent" },
+  rainbowsixsiege: { result: "Winning 3–2 · K/D 1.5" },
+  counterstrike2: { mode: "Competitive", result: "Winning 3–2 · K/D 1.5", map: "Mirage" },
 };
 const plain = (game: string) => game.toLowerCase().replace(/[^a-z0-9]/g, "");
 
@@ -251,16 +251,17 @@ export function DiscordCard({ s, lastGame }: { s: Settings; lastGame?: string })
   const game = lastGame && MATCH[plain(lastGame)] ? lastGame : "VALORANT";
   const status = !!s.discordPresence, songs = !!s.discordListening;
   const cover = songs && !!s.discordListeningCovers;
+  const match = s.discordMatchOn !== false ? MATCH[plain(game)] : undefined;
   let card: { head: string; title: string; lines: string[]; time: string; picture: ReactNode; corner?: ReactNode; buttons: string[] } | null = null;
   const badge = <Icon name="replay" size={13} />;
   const art = <span className="pv-cover"><Music size={15} /></span>;
   if (playing && status) {
     card = {
       head: "Playing",
-      title: `${game} with Hindsight`,
+      title: match ? [game, match.mode].filter(Boolean).join(" · ") : `${game} with Hindsight`,
       lines: [
-        s.discordMatchOn !== false ? MATCH[plain(game)] : `Clipping ${game}${songs ? " · 3 clips" : ""}`,
-        songs ? "♪ Song title · Artist" : "3 clips saved this session",
+        match ? match.result : `Clipping ${game}${songs ? " · 3 clips" : ""}`,
+        songs ? "♪ Song title · Artist" : (match?.map ?? "3 clips saved this session"),
       ],
       time: songs ? "1:24" : "42:10",
       picture: <GameIcon name={game} size={64} />,
