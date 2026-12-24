@@ -114,7 +114,8 @@ pub struct Settings {
     /// and score, CS2's map, mode, round, score and K/D (see `siege_replay::Live`, `valorant_live`,
     /// `cs2_live`): on unless turned off. A new name, so the off that 0.1.273 saved for everyone doesn't stick.
     pub discord_match_on: bool,
-    /// Show the song playing in a music app as your Discord status, when you're not in a game: off until turned on
+    /// Show the song playing in a music app on your Discord status, in a game and out of one: on for a new
+    /// install. Settings saved before that keep their off: it could be a choice, and songs show to others.
     pub discord_listening: bool,
     /// Look up that song's album cover online, by its name and artist (see `covers`): off until turned on
     pub discord_listening_covers: bool,
@@ -387,7 +388,7 @@ impl Default for Settings {
             league_region: String::new(),
             discord_presence: true,
             discord_match_on: true,
-            discord_listening: false,
+            discord_listening: true,
             discord_listening_covers: false,
             discord_listening_own_covers: false,
             discord_clip: "none".into(),
@@ -760,10 +761,10 @@ mod tests {
     }
 
     #[test]
-    fn what_you_listen_to_is_shown_only_once_turned_on() {
-        assert!(!Settings::default().discord_listening);
-        assert!(!serde_json::from_str::<Settings>("{}").unwrap().discord_listening);
-        assert!(serde_json::from_str::<Settings>(r#"{"discordListening":true}"#).unwrap().discord_listening);
+    fn what_you_listen_to_is_shown_unless_turned_off() {
+        assert!(Settings::default().discord_listening);
+        assert!(!serde_json::from_str::<Settings>(r#"{"discordListening":false}"#).unwrap().discord_listening, "saved as off: stays off");
+        assert!(!Settings::default().discord_listening_covers && !Settings::default().discord_listening_own_covers, "nothing goes online by default");
         assert!(!serde_json::from_str::<Settings>(r#"{"discordListening":true}"#).unwrap().discord_listening_covers, "songs aren't looked up unless asked");
         assert!(!serde_json::from_str::<Settings>(r#"{"discordListening":true,"discordListeningCovers":true}"#).unwrap().discord_listening_own_covers, "nothing is uploaded unless asked");
     }

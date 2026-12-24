@@ -261,7 +261,7 @@ export function SetupGuide({
       "Show and share",
       "Turn on what you'd like. Each can be set up later too.",
       <>
-        {toggle("Show what you're playing on Discord", "Your Discord status shows the game and Hindsight", !!s.discordPresence, (v) => update({ discordPresence: v }))}
+        {toggle("Show what you're playing on Discord", "Your Discord status shows the game, the song you're listening to and Hindsight", !!s.discordPresence, (v) => update({ discordPresence: v, discordListening: v }))}
         {toggle(
           "Find streamers in your matches",
           "See which players were streaming. Needs a Twitch sign-in in Settings → Connections",
