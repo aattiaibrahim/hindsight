@@ -1,8 +1,10 @@
-//! The map, mode, round, score and your K/D in Counter-Strike 2, for your Discord status.
+//! The map, mode, round, score and your K/D in Counter-Strike 2, for your Discord status,
+//! and your kills in each round, for auto clips.
 //! CS2's Game State Integration (Valve's own, documented on its developer wiki): a file of
 //! ours in CS2's cfg folder makes CS2 send the match, as it changes, to 127.0.0.1:PORT.
 //! CS2 reads the file when it starts. Turning the switch off removes the file.
 
+use crate::autoclip::Moment;
 use crate::discord_rpc::Playing;
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -10,6 +12,13 @@ use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+pub const GAME: &str = "Counter-Strike 2";
+/// Modes played in rounds.
+const ROUNDS: [&str; 4] = ["competitive", "casual", "scrimcomp2v2", "premier"];
+/// A moment is over this long after its last kill, or sooner once the round is over for you.
+const WAIT_MS: i64 = 20_000;
+const DONE_WAIT_MS: i64 = 5_000;
 
 const PORT: u16 = 52372;
 const FILE: &str = "gamestate_integration_hindsight.cfg";
@@ -22,6 +31,85 @@ static LAST: Mutex<Option<(Instant, Option<Playing>)>> = Mutex::new(None);
 /// Your own kills, deaths and team: kept while CS2 shows someone else's (you're dead and watching).
 static YOU: Mutex<Option<(u64, u64, String)>> = Mutex::new(None);
 
+static KILLS: Mutex<Kills> = Mutex::new(Kills { seen: None, round: Vec::new(), run: None, done: false, in_match: false });
+
+/// Your kills this round. CS2 counts them itself (round_kills) and starts again each round.
+#[derive(Default)]
+struct Kills {
+    /// Its count when last heard; None until the first look, whose kills are history
+    seen: Option<u64>,
+    round: Vec<i64>,
+    run: Option<Moment>,
+    /// You died, or the next round began: no more kills are coming.
+    done: bool,
+    in_match: bool,
+}
+
+impl Kills {
+    fn feed(&mut self, d: &Value, now: i64) {
+        let map = &d["map"];
+        let (mode, phase) = (map["mode"].as_str().unwrap_or(""), map["phase"].as_str().unwrap_or(""));
+        self.in_match = !phase.is_empty() && phase != "gameover";
+        if phase.is_empty() || !ROUNDS.contains(&mode) {
+            (self.seen, self.done) = (None, true);
+            return;
+        }
+        let p = &d["player"];
+        // Dead: CS2 describes whoever you're watching.
+        if p["steamid"].as_str().is_none_or(|id| d["provider"]["steamid"].as_str() != Some(id)) {
+            self.done = true;
+            return;
+        }
+        let Some(n) = p["state"]["round_kills"].as_u64() else { return };
+        let before = self.seen.replace(n);
+        if before.is_none_or(|b| n < b) {
+            self.round.clear();
+            self.done = true;
+        }
+        // The count went down and up between two looks: they're this round's kills.
+        let from = before.map_or(n, |b| if n < b { 0 } else { b });
+        if n > from && phase != "warmup" {
+            self.round.extend((from..n).map(|_| now));
+            let ace = match mode {
+                "competitive" | "premier" => n >= 5,
+                "scrimcomp2v2" => n >= 2,
+                _ => false,
+            };
+            self.run = Some(Moment { kills: self.round.clone(), last: now, streak: n as u32, ace, champion: map_name(map["name"].as_str().unwrap_or("")) });
+            self.done = false;
+        }
+        if p["state"]["health"].as_u64() == Some(0) {
+            self.done = true;
+        }
+    }
+
+    fn due(&mut self, now: i64) -> Option<Moment> {
+        let wait = if self.done { DONE_WAIT_MS } else { WAIT_MS };
+        self.run.take_if(|r| now - r.last >= wait)
+    }
+}
+
+/// Your kills that are ready to save, handed out once.
+pub fn due(now: i64) -> Option<Moment> {
+    KILLS.lock().unwrap_or_else(|e| e.into_inner()).due(now)
+}
+
+/// Kills still waiting for another to follow, and whether a match is on.
+pub fn busy() -> (bool, bool) {
+    let k = KILLS.lock().unwrap_or_else(|e| e.into_inner());
+    (k.run.is_some(), k.in_match)
+}
+
+/// "Ace · Mirage", "3 kills · Mirage"
+pub fn title(m: &Moment) -> String {
+    let what = match m.streak {
+        _ if m.ace => "Ace".into(),
+        1 => "Kill".into(),
+        n => format!("{n} kills"),
+    };
+    if m.champion.is_empty() { what } else { format!("{what} · {}", m.champion) }
+}
+
 /// CS2's cfg folders, in every Steam library it's installed in.
 fn cfg_dirs() -> Vec<PathBuf> {
     crate::game_icons::steam_libraries()
@@ -31,10 +119,11 @@ fn cfg_dirs() -> Vec<PathBuf> {
         .collect()
 }
 
-fn cfg(token: &str) -> String {
-    // No BOM (CS2 skips a file that has one). Only what the line needs, at most once a second.
+fn cfg(token: &str, kills: bool) -> String {
+    // No BOM (CS2 skips a file that has one). Only what's needed, at most once a second.
+    let state = if kills { "  \"player_state\" \"1\"\n" } else { "" };
     format!(
-        "\"Hindsight\"\n{{\n \"uri\" \"http://127.0.0.1:{PORT}/\"\n \"timeout\" \"1.1\"\n \"buffer\" \"0.1\"\n \"throttle\" \"1.0\"\n \"heartbeat\" \"30.0\"\n \"auth\"\n {{\n  \"token\" \"{token}\"\n }}\n \"data\"\n {{\n  \"provider\" \"1\"\n  \"map\" \"1\"\n  \"player_id\" \"1\"\n  \"player_match_stats\" \"1\"\n }}\n}}\n"
+        "\"Hindsight\"\n{{\n \"uri\" \"http://127.0.0.1:{PORT}/\"\n \"timeout\" \"1.1\"\n \"buffer\" \"0.1\"\n \"throttle\" \"1.0\"\n \"heartbeat\" \"30.0\"\n \"auth\"\n {{\n  \"token\" \"{token}\"\n }}\n \"data\"\n {{\n  \"provider\" \"1\"\n  \"map\" \"1\"\n  \"player_id\" \"1\"\n  \"player_match_stats\" \"1\"\n{state} }}\n}}\n"
     )
 }
 
@@ -51,7 +140,8 @@ fn new_token() -> String {
 }
 
 /// Puts our file in CS2's cfg folder (on) or takes it out (off), and listens while on.
-pub fn set(on: bool) {
+/// `kills`: with your kills each round, for auto clips.
+pub fn set(on: bool, kills: bool) {
     let dirs = cfg_dirs();
     if !on {
         for d in &dirs {
@@ -62,7 +152,7 @@ pub fn set(on: bool) {
     }
     // The same token in every copy, and kept from before (CS2 may already be running with it).
     let token = dirs.iter().find_map(|d| std::fs::read_to_string(d.join(FILE)).ok().and_then(|t| token_in(&t))).unwrap_or_else(new_token);
-    let text = cfg(&token);
+    let text = cfg(&token, kills);
     for d in &dirs {
         let path = d.join(FILE);
         if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str())
@@ -120,6 +210,7 @@ fn take(mut s: TcpStream) -> std::io::Result<()> {
     if token.is_none() || d["auth"]["token"].as_str() != token.as_deref() {
         return Ok(());
     }
+    KILLS.lock().unwrap_or_else(|e| e.into_inner()).feed(&d, chrono::Utc::now().timestamp_millis());
     let mut you = YOU.lock().unwrap_or_else(|e| e.into_inner());
     let shown = standing(&d, &mut you);
     *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), shown));
@@ -156,7 +247,7 @@ fn standing(d: &Value, you: &mut Option<(u64, u64, String)>) -> Option<Playing> 
         }
     }
     // Deathmatch and the like have no rounds to count: the map is all there is to say.
-    if !["competitive", "casual", "scrimcomp2v2", "premier"].contains(&mode) {
+    if !ROUNDS.contains(&mode) {
         return Some(Playing { mode: named, result: place, map: None });
     }
     let (ct, t) = (map["team_ct"]["score"].as_u64()?, map["team_t"]["score"].as_u64()?);
@@ -233,6 +324,64 @@ mod tests {
         assert_eq!(standing(&json!({ "provider": { "steamid": "7656" } }), &mut None), None);
     }
 
+    /// Your count of kills this round, health, and whether it's you on screen.
+    fn state(mode: &str, phase: &str, kills: u64, health: u64, me: bool) -> Value {
+        json!({
+            "provider": { "steamid": "7656" },
+            "map": { "name": "de_mirage", "mode": mode, "phase": phase },
+            "player": { "steamid": if me { "7656" } else { "1111" }, "state": { "health": health, "round_kills": kills } }
+        })
+    }
+
+    #[test]
+    fn a_rounds_kills_are_one_moment() {
+        let mut k = Kills::default();
+        // Two kills from before Hindsight looked, then the next round.
+        k.feed(&state("competitive", "live", 2, 100, true), 0);
+        assert_eq!(k.run, None);
+        k.feed(&state("competitive", "live", 0, 100, true), 1_000);
+        k.feed(&state("competitive", "live", 1, 100, true), 10_000);
+        k.feed(&state("competitive", "live", 1, 60, true), 11_000);
+        k.feed(&state("competitive", "live", 3, 60, true), 25_000);
+        assert_eq!(k.due(44_000), None);
+        let m = k.due(45_000).unwrap();
+        assert_eq!((title(&m).as_str(), m.kills.clone(), m.passes("triple"), m.passes("ace")), ("3 kills · Mirage", vec![10_000, 25_000, 25_000], true, false));
+        // The last two, and the round is over: saved soon, with all five.
+        k.feed(&state("competitive", "live", 5, 60, true), 50_000);
+        k.feed(&state("competitive", "live", 0, 100, true), 54_000);
+        let m = k.due(55_000).unwrap();
+        assert_eq!((title(&m).as_str(), m.kills.len(), m.passes("ace")), ("Ace · Mirage", 5, true));
+        assert_eq!(k.due(99_000), None);
+    }
+
+    #[test]
+    fn only_your_kills_that_count() {
+        let mut k = Kills::default();
+        k.feed(&state("scrimcomp2v2", "warmup", 0, 100, true), 0);
+        k.feed(&state("scrimcomp2v2", "warmup", 4, 100, true), 1_000);
+        assert_eq!(k.run, None, "warmup");
+        k.feed(&state("scrimcomp2v2", "live", 0, 100, true), 2_000);
+        k.feed(&state("scrimcomp2v2", "live", 1, 0, true), 3_000);
+        // Dead, watching someone with four kills.
+        k.feed(&state("scrimcomp2v2", "live", 4, 100, false), 4_000);
+        assert_eq!(k.due(7_999), None);
+        assert_eq!(title(&k.due(8_000).unwrap()), "Kill · Mirage");
+        // One kill in this round and the next aren't two together.
+        k.feed(&state("scrimcomp2v2", "live", 0, 100, true), 20_000);
+        k.feed(&state("scrimcomp2v2", "gameover", 2, 100, true), 30_000);
+        assert!(!k.in_match);
+        assert_eq!(title(&k.due(50_000).unwrap()), "Ace · Mirage", "the match's last kills, both of theirs");
+        k.feed(&state("deathmatch", "live", 0, 100, true), 60_000);
+        k.feed(&state("deathmatch", "live", 1, 100, true), 61_000);
+        assert_eq!(k.run, None, "no rounds");
+        // In the menu, then another match.
+        k.feed(&json!({ "provider": { "steamid": "7656" }, "player": { "steamid": "7656" } }), 70_000);
+        k.feed(&state("casual", "live", 5, 100, true), 80_000);
+        assert_eq!(k.run, None);
+        k.feed(&state("casual", "live", 6, 100, true), 81_000);
+        assert_eq!(title(&k.due(101_000).unwrap()), "6 kills · Mirage");
+    }
+
     #[test]
     fn map_names() {
         assert_eq!(map_name("de_dust2"), "Dust II");
@@ -266,7 +415,9 @@ mod tests {
 
     #[test]
     fn the_file_cs2_reads() {
-        let t = cfg("abc123");
+        let t = cfg("abc123", false);
+        assert!(!t.contains("player_state"));
+        assert!(cfg("abc123", true).contains("\"player_match_stats\" \"1\"\n  \"player_state\" \"1\"\n }"));
         assert!(t.starts_with("\"Hindsight\""), "no BOM");
         assert_eq!(token_in(&t).as_deref(), Some("abc123"));
         assert!(t.contains("\"uri\" \"http://127.0.0.1:52372/\""));

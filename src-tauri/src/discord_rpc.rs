@@ -391,8 +391,6 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
         let mut tried: Option<Instant> = None;
         let mut siege = crate::siege_replay::Live::default();
         let mut valorant = crate::valorant_live::Live::default();
-        // Whether CS2 is set to send its match (our file in its cfg folder), as last set.
-        let mut cs2: Option<bool> = None;
         // A game with no logo yet (never clipped, so never shown in the library): its logo
         // is looked up, at most once a minute. game_icons::icon never goes online while the
         // game is in front, so that happens when you switch away from it.
@@ -406,11 +404,6 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
             let quick = matches!(sent, Some(Shown::Listening { .. }));
             std::thread::sleep(Duration::from_secs(if quick { 1 } else { 4 }));
             let (clipping, look) = (enabled(), listening());
-            let cs2_wanted = clipping && matches();
-            if cs2 != Some(cs2_wanted) {
-                crate::cs2_live::set(cs2_wanted);
-                cs2 = Some(cs2_wanted);
-            }
             let songs = look.is_some();
             if !clipping && !songs {
                 // Closing the connection clears the status.

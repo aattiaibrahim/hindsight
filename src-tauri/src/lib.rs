@@ -433,6 +433,46 @@ fn follow_league(app: &AppHandle) {
     }
 }
 
+/// What CS2 sends (cs2_live): asks it to while auto clips or your Discord match need it,
+/// and saves your kills.
+fn follow_cs2(app: &AppHandle) {
+    let mut asked: Option<(bool, bool)> = None;
+    let (mut saved, mut told) = (0u32, false);
+    loop {
+        let s = settings_of(app);
+        let want = (s.auto_clips || (s.discord_presence && s.discord_match_on), s.auto_clips);
+        if asked != Some(want) {
+            cs2_live::set(want.0, want.1);
+            asked = Some(want);
+        }
+        let playing = s.auto_clips && games::running_game().is_some_and(|g| g.eq_ignore_ascii_case(cs2_live::GAME) || g.eq_ignore_ascii_case("cs2"));
+        if let Some(m) = cs2_live::due(chrono::Utc::now().timestamp_millis())
+            && s.auto_clips
+            && m.passes(&s.auto_min)
+        {
+            match save_moment(app, cs2_live::GAME, cs2_live::title(&m), m.kills[0], &m.kills) {
+                Ok(()) => saved += 1,
+                Err(e) => {
+                    crate::log!("[rewind] couldn't save an auto clip ({}): {e}", cs2_live::title(&m));
+                    if !told {
+                        told = true;
+                        let _ = app.emit("clip-error", format!("An auto clip couldn't be saved: {e}"));
+                    }
+                }
+            }
+        }
+        // The match is over: say how many there are, once.
+        let (pending, in_match) = cs2_live::busy();
+        if !pending && (!playing || !in_match) {
+            if saved > 0 {
+                let _ = app.emit("auto-clips-ready", saved);
+            }
+            (saved, told) = (0, false);
+        }
+        thread::sleep(if pending || playing { Duration::from_secs(1) } else { league_live::EVERY });
+    }
+}
+
 /// Teamfight Tactics' files while it runs, every second, for auto clips (tft_live).
 fn follow_tft(app: &AppHandle) {
     let mut tft: Option<tft_live::Follower> = None;
@@ -4897,6 +4937,8 @@ pub fn run() {
             });
             let h = handle.clone();
             thread::spawn(move || follow_tft(&h));
+            let h = handle.clone();
+            thread::spawn(move || follow_cs2(&h));
             let h = handle.clone();
             thread::spawn(move || tidy_auto_clips(&h));
 

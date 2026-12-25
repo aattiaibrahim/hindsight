@@ -1,6 +1,6 @@
 //! Auto clips: your kills saved by themselves, from the replay buffer.
 //!
-//! League of Legends here; Teamfight Tactics has its own watcher (tft_live.rs). While a match runs, League answers on this PC with the
+//! League of Legends here; Teamfight Tactics (tft_live.rs) and Counter-Strike 2 (cs2_live.rs) have their own watchers. While a match runs, League answers on this PC with the
 //! match's events (league_live.rs): who killed whom, multikills and aces, each at the
 //! game's own clock. `Watcher` turns those into moments: kills close together are one
 //! moment, and it's over once no kill has followed for `WAIT_MS`. lib.rs then saves the
@@ -72,7 +72,7 @@ impl Me {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Moment {
     pub kills: Vec<i64>,
-    last: i64,
+    pub last: i64,
     /// 2 = double … 5 = penta
     pub streak: u32,
     /// Your team killed all of theirs, and at least one of the kills was yours
