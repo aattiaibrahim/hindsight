@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.286",
+    title: "Auto clips in Rainbow Six Siege",
+    tag: "new",
+    date: "2026-12-25T06:52:14Z",
+    notes: "Auto clips now work in Rainbow Six Siege: your kills in a round are saved as one clip when the round ends, up to an ace. Kills to save picks how many it takes. Keep Match Replay on in Siege's options, that's where Hindsight reads your kills. The wait between your last kill and the end of the round is cut off. In a long round, your first kills can be older than your replay buffer; a longer buffer catches more of them. Auto clips also no longer save kills your last clip already has.",
+  },
+  {
     version: "0.1.285",
     title: "Auto clips in Counter-Strike 2",
     tag: "new",
