@@ -30,246 +30,63 @@
     <div class="wrap">
       <a class="brand" href="./"><img src="logo.svg" width="22" height="22" alt="">Hindsight</a>
       <nav aria-label="Site">
-        <a href="#features">Features</a>
-        <a href="#compare">Compare</a>
+        <a href="features.html">Features</a>
         <a href="guides.html">Guides</a>
         <a href="changelog.html">Changelog</a>
-        <a href="#faq">FAQ</a>
         <a href="https://github.com/aattiaibrahim/hindsight">GitHub</a>
       </nav>
       <span class="sp"></span>
-      <span class="ver mono" id="nav-version">v0.1.283</span>
+      <span class="ver mono" id="nav-version">v0.1.285</span>
       <a class="btn solid sm" href="https://github.com/aattiaibrahim/hindsight/releases/latest" data-download>Download</a>
     </div>
   </header>
 
-  <main id="main" class="wrap">
+  <main id="main" class="wrap home">
     <div class="hero">
-      <div class="hero-top">
-        <h1>The last <br class="phone"><span class="sr-only">few minutes</span><span class="roll" id="roll" aria-hidden="true"><span class="roll-size">two minutes</span></span>,<br><span>saved when you say.</span></h1>
-        <div>
-          <p class="lead">A replay buffer, clip editor and stream tool for Windows. Free, open source, no account, and nothing injected into your games.</p>
-          <div class="actions">
-            <a class="btn solid" href="https://github.com/aattiaibrahim/hindsight/releases/latest" data-download data-download-label>Download 0.1.283</a>
-            <a class="btn" href="https://github.com/aattiaibrahim/hindsight">Source on GitHub</a>
-          </div>
-          <div class="facts mono">
-            <span id="fact-version">Version 0.1.283</span>
-            <span id="fact-size">52 MB</span>
-            <span>Windows 10 and 11</span>
-            <a href="#install-help">Windows blocked it?</a>
-          </div>
-          <div class="live mono" aria-label="From GitHub">
-            <span id="fact-downloads"></span>
-            <span id="fact-releases"></span>
-            <span id="fact-updated"></span>
-          </div>
-        </div>
+      <h1>The last <br class="phone"><span class="sr-only">few minutes</span><span class="roll" id="roll" aria-hidden="true"><span class="roll-size">two minutes</span></span>,<br><span>saved when you say.</span></h1>
+      <p class="lead">Free and open source. No account, no ads.</p>
+      <a class="btn solid big" href="https://github.com/aattiaibrahim/hindsight/releases/latest" data-download>Download for Windows</a>
+      <div class="facts mono">
+        <span id="fact-version">Version 0.1.285</span>
+        <span>Windows 10 and 11</span>
+        <a href="#install-help">Windows blocked it?</a>
       </div>
-      <div class="shot">
-        <img src="screenshots/library.jpg" width="2800" height="1644" alt="The Hindsight library: clips by day with game filters, a date timeline on the right, and the buffer status along the bottom">
-        <div class="toast" id="toast" role="status" aria-live="polite"><span class="bar"></span><div><b>Clip saved</b><span>VALORANT · 2:00 · 128 MB · in “Valorant”</span></div></div>
-      </div>
-      <div class="try">Try it: press <button id="try" aria-label="Save a clip (Alt+F10)"><kbd>Alt</kbd> + <kbd>F10</kbd></button> on this page, like you would in a game.</div>
-    </div>
-
-    <div class="specs">
-      <div><b>&lt; 1 s</b><span>from the key to a saved clip</span></div>
-      <div><b>~3%</b><span>of one CPU core at 1080p60 on NVIDIA</span></div>
-      <div><b>AV1</b><span>on RTX 40/50, Radeon RX 7000 and Arc</span></div>
-      <div><b>0</b><span>accounts, ads, watermarks or trackers</span></div>
-    </div>
-
-    <section id="features">
-      <div class="head">
-        <span class="n mono">01 / Clip</span>
-        <h2>Keep playing.<br>Save it after.</h2>
-        <div>
-          <p>Hindsight keeps the last few minutes in memory while you play. Press <kbd>Alt</kbd> + <kbd>F10</kbd> and they're a clip in under a second, in a folder named after the game.</p>
-          <p>Encoding runs on your graphics card's own video chip: NVIDIA, AMD (AMF) and Intel (Quick Sync) all record with their own encoder.</p>
-        </div>
-      </div>
-      <div class="head sub">
-        <h2>Save twice.<br>Nothing repeats.</h2>
-        <p>Two good rounds in a row? The second clip starts where the first one ended, so you never watch or store the same minute twice. Save again within 10 seconds and the first clip gets longer instead.</p>
-      </div>
-      <div class="twice" role="img" aria-label="Two 2-minute clips saved 1 minute 17 seconds apart. The usual way, 43 seconds are in both clips. With Hindsight, the second clip is only the new 1 minute 17 seconds.">
-        <span class="mono">Usual way</span>
-        <div class="bars"><i class="first">First clip 2:00</i><i class="both">0:43 twice</i><i class="second">Second clip 2:00</i></div>
-        <span class="mono">Hindsight</span>
-        <div class="bars"><i class="first">First clip 2:00</i><i class="new">Only what's new 1:17</i></div>
-      </div>
-      <div class="list">
-        <div><b>Auto clips</b><span>Turn it on and your best League of Legends and Teamfight Tactics moments save themselves: kills, wins, 3-star units and late knockouts. Keep the good ones; the rest clear themselves out.</span></div>
-        <div><b>Record only the game</b><span>Keeps notifications and other windows out of your clips while a game fills the screen. NVIDIA cards, off by default.</span></div>
-        <div><b>Hide my screen when I tab out</b><span>Your clip shows an “Alt-tabbed” picture until you're back in the game, with its length and sound kept. NVIDIA cards, off by default.</span></div>
-        <div><b>Brings your old clips</b><span>Setup finds clips from Medal, NVIDIA, OBS and other recorders, and shows them where they are or copies them in.</span></div>
-      </div>
-    </section>
-
-    <section id="demo">
-      <div class="head">
-        <span class="n mono">02 / Edit</span>
-        <h2>Cut on the frame.<br>Keep the quality.</h2>
-        <div>
-          <p>Set a start and an end and save. The cut lands on the frame you chose and the rest is copied as it is, so it's quick and keeps full quality. Compress any clip to 10, 25, 50, 100, 200, 300 or 500 MB.</p>
-          <div class="picker" role="tablist" aria-label="Screenshots" id="picker">
-            <button role="tab" aria-selected="true" aria-controls="v-trim" id="t-trim">Trimming</button>
-            <button role="tab" aria-selected="false" aria-controls="v-totrim" id="t-totrim" tabindex="-1">To trim</button>
-            <button role="tab" aria-selected="false" aria-controls="v-tags" id="t-tags" tabindex="-1">Tags</button>
-            <button role="tab" aria-selected="false" aria-controls="v-live" id="t-live" tabindex="-1">Live</button>
-          </div>
-        </div>
+      <div class="picker" role="tablist" aria-label="Games" id="picker">
+          <button role="tab" aria-selected="true" aria-controls="v-valorant" id="t-valorant">Valorant</button>
+          <button role="tab" aria-selected="false" aria-controls="v-siege" id="t-siege" tabindex="-1">Rainbow Six Siege</button>
+          <button role="tab" aria-selected="false" aria-controls="v-league" id="t-league" tabindex="-1">League of Legends</button>
+          <button role="tab" aria-selected="false" aria-controls="v-any" id="t-any" tabindex="-1">Any game</button>
       </div>
       <div class="views">
-        <div role="tabpanel" id="v-trim" aria-labelledby="t-trim">
-          <div class="shot"><video src="img/demo.mp4" poster="img/demo-poster.jpg" autoplay muted loop playsinline width="1400" height="822" aria-label="Opening a clip in Hindsight, marking its start and end, and saving the trim"></video></div>
-          <p class="caption mono">Studio: mark a start and an end, save. Ctrl+S works too.</p>
+        <div role="tabpanel" id="v-valorant" aria-labelledby="t-valorant">
+          <div class="shot"><img src="screenshots/match-valorant.jpg" width="2800" height="1644" fetchpriority="high" alt="A Valorant clip in Hindsight: your kills marked on the timeline, every round below it, and the whole lobby's K/D/A beside the video"></div>
         </div>
-        <div role="tabpanel" id="v-totrim" aria-labelledby="t-totrim" hidden>
-          <div class="shot"><img src="screenshots/totrim.jpg" width="2800" height="1644" loading="lazy" alt="To trim: every clip you haven't cut down yet, and how much space trimming would free"></div>
-          <p class="caption mono">To trim: every clip you haven't cut down yet, and the space trimming would free.</p>
+        <div role="tabpanel" id="v-siege" aria-labelledby="t-siege" hidden>
+          <div class="shot"><img src="screenshots/match-siege.jpg" width="2800" height="1644" loading="lazy" alt="A Rainbow Six Siege clip in Hindsight, with your kills on the timeline and each player's operators by round"></div>
         </div>
-        <div role="tabpanel" id="v-tags" aria-labelledby="t-tags" hidden>
-          <div class="shot"><img src="screenshots/tags.jpg" width="2800" height="1644" loading="lazy" alt="Clips colour-coded with tags like Aim and Funny moments"></div>
-          <p class="caption mono">Tags: colour-code clips like Aim or Funny moments, then filter by them.</p>
+        <div role="tabpanel" id="v-league" aria-labelledby="t-league" hidden>
+          <div class="shot"><img src="screenshots/match-league.jpg" width="2800" height="1644" loading="lazy" alt="A League of Legends clip in Hindsight, with both teams' champions and levels, and the item gold lead under the timeline"></div>
         </div>
-        <div role="tabpanel" id="v-live" aria-labelledby="t-live" hidden>
-          <div class="shot"><img src="screenshots/live.jpg" width="2800" height="1644" loading="lazy" alt="The Live page, streaming to Twitch from the same capture"></div>
-          <p class="caption mono">Live: Twitch, YouTube, Kick or any RTMP server, from the capture that's already running.</p>
+        <div role="tabpanel" id="v-any" aria-labelledby="t-any" hidden>
+          <div class="shot"><img src="screenshots/library.jpg" width="2800" height="1644" loading="lazy" alt="The Hindsight library: clips from every game by day, with a date timeline on the right"></div>
         </div>
       </div>
-      <div class="list">
-        <div><b>Fix a frozen clip</b><span>The sound saved but the picture froze? Record the match's replay, and Hindsight puts your original sound on its picture, lined up for you. Then it clears away the two originals, with Undo.</span></div>
-        <div><b>Hide a private moment</b><span>Cover part of a clip with a plain screen that says “Private moment”, “Alt-tabbed” or your own words, with its sound muted. The clip keeps its length.</span></div>
-        <div><b>Split, cut and speed up</b><span>Split a clip into parts, then cut a part out or run it at 2x to 16x.</span></div>
-        <div><b>Go back while it saves</b><span>Leave the editor as soon as you press Save. Your clip finishes on its own.</span></div>
-        <div><b>Make a Short</b><span>A vertical copy for YouTube Shorts, TikTok and Reels: cropped, over a blurred fill, or with your facecam on top.</span></div>
-        <div><b>Every sound on its own</b><span>Game, mic and Discord each get a lane. Mute a stretch, change the volume, or save just the sound as an MP3.</span></div>
-      </div>
-    </section>
+    </div>
 
-    <section id="nas">
-      <div class="head">
-        <span class="n mono">03 / Keep</span>
-        <h2>On your NAS,<br>checked.</h2>
-        <div>
-          <p>Clips save to your PC first, then copy to your NAS once you've closed the game. Each copy is read back and compared byte for byte before it counts, so a crash or a pulled cable never costs you a clip.</p>
-          <p>The <a href="https://github.com/aattiaibrahim/hindsight/tree/main/server">Hindsight Server</a> app runs on TrueNAS or any Docker host and puts your library in the browser, on any phone or PC at home.</p>
-        </div>
-      </div>
-      <div class="flow">
-        <div><b>Your PC</b><span>saves instantly</span></div><i>→</i>
-        <div><b>Your NAS</b><span>a checked copy</span></div><i>→</i>
-        <div><b>Phone, laptop</b><span>watch and share</span></div>
-      </div>
-    </section>
+    <div class="trio">
+      <div><h2>Press a key</h2><p><kbd>Alt</kbd> + <kbd>F10</kbd> saves the last few minutes in under a second.</p></div>
+      <div><h2>Cut it</h2><p>Trim on the exact frame and keep full quality.</p></div>
+      <div><h2>Share it</h2><p>It plays right inside Discord, no Nitro needed.</p></div>
+    </div>
+    <p class="more"><a class="btn" href="features.html">See all features</a></p>
 
-    <section id="lobby">
-      <div class="head">
-        <span class="n mono">04 / Lobby</span>
-        <h2>See who you<br>played with.</h2>
-        <p>Valorant, Rainbow Six Siege and League of Legends clips show the whole lobby, by team, with everyone's K/D/A.</p>
-      </div>
-      <div class="split">
-        <ul class="points">
-          <li><b>Stats in a click</b><span>A name opens the player's tracker.gg, R6 Tracker or op.gg page, and one click copies it, so you can add them.</span></li>
-          <li><b>Who was streaming</b><span>Anyone live on Twitch gets a button to their broadcast at that moment, so you can watch the play from their side.</span></li>
-          <li><b>Even under another name</b><span>Streamers who play under a different name are found from their channel, marked Likely, and you can link anyone by hand.</span></li>
-          <li><b>Siege too</b><span>From the match replays Siege saves on your PC, with operator icons.</span></li>
-        </ul>
-        <div class="shot"><img src="screenshots/lobby.jpg" width="1680" height="1280" loading="lazy" alt="Studio's side panel on a Valorant clip: the lobby on Ascent, 13 to 9, your team and the enemy team with each player's agent and K/D/A, and buttons to two streamers' broadcasts"></div>
-      </div>
-    </section>
-
-    <section id="more">
-      <div class="head">
-        <span class="n mono">05 / Details</span>
-        <h2>The small things.</h2>
-        <p>What you'd notice after a week with it.</p>
-      </div>
-      <div class="list">
-        <div><b>Plays inside Discord</b><span>Share to Catbox, Litterbox, Streamable or a Discord channel. It's converted so it plays for everyone, no Nitro.</span></div>
-        <div><b>Your match on Discord</b><span>Your status shows the mode, the score and who's winning in Valorant, Rainbow Six Siege and Counter-Strike 2, and the song you're playing.</span></div>
-        <div><b>Montages</b><span>Pick a length and which clips. Crossfades, a song under it, up to 4K at 120 fps.</span></div>
-        <div><b>Finds the game</b><span>Clips from OBS, your desktop or other folders are matched to games from what's on screen. Nothing moves until you say so.</span></div>
-        <div><b>Heals damaged clips</b><span>Finds clips that won't play all the way through, and fixes what it can.</span></div>
-        <div><b>Every game's logo</b><span>From Steam, the game's site or the game itself. Or pick your own picture.</span></div>
-        <div><b>Sound everywhere</b><span>Discord on its own track, plus an “All audio” track so phones and browsers hear everything.</span></div>
-        <div><b>Stream Deck</b><span>Keys that look like the app's buttons: save a clip of any length, record, switch quality.</span></div>
-        <div><b>On this day</b><span>Clips from this day in earlier years, at the top of your library.</span></div>
-        <div><b>Smooth scrubbing</b><span>Clips from recorders that skip when you drag get a quick preview copy. Edits still use the original.</span></div>
-        <div><b>Knows what's untrimmed</b><span>To trim learns how long each recorder's saves are, so it lists the clips you haven't cut down yet, from other apps too.</span></div>
-        <div><b>Finds overlapping clips</b><span>Cleanup spots a short clip inside a longer one, or two that share footage. Remove one, join them, or cut the repeat.</span></div>
-        <div><b>Collections</b><span>Group clips from any game without copying them, so they take no extra space.</span></div>
-        <div><b>Your Medal uploads</b><span>Sign in to Medal and bring back the clips you uploaded, private ones too, without the watermark.</span></div>
-        <div><b>Kept</b><span>Every clip you chose to keep whole, in one place, so To trim stays short.</span></div>
-        <div><b>Moves in the background</b><span>Bring hundreds of clips over from another recorder. It waits while you play, and can be undone.</span></div>
-      </div>
-    </section>
-
-    <section id="compare">
-      <div class="head">
-        <span class="n mono">06 / Compared</span>
-        <h2>How it stacks up.</h2>
-        <p>Only the things that are different, including what Hindsight can't do yet.</p>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><td></td><th scope="col">Hindsight</th><th scope="col">Medal</th><th scope="col">NVIDIA App</th><th scope="col">OBS Studio</th></tr></thead>
-          <tbody>
-            <tr><th scope="row">Source code</th><td class="us">Open</td><td>Closed</td><td>Closed</td><td>Open</td></tr>
-            <tr><th scope="row">Account needed</th><td class="us">No</td><td>Yes</td><td>No</td><td>No</td></tr>
-            <tr><th scope="row">Ads</th><td class="us">None</td><td>Yes</td><td>No</td><td>No</td></tr>
-            <tr><th scope="row">Discord on its own audio track</th><td class="us">Automatic</td><td>No</td><td>No</td><td>With manual setup</td></tr>
-            <tr><th scope="row">Copies clips to your own NAS</th><td class="us">Yes, checked</td><td>No (its own cloud)</td><td>No</td><td>No</td></tr>
-            <tr><th scope="row">Finds and heals damaged clips</th><td class="us">Yes</td><td>No</td><td>No</td><td>No</td></tr>
-            <tr><th scope="row">AMD and Intel graphics</th><td class="us">Yes (new)</td><td>Yes</td><td>No (NVIDIA only)</td><td>Yes</td></tr>
-            <tr><th scope="row">Cloud backup</th><td class="gap">No (your NAS instead)</td><td>Yes</td><td>No</td><td>No</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <p class="note">Last checked November 2026 against <a href="https://medal.tv">medal.tv</a>, <a href="https://www.nvidia.com/en-us/software/nvidia-app/">NVIDIA App</a> and <a href="https://obsproject.com">obsproject.com</a>. Something out of date? <a href="https://github.com/aattiaibrahim/hindsight/issues/new?template=bug_report.yml">Tell us</a>.</p>
-    </section>
-
-    <section id="new">
-      <div class="head">
-        <span class="n mono">07 / Changelog</span>
-        <h2>Updated often.</h2>
-        <p>Hindsight updates itself when there's a new version. These are the latest.</p>
-      </div>
-      <div class="log" id="latest">
-        <a href="changelog.html"><span class="mono">0.1.283</span><span class="d mono">Dec 24</span><span class="t">Hide part of a clip, and combining tidies up after itself</span></a>
-        <a href="changelog.html"><span class="mono">0.1.281</span><span class="d mono">Dec 24</span><span class="t">To trim finds the right clips</span></a>
-      </div>
-      <div class="log"><a href="changelog.html"><span class="all mono">Every version →</span></a></div>
-    </section>
-
-    <section id="privacy">
-      <div class="head">
-        <span class="n mono">08 / Privacy</span>
-        <h2>Yours, not ours.</h2>
-        <p>No ads, no account, no tracking, no subscription. Hindsight doesn't make money from you, so there's nothing to sell: not your clips, not your playtime, not what you play.</p>
-      </div>
-      <ul class="sends" aria-label="What Hindsight sends over the internet">
-        <li><b>Updates</b><span>A check for a new version, to GitHub.</span></li>
-        <li><b>Game logos</b><span>Game folder names, to Steam's store search and Wikidata, for logos and name suggestions. You can turn this off in Settings → Storage. Agent, operator and champion pictures are downloaded too.</span></li>
-        <li><b>Match lobbies</b><span>Only if you turn on Find streamers in your matches: your Valorant matches are looked up with HenrikDev and Riot, and the players' names are searched for on Twitch and Kick.</span></li>
-        <li><b>Medal import</b><span>Only if you sign in to Medal to bring your uploads over. You sign in on Medal's own page.</span></li>
-        <li><b>Sharing</b><span>Your clip, only when you press Share, to the host you pick.</span></li>
-        <li><b>Game finder</b><span>Its image model is downloaded only if you turn it on.</span></li>
-        <li><b>Discord status</b><span>The game you're playing, how long and how many clips, to the Discord app on your PC, which shows it on your profile. Your match's map, mode, round, score and K/D too, unless you turn that off. The song you're listening to as well, which you can turn off, and a link to a clip only if you turn it on. All of it is in Settings → Connections → Discord.</span></li>
-        <li><b>Album covers</b><span>Only if you turn it on: the song's name and artist, to Apple Music and Deezer, to find its cover (or the artist's picture), length and link for your Discord status. With a second switch, also off until you turn it on: a cover that isn't online is uploaded to Litterbox for 3 days, where anyone with its link can open it. Only the picture is sent.</span></li>
-        <li><b>Nothing else</b><span>No accounts, no analytics, no telemetry.</span></li>
-      </ul>
+    <section class="line">
+      <div><h2>Yours, not ours.</h2><p>No tracking, and nothing injected into your games.</p></div>
+      <a class="btn" href="privacy.html">What it sends online</a>
     </section>
 
     <section id="faq">
-      <div class="head">
-        <span class="n mono">09 / Questions</span>
-        <h2>Before you install.</h2>
-        <p>Something broken, or an idea? Run <b>Settings → App → Help and about → Run diagnostics</b> and attach the file to a <a href="https://github.com/aattiaibrahim/hindsight/issues/new?template=bug_report.yml">bug report</a>, or open a <a href="https://github.com/aattiaibrahim/hindsight/issues/new?template=feature_request.yml">feature request</a>.</p>
-      </div>
+      <h2>Before you install</h2>
       <div class="faq">
         <details id="install-help">
           <summary>Windows says it “protected my PC”, or blocked the download. Is it safe?</summary>
@@ -289,44 +106,12 @@
           <p>Very little: encoding happens on the GPU's video chip. On NVIDIA that's about 3% of one CPU core at 1080p60; AMD and Intel use a little more, since each frame is converted on the CPU first. Copying to the NAS, thumbnails, damage checks and duplicate searches wait until you're out of game.</p>
         </details>
         <details>
-          <summary>My clips fail to save with “No such file or directory”.</summary>
-          <p>Windows' ransomware protection (Controlled folder access) is stopping Hindsight from writing to your Videos folder. In Windows Security, open <b>Virus &amp; threat protection → Manage ransomware protection → Allow an app through Controlled folder access</b>, and add <code>%LOCALAPPDATA%\Hindsight\Hindsight.exe</code> and <code>%LOCALAPPDATA%\Hindsight\ffmpeg\ffmpeg.exe</code>. Or pick a clips folder outside Videos in Settings.</p>
-        </details>
-        <details id="windows-security">
-          <summary>Windows Security keeps blocking Hindsight, its video tool or its updates.</summary>
-          <p>Right-click the Start button and open <b>Terminal (Admin)</b> (on Windows 10, <b>Windows PowerShell (Admin)</b>), on the same Windows account you use Hindsight with. Paste this and press Enter:</p>
-          <div class="cmd"><code id="ws-cmd">Add-MpPreference -ControlledFolderAccessAllowedApplications "$env:LOCALAPPDATA\Hindsight\Hindsight.exe","$env:LOCALAPPDATA\Hindsight\ffmpeg\ffmpeg.exe"; New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Hindsight\updates" | Out-Null; Add-MpPreference -ExclusionPath "$env:LOCALAPPDATA\Hindsight\updates"</code><button type="button" class="copy" data-copy="ws-cmd">Copy</button></div>
-          <ul>
-            <li>It lets Hindsight and its video tool (ffmpeg) save into folders Windows guards, like Videos. Windows still scans them for viruses.</li>
-            <li>It stops Windows Security from blocking Hindsight's update installer. From version 0.1.211, updates download into Hindsight's own <code>updates</code> folder, and only that folder is skipped by the virus scan, not the app or anything else.</li>
-          </ul>
-        </details>
-        <details>
-          <summary>What if my PC crashes while it's copying to the NAS?</summary>
-          <p>Nothing is lost. A copy goes to a hidden file first and only counts once it's been read back and matches the original byte for byte; the original is never removed before that. After a crash the unfinished copy is cleaned up and copied again.</p>
-        </details>
-        <details>
-          <summary>If I delete a clip on my PC, is it deleted on the NAS too?</summary>
-          <p>No. The NAS keeps your safe copy. Deleting on your PC sends the clip to the Recycle Bin and leaves the NAS copy alone.</p>
-        </details>
-        <details>
           <summary>Can I bring my clips from Medal, NVIDIA or OBS?</summary>
           <p>Yes. Setup finds them for you. Hindsight shows their clips by game and can move them into its own folders, with undo. Clips you uploaded to Medal can be brought in too. Once a recorder's folder is empty, it offers to send it to the Recycle Bin.</p>
         </details>
-        <details>
-          <summary>Are there ads, or a paid version?</summary>
-          <p>No ads and no paid version. Hindsight is free and open source, and it doesn't collect anything about you to sell.</p>
-        </details>
       </div>
+      <p class="note">Something not working? See <a href="guides.html#fixes">fixes for common problems</a>.</p>
     </section>
-
-    <div class="last">
-      <div>
-        <h2>Free, for Windows 10 and 11.</h2>
-        <p>NVIDIA, AMD or Intel graphics. <a href="#install-help">Windows blocked it?</a></p>
-      </div>
-      <a class="btn solid" href="https://github.com/aattiaibrahim/hindsight/releases/latest" data-download data-download-label>Download 0.1.283</a>
-    </div>
   </main>
 
   <footer>
@@ -337,7 +122,7 @@
       <a href="guides.html">Setup guides</a>
       <a href="changelog.html">Changelog</a>
       <a href="https://github.com/aattiaibrahim/hindsight/issues/new?template=bug_report.yml">Report a bug</a>
-      <a href="#privacy">What it sends online</a>
+      <a href="privacy.html">What it sends online</a>
       <a href="https://github.com/aattiaibrahim/hindsight/blob/main/THIRD_PARTY_NOTICES.md">Licences</a>
       <p class="legal">Hindsight isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
     </div>

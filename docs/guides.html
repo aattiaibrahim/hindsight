@@ -37,11 +37,9 @@
     <div class="wrap">
       <a class="brand" href="./"><img src="logo.svg" width="22" height="22" alt="">Hindsight</a>
       <nav aria-label="Site">
-        <a href="./#features">Features</a>
-        <a href="./#compare">Compare</a>
+        <a href="features.html">Features</a>
         <a href="guides.html" aria-current="page">Guides</a>
         <a href="changelog.html">Changelog</a>
-        <a href="./#faq">FAQ</a>
         <a href="https://github.com/aattiaibrahim/hindsight">GitHub</a>
       </nav>
       <span class="sp"></span>
@@ -63,6 +61,7 @@
       <a href="#discord">Discord webhook</a>
       <a href="#streamable">Streamable</a>
       <a href="#live">Stream keys for going live</a>
+      <a href="#fixes">Fixes for common problems</a>
     </nav>
 
     <div class="safe">
@@ -179,6 +178,33 @@
         <p class="note">A stream key lets anyone stream to your channel. If it leaks, reset it on the site and paste the new one into Hindsight.</p>
       </div>
     </section>
+    <section id="fixes">
+      <h2>Fixes for common problems</h2>
+      <div class="faq">
+        <details>
+          <summary>My clips fail to save with “No such file or directory”.</summary>
+          <p>Windows' ransomware protection (Controlled folder access) is stopping Hindsight from writing to your Videos folder. In Windows Security, open <b>Virus &amp; threat protection → Manage ransomware protection → Allow an app through Controlled folder access</b>, and add <code>%LOCALAPPDATA%\Hindsight\Hindsight.exe</code> and <code>%LOCALAPPDATA%\Hindsight\ffmpeg\ffmpeg.exe</code>. Or pick a clips folder outside Videos in Settings.</p>
+        </details>
+        <details id="windows-security">
+          <summary>Windows Security keeps blocking Hindsight, its video tool or its updates.</summary>
+          <p>Right-click the Start button and open <b>Terminal (Admin)</b> (on Windows 10, <b>Windows PowerShell (Admin)</b>), on the same Windows account you use Hindsight with. Paste this and press Enter:</p>
+          <div class="cmd"><code id="ws-cmd">Add-MpPreference -ControlledFolderAccessAllowedApplications "$env:LOCALAPPDATA\Hindsight\Hindsight.exe","$env:LOCALAPPDATA\Hindsight\ffmpeg\ffmpeg.exe"; New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Hindsight\updates" | Out-Null; Add-MpPreference -ExclusionPath "$env:LOCALAPPDATA\Hindsight\updates"</code><button type="button" class="copy" data-copy="ws-cmd">Copy</button></div>
+          <ul>
+            <li>It lets Hindsight and its video tool (ffmpeg) save into folders Windows guards, like Videos. Windows still scans them for viruses.</li>
+            <li>It stops Windows Security from blocking Hindsight's update installer. From version 0.1.211, updates download into Hindsight's own <code>updates</code> folder, and only that folder is skipped by the virus scan, not the app or anything else.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>What if my PC crashes while it's copying to the NAS?</summary>
+          <p>Nothing is lost. A copy goes to a hidden file first and only counts once it's been read back and matches the original byte for byte; the original is never removed before that. After a crash the unfinished copy is cleaned up and copied again.</p>
+        </details>
+        <details>
+          <summary>If I delete a clip on my PC, is it deleted on the NAS too?</summary>
+          <p>No. The NAS keeps your safe copy. Deleting on your PC sends the clip to the Recycle Bin and leaves the NAS copy alone.</p>
+        </details>
+      </div>
+      <p class="note">Still stuck? Run <b>Settings → App → Help and about → Run diagnostics</b> and attach the file to a <a href="https://github.com/aattiaibrahim/hindsight/issues/new?template=bug_report.yml">bug report</a>.</p>
+    </section>
   </main>
 
   <footer>
@@ -188,11 +214,12 @@
       <a href="https://github.com/aattiaibrahim/hindsight">GitHub</a>
       <a href="changelog.html">Changelog</a>
       <a href="https://github.com/aattiaibrahim/hindsight/issues/new?template=bug_report.yml">Report a bug</a>
-      <a href="./#privacy">What it sends online</a>
+      <a href="privacy.html">What it sends online</a>
       <a href="https://github.com/aattiaibrahim/hindsight/blob/main/THIRD_PARTY_NOTICES.md">Licences</a>
       <p class="legal">Hindsight isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
     </div>
   </footer>
   <script src="site.js"></script>
+  <script src="home.js"></script>
 </body>
 </html>

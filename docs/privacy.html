@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What it sends online · Hindsight</title>
+  <meta name="description" content="Everything Hindsight sends over the internet, and what turns each of them off.">
+  <meta name="theme-color" content="#000000">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
+  <link rel="alternate icon" href="favicon.ico">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preload" href="fonts/archivo-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="home.css">
+  <script>document.documentElement.classList.add("js");</script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the content</a>
+  <header>
+    <div class="wrap">
+      <a class="brand" href="./"><img src="logo.svg" width="22" height="22" alt="">Hindsight</a>
+      <nav aria-label="Site">
+        <a href="features.html">Features</a>
+        <a href="guides.html">Guides</a>
+        <a href="changelog.html">Changelog</a>
+        <a href="https://github.com/aattiaibrahim/hindsight">GitHub</a>
+      </nav>
+      <span class="sp"></span>
+      <span class="ver mono" id="nav-version">v0.1.285</span>
+      <a class="btn solid sm" href="https://github.com/aattiaibrahim/hindsight/releases/latest" data-download>Download</a>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <div class="page-head">
+      <h1>What it sends online</h1>
+      <p>No ads, no account, no tracking, no subscription. Hindsight doesn't make money from you, so there's nothing to sell: not your clips, not your playtime, not what you play.</p>
+    </div>
+
+    <ul class="sends" aria-label="What Hindsight sends over the internet">
+        <li><b>Updates</b><span>A check for a new version, to GitHub.</span></li>
+        <li><b>Game logos</b><span>Game folder names, to Steam's store search and Wikidata, for logos and name suggestions. You can turn this off in Settings → Storage. Agent, operator and champion pictures are downloaded too.</span></li>
+        <li><b>Match lobbies</b><span>Only if you turn on Find streamers in your matches: your Valorant matches are looked up with HenrikDev and Riot, and the players' names are searched for on Twitch and Kick.</span></li>
+        <li><b>Medal import</b><span>Only if you sign in to Medal to bring your uploads over. You sign in on Medal's own page.</span></li>
+        <li><b>Sharing</b><span>Your clip, only when you press Share, to the host you pick.</span></li>
+        <li><b>Game finder</b><span>Its image model is downloaded only if you turn it on.</span></li>
+        <li><b>Discord status</b><span>The game you're playing, how long and how many clips, to the Discord app on your PC, which shows it on your profile. Your match's map, mode, round, score and K/D too, unless you turn that off. The song you're listening to as well, which you can turn off, and a link to a clip only if you turn it on. All of it is in Settings → Connections → Discord.</span></li>
+        <li><b>Album covers</b><span>Only if you turn it on: the song's name and artist, to Apple Music and Deezer, to find its cover (or the artist's picture), length and link for your Discord status. With a second switch, also off until you turn it on: a cover that isn't online is uploaded to Litterbox for 3 days, where anyone with its link can open it. Only the picture is sent.</span></li>
+        <li><b>Nothing else</b><span>No accounts, no analytics, no telemetry.</span></li></ul>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Hindsight · free and open source, in beta · the installer isn't code-signed yet</span>
+      <span class="sp"></span>
+      <a href="https://github.com/aattiaibrahim/hindsight">GitHub</a>
+      <a href="guides.html">Setup guides</a>
+      <a href="changelog.html">Changelog</a>
+      <a href="https://github.com/aattiaibrahim/hindsight/issues/new?template=bug_report.yml">Report a bug</a>
+      <a href="privacy.html">What it sends online</a>
+      <a href="https://github.com/aattiaibrahim/hindsight/blob/main/THIRD_PARTY_NOTICES.md">Licences</a>
+      <p class="legal">Hindsight isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+    </div>
+  </footer>
+  <dialog id="dl-steps" class="sheet" aria-labelledby="dl-title">
+    <form method="dialog"><button class="x" aria-label="Close">✕</button></form>
+    <h2 id="dl-title">Your download has started</h2>
+    <ol>
+      <li>Open <b id="dl-file">the installer</b> when it's done.</li>
+      <li>If Windows says it protected your PC, click <b>More info</b>, then <b>Run anyway</b>. The installer isn't code-signed yet; <a href="./#install-help">more on that</a>.</li>
+      <li>In a game, press <kbd>Alt</kbd> + <kbd>F10</kbd> to save your first clip.</li>
+    </ol>
+    <p class="mono">Didn't start? <a id="dl-again" href="https://github.com/aattiaibrahim/hindsight/releases/latest">Download it here</a>.</p>
+  </dialog>
+  <dialog id="viewer" class="viewer" aria-label="Screenshot">
+    <form method="dialog"><button class="x" aria-label="Close">✕</button></form>
+    <img alt="">
+  </dialog>
+  <script src="site.js"></script>
+  <script src="home.js"></script>
+</body>
+</html>

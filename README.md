@@ -51,11 +51,11 @@
 
 - **Save the moment**: the last 15 seconds to 20 minutes with `Alt+F10`, or record with `Alt+F9`. The buffer lives in RAM, so there are no constant SSD writes.
 - **Light on your game**: encoding runs on the graphics card (about 2.5 ms a frame and 3% of one CPU core at 1080p60).
-- **Auto clips**: League of Legends kills, and Teamfight Tactics wins, 3-star units and late knockouts, save themselves for you to keep or drop.
+- **Auto clips**: League of Legends and Counter-Strike 2 kills, and Teamfight Tactics wins, 3-star units and late knockouts, save themselves for you to keep or drop.
 - **Sorted for you**: clips go into a folder per game, with the game's official logo. Setup finds your clips from Medal, OBS, NVIDIA and other recorders too.
 - **Studio**: frame-exact trims in seconds, crop, split, cut, speed up, hide a private moment, audio lanes for game, mic and Discord, vertical Shorts, and shortcut keys.
 - **Fix a frozen clip**: if the picture froze but the sound saved, record the match's replay and Hindsight puts your sound on it, lined up for you.
-- **Your match**: Valorant, Rainbow Six Siege and League clips show the whole lobby and who was streaming. Your Discord status shows the mode, score and song while you play.
+- **Your match**: Valorant, Rainbow Six Siege and League clips open with the match beside the video: your stats, your kills on the timeline, the rounds or gold lead, the whole lobby and who was streaming. Your Discord status shows the mode, score and song while you play.
 - **Share**: one click uploads and copies a link that plays in Discord (Catbox, Litterbox, a Discord webhook or Streamable).
 - **Live streaming**: Twitch, YouTube, Kick or any RTMP server, with a connection test and automatic reconnects. Turn it on in Settings → Connections.
 - **Your NAS**: clips copy to a network folder in the background, checked byte for byte, and never while you're playing.
@@ -66,7 +66,7 @@
 
 - **Replay buffer on your GPU**: NVENC, AMD AMF or Intel Quick Sync (see [Graphics cards](#graphics-cards)). AV1, HEVC or H.264, 15 s to 20 min, constant-quality mode. **Auto** (the default) checks what your GPU can encode and uses the best: AV1 on an RTX 40/50, a Radeon RX 7000 or an Intel Arc, else HEVC, else H.264. A saved choice your GPU can't do falls back the same way.
 - **Buffer in RAM by default**: no constant SSD writes. A disk mode remains for very long buffers.
-- **Auto clips** (Settings → Recording → Auto clips, off by default): League of Legends kills, from every kill to only aces and pentas, and Teamfight Tactics wins, your 3-star units, and knockouts in fights you win once 3 or fewer players are left. TFT doesn't say who caused a knockout, so some may be someone else's. They wait on the Auto clips page; ones you don't keep go to the Recycle Bin after 7 days (you can change that).
+- **Auto clips** (Settings → Recording → Auto clips, off by default): League of Legends and Counter-Strike 2 kills, from every kill to only aces and pentas, and Teamfight Tactics wins, your 3-star units, and knockouts in fights you win once 3 or fewer players are left. TFT doesn't say who caused a knockout, so some may be someone else's. They wait on the Auto clips page; ones you don't keep go to the Recycle Bin after 7 days (you can change that).
 - **Clips that don't repeat**: saving again soon after a clip only keeps what's new, and within 10 seconds the last clip gets longer instead. Can be turned off.
 - **Record only the game** (NVIDIA, off by default): keeps notifications and other windows out of your clips while a game fills the screen.
 - **Hide my screen when I tab out** (NVIDIA, off by default): clips show an "Alt-tabbed" picture while you're out of a fullscreen game, with the length and sound kept.

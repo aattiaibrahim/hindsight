@@ -1,20 +1,13 @@
-// The home page's small bits: the Alt+F10 demo and the screenshot switcher.
+// Links to parts of the old, longer home page go to where those parts are now.
 (function () {
-  // Alt+F10 on the page (or a click on the keys) "saves a clip".
-  var toast = document.getElementById("toast");
-  var timer;
-  var save = function () {
-    if (!toast) return;
-    toast.classList.add("on");
-    clearTimeout(timer);
-    timer = setTimeout(function () { toast.classList.remove("on"); }, 2600);
-  };
-  addEventListener("keydown", function (e) {
-    if (e.altKey && e.key === "F10") { e.preventDefault(); save(); }
-  });
-  var tryKeys = document.getElementById("try");
-  if (tryKeys) tryKeys.addEventListener("click", save);
+  if (!document.querySelector("main.home")) return;
+  var moved = { privacy: "privacy.html", features: "features.html", demo: "features.html#demo", nas: "features.html#nas", lobby: "features.html#lobby", more: "features.html#more", compare: "features.html#compare", "new": "changelog.html", "windows-security": "guides.html#windows-security" };
+  var to = moved[location.hash.slice(1)];
+  if (to) location.replace(to);
+})();
 
+// The site's small bits, starting with the screenshot switcher.
+(function () {
   // Screenshot tabs, with arrow keys between them.
   var picker = document.getElementById("picker");
   if (!picker) return;
