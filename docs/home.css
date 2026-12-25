@@ -187,6 +187,7 @@ footer .wrap { display: flex; gap: 8px 24px; flex-wrap: wrap; }
 footer a { text-decoration: none; color: var(--text-2); }
 footer a:hover { color: var(--text); }
 footer .sp { flex: 1; }
+footer .legal { flex-basis: 100%; margin: 12px 0 0; max-width: 90ch; line-height: 1.5; }
 
 @media (max-width: 900px) {
   .wrap { padding: 0 20px; }
