@@ -11,6 +11,7 @@
 //! "endtime". The kill events follow r6-dissect's reader too. Checked against replays
 //! from Y11S4.
 
+use crate::autoclip::Moment;
 use crate::streamers::{Match, Player};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -413,6 +414,51 @@ impl Live {
     }
 }
 
+/// A round's file is read once it's this old (it's written whole within a second), and only
+/// while it's this new: older ones are history (Hindsight started mid-match).
+const SETTLED_MS: i64 = 3000;
+const FRESH_MS: i64 = 30_000;
+
+/// Your kills in each round, for auto clips, as Siege saves the round's replay.
+pub struct Follower {
+    dirs: Vec<PathBuf>,
+    last: Option<PathBuf>,
+    /// The match was decided by the last round read
+    pub over: bool,
+}
+
+impl Follower {
+    pub fn new() -> Self {
+        Follower { dirs: replay_dirs(), last: None, over: false }
+    }
+
+    /// Your kills in the round that just ended, once.
+    pub fn look(&mut self, now_ms: i64) -> Option<Moment> {
+        let m = newest(&self.dirs, 1).into_iter().next()?;
+        let (file, written) = m.rounds.last()?;
+        if now_ms - written < SETTLED_MS || self.last.as_ref() == Some(file) {
+            return None;
+        }
+        self.last = Some(file.clone());
+        if now_ms - written > FRESH_MS {
+            return None;
+        }
+        let h = read_header(file)?;
+        self.over = standing(&h).is_none();
+        your_moment(&h, &quietly(|| round_data(file).map(|d| kills_in(&d)))?)
+    }
+}
+
+/// Your kills of the other team in a round, at the wall clock's times. None: you got none,
+/// or their times couldn't be read.
+fn your_moment(h: &Round, kills: &[Kill]) -> Option<Moment> {
+    let start = h.start_ms?;
+    let me = h.players.iter().find(|p| p.id == h.recorder)?;
+    let enemy = |name: &str| h.players.iter().any(|p| p.name == name && p.team != me.team);
+    let at: Vec<i64> = kills.iter().filter(|k| k.killer == me.name && enemy(&k.victim)).filter_map(|k| Some(start + k.at_ms?)).collect();
+    Some(Moment { last: *at.last()?, streak: at.len() as u32, ace: at.len() >= 5, champion: me.operator.clone(), kills: at })
+}
+
 /// The score after this round. None: the match is over, or the
 /// replay doesn't say.
 fn standing(h: &Round) -> Option<String> {
@@ -620,6 +666,49 @@ mod tests {
         assert_eq!((k.len(), k[0].killer.as_str(), k[0].victim.as_str(), k[0].at_ms), (1, "A", "B", Some(CLOCK_START_MS + 4000)));
         // No clock in it (a changed format): the kill still counts, without a time.
         assert_eq!(kills_in(&d[6 * 9..])[0].at_ms, None);
+    }
+
+    #[test]
+    fn your_kills_in_a_round() {
+        let r = parse_header(&header()).unwrap();
+        let k = |killer: &str, victim: &str, at_ms| Kill { killer: killer.into(), victim: victim.into(), headshot: false, at_ms };
+        let m = your_moment(&r, &[k("Me_Here", "EnemyOne", Some(60_000)), k("Mate", "x", Some(61_000)), k("Me_Here", "Mate", Some(62_000)), k("Me_Here", "enemy.two", Some(70_000))]).unwrap();
+        let t = r.start_ms.unwrap();
+        assert_eq!((m.kills.as_slice(), m.last, m.streak, m.ace), (&[t + 60_000, t + 70_000][..], t + 70_000, 2, false), "a teammate isn't a kill");
+        assert_eq!(crate::cs2_live::title(&m), "2 kills · Blitz");
+        assert_eq!(your_moment(&r, &[k("EnemyOne", "Me_Here", Some(1))]), None);
+        assert_eq!(your_moment(&r, &[k("Me_Here", "EnemyOne", None)]), None, "no time, no clip");
+    }
+
+    /// Follows this PC's newest real match as if it were being played (ignored: needs Siege's
+    /// replays here). Prints no names.
+    #[test]
+    #[ignore]
+    fn live_follow() {
+        let dirs = replay_dirs();
+        let mut found = 0;
+        for m in newest(&dirs, 6) {
+            for (p, written) in &m.rounds {
+                // One round alone in a folder of its own, looked at as it's written.
+                let at = std::env::temp_dir().join(format!("hindsight-siege-follow-{}", std::process::id()));
+                let copy = at.join("Match-1").join("Match-1-R01.rec");
+                fs::create_dir_all(copy.parent().unwrap()).unwrap();
+                fs::copy(p, &copy).unwrap();
+                let now = mtime_ms(&copy).unwrap();
+                let mut f = Follower { dirs: vec![at.clone()], last: None, over: false };
+                assert!(f.look(now + 1000).is_none(), "may still be being written");
+                let t = std::time::Instant::now();
+                if let Some(got) = f.look(now + 4000) {
+                    found += 1;
+                    let ages: Vec<i64> = got.kills.iter().map(|k| (written + 4000 - k) / 1000).collect();
+                    println!("{} | {ages:?} s ago, over {}, read in {} ms", crate::cs2_live::title(&got), f.over, t.elapsed().as_millis());
+                    assert!(ages.iter().all(|a| (0..600).contains(a)));
+                }
+                assert!(f.look(now + 6000).is_none(), "once each");
+                let _ = fs::remove_dir_all(&at);
+            }
+        }
+        assert!(found > 0);
     }
 
     #[test]

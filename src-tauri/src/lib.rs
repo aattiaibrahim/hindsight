@@ -324,7 +324,8 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
 
 /// Save a moment `game` reported, which began at `from`, into the waiting folder. Same as the
 /// clip hotkey, but quiet: no toast, no upload, and not copied to the NAS until it's kept.
-fn save_moment(app: &AppHandle, game: &str, title: String, from: i64, kills: &[i64]) -> Result<(), String> {
+/// False: nothing to save, the last clip already has it.
+fn save_moment(app: &AppHandle, game: &str, title: String, from: i64, kills: &[i64]) -> Result<bool, String> {
     let s = settings_of(app);
     let root = PathBuf::from(&s.clips_dir).join(autoclip::DIR);
     let folder = merged_name(&s, game.into());
@@ -335,13 +336,28 @@ fn save_moment(app: &AppHandle, game: &str, title: String, from: i64, kills: &[i
     let want = autoclip::seconds(from, now, s.auto_lead, s.buffer_seconds);
     // Don't repeat the last clip: an auto clip only keeps what's new since it. Auto clips
     // are never made longer (their kills and title are noted when saved).
-    let last = if s.no_repeat_clips { no_repeat::last() } else { None };
+    // A last clip that began after the last kill doesn't have it.
+    let last_age = kills.last().map(|k| (now - k) as f64 / 1000.0);
+    let last = if s.no_repeat_clips { no_repeat::last() } else { None }
+        .filter(|l| last_age.is_none_or(|a| a <= asked.saturating_duration_since(l.at).as_secs_f64() + l.seconds as f64));
     let plan = no_repeat::plan(want, last.as_ref().map(|l| (asked.saturating_duration_since(l.at).as_secs_f64(), l.seconds, false)), engine.reach(s.buffer_seconds));
     let secs = match plan {
         no_repeat::Plan::Full(n) | no_repeat::Plan::NewPart(n) | no_repeat::Plan::Extend(n) => n,
     };
+    if last_age.is_some_and(|a| a > secs as f64 + 1.0) {
+        crate::log!("[rewind] auto clip not saved, your last clip has it: {title}");
+        return Ok(false);
+    }
     engine.save_clip(secs, &out).map_err(ffmpeg::explain_own_block)?;
-    no_repeat::set_last(no_repeat::LastSave { at: asked, path: out.clone(), seconds: secs, auto: true });
+    let cut = kills.last().map(|k| autoclip::waiting(*k, now)).filter(|c| *c > 0.0).map_or(0.0, |c| match cut_wait(app, &out, c) {
+        Ok(()) => c,
+        Err(e) => {
+            crate::log!("[rewind] couldn't cut the wait off an auto clip: {e}");
+            0.0
+        }
+    });
+    let ended = asked.checked_sub(Duration::from_secs_f64(cut)).unwrap_or(asked);
+    no_repeat::set_last(no_repeat::LastSave { at: ended, path: out.clone(), seconds: secs.saturating_sub(cut as u32), auto: true });
     if let (no_repeat::Plan::NewPart(_), Some(l), Ok(dir)) = (plan, &last, data_file(app, ""))
         && let Err(e) = no_repeat::note(&dir, &out, &l.path)
     {
@@ -357,13 +373,31 @@ fn save_moment(app: &AppHandle, game: &str, title: String, from: i64, kills: &[i
         saved_ms: now,
         seconds: library::probe(&out.to_string_lossy()).map(|p| p.duration).unwrap_or(0.0),
         // Kills before the clip's start are in the clip before it.
-        from_end: kills.iter().map(|k| (now - k) as f64 / 1000.0).filter(|f| *f <= secs as f64 + 1.0).collect(),
+        from_end: kills.iter().map(|k| (now - k) as f64 / 1000.0).filter(|f| *f <= secs as f64 + 1.0).map(|f| f - cut).collect(),
     };
     crate::log!("[rewind] auto clip: {} ({:.0} s)", entry.title, entry.seconds);
     if let Err(e) = autoclip::add(&data_file(app, "")?, &root, entry) {
         crate::log!("[rewind] couldn't note the auto clip: {e}");
     }
     let _ = app.emit("auto-clips-changed", ());
+    Ok(true)
+}
+
+/// Cut `secs` off the end of an auto clip just saved, in place (a copy, nothing re-encoded).
+fn cut_wait(app: &AppHandle, clip: &Path, secs: f64) -> Result<(), String> {
+    let path = clip.to_string_lossy();
+    let len = duration_of(&path).ok_or("couldn't read its length")?;
+    let dates = library::dates_of(clip);
+    let made = library::trim(&path, 0.0, len - secs, false, &audio_edit::AudioEdit::default())?;
+    if let Some(d) = dates {
+        library::set_dates(Path::new(&made), d);
+    }
+    std::fs::rename(&made, clip).map_err(|e| {
+        let _ = std::fs::remove_file(&made);
+        e.to_string()
+    })?;
+    // So the match panel still knows when it was.
+    remember_end(app, &path, Some(secs));
     Ok(())
 }
 
@@ -411,7 +445,7 @@ fn follow_league(app: &AppHandle) {
         {
             let from = m.kills.first().copied().unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
             match save_moment(app, "League of Legends", m.title(), from, &m.kills) {
-                Ok(()) => saved += 1,
+                Ok(made) => saved += u32::from(made),
                 Err(e) => {
                     crate::log!("[rewind] couldn't save an auto clip ({}): {e}", m.title());
                     if !told {
@@ -451,7 +485,7 @@ fn follow_cs2(app: &AppHandle) {
             && m.passes(&s.auto_min)
         {
             match save_moment(app, cs2_live::GAME, cs2_live::title(&m), m.kills[0], &m.kills) {
-                Ok(()) => saved += 1,
+                Ok(made) => saved += u32::from(made),
                 Err(e) => {
                     crate::log!("[rewind] couldn't save an auto clip ({}): {e}", cs2_live::title(&m));
                     if !told {
@@ -489,7 +523,7 @@ fn follow_tft(app: &AppHandle) {
             }
             if let Some(m) = t.due(now) {
                 match save_moment(app, tft_live::GAME, m.title(), m.from, &[]) {
-                    Ok(()) => saved += 1,
+                    Ok(made) => saved += u32::from(made),
                     Err(e) => {
                         crate::log!("[rewind] couldn't save an auto clip ({}): {e}", m.title());
                         if !told {
@@ -511,6 +545,49 @@ fn follow_tft(app: &AppHandle) {
             }
         }
         thread::sleep(if tft.is_some() { Duration::from_secs(1) } else { league_live::EVERY });
+    }
+}
+
+/// Siege's match replays while it runs, for auto clips: it saves one as each round ends.
+fn follow_siege(app: &AppHandle) {
+    let mut siege: Option<siege_replay::Follower> = None;
+    let (mut saved, mut told) = (0u32, false);
+    loop {
+        let s = settings_of(app);
+        let game = games::running_game().filter(|g| s.auto_clips && g.to_lowercase().contains("rainbow six"));
+        if let Some(game) = &game {
+            let f = siege.get_or_insert_with(siege_replay::Follower::new);
+            if let Some(mut m) = f.look(chrono::Utc::now().timestamp_millis())
+                && m.passes(&s.auto_min)
+            {
+                // A long round's first kills can be older than the buffer.
+                let oldest = chrono::Utc::now().timestamp_millis() - i64::from(s.buffer_seconds) * 1000;
+                m.kills.retain(|k| *k > oldest);
+                let title = cs2_live::title(&m);
+                match m.kills.first().map(|from| save_moment(app, game, title.clone(), *from, &m.kills)) {
+                    Some(Ok(made)) => saved += u32::from(made),
+                    Some(Err(e)) => {
+                        crate::log!("[rewind] couldn't save an auto clip ({title}): {e}");
+                        if !told {
+                            told = true;
+                            let _ = app.emit("clip-error", format!("An auto clip couldn't be saved: {e}"));
+                        }
+                    }
+                    None => crate::log!("[rewind] auto clip missed, older than the buffer: {title}"),
+                }
+            }
+        }
+        // The match is over: say how many there are, once.
+        if game.is_none() || siege.as_ref().is_some_and(|f| f.over) {
+            if saved > 0 {
+                let _ = app.emit("auto-clips-ready", saved);
+            }
+            (saved, told) = (0, false);
+        }
+        if game.is_none() {
+            siege = None;
+        }
+        thread::sleep(if siege.is_some() { Duration::from_secs(2) } else { league_live::EVERY });
     }
 }
 
@@ -4939,6 +5016,8 @@ pub fn run() {
             thread::spawn(move || follow_tft(&h));
             let h = handle.clone();
             thread::spawn(move || follow_cs2(&h));
+            let h = handle.clone();
+            thread::spawn(move || follow_siege(&h));
             let h = handle.clone();
             thread::spawn(move || tidy_auto_clips(&h));
 

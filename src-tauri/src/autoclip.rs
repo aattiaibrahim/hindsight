@@ -1,6 +1,6 @@
 //! Auto clips: your kills saved by themselves, from the replay buffer.
 //!
-//! League of Legends here; Teamfight Tactics (tft_live.rs) and Counter-Strike 2 (cs2_live.rs) have their own watchers. While a match runs, League answers on this PC with the
+//! League of Legends here; Teamfight Tactics (tft_live.rs), Counter-Strike 2 (cs2_live.rs) and Rainbow Six Siege (siege_replay.rs) have their own watchers. While a match runs, League answers on this PC with the
 //! match's events (league_live.rs): who killed whom, multikills and aces, each at the
 //! game's own clock. `Watcher` turns those into moments: kills close together are one
 //! moment, and it's over once no kill has followed for `WAIT_MS`. lib.rs then saves the
@@ -114,6 +114,14 @@ impl Moment {
 pub fn seconds(first: i64, now_ms: i64, lead: u32, buffer: u32) -> u32 {
     let since = (now_ms - first).max(0) as u64;
     (since.div_ceil(1000) + lead as u64).min(buffer as u64) as u32
+}
+
+/// Seconds to cut off a clip's end: Siege tells about a kill only once the round is over, so
+/// the last one can be long past. `AFTER_S` stay after it, and a short wait isn't worth a cut.
+pub fn waiting(last: i64, now_ms: i64) -> f64 {
+    const AFTER_S: f64 = 10.0;
+    let extra = (now_ms - last) as f64 / 1000.0 - AFTER_S;
+    if extra > 15.0 { extra } else { 0.0 }
 }
 
 /// Follows a match's events and says when there's a moment to save.
@@ -486,6 +494,8 @@ mod tests {
         // From 10 s before the first kill; never more than the buffer holds.
         assert_eq!(seconds(m.kills[0], 128_000, 10, 120), 38);
         assert_eq!(seconds(m.kills[0], 128_000, 10, 30), 30);
+        // A long wait after the last kill is cut to 10 s; a short one stays.
+        assert_eq!((waiting(0, 76_000), waiting(0, 25_000), waiting(0, 9_000)), (66.0, 0.0, 0.0));
     }
 
     #[test]

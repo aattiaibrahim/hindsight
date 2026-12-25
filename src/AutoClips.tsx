@@ -135,7 +135,7 @@ export function AutoClipsPage({
       {list && !list.length && (
         <div className="empty">
           <strong>{settings.autoClips ? "Nothing waiting" : "Auto clips are off"}</strong>
-          <span>{settings.autoClips ? "Your League of Legends and Counter-Strike 2 kills and best Teamfight Tactics moments show up here as you play." : "Turn them on in Settings and your League of Legends and Counter-Strike 2 kills and best Teamfight Tactics moments save by themselves."}</span>
+          <span>{settings.autoClips ? "Your League of Legends, Counter-Strike 2 and Rainbow Six Siege kills and best Teamfight Tactics moments show up here as you play." : "Turn them on in Settings and your League of Legends, Counter-Strike 2 and Rainbow Six Siege kills and best Teamfight Tactics moments save by themselves."}</span>
         </div>
       )}
       <div className="grid auto-grid">
@@ -214,8 +214,8 @@ export function AutoClipsSettings({ s, set, hidden }: { s: Settings; set: (p: Pa
       <h2>Auto clips</h2>
       <label className="setting">
         <span>
-          <SettingLabel help="The game itself tells Hindsight about them, and they're saved from your replay buffer to look through after the match. If Counter-Strike 2 is open when you turn this on, restart it. TFT doesn't say who knocked a player out, so some of those may be someone else's.">Save my best moments by themselves</SettingLabel>
-          <small>League of Legends and Counter-Strike 2: your kills. Teamfight Tactics: wins, 3-star units, and knockouts in fights you win once 3 or fewer players are left.</small>
+          <SettingLabel help="The game itself tells Hindsight about them, and they're saved from your replay buffer to look through after the match. If Counter-Strike 2 is open when you turn this on, restart it. Siege's kills are read from its match replay as each round ends, so keep Match Replay on in Siege's options. TFT doesn't say who knocked a player out, so some of those may be someone else's.">Save my best moments by themselves</SettingLabel>
+          <small>League of Legends, Counter-Strike 2 and Rainbow Six Siege: your kills. Teamfight Tactics: wins, 3-star units, and knockouts in fights you win once 3 or fewer players are left.</small>
         </span>
         <input type="checkbox" className="switch" aria-label="Auto clips" checked={!!s.autoClips} onChange={(e) => set({ autoClips: e.target.checked })} />
       </label>
@@ -228,7 +228,7 @@ export function AutoClipsSettings({ s, set, hidden }: { s: Settings; set: (p: Pa
           )}
           <div className="setting">
             <span>
-              <SettingLabel help={<>In League of Legends, kills close together are one clip, and aces count when you got at least one of the kills. In Counter-Strike 2 your kills in a round count together, and an ace is the whole enemy team; modes without rounds, like Deathmatch, aren't clipped. Teamfight Tactics isn't affected.</>}>Kills to save</SettingLabel>
+              <SettingLabel help={<>In League of Legends, kills close together are one clip, and aces count when you got at least one of the kills. In Counter-Strike 2 and Rainbow Six Siege your kills in a round count together, and an ace is the whole enemy team; modes without rounds, like Deathmatch, aren't clipped. Teamfight Tactics isn't affected.</>}>Kills to save</SettingLabel>
             </span>
             <Choice
               label="Kills to save"
@@ -239,7 +239,7 @@ export function AutoClipsSettings({ s, set, hidden }: { s: Settings; set: (p: Pa
           </div>
           <div className="setting">
             <span>
-              <SettingLabel help={<>A clip ends about 10 seconds after the last kill (up to 20 in Counter-Strike 2, in case another follows), and is never longer than your replay buffer. In Teamfight Tactics this is before the fight starts, or before the 3-star.</>}>Before the first kill</SettingLabel>
+              <SettingLabel help={<>A clip ends about 10 seconds after the last kill (up to 20 in Counter-Strike 2, in case another follows, and up to 25 in Siege), and is never longer than your replay buffer. Siege clips are saved when the round ends, so in a long round the first kills can be too old to be in it; a longer buffer keeps more. In Teamfight Tactics this is before the fight starts, or before the 3-star.</>}>Before the first kill</SettingLabel>
             </span>
             <Choice label="Before the first kill" value={s.autoLead ?? 10} options={[[5, "5 s"], [10, "10 s"], [20, "20 s"]]} onPick={(autoLead) => set({ autoLead })} />
           </div>
