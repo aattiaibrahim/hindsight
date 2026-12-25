@@ -432,13 +432,16 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
                         valorant = Default::default();
                     }
                     if let Some(s) = session.as_mut()
-                        && s.3.is_none()
+                        && (logo_tried.is_none() || s.3.is_none())
                         && logo_tried.is_none_or(|t| t.elapsed() >= Duration::from_secs(60))
                         && online_logos()
                     {
                         logo_tried = Some(Instant::now());
-                        crate::game_icons::discord_games_refresh(true);
-                        let _ = crate::game_icons::icon(&g, true);
+                        if s.3.is_none() {
+                            crate::game_icons::discord_games_refresh(true);
+                            let _ = crate::game_icons::icon(&g, true);
+                        }
+                        crate::game_icons::find_art(&g);
                         s.3 = crate::game_icons::icon_url(&g);
                     }
                     let (_, since, base, icon) = session.as_ref().unwrap();

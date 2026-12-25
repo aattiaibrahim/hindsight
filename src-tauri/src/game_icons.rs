@@ -902,14 +902,18 @@ fn icon_url_in(dir: &Path, game: &str) -> Option<String> {
     if let Some((_, url)) = FIXED_ICONS.iter().find(|(k, _)| *k == key) {
         return Some(url.to_string());
     }
-    // The icon Discord has for it is 256 px; Steam's is 32 px, blurry at the status's size.
+    let ok = |u: String| {
+        let u = u.trim().to_string();
+        (u.starts_with("https://") && u.len() < 256 && !u.contains(char::is_whitespace)).then_some(u)
+    };
+    // Steam's big art, when Discord's icon turned out too small (find_art).
+    if let Some(u) = fs::read_to_string(dir.join(format!("{key}.art.url"))).ok().and_then(ok) {
+        return Some(u);
+    }
+    // The icon Discord has for it is usually 256 px; Steam's is 32 px, blurry at the status's size.
     if let Some(u) = discord_icon(dir, &key) {
         return Some(u);
     }
-    let ok = |u: String| {
-        let u = u.trim().to_string();
-        (u.starts_with("https://") && u.len() < 300 && !u.contains(char::is_whitespace)).then_some(u)
-    };
     // Then the same order as the logo in Hindsight: Steam's, then the website's.
     let steam = dir.join(format!("{key}.steam2.jpg"));
     if steam.exists()
@@ -922,6 +926,58 @@ fn icon_url_in(dir: &Path, game: &str) -> Option<String> {
         return Some(u);
     }
     None
+}
+
+/// Smaller than this, a picture is blurry in the Discord status.
+const STATUS_SHARP: u32 = 128;
+
+/// Once per game: measure the icon Discord has for it, and when that's missing or too small
+/// (32 px for Bodycam) keep the address of Steam's big art instead. A few small requests.
+pub fn find_art(game: &str) {
+    let Some(dir) = DIR.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+    let key = game_key(game);
+    // An empty file: looked at, and Discord's icon is fine.
+    let file = dir.join(format!("{key}.art.url"));
+    let miss = dir.join(format!("{key}.art-none"));
+    if key.is_empty() || not_a_game(&key) || file.exists() || FIXED_ICONS.iter().any(|(k, _)| *k == key) || tried_recently(&miss, 86_400) {
+        return;
+    }
+    let found = (|| -> Result<String, String> {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let client = reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(8)).user_agent("Hindsight").build().map_err(|e| e.to_string())?;
+        let get = |url: &str| client.get(url).send().and_then(|r| r.error_for_status()).and_then(|r| r.bytes()).map_err(|e| e.to_string());
+        if let Some(u) = discord_icon(&dir, &key)
+            && get(&u)?.get(16..20).is_some_and(|w| u32::from_be_bytes([w[0], w[1], w[2], w[3]]) >= STATUS_SHARP)
+        {
+            return Ok(String::new());
+        }
+        let title = crate::games::tidy_program_name(game).unwrap_or_else(|| game.to_string());
+        let id = steam_app(&title, &client).ok_or("not on Steam")?;
+        let ask = format!(r#"{{"ids":[{{"appid":{id}}}],"context":{{"language":"english","country_code":"US"}},"data_request":{{"include_assets":true}}}}"#);
+        let url = reqwest::Url::parse_with_params("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/", [("input_json", ask)]).map_err(|e| e.to_string())?;
+        let art = steam_art(&get(url.as_str())?).ok_or("no art on Steam")?;
+        // Really there: a dead address would show as a question mark.
+        client.head(&art).send().and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
+        Ok(art)
+    })();
+    match found {
+        Ok(url) => {
+            let _ = fs::write(&file, url);
+        }
+        Err(e) => {
+            crate::log!("Discord picture for {game}: {e}");
+            let _ = fs::write(&miss, b"");
+        }
+    }
+}
+
+/// The address of a game's library picture (600 x 900) in Steam's answer.
+fn steam_art(body: &[u8]) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_slice(body).ok()?;
+    let a = &v["response"]["store_items"][0]["assets"];
+    let path = a["asset_url_format"].as_str()?.replace("${FILENAME}", a["library_capsule"].as_str()?);
+    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-?=".contains(c);
+    (!path.contains("..") && path.chars().all(plain)).then(|| format!("https://shared.akamai.steamstatic.com/store_item_assets/{path}"))
 }
 
 pub fn icon(game: &str, online: bool) -> Option<PathBuf> {
@@ -1075,6 +1131,23 @@ pub fn icon(game: &str, online: bool) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
+    /// cargo test --lib game_icons::tests::live_find_art -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn live_find_art() {
+        let dir = std::env::temp_dir().join(format!("hindsight-art-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        *DIR.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir.clone());
+        discord_games_refresh(true);
+        for g in ["Bodycam", "Phasmophobia", "Star Citizen", "Escape From Tarkov Arena", "VALORANT", "Not A Game At All Zz"] {
+            find_art(g);
+            println!("{g}: {:?}", icon_url(g));
+        }
+        assert!(icon_url("Bodycam").is_some_and(|u| u.contains("steamstatic")));
+        assert!(icon_url("VALORANT").is_some_and(|u| u.contains("discordapp")));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_logos_web_address_for_discord() {
         let dir = std::env::temp_dir().join(format!("hindsight-icon-url-{}", std::process::id()));
@@ -1106,6 +1179,16 @@ mod tests {
         assert_eq!(icon_url_in(&dir, "League of Legends").as_deref(), Some(lol));
         assert_eq!(icon_url_in(&dir, "Apex Legends").as_deref(), Some(apex), "Discord's comes before Steam's");
         assert_eq!(icon_url_in(&dir, "VALORANT"), None, "a logo you picked still means none");
+        // Steam's big art, kept because Discord's icon was too small; an empty note: Discord's is fine.
+        let art = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2/library_600x900.jpg";
+        fs::write(dir.join("apexlegends.art.url"), art).unwrap();
+        fs::write(dir.join("leagueoflegends.art.url"), "").unwrap();
+        assert_eq!(icon_url_in(&dir, "Apex Legends").as_deref(), Some(art));
+        assert_eq!(icon_url_in(&dir, "League of Legends").as_deref(), Some(lol));
+        let steam = |f: &str| steam_art(serde_json::json!({"response": {"store_items": [{"assets": {"asset_url_format": "steam/apps/2/${FILENAME}?t=1", "library_capsule": f}}]}}).to_string().as_bytes());
+        assert_eq!(steam("a1/library_600x900.jpg").as_deref(), Some("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2/a1/library_600x900.jpg?t=1"));
+        assert_eq!(steam("../x.jpg"), None);
+        assert_eq!(steam_art(b"{}"), None);
         // Discord's old address for TFT is dead: its own comes before a kept list's.
         fs::write(discord_games_file(&dir), serde_json::to_vec(&HashMap::from([("teamfighttactics", apex)])).unwrap()).unwrap();
         assert!(icon_url_in(&dir, "Teamfight Tactics").is_some_and(|u| u != apex && u.len() < 256));
