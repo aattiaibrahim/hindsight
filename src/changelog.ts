@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.284",
+    title: "Your match beside the clip",
+    tag: "new",
+    date: "2026-12-25T04:07:32Z",
+    notes: "Valorant, Rainbow Six Siege and League of Legends clips now show your match beside the video: your stats, when you got each kill or died, and who else was in it. Kills and deaths are marked on the timeline: click one to jump there. Under it are the rounds in Valorant and Siege, or an estimate of your team's item gold lead in League. Turn on Find streamers in your matches to use it. League's levels, items and gold need a game played on this version. Games with a tiny picture on Discord, like Bodycam, now use Steam's bigger one.",
+  },
+  {
     version: "0.1.283",
     title: "Combining clips tidies up after itself",
     tag: "improved",
