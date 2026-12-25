@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.285",
+    title: "Auto clips in Counter-Strike 2",
+    tag: "new",
+    date: "2026-12-25T04:37:24Z",
+    notes: "Auto clips now work in Counter-Strike 2: your kills in a round are saved as one clip, up to an ace, in Competitive, Premier, Wingman and Casual. Kills to save picks how many it takes, for League of Legends too. If Counter-Strike 2 is open when you update or turn auto clips on, restart it. Also new since 0.1.283: Valorant, Rainbow Six Siege and League of Legends clips show your match beside the video, with your kills and deaths on the timeline (turn on Find streamers in your matches), and games with a tiny picture on Discord, like Bodycam, use Steam's bigger one.",
+  },
+  {
     version: "0.1.284",
     title: "Your match beside the clip",
     tag: "new",
