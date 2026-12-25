@@ -1,6 +1,6 @@
 //! Auto clips: your kills saved by themselves, from the replay buffer.
 //!
-//! League of Legends here; Teamfight Tactics (tft_live.rs), Counter-Strike 2 (cs2_live.rs) and Rainbow Six Siege (siege_replay.rs) have their own watchers. While a match runs, League answers on this PC with the
+//! League of Legends here; Teamfight Tactics (tft_live.rs), Counter-Strike 2 (cs2_live.rs), Rainbow Six Siege (siege_replay.rs) and Fortnite (fortnite_live.rs) have their own watchers. While a match runs, League answers on this PC with the
 //! match's events (league_live.rs): who killed whom, multikills and aces, each at the
 //! game's own clock. `Watcher` turns those into moments: kills close together are one
 //! moment, and it's over once no kill has followed for `WAIT_MS`. lib.rs then saves the

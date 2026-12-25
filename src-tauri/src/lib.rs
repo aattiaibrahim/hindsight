@@ -24,6 +24,7 @@ mod session_end;
 mod session_end;
 mod autoclip;
 mod tft_live;
+mod fortnite_live;
 mod background;
 mod prepare;
 mod game_icons;
@@ -545,6 +546,51 @@ fn follow_tft(app: &AppHandle) {
             }
         }
         thread::sleep(if tft.is_some() { Duration::from_secs(1) } else { league_live::EVERY });
+    }
+}
+
+/// Fortnite's replay while it's being written, for auto clips.
+fn follow_fortnite(app: &AppHandle) {
+    let mut fortnite: Option<fortnite_live::Follower> = None;
+    let (mut saved, mut told) = (0u32, false);
+    loop {
+        let s = settings_of(app);
+        let playing = s.auto_clips && games::running_game().as_deref() == Some(fortnite_live::GAME);
+        if playing && fortnite.is_none() {
+            fortnite = fortnite_live::Follower::new();
+        }
+        if let Some(f) = &mut fortnite {
+            let now = chrono::Utc::now().timestamp_millis();
+            if playing {
+                f.look(now);
+            }
+            // Closed: nothing else can follow.
+            if let Some(m) = f.due(if playing { now } else { i64::MAX })
+                && m.passes(&s.auto_min)
+            {
+                match save_moment(app, fortnite_live::GAME, cs2_live::title(&m), m.kills[0], &m.kills) {
+                    Ok(made) => saved += u32::from(made),
+                    Err(e) => {
+                        crate::log!("[rewind] couldn't save an auto clip ({}): {e}", cs2_live::title(&m));
+                        if !told {
+                            told = true;
+                            let _ = app.emit("clip-error", format!("An auto clip couldn't be saved: {e}"));
+                        }
+                    }
+                }
+            }
+            // The match is over: say how many there are, once.
+            if !f.pending() && (!playing || f.over) {
+                if saved > 0 {
+                    let _ = app.emit("auto-clips-ready", saved);
+                }
+                (saved, told) = (0, false);
+                if !playing {
+                    fortnite = None;
+                }
+            }
+        }
+        thread::sleep(if fortnite.is_some() { Duration::from_secs(2) } else { league_live::EVERY });
     }
 }
 
@@ -5018,6 +5064,8 @@ pub fn run() {
             thread::spawn(move || follow_cs2(&h));
             let h = handle.clone();
             thread::spawn(move || follow_siege(&h));
+            let h = handle.clone();
+            thread::spawn(move || follow_fortnite(&h));
             let h = handle.clone();
             thread::spawn(move || tidy_auto_clips(&h));
 

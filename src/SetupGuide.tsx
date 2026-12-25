@@ -237,7 +237,7 @@ export function SetupGuide({
     ],
     [
       "Clip your best plays by itself?",
-      "In League of Legends, Counter-Strike 2 and Rainbow Six Siege, Hindsight can save your kills, multikills and aces for you, and in Teamfight Tactics your wins, 3-star units and late knockouts, with nothing to press.",
+      "In League of Legends, Counter-Strike 2, Rainbow Six Siege and Fortnite, Hindsight can save your kills, multikills and aces for you, and in Teamfight Tactics your wins, 3-star units and late knockouts, with nothing to press.",
       <>
         {toggle("Auto clips", "They wait on the Auto clips page; keep the ones you like", !!s.autoClips, (v) => update({ autoClips: v }))}
         {row(
