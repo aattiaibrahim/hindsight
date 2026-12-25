@@ -5,6 +5,7 @@ import { SettingLabel } from "./SettingLabel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, ClipFile, errText, LobbyPlayer, MatchMoment, Settings, StreamerHit, StreamersFound } from "./api";
+import { clipSpan } from "./clipTime";
 import { Icon } from "./icons";
 import { Select } from "./Select";
 
@@ -53,16 +54,12 @@ export const isLeague = (c: ClipFile | undefined | null) => {
   return k === "leagueoflegends" || k === "lol";
 };
 
-/** A clip's time on the wall clock: it ends when it was saved. Without its length, the
- *  replay buffer's longest (2 minutes) is near enough to find its match. */
-export const clipSpan = (c: ClipFile, duration?: number): [number, number] => [c.modified - Math.round((duration && duration > 0 ? duration : 120) * 1000), c.modified];
-
 /** The lobby by team: yours first (you, then streamers, then the rest), or one list when
- *  you aren't in it (a replay recorded by someone else). */
+ *  you aren't in it (a replay recorded by someone else) or there are no teams (Deathmatch). */
 function lobbyGroups(f: StreamersFound): [string, LobbyPlayer[], "ally" | "enemy" | "all"][] {
   const live = new Set(f.streamers.map((s) => s.player));
   const order = (xs: LobbyPlayer[]) => [...xs].sort((a, b) => Number(b.me) - Number(a.me) || Number(live.has(b.player)) - Number(live.has(a.player)));
-  if (!f.lobby.some((l) => l.me)) return f.lobby.length ? [["Players", order(f.lobby), "all"]] : [];
+  if (!f.lobby.some((l) => l.me) || !f.lobby.some((l) => l.ally)) return f.lobby.length ? [["Players", order(f.lobby), "all"]] : [];
   return (
     [
       ["Your team", order(f.lobby.filter((l) => l.ally)), "ally"],
@@ -852,7 +849,7 @@ export function StreamersPanel({
               {f.unfound.map((u) => (
                 <label key={u.player} className="link-player">
                   <span>
-                    {u.name} <span className="muted">· {u.ally ? "your team" : "enemy"}{u.agent ? ` · ${u.agent}` : ""}</span>
+                    {u.name} <span className="muted">{f.lobby.some((l) => l.ally) ? ` · ${u.ally ? "your team" : "enemy"}` : ""}{u.agent ? ` · ${u.agent}` : ""}</span>
                   </span>
                   <span className="link-input">
                     <span className="muted">twitch.tv/</span>

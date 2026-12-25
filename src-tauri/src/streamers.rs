@@ -12,7 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -105,6 +105,18 @@ pub struct Match {
     /// What the ORDER team's items cost beyond the CHAOS team's, as (ms into the game, gold) (League)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gold: Vec<(i64, i64)>,
+    /// Valorant: from `started_ms` (the queue popping) to the match itself, which its kills'
+    /// times count from; agent select is between them. Only Valorant's logs know, so it's kept
+    /// from then on. None: not looked for yet. Negative: the logs didn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset_ms: Option<i64>,
+}
+
+impl Match {
+    /// How much later than `kills` says they really were. None: unknown, so they can't be placed.
+    fn late_ms(&self) -> Option<i64> {
+        if game_of(self) == "valorant" { self.offset_ms.filter(|o| *o >= 0) } else { Some(0) }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -707,7 +719,7 @@ pub fn vod_link(id: &str, offset_s: i64) -> String {
 pub fn match_of(matches: &[Match], start_ms: i64, end_ms: i64) -> Option<&Match> {
     matches
         .iter()
-        .map(|m| (m, end_ms.min(m.started_ms + m.length_ms + SLACK_MS) - start_ms.max(m.started_ms - SLACK_MS)))
+        .map(|m| (m, end_ms.min(m.started_ms + m.late_ms().unwrap_or(0) + m.length_ms + SLACK_MS) - start_ms.max(m.started_ms - SLACK_MS)))
         .filter(|(_, o)| *o > 0)
         .max_by_key(|(_, o)| *o)
         .map(|(m, _)| m)
@@ -748,21 +760,26 @@ fn firsts(kills: &[Kill]) -> Option<BTreeMap<String, u32>> {
 
 /// The streamers in a clip's match, from what's already known.
 pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Found {
-    let my_team = m.players.iter().find(|p| key_of(&p.name, &p.tag) == me).map(|p| p.team.clone()).unwrap_or_default();
+    // Everyone for themselves (Deathmatch): no teams, rounds or score to show.
+    let ffa = m.players.iter().map(|p| &p.team).collect::<HashSet<_>>().len() > 2;
+    let my_team = m.players.iter().find(|p| !ffa && key_of(&p.name, &p.tag) == me).map(|p| p.team.clone()).unwrap_or_default();
+    // The clip's time as the kills count it. Unknown: none can be placed in the clip.
+    let late = m.late_ms();
+    let (from, to) = late.map_or((i64::MAX, i64::MIN), |l| (start_ms - l, end_ms - l));
     let game = game_of(m);
     let mut out = Found { match_id: m.id.clone(), map: m.map.clone(), ..Default::default() };
     out.score = m.teams.iter().find(|t| !my_team.is_empty() && t.team == my_team).map(|t| [t.won, t.lost]);
     // Rounds played, for ACS (any team's won + lost; none for games without rounds).
-    let rounds = m.teams.first().map(|t| t.won + t.lost).unwrap_or(0);
-    let firsts = firsts(&m.kills);
+    let rounds = m.teams.first().filter(|_| !ffa).map(|t| t.won + t.lost).unwrap_or(0);
+    let firsts = firsts(&m.kills).filter(|_| !ffa);
     if !my_team.is_empty() {
         out.rounds = m.round_wins.iter().map(|t| RoundResult { won: (!t.is_empty()).then(|| *t == my_team), overtime: false }).collect();
         let side = if my_team == "ORDER" { 1 } else { -1 };
         out.gold = m.gold.iter().map(|(t, g)| ((m.started_ms + t - start_ms) as f64 / 1000.0, g * side)).collect();
     }
     // The round of the last kill before the clip ended (a clip is saved after its moment).
-    out.round = m.kills.iter().filter(|k| k.at_ms <= end_ms).max_by_key(|k| k.at_ms).and_then(|k| k.round).map(|r| r as usize).filter(|r| *r < out.rounds.len());
-    out.moments = moments(m, me, start_ms, end_ms);
+    out.round = m.kills.iter().filter(|k| k.at_ms <= to).max_by_key(|k| k.at_ms).and_then(|k| k.round).map(|r| r as usize).filter(|r| *r < out.rounds.len());
+    out.moments = moments(m, me, from, to);
     let mut lobby: Vec<LobbyPlayer> = m
         .players
         .iter()
@@ -794,8 +811,8 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
         if k == me {
             continue;
         }
-        let kill = m.kills.iter().find(|x| x.at_ms >= start_ms && x.at_ms <= end_ms && ((x.killer == me && x.victim == k) || (x.killer == k && x.victim == me)));
-        let at = kill.map(|x| x.at_ms).unwrap_or(start_ms);
+        let kill = m.kills.iter().find(|x| x.at_ms >= from && x.at_ms <= to && ((x.killer == me && x.victim == k) || (x.killer == k && x.victim == me)));
+        let at = kill.map(|x| x.at_ms + late.unwrap_or(0)).unwrap_or(start_ms);
         // The most sure channel that has a broadcast saved for this moment. One with the
         // name but nothing saved then is probably someone else.
         // Every channel that could be them and was streaming then, most sure first.
@@ -837,7 +854,7 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
             login: user.login.clone(),
             display: user.display.clone(),
             vod,
-            kill_at: kill.map(|x| (x.at_ms - start_ms) as f64 / 1000.0),
+            kill_at: kill.map(|x| (x.at_ms - from) as f64 / 1000.0),
             you_killed: kill.is_some_and(|x| x.killer == me),
             platform,
             others: if platform == "twitch" { others } else { Vec::new() },
@@ -1063,6 +1080,40 @@ pub fn split_riot_id(id: &str) -> Option<(String, String)> {
 /// logs: they name it as "SubjectBase64=" on each map load, with UTC times. None when the
 /// logs don't go back that far (Valorant keeps about ten games' worth).
 pub fn valorant_account_at(at_ms: i64) -> Option<(String, String)> {
+    let log = read_log(&valorant_log_at(at_ms)?)?;
+    Some((account_in_log(&log, at_ms)?, region_in_log(&log).unwrap_or_default()))
+}
+
+/// Find where each Valorant match really began (`Match::offset_ms`), once each.
+fn place(matches: &mut [Match]) {
+    // The logs can be tens of MB: each is read once, for all its matches.
+    let mut read: Option<(PathBuf, String)> = None;
+    for m in matches.iter_mut().filter(|m| m.offset_ms.is_none() && game_of(m) == "valorant") {
+        // Later than this, the match was surely over: its log is the one still written then.
+        let over = m.started_ms + m.length_ms;
+        let file = valorant_log_at(over);
+        if read.as_ref().map(|(f, _)| f) != file.as_ref() {
+            read = file.and_then(|f| read_log(&f).map(|l| (f, l)));
+        }
+        let end = read.as_ref().and_then(|(_, log)| ended_in_log(log, &m.id));
+        m.offset_ms = Some(end.map(|e| e - over).filter(|o| (0..300_000).contains(o)).unwrap_or(-1));
+    }
+}
+
+/// When a match ended, by a Valorant log: the "Match Ended" after the match's id was named.
+fn ended_in_log(log: &str, id: &str) -> Option<i64> {
+    let rest = &log[log.rfind(&format!("[Match Load Times] MatchId: {id}"))?..];
+    log_time(rest.lines().find(|l| l.contains("Match Ended: Completion State"))?)
+}
+
+/// A Valorant log line's time (they're UTC).
+fn log_time(line: &str) -> Option<i64> {
+    let t = chrono::NaiveDateTime::parse_from_str(line.get(1..24)?, "%Y.%m.%d-%H.%M.%S:%3f").ok()?;
+    Some(t.and_utc().timestamp_millis())
+}
+
+/// The Valorant log that was being written at `at_ms`.
+fn valorant_log_at(at_ms: i64) -> Option<PathBuf> {
     let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("VALORANT").join("Saved").join("Logs");
     let mut logs: Vec<(i64, PathBuf)> = std::fs::read_dir(&dir)
         .ok()?
@@ -1075,9 +1126,11 @@ pub fn valorant_account_at(at_ms: i64) -> Option<(String, String)> {
         .collect();
     logs.sort();
     // The log that was being written then: the first one last changed after that moment.
-    let (_, file) = logs.into_iter().find(|(t, _)| *t >= at_ms)?;
-    let log = String::from_utf8_lossy(&std::fs::read(file).ok()?).into_owned();
-    Some((account_in_log(&log, at_ms)?, region_in_log(&log).unwrap_or_default()))
+    logs.into_iter().find(|(t, _)| *t >= at_ms).map(|(_, file)| file)
+}
+
+fn read_log(file: &Path) -> Option<String> {
+    Some(String::from_utf8_lossy(&std::fs::read(file).ok()?).into_owned())
 }
 
 /// The server a Valorant log was playing on: its game servers' address names it
@@ -1095,7 +1148,7 @@ pub fn account_in_log(log: &str, at_ms: i64) -> Option<String> {
     let mut last = None;
     for line in log.lines().filter(|l| l.contains("SubjectBase64=")) {
         let Some(id) = line.split("SubjectBase64=").nth(1).map(|r| r.split(|c: char| !(c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '=')).next().unwrap_or("")).and_then(unbase64) else { continue };
-        let t = line.get(1..24).and_then(|t| chrono::NaiveDateTime::parse_from_str(t, "%Y.%m.%d-%H.%M.%S:%3f").ok()).map(|t| t.and_utc().timestamp_millis());
+        let t = log_time(line);
         first.get_or_insert_with(|| id.clone());
         if t.is_some_and(|t| t <= at_ms) {
             last = Some(id);
@@ -1298,6 +1351,7 @@ pub fn for_clip(dir: &Path, secrets: &Path, who: &Who, start_ms: i64, end_ms: i6
         if let Err(e) = fill(&mut c, who, secrets, start_ms, end_ms, true, &links) {
             err = Some(e);
         }
+        place(&mut c.matches);
         save(&file, &c);
     }
     let Some(m) = match_of(&c.matches, start_ms, end_ms) else {
@@ -1342,6 +1396,7 @@ pub fn refresh(dir: &Path, secrets: &Path, who: &Who, clips: &[(i64, i64)]) -> R
         done.push(id);
         r = fill(&mut c, who, secrets, *a, *b, false, &links);
     }
+    place(&mut c.matches);
     save(&file, &c);
     r
 }
@@ -1750,6 +1805,62 @@ pub fn badges(dir: &Path, who: &Who, clips: &[(String, i64, i64)]) -> BTreeMap<S
 mod tests {
     use super::*;
 
+    /// The sample's match, its start already found.
+    fn sample_matches() -> Vec<Match> {
+        let mut m = parse_matches(&sample());
+        m[0].offset_ms = Some(0);
+        m
+    }
+
+    #[test]
+    fn valorant_kills_are_placed_by_its_log() {
+        let mut m = parse_matches(&sample()).remove(0);
+        let t = m.started_ms;
+        let line = |ms: i64, s: &str| format!("[{}][  1]{s}\n", chrono::DateTime::from_timestamp_millis(ms).unwrap().format("%Y.%m.%d-%H.%M.%S:%3f"));
+        let log = [
+            line(t - 60_000, "LogShooterGameState: Match Ended: Completion State: 'Completed'."),
+            line(t + 80_000, "LogLoadTimeMetrics: Display: [Match Load Times] MatchId: m1, LoadingScreenTime: 16.10"),
+            line(t + m.length_ms + 70_000, "LogShooterGameState: Match Ended: Completion State: 'Completed'."),
+        ]
+        .concat();
+        assert_eq!(ended_in_log(&log, "m1"), Some(t + m.length_ms + 70_000));
+        assert_eq!(ended_in_log(&log, "m2"), None);
+        let none = BTreeMap::new();
+        let k = &Known { users: &none, vods: &BTreeMap::new(), searched: &BTreeMap::new(), links: &Links::default(), region: "" };
+        // Your kill at 600 s of the match was 670 s after the queue popped.
+        let (a, b) = (t + 660_000, t + 690_000);
+        assert!(found(&m, "me here#na1", a, b, k).moments.is_empty(), "not known: not shown");
+        m.offset_ms = Some(-1);
+        assert!(found(&m, "me here#na1", a, b, k).moments.is_empty());
+        m.offset_ms = Some(70_000);
+        let f = found(&m, "me here#na1", a, b, k);
+        assert_eq!(f.moments.iter().map(|x| (x.at, x.kill)).collect::<Vec<_>>(), [(10.0, true)]);
+        assert!(f.lobby.iter().any(|l| l.ally) && f.score.is_some());
+        // Deathmatch: everyone has a team of their own, so nobody's on yours.
+        for (i, p) in m.players.iter_mut().enumerate() {
+            p.team = i.to_string();
+        }
+        let mut third = m.players[0].clone();
+        (third.name, third.team) = ("Third".into(), "x".into());
+        m.players.push(third);
+        let f = found(&m, "me here#na1", a, b, k);
+        assert!(f.score.is_none() && f.rounds.is_empty() && f.lobby.iter().all(|l| !l.ally && l.acs.is_none() && l.firsts.is_none()));
+        assert_eq!(f.moments.len(), 1);
+    }
+
+    /// Where this PC's logs put your saved Valorant matches (ignored: needs them). No names.
+    #[test]
+    #[ignore]
+    fn live_places() {
+        let file = PathBuf::from(std::env::var_os("APPDATA").unwrap()).join("com.rewind.app").join("streamers.json");
+        let mut c: Cache = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        let t = std::time::Instant::now();
+        place(&mut c.matches);
+        let known: Vec<i64> = c.matches.iter().filter_map(|m| m.offset_ms.filter(|o| *o >= 0)).collect();
+        println!("{} of {} placed in {} ms: {known:?}", known.len(), c.matches.len(), t.elapsed().as_millis());
+        assert!(!known.is_empty());
+    }
+
     fn sample() -> Value {
         serde_json::json!({"status": 200, "data": [{
             "metadata": {"match_id": "m1", "map": {"id": "x", "name": "Ascent"}, "started_at": "2026-12-04T10:00:00.000Z", "game_length_in_ms": 1800000},
@@ -1770,7 +1881,7 @@ mod tests {
 
     #[test]
     fn reads_a_match() {
-        let m = parse_matches(&sample());
+        let m = sample_matches();
         assert_eq!(m.len(), 1);
         assert_eq!((m[0].id.as_str(), m[0].map.as_str(), m[0].length_ms), ("m1", "Ascent", 1_800_000));
         assert_eq!(m[0].players.len(), 4);
@@ -1808,7 +1919,7 @@ mod tests {
 
     #[test]
     fn the_lobby_your_team_first() {
-        let m = parse_matches(&sample());
+        let m = sample_matches();
         let none = BTreeMap::new();
         let f = found(&m[0], "me here#na1", m[0].started_ms, m[0].started_ms + 30_000, &Known { users: &none, vods: &BTreeMap::new(), searched: &BTreeMap::new(), links: &Links::default(), region: "" });
         let got: Vec<(&str, bool, bool)> = f.lobby.iter().map(|l| (l.name.as_str(), l.ally, l.me)).collect();
@@ -1859,7 +1970,7 @@ mod tests {
 
     #[test]
     fn a_clip_finds_its_match_and_the_streamers_in_it() {
-        let m = parse_matches(&sample());
+        let m = sample_matches();
         let start = m[0].started_ms;
         // A 30 s clip around the first kill (10 min in).
         let (a, b) = (start + 590_000, start + 620_000);
@@ -1906,7 +2017,7 @@ mod tests {
 
     #[test]
     fn a_kick_streamer_counts_only_streaming_the_same_game() {
-        let m = parse_matches(&sample());
+        let m = sample_matches();
         let start = m[0].started_ms;
         let (a, b) = (start + 590_000, start + 620_000);
         let kick = |category: &str| {
