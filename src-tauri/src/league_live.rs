@@ -23,6 +23,7 @@ const GAMES_MAX: usize = 500;
 /// The same game seen again: its start this close to the last one's (game time stops
 /// while a game is paused, so its start moves a little).
 const SAME_START_MS: i64 = 5 * 60 * 1000;
+const GOLD_EVERY_MS: i64 = 30_000;
 
 static LOCK: Mutex<()> = Mutex::new(());
 
@@ -142,7 +143,25 @@ pub fn parse(body: &Value, now_ms: i64) -> Option<Saved> {
             _ => None,
         };
         let cs = sc["creepScore"].as_u64().and_then(|v| u32::try_from(v).ok());
-        players.push(Player { name, tag, team: text(&p["team"]), agent: text(&p["championName"]), kda, cs, ..Default::default() });
+        let small = |v: &Value| v.as_u64().and_then(|v| u32::try_from(v).ok());
+        let items: Vec<&Value> = p["items"].as_array().into_iter().flatten().collect();
+        // What the items they hold cost in all: gold not yet spent can't be seen.
+        let item_gold = p["items"].is_array().then(|| {
+            items.iter().filter_map(|i| Some(small(&i["price"])?.saturating_mul(small(&i["count"]).unwrap_or(1)))).fold(0u32, u32::saturating_add)
+        });
+        players.push(Player {
+            name,
+            tag,
+            team: text(&p["team"]),
+            agent: text(&p["championName"]),
+            kda,
+            cs,
+            level: small(&p["level"]),
+            vision: sc["wardScore"].as_f64().filter(|v| v.is_finite() && *v >= 0.0).map(|v| v.round() as u32),
+            items: items.iter().filter_map(|i| small(&i["itemID"])).filter(|i| *i > 0).collect(),
+            item_gold,
+            ..Default::default()
+        });
     }
     if players.is_empty() {
         return None;
@@ -156,7 +175,7 @@ pub fn parse(body: &Value, now_ms: i64) -> Option<Saved> {
             let at = e["EventTime"].as_f64().filter(|t| t.is_finite() && *t >= 0.0)?;
             let killer = names.get(&text(&e["KillerName"]).to_lowercase())?.clone();
             let victim = names.get(&text(&e["VictimName"]).to_lowercase())?.clone();
-            Some(Kill { at_ms: started_ms + (at * 1000.0) as i64, killer, victim })
+            Some(Kill { at_ms: started_ms + (at * 1000.0) as i64, killer, victim, round: None })
         })
         .collect();
     let a = &body["activePlayer"];
@@ -168,6 +187,11 @@ pub fn parse(body: &Value, now_ms: i64) -> Option<Saved> {
     }
     let me = if me_name.is_empty() { String::new() } else { names.get(&me_name.to_lowercase()).cloned().unwrap_or_else(|| key_of(&me_name, &me_tag)) };
     let me = if players.iter().any(|p| key_of(&p.name, &p.tag) == me) { me } else { String::new() };
+    let worth = |team: &str| -> Option<i64> { players.iter().filter(|p| p.team == team).map(|p| p.item_gold.map(i64::from)).sum() };
+    let gold = match (worth("ORDER"), worth("CHAOS")) {
+        (Some(a), Some(b)) => vec![((game_s * 1000.0) as i64, a - b)],
+        _ => Vec::new(),
+    };
     let m = Match {
         id: format!("league:{}", started_ms / 1000),
         map: map_name(&body["gameData"]),
@@ -175,9 +199,8 @@ pub fn parse(body: &Value, now_ms: i64) -> Option<Saved> {
         length_ms: (game_s * 1000.0) as i64,
         players,
         kills,
-        teams: Vec::new(),
-        me: String::new(),
-        region: String::new(),
+        gold,
+        ..Default::default()
     };
     Some(Saved { m, me })
 }
@@ -203,6 +226,9 @@ pub fn merge(games: &mut Vec<Saved>, seen: Saved, now_ms: i64) -> bool {
             m.started_ms = was.m.started_ms;
             // On the wall clock (a pause stops the game's own clock).
             m.length_ms = (now_ms - m.started_ms).max(m.length_ms).max(was.m.length_ms);
+            // The gold graph grows a point every half minute.
+            let now = std::mem::replace(&mut m.gold, was.m.gold.clone());
+            m.gold.extend(now.into_iter().filter(|(t, _)| was.m.gold.last().is_none_or(|(l, _)| t - l >= GOLD_EVERY_MS)));
             let me = if seen.me.is_empty() { was.me.clone() } else { seen.me };
             let next = Saved { m, me };
             if *was == next {
@@ -254,7 +280,8 @@ mod tests {
     fn sample(game_s: f64, kills: u64) -> Value {
         let p = |name: &str, tag: &str, team: &str, champ: &str, k: u64| {
             serde_json::json!({"riotId": format!("{name}#{tag}"), "riotIdGameName": name, "riotIdTagLine": tag, "summonerName": format!("{name}#{tag}"),
-                "team": team, "championName": champ, "isBot": false, "scores": {"kills": k, "deaths": 1, "assists": 2}})
+                "team": team, "championName": champ, "isBot": false, "level": 11,
+                "items": [{"itemID": 1055, "price": 450, "count": 1}, {"itemID": 2003, "price": 50, "count": if team == "ORDER" { 3 } else { 1 }}], "scores": {"kills": k, "deaths": 1, "assists": 2, "wardScore": 14.6}})
         };
         serde_json::json!({
             "activePlayer": {"riotId": "Me Here#EUW", "riotIdGameName": "Me Here", "riotIdTagLine": "EUW", "summonerName": "Me Here#EUW"},
@@ -279,12 +306,14 @@ mod tests {
         assert_eq!(g.m.players.len(), 4);
         assert_eq!((g.m.players[2].name.as_str(), g.m.players[2].tag.as_str(), g.m.players[2].team.as_str(), g.m.players[2].agent.as_str()), ("Caedrel", "EUW", "CHAOS", "Ahri"));
         assert_eq!(g.m.players[0].kda, Some([8, 1, 2]));
+        assert_eq!((g.m.players[0].level, g.m.players[0].vision, g.m.players[0].items.as_slice(), g.m.players[0].item_gold), (Some(11), Some(15), &[1055, 2003][..], Some(600)));
+        assert_eq!(g.m.gold, [(1_000_000, 200)], "ORDER's two players hold 100 more each");
         // Kills by players only (a turret's isn't one), named either way.
         assert_eq!(
             g.m.kills,
             [
-                Kill { at_ms: g.m.started_ms + 600_500, killer: "me here#euw".into(), victim: "caedrel#euw".into() },
-                Kill { at_ms: g.m.started_ms + 800_000, killer: "caedrel#euw".into(), victim: "me here#euw".into() },
+                Kill { at_ms: g.m.started_ms + 600_500, killer: "me here#euw".into(), victim: "caedrel#euw".into(), round: None },
+                Kill { at_ms: g.m.started_ms + 800_000, killer: "caedrel#euw".into(), victim: "me here#euw".into(), round: None },
             ]
         );
         assert_eq!(crate::streamers::game_of(&g.m), "league");
@@ -312,6 +341,7 @@ mod tests {
         assert_eq!(games[0].m.started_ms, t0 - 60_000);
         assert_eq!(games[0].m.length_ms, 70_000, "the wall clock's length");
         assert_eq!(games[0].m.players[0].kda, Some([1, 1, 2]));
+        assert_eq!(games[0].m.gold, [(60_000, 200)], "a point every half minute, not every look");
         // Nothing new: nothing to write.
         let again = games[0].clone();
         assert!(!merge(&mut games, again, t1));

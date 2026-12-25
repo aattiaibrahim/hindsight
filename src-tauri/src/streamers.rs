@@ -48,6 +48,15 @@ pub struct Player {
     /// Minions and monsters killed (League)
     #[serde(default)]
     pub cs: Option<u32>,
+    /// Champion level, vision score, item ids, and what the items cost in all (League)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vision: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_gold: Option<u32>,
     /// Riot's account id (Valorant), to find you when you played on another account
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub puuid: String,
@@ -67,9 +76,12 @@ pub struct Kill {
     pub at_ms: i64,
     pub killer: String,
     pub victim: String,
+    /// Which round, from 0 (Valorant; matches looked up before this have none)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round: Option<u32>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Match {
     pub id: String,
     pub map: String,
@@ -87,6 +99,12 @@ pub struct Match {
     /// The server it was played on ("na", "eu"…), when known (Valorant)
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub region: String,
+    /// The team that won each round (Valorant; matches looked up before this have none)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub round_wins: Vec<String>,
+    /// What the ORDER team's items cost beyond the CHAOS team's, as (ms into the game, gold) (League)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gold: Vec<(i64, i64)>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -155,6 +173,24 @@ pub struct Found {
     pub rounds: Vec<RoundResult>,
     /// The round the clip was in: an index into `rounds`
     pub round: Option<usize>,
+    /// Your kills and deaths in the clip, in order
+    pub moments: Vec<Moment>,
+    /// Your team's item gold lead, as (seconds from the clip's start, gold) (League, an estimate)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gold: Vec<(f64, i64)>,
+}
+
+/// One of your kills or deaths in a clip.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Moment {
+    /// Seconds into the clip
+    pub at: f64,
+    /// You got the kill (false: you died)
+    pub kill: bool,
+    /// The other player: their name, and who they played
+    pub name: String,
+    pub agent: String,
 }
 
 /// One round of a Siege match, for the lobby's round strip.
@@ -192,6 +228,13 @@ pub struct LobbyPlayer {
     pub died: Vec<bool>,
     /// Kills and deaths over the whole match (Siege)
     pub kd: Option<[u32; 2]>,
+    /// Rounds where they got the first kill (Valorant, Siege)
+    pub firsts: Option<u32>,
+    /// Champion level, vision score and items (League)
+    pub level: Option<u32>,
+    pub vision: Option<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<u32>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -369,7 +412,7 @@ pub fn parse_matches(body: &Value) -> Vec<Match> {
                                 let all = h + b + l;
                                 (all > 0).then(|| ((h * 100 + all / 2) / all) as u32)
                             })(),
-                            cs: None,
+                            ..Default::default()
                         })
                         .filter(|p| !p.name.is_empty())
                         .collect()
@@ -385,6 +428,7 @@ pub fn parse_matches(body: &Value) -> Vec<Match> {
                                 at_ms: started_ms + t,
                                 killer: key_of(&s(k, &["killer", "name"]), &s(k, &["killer", "tag"])),
                                 victim: key_of(&s(k, &["victim", "name"]), &s(k, &["victim", "tag"])),
+                                round: k["round"].as_u64().and_then(|v| u32::try_from(v).ok()),
                             })
                         })
                         .collect()
@@ -402,7 +446,8 @@ pub fn parse_matches(body: &Value) -> Vec<Match> {
                         .collect()
                 })
                 .unwrap_or_default();
-            Some(Match { id, map: s(m, &["metadata", "map", "name"]), started_ms, length_ms, players, kills, teams, me: String::new(), region: String::new() })
+            let round_wins = m["rounds"].as_array().map(|a| a.iter().map(|r| s(r, &["winning_team"])).collect()).unwrap_or_default();
+            Some(Match { id, map: s(m, &["metadata", "map", "name"]), started_ms, length_ms, players, kills, teams, round_wins, ..Default::default() })
         })
         .collect()
 }
@@ -668,6 +713,39 @@ pub fn match_of(matches: &[Match], start_ms: i64, end_ms: i64) -> Option<&Match>
         .map(|(m, _)| m)
 }
 
+/// Your kills and deaths between two times, in order.
+fn moments(m: &Match, me: &str, start_ms: i64, end_ms: i64) -> Vec<Moment> {
+    let mut out: Vec<Moment> = m
+        .kills
+        .iter()
+        .filter(|k| !me.is_empty() && k.at_ms >= start_ms && k.at_ms <= end_ms && (k.killer == me || k.victim == me))
+        .map(|k| {
+            let kill = k.victim != me;
+            let other = if kill { &k.victim } else { &k.killer };
+            let p = m.players.iter().find(|p| key_of(&p.name, &p.tag) == *other && other != me);
+            Moment { at: (k.at_ms - start_ms) as f64 / 1000.0, kill, name: p.map(|p| p.name.clone()).unwrap_or_default(), agent: p.map(|p| p.agent.clone()).unwrap_or_default() }
+        })
+        .collect();
+    out.sort_by(|a, b| a.at.total_cmp(&b.at));
+    out
+}
+
+/// How many rounds each player opened with the first kill. None: the kills don't say their round.
+fn firsts(kills: &[Kill]) -> Option<BTreeMap<String, u32>> {
+    let mut first: BTreeMap<u32, &Kill> = BTreeMap::new();
+    for k in kills {
+        let was = first.entry(k.round?).or_insert(k);
+        if k.at_ms < was.at_ms {
+            *was = k;
+        }
+    }
+    let mut out = BTreeMap::new();
+    for k in first.values().filter(|k| k.killer != k.victim) {
+        *out.entry(k.killer.clone()).or_insert(0) += 1;
+    }
+    (!first.is_empty()).then_some(out)
+}
+
 /// The streamers in a clip's match, from what's already known.
 pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Found {
     let my_team = m.players.iter().find(|p| key_of(&p.name, &p.tag) == me).map(|p| p.team.clone()).unwrap_or_default();
@@ -676,6 +754,15 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
     out.score = m.teams.iter().find(|t| !my_team.is_empty() && t.team == my_team).map(|t| [t.won, t.lost]);
     // Rounds played, for ACS (any team's won + lost; none for games without rounds).
     let rounds = m.teams.first().map(|t| t.won + t.lost).unwrap_or(0);
+    let firsts = firsts(&m.kills);
+    if !my_team.is_empty() {
+        out.rounds = m.round_wins.iter().map(|t| RoundResult { won: (!t.is_empty()).then(|| *t == my_team), overtime: false }).collect();
+        let side = if my_team == "ORDER" { 1 } else { -1 };
+        out.gold = m.gold.iter().map(|(t, g)| ((m.started_ms + t - start_ms) as f64 / 1000.0, g * side)).collect();
+    }
+    // The round of the last kill before the clip ended (a clip is saved after its moment).
+    out.round = m.kills.iter().filter(|k| k.at_ms <= end_ms).max_by_key(|k| k.at_ms).and_then(|k| k.round).map(|r| r as usize).filter(|r| *r < out.rounds.len());
+    out.moments = moments(m, me, start_ms, end_ms);
     let mut lobby: Vec<LobbyPlayer> = m
         .players
         .iter()
@@ -693,6 +780,10 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
             ops: Vec::new(),
             died: Vec::new(),
             kd: None,
+            firsts: firsts.as_ref().map(|f| f.get(&key_of(&p.name, &p.tag)).copied().unwrap_or(0)),
+            level: p.level,
+            vision: p.vision,
+            items: p.items.clone(),
         })
         .collect();
     // Your team, you first; then by kills where known (a stable sort keeps the game's order otherwise).
@@ -1407,7 +1498,7 @@ fn load_shared(file: &Path) -> Cache {
 pub fn siege_for_clip(dir: &Path, secrets: &Path, replays: &[crate::siege_replay::Saved], start_ms: i64, end_ms: i64, network: bool) -> Result<Option<Found>, String> {
     let Some((saved, file)) = crate::siege_replay::round_for(replays, start_ms, end_ms) else { return Ok(None) };
     let Some(round) = crate::siege_replay::read_header(file) else { return Ok(None) };
-    let (m, me) = crate::siege_replay::as_match(saved, &round);
+    let (mut m, me) = crate::siege_replay::as_match(saved, &round);
     let online = network && !waiting_for().is_some();
     // Every round (and its kills, read once and kept) before the lock: reading kills takes seconds.
     let rounds = siege_rounds(dir, replays, saved, online);
@@ -1420,6 +1511,14 @@ pub fn siege_for_clip(dir: &Path, secrets: &Path, replays: &[crate::siege_replay
         err = check_twitch(&mut c, &m, &me, secrets, start_ms, &links).err();
         save(&path, &c);
     }
+    // The kills whose time is known, so the clip's own can be marked.
+    m.kills = rounds
+        .iter()
+        .flat_map(|(_, h, k)| {
+            let start = h.start_ms;
+            k.iter().flatten().filter_map(move |k| Some(Kill { at_ms: start? + k.at_ms?, killer: key_of(&k.killer, ""), victim: key_of(&k.victim, ""), round: None }))
+        })
+        .collect();
     let mut f = found(&m, &me, start_ms, end_ms, &known(&c, &links));
     siege_lobby(&mut f, file, &rounds);
     f.twitch_needed = !signed_in(secrets) || TWITCH_CLIENT_ID.is_empty();
@@ -1436,7 +1535,9 @@ pub fn siege_for_clip(dir: &Path, secrets: &Path, replays: &[crate::siege_replay
 /// then kept in siege_kills.json (for the replays still on this PC).
 fn siege_rounds(dir: &Path, replays: &[crate::siege_replay::Saved], saved: &crate::siege_replay::Saved, read: bool) -> Vec<(PathBuf, crate::siege_replay::Round, Option<Vec<crate::siege_replay::Kill>>)> {
     use crate::siege_replay::{Kill, kills_in, read_header, round_data};
-    let file = dir.join("siege_kills.json");
+    // "2": kept again since kills have a time and headshots are shown.
+    let file = dir.join("siege_kills2.json");
+    let _ = std::fs::remove_file(dir.join("siege_kills.json"));
     let mut kept: BTreeMap<String, Vec<Kill>> = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let key = |p: &Path| format!("{}/{}", saved.name, p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
     let mut changed = false;
@@ -1488,6 +1589,9 @@ fn siege_lobby(f: &mut Found, clip_round: &Path, rounds: &[(PathBuf, crate::sieg
             l.died = k.iter().map(|r| r.iter().any(|x| x.victim == l.name)).collect();
             let got = k.iter().flat_map(|r| r.iter()).filter(|x| x.killer == l.name).count() as u32;
             l.kd = Some([got, l.died.iter().filter(|d| **d).count() as u32]);
+            let heads = k.iter().flat_map(|r| r.iter()).filter(|x| x.killer == l.name && x.headshot).count() as u32;
+            l.hs = (got > 0).then(|| (heads * 100 + got / 2) / got);
+            l.firsts = Some(k.iter().filter(|r| r.first().is_some_and(|x| x.killer == l.name)).count() as u32);
         }
     }
     f.lobby.sort_by_key(|l| (!l.ally, !l.me, std::cmp::Reverse(l.kd.map(|k| k[0]).unwrap_or(0))));
@@ -1657,9 +1761,10 @@ mod tests {
             ],
             "teams": [{"team_id": "Red", "rounds": {"won": 13, "lost": 9}, "won": true}, {"team_id": "Blue", "rounds": {"won": 9, "lost": 13}, "won": false}],
             "kills": [
-                {"time_in_match_in_ms": 600000, "killer": {"name": "Me Here", "tag": "NA1"}, "victim": {"name": "tarik", "tag": "1337"}},
-                {"time_in_match_in_ms": 900000, "killer": {"name": "tarik", "tag": "1337"}, "victim": {"name": "Me Here", "tag": "NA1"}}
-            ]
+                {"time_in_match_in_ms": 600000, "killer": {"name": "Me Here", "tag": "NA1"}, "victim": {"name": "tarik", "tag": "1337"}, "round": 0},
+                {"time_in_match_in_ms": 900000, "killer": {"name": "tarik", "tag": "1337"}, "victim": {"name": "Me Here", "tag": "NA1"}, "round": 1}
+            ],
+            "rounds": [{"id": 0, "winning_team": "Red"}, {"id": 1, "winning_team": "Blue"}]
         }]})
     }
 
@@ -1675,10 +1780,30 @@ mod tests {
         assert_eq!((m[0].players[0].score, m[0].players[0].hs), (Some(5000), Some(25)));
         assert_eq!(m[0].players[1].hs, None, "no shot counts: no headshot percent");
         assert_eq!(m[0].teams, [TeamScore { team: "Red".into(), won: 13, lost: 9 }, TeamScore { team: "Blue".into(), won: 9, lost: 13 }]);
-        assert_eq!(m[0].kills[0], Kill { at_ms: m[0].started_ms + 600_000, killer: "me here#na1".into(), victim: "tarik#1337".into() });
+        assert_eq!(m[0].kills[0], Kill { at_ms: m[0].started_ms + 600_000, killer: "me here#na1".into(), victim: "tarik#1337".into(), round: Some(0) });
+        assert_eq!(m[0].round_wins, ["Red", "Blue"]);
         // Nothing usable: nothing, not a crash.
         assert!(parse_matches(&serde_json::json!({"data": [{"metadata": {}}]})).is_empty());
         assert!(parse_matches(&Value::Null).is_empty());
+    }
+
+    /// Your moments in a real Siege clip, from this PC's replays (times in ms).
+    /// CLIP=start,end cargo test --lib streamers::tests::live_siege_moments -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn live_siege_moments() {
+        let span: Vec<i64> = std::env::var("CLIP").expect("CLIP").split(',').map(|x| x.parse().unwrap()).collect();
+        let dir = std::env::temp_dir().join(format!("hindsight-siege-moments-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let replays = crate::siege_replay::saved(&crate::siege_replay::replay_dirs());
+        let f = siege_for_clip(&dir, &dir.join("secrets.json"), &replays, span[0], span[1], true).unwrap().expect("its match");
+        for m in &f.moments {
+            println!("{:.1} s {} {} ({})", m.at, if m.kill { "killed" } else { "killed by" }, m.name, m.agent);
+        }
+        let me = f.lobby.iter().find(|l| l.me).unwrap();
+        println!("round {:?} of {}, score {:?}, k/d {:?}, headshots {:?}, first kills {:?}, died {:?}", f.round, f.rounds.len(), f.score, me.kd, me.hs, me.firsts, me.died);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!f.moments.is_empty());
     }
 
     #[test]
@@ -1692,6 +1817,24 @@ mod tests {
         assert_eq!(f.score, Some([13, 9]));
         // Without Twitch the lobby is still there.
         assert!(f.streamers.is_empty() && f.lobby.len() == 4);
+        assert!(f.moments.is_empty(), "no kill of yours in the first 30 s");
+        assert_eq!((f.lobby[0].firsts, f.lobby[2].firsts, f.lobby[3].firsts), (Some(1), Some(1), Some(0)));
+        // A clip with your kill, then your death, in the second round.
+        let k = &Known { users: &none, vods: &BTreeMap::new(), searched: &BTreeMap::new(), links: &Links::default(), region: "" };
+        let t = m[0].started_ms;
+        let f = found(&m[0], "me here#na1", t + 590_000, t + 910_000, k);
+        assert_eq!(
+            f.moments,
+            [Moment { at: 10.0, kill: true, name: "tarik".into(), agent: "Sova".into() }, Moment { at: 310.0, kill: false, name: "tarik".into(), agent: "Sova".into() }]
+        );
+        assert_eq!(f.rounds.iter().map(|r| r.won).collect::<Vec<_>>(), [Some(true), Some(false)]);
+        assert_eq!(f.round, Some(1));
+        // Matches saved before kills had a round: no strip and no first kills, rather than wrong ones.
+        let mut old = m[0].clone();
+        old.round_wins.clear();
+        old.kills.iter_mut().for_each(|k| k.round = None);
+        let f = found(&old, "me here#na1", t + 590_000, t + 910_000, k);
+        assert_eq!((f.moments.len(), f.rounds.len(), f.round, f.lobby[0].firsts), (2, 0, None, None));
     }
 
     #[test]
@@ -1836,7 +1979,7 @@ mod tests {
     fn the_surest_channel_with_a_broadcast_then_and_your_links() {
         let t = 1_800_000_000_000i64;
         let p = |name: &str, team: &str| Player { name: name.into(), team: team.into(), agent: "Ash".into(), ..Default::default() };
-        let m = Match { id: "siege:M".into(), map: String::new(), started_ms: t, length_ms: 1_800_000, players: vec![p("Me", "1"), p("pixel_ttv", "0"), p("snowy.R6", "0"), p("BravoSix", "1"), p("Hidden.Guy", "0")], kills: vec![], teams: vec![], me: String::new(), region: String::new() };
+        let m = Match { id: "siege:M".into(), map: String::new(), started_ms: t, length_ms: 1_800_000, players: vec![p("Me", "1"), p("pixel_ttv", "0"), p("snowy.R6", "0"), p("BravoSix", "1"), p("Hidden.Guy", "0")], kills: vec![], teams: vec![], ..Default::default() };
         let user = |id: &str, login: &str| (0i64, Some(TwitchUser { id: id.into(), login: login.into(), display: login.into(), lang: String::new() }));
         let mut users = BTreeMap::new();
         users.insert("pixel".to_string(), user("1", "pixel"));

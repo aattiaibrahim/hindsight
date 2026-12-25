@@ -2906,6 +2906,8 @@ async fn trim_clip(
     if is_mp3(&path) {
         return edit(app, path, replace, Some(end - start), move |p| library::edit_mp3(p, &[(start, end)], &audio, " (trim)")).await;
     }
+    let tail = end_after(&app, &path, end);
+    let saved_by = app.clone();
     // Muted stretches or volume changes are in the separate tracks; the All audio
     // track other players use is rebuilt from them so it has the change too.
     let changed = !audio.is_empty();
@@ -2915,10 +2917,57 @@ async fn trim_clip(
         }
         Ok(out)
     };
-    match crop.filter(|c| !c.is_whole()) {
+    let out = match crop.filter(|c| !c.is_whole()) {
         Some(c) => edit(app, path, replace, Some(end - start), move |p| library::trim_cropped(p, start, end, &audio, Some(c), &[]).and_then(remix)).await,
         None => edit(app, path, replace, Some(end - start), move |p| library::trim(p, start, end, exact, &audio).and_then(remix)).await,
+    }?;
+    remember_end(&saved_by, &out, tail);
+    Ok(out)
+}
+
+/// How a saved edit's end relates to when its clip was saved: an edit keeps the clip's date,
+/// so without this a match's kills would show in the wrong place.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ClipEnd {
+    /// Seconds cut off the end in all (None: cut inside too, so no one time fits)
+    cut: Option<f64>,
+    /// The edit's length: another file by that name (an undone trim) doesn't count
+    len: f64,
+}
+
+/// By file name without its extension (it stays the same when a clip is moved or copied to the NAS).
+fn clip_ends(app: &AppHandle) -> std::collections::HashMap<String, ClipEnd> {
+    data_file(app, "clip-ends.json").ok().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+fn end_key(path: &str) -> String {
+    Path::new(path).file_stem().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+fn end_in(ends: &std::collections::HashMap<String, ClipEnd>, path: &str, len: f64) -> Option<f64> {
+    match ends.get(&end_key(path)) {
+        Some(e) if (e.len - len).abs() < 0.5 => e.cut,
+        _ => Some(0.0),
     }
+}
+
+/// Seconds an edit ending at `end` leaves cut off the end, with what was cut before.
+fn end_after(app: &AppHandle, path: &str, end: f64) -> Option<f64> {
+    let len = duration_of(path)?;
+    Some(end_in(&clip_ends(app), path, len)? + (len - end).max(0.0))
+}
+
+fn remember_end(app: &AppHandle, out: &str, cut: Option<f64>) {
+    let (Some(len), Ok(file)) = (duration_of(out), data_file(app, "clip-ends.json")) else { return };
+    let mut ends = clip_ends(app);
+    ends.insert(end_key(out), ClipEnd { cut, len });
+    let _ = std::fs::write(&file, serde_json::to_string(&ends).unwrap_or_default());
+}
+
+/// Seconds cut off a clip's end by trims (0: none; null: it was cut inside, so its times are unknown).
+#[tauri::command]
+async fn clip_end(app: AppHandle, path: String) -> Result<Option<f64>, String> {
+    blocking(move || Ok(duration_of(&path).and_then(|len| end_in(&clip_ends(&app), &path, len)))).await
 }
 
 fn is_mp3(path: &str) -> bool {
@@ -2961,6 +3010,12 @@ async fn cut_clip(
         }
         return Ok(made);
     }
+    // One piece, played normally, still has one end; anything else has no single time.
+    let app_ends = app.clone();
+    let tail = match pieces.as_slice() {
+        [(_, end)] if fast.as_ref().is_none_or(|f| f.iter().all(|f| *f <= 1.0)) => end_after(&app, &path, *end),
+        _ => None,
+    };
     // Some parts sped through instead of played normally (with or without ramps at the
     // cuts): each piece's top speed, 0 for normal.
     let fast = fast.unwrap_or_default();
@@ -2970,6 +3025,7 @@ async fn cut_clip(
         // Sped-through parts played without their sound.
         let quiet = quiet.unwrap_or_default();
         let out = edit(app, path, replace, Some(library::segments_len(&segs, shape)), move |p| library::cut_segments(p, &segs, &quiet, &audio, crop, shape, &hides)).await?;
+        remember_end(&app_ends, &out, tail);
         return Ok(vec![out]);
     }
     if join {
@@ -2979,21 +3035,27 @@ async fn cut_clip(
         {
             let lens: Vec<f64> = pieces.iter().map(|(a, b)| (b - a).max(0.0)).collect();
             let out = edit(app, path, replace, Some(ramp::joined_len(&lens, shape)), move |p| library::cut_ramped(p, &pieces, &audio, crop, shape, &hides)).await?;
+            remember_end(&app_ends, &out, tail);
             return Ok(vec![out]);
         }
         let out = edit(app, path, replace, Some(total), move |p| library::cut_joined(p, &pieces, &audio, crop, &hides)).await?;
+        remember_end(&app_ends, &out, tail);
         return Ok(vec![out]);
     }
     // Several new clips: made in one go (progress covers them all), each keeping the clip's date.
     let dates = library::dates_of(std::path::Path::new(&path));
     let report = progress_to(&app, &path, Some(total));
+    let tails: Vec<Option<f64>> = pieces.iter().map(|(_, end)| end_after(&app, &path, *end)).collect();
     let p = path.clone();
     let made = blocking(move || ffmpeg::with_progress(report, || library::cut_separately(&p, &pieces, &audio, crop, &hides))).await?;
-    for m in &made {
+    for (i, m) in made.iter().enumerate() {
         if let Some(d) = dates {
             keep_dates(m, d).await;
         }
         remember_edited(&app, m);
+        if made.len() == tails.len() {
+            remember_end(&app, m, tails[i]);
+        }
     }
     Ok(made)
 }
@@ -5007,6 +5069,7 @@ get_settings,
             render_montage,
             cancel_montage,
             edited_clips,
+            clip_end,
             known_trim_matches,
             trim_start,
             frozen_clips,
@@ -5119,6 +5182,19 @@ get_settings,
 #[cfg(test)]
 mod update_waits_for_trims_tests {
     use super::*;
+
+    #[test]
+    fn a_trims_end_is_known_only_for_that_trim() {
+        let ends = std::collections::HashMap::from([
+            ("a 12-24-2026 (trim)".to_string(), ClipEnd { cut: Some(12.0), len: 30.0 }),
+            ("b".to_string(), ClipEnd { cut: None, len: 20.0 }),
+        ]);
+        assert_eq!(end_in(&ends, r"C:\x\A 12-24-2026 (trim).mkv", 30.1), Some(12.0));
+        assert_eq!(end_in(&ends, "//nas/clips/a 12-24-2026 (trim).mp4", 30.0), Some(12.0), "moved or converted");
+        assert_eq!(end_in(&ends, "a 12-24-2026 (trim).mkv", 120.0), Some(0.0), "the original put back");
+        assert_eq!(end_in(&ends, "b.mkv", 20.0), None, "cut inside");
+        assert_eq!(end_in(&ends, "never edited.mkv", 20.0), Some(0.0));
+    }
 
     #[test]
     fn an_update_never_installs_mid_trim_and_no_trim_starts_mid_update() {

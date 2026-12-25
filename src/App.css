@@ -298,7 +298,7 @@ h1 { margin: 0; font-family: var(--display); font-size: 28px; font-weight: 600; 
 .badge.streamer-at { left: 38px; top: 9px; }
 .streamer-badge { display: inline-flex; align-items: center; gap: 4px; background: #9146ff; color: #fff; font-size: 11px; max-width: calc(100% - 70px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity var(--fast); }
 .lib .card:hover .streamer-badge { opacity: 0; }
-.streamers-panel { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.streamers-panel { margin: 0 0 16px; display: flex; flex-direction: column; gap: 6px; }
 .streamer-row { display: flex; align-items: center; gap: 8px; }
 .streamer-av { width: 26px; height: 26px; flex: none; border-radius: 50%; background: #9146ff; color: #fff; display: grid; place-items: center; font-size: 10px; font-weight: 600; }
 .streamer-who { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12px; }
@@ -3096,6 +3096,8 @@ h2 + .page-row::before { display: none; }
 :root { --kill: #e5484d; }
 .tl-fight { position: absolute; bottom: 0; height: 5px; background: color-mix(in srgb, var(--kill) 45%, transparent); border-radius: 0 0 6px 6px; pointer-events: none; z-index: 1; }
 .tl-kill { position: absolute; top: 4px; transform: translateX(-50%); z-index: 4; min-width: 18px; height: 18px; padding: 0 5px; border: 0; border-radius: 999px; background: var(--kill); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; cursor: pointer; box-shadow: 0 0 0 2px var(--panel); }
+.tl-kill.match { min-width: 0; width: 18px; padding: 0; display: grid; place-items: center; background: #2f7fd6; }
+.tl-kill.match.death { background: var(--kill); }
 .tl-kill:hover { transform: translateX(-50%) scale(1.15); }
 
 /* On this day, hidden for today: a slim line to bring it back. */
@@ -3253,6 +3255,48 @@ button.file-chip:focus-visible, .file-chip-x:focus-visible { outline: 2px solid 
 .lobby-op img { width: 13px; height: 13px; object-fit: contain; }
 .lobby-op.on { outline: 1.5px solid var(--text); outline-offset: -1px; color: var(--text); }
 .lobby-op.dead, .lobby-ag.dead { opacity: 0.4; }
+/* The match beside the clip: you, your moments in it, and the whole match under the timeline. */
+.match-you { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 12px; border-radius: 12px; background: var(--panel); }
+.match-face { width: 40px; height: 40px; border-radius: 10px; overflow: hidden; display: grid; place-items: center; font-size: 12px; font-weight: 600; color: var(--text-2); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.match-face img { width: 100%; height: 100%; object-fit: cover; }
+.match-face.siege img { object-fit: contain; }
+.match-who { min-width: 0; display: flex; flex-direction: column; }
+.match-who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.match-who b { font-size: 14px; font-weight: 600; }
+.match-who .muted { font-size: 12px; font-variant-numeric: tabular-nums; }
+.match-end { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 12px; white-space: nowrap; }
+.match-result { padding: 2px 8px; border-radius: 99px; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-2); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.match-result.won { color: #6cb6ff; background: color-mix(in srgb, #4ea3ff 18%, transparent); }
+.match-result.lost { color: #ff8a80; background: color-mix(in srgb, #ff6b5a 18%, transparent); }
+.match-stats { grid-column: 1 / -1; display: flex; margin: 8px 0 0; }
+.match-stats > div { flex: 1; min-width: 0; display: flex; flex-direction: column-reverse; }
+.match-stats dt { font-size: 10.5px; color: var(--text-2); white-space: nowrap; }
+.match-stats dd { margin: 0; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.match-moments { display: flex; flex-direction: column; margin-top: 8px; }
+.match-moments button { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 28px; padding: 0 6px; border-radius: 6px; font-size: 12px; }
+.match-moments button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.match-moments button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.match-moments button > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.match-moments i { width: 8px; height: 8px; border-radius: 50%; background: #4ea3ff; }
+.match-moments .death i { background: var(--kill); }
+.match-moments .mono { font-size: 11px; color: var(--text-2); }
+.match-strip:empty { display: none; }
+.match-strip .siege-rounds { flex-wrap: nowrap; margin: 6px 0 0; }
+.match-strip .siege-round { flex: 1; min-width: 0; height: 26px; }
+.match-strip-head { display: flex; justify-content: space-between; font-size: 11.5px; margin: 6px 0 4px; }
+.match-strip-head .ally { color: #6cb6ff; }
+.match-strip-head .enemy { color: #ff8a80; }
+.match-gold svg { display: block; width: 100%; height: 44px; border-radius: 6px; background: var(--panel); }
+.match-gold .up { fill: #4ea3ff; }
+.match-gold .down { fill: #ff6b5a; }
+.match-gold .clip { fill: color-mix(in srgb, var(--text) 22%, transparent); }
+.match-gold line { stroke: color-mix(in srgb, var(--text) 35%, transparent); vector-effect: non-scaling-stroke; }
+.lobby-ag { position: relative; }
+.lobby-ag.icon:has(.lobby-level) { overflow: visible; }
+.lobby-ag.icon:has(.lobby-level) img { border-radius: 7px; }
+.lobby-level { position: absolute; right: -4px; bottom: -4px; min-width: 14px; height: 14px; padding: 0 2px; border-radius: 5px; background: var(--bg); color: var(--text); font-size: 9px; line-height: 14px; text-align: center; font-variant-numeric: tabular-nums; }
+.lobby-items { display: flex; gap: 2px; margin-top: 3px; }
+.lobby-items img, .lobby-items i { width: 15px; height: 15px; border-radius: 3px; background: color-mix(in srgb, var(--text) 8%, transparent); }
 
 /* ---------- Setting previews (SettingPreviews.tsx) ---------- */
 .set-preview { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 2px 0 12px; padding: 12px; border-radius: 10px; background: var(--bg); color: var(--text-2); font-size: 12px; overflow: hidden; }

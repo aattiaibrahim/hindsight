@@ -160,17 +160,27 @@ fn league_list(dir: &Path, wanted: &[String], network: bool) -> BTreeMap<String,
     }
 }
 
-/// Icons for these agents (Valorant), champions (League) or operators (Siege): name → file. Missing ones are
+/// League item pictures by item id, from the patch the champion list is for.
+fn item_list(dir: &Path, ids: &[String], network: bool) -> BTreeMap<String, String> {
+    let champions = league_list(dir, &["Ahri".into()], network);
+    let Some(v) = champions.values().find_map(|u| u.split("/cdn/").nth(1)?.split('/').next()) else { return BTreeMap::new() };
+    ids.iter().filter(|i| !i.is_empty() && i.chars().all(|c| c.is_ascii_digit())).map(|i| (i.clone(), format!("{DDRAGON}/cdn/{v}/img/item/{i}.png"))).collect()
+}
+
+/// Icons for these agents (Valorant), champions (League), item ids ("items") or operators (Siege): name → file. Missing ones are
 /// downloaded with `network`; one that can't be had is tried again a day later.
 pub fn icons(dir: &Path, game: &str, names: &[String], network: bool) -> BTreeMap<String, PathBuf> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let siege = game == "siege";
     let league = game == "league";
-    let sub = dir.join(if siege { "siege" } else if league { "league" } else { "valorant" });
+    let items = game == "items";
+    let sub = dir.join(if siege { "siege" } else if league { "league" } else if items { "items" } else { "valorant" });
     let list = if siege {
         BTreeMap::new()
     } else if league {
         league_list(dir, names, network)
+    } else if items {
+        item_list(dir, names, network)
     } else {
         valorant_list(dir, names, network)
     };
@@ -285,6 +295,16 @@ mod tests {
         // Without the network: what's here, and nothing for the rest.
         let got = icons(&dir, "siege", &["Jäger".into(), "Ghost".into(), "Thermite".into()], false);
         assert_eq!(got.keys().collect::<Vec<_>>(), ["Jäger"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn item_pictures_follow_the_champions_patch() {
+        let dir = std::env::temp_dir().join(format!("hindsight-item-icons-{}", std::process::id()));
+        assert!(item_list(&dir, &["3031".into()], false).is_empty(), "no patch known yet");
+        keep(&dir.join("league").join("champions.json"), br#"{"ahri":"https://ddragon.leagueoflegends.com/cdn/16.24.1/img/champion/Ahri.png"}"#);
+        let got = item_list(&dir, &["3031".into(), "../x".into()], false);
+        assert_eq!(got.into_iter().collect::<Vec<_>>(), [("3031".to_string(), "https://ddragon.leagueoflegends.com/cdn/16.24.1/img/item/3031.png".to_string())]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

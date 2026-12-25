@@ -166,12 +166,20 @@ pub struct Kill {
     pub killer: String,
     pub victim: String,
     pub headshot: bool,
+    /// Milliseconds after the round's start time in the header, if the round's clock was read
+    #[serde(default)]
+    pub at_ms: Option<i64>,
 }
 
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
 /// A kill feed message in the game data, and the bytes that say it's a kill.
 const KILL_EVENT: [u8; 5] = [0x59, 0x34, 0xE5, 0x8B, 0x04];
 const KILL_MARK: [u8; 5] = [0x22, 0xD9, 0x13, 0x3C, 0xBA];
+/// The round clock (whole seconds left), then its size (4) and value.
+const CLOCK: [u8; 5] = [0x1F, 0x07, 0xEF, 0xC9, 4];
+/// The clock starts this long after the header's start time (measured against the kill feed
+/// in a real clip: within about a second).
+const CLOCK_START_MS: i64 = 3000;
 
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
@@ -205,14 +213,36 @@ pub fn round_data(path: &Path) -> Option<Vec<u8>> {
 /// The kills in a round's game data, in order, once each (a player dies once a round).
 pub fn kills_in(d: &[u8]) -> Vec<Kill> {
     let mut out: Vec<Kill> = Vec::new();
+    let clock = clock(d);
     let mut at = 0;
     while let Some(i) = find(&d[at..], &KILL_EVENT) {
         at += i + KILL_EVENT.len();
-        if let Some(k) = kill_at(d, at)
+        if let Some(mut k) = kill_at(d, at)
             && !out.iter().any(|x| x.victim == k.victim)
         {
+            k.at_ms = clock.iter().take_while(|(o, _)| *o < at).last().map(|(_, s)| CLOCK_START_MS + s * 1000);
             out.push(k);
         }
+    }
+    out
+}
+
+/// Where the round's clock ticks in the game data, and the seconds counted by then. It counts
+/// down, and jumps when a phase starts (preparation, action, defuser): only steps count.
+fn clock(d: &[u8]) -> Vec<(usize, i64)> {
+    let mut out = Vec::new();
+    let (mut at, mut passed, mut was) = (0, 0i64, None);
+    while let Some(i) = find(&d[at..], &CLOCK) {
+        at += i + CLOCK.len();
+        let Some(v) = d.get(at..at + 4) else { break };
+        let left = i64::from(u32::from_le_bytes([v[0], v[1], v[2], v[3]]));
+        if let Some(w) = was
+            && (1..=3).contains(&(w - left))
+        {
+            passed += w - left;
+        }
+        was = Some(left);
+        out.push((at, passed));
     }
     out
 }
@@ -242,7 +272,7 @@ fn kill_at(d: &[u8], mut o: usize) -> Option<Kill> {
         return None;
     }
     let headshot = !killer.is_empty() && d.get(o + 56) == Some(&1);
-    Some(Kill { killer, victim, headshot })
+    Some(Kill { killer, victim, headshot, at_ms: None })
 }
 
 /// Where Siege keeps its replays: its folder in each Steam library, Ubisoft Connect's
@@ -335,7 +365,7 @@ pub fn as_match(saved: &Saved, round: &Round) -> (Match, String) {
         round.players.iter().map(|p| Player { name: p.name.clone(), tag: String::new(), team: p.team.clone(), agent: p.operator.clone(), ..Default::default() }).collect();
     let me = round.players.iter().find(|p| p.id == round.recorder).map(|p| crate::streamers::key_of(&p.name, "")).unwrap_or_default();
     (
-        Match { id: format!("siege:{}", saved.name), map: String::new(), started_ms, length_ms: (last - started_ms).max(1), players, kills: Vec::new(), teams: Vec::new(), me: String::new(), region: String::new() },
+        Match { id: format!("siege:{}", saved.name), map: String::new(), started_ms, length_ms: (last - started_ms).max(1), players, kills: Vec::new(), teams: Vec::new(), ..Default::default() },
         me,
     )
 }
@@ -569,6 +599,27 @@ mod tests {
         assert_eq!(round_for(&list, t0 - 200_000, t0 - 100_000).map(|(s, _)| s.name.as_str()), Some("early"));
         // Between matches, long after: none.
         assert!(round_for(&list, t0 + 1_800_000, t0 + 1_900_000).is_none());
+    }
+
+    #[test]
+    fn a_kill_gets_the_rounds_time() {
+        let tick = |s: u32| [&CLOCK[..], &s.to_le_bytes()].concat();
+        let mut d = Vec::new();
+        // Preparation 45 → 43, then the action phase from 180: the jump isn't time passing.
+        for s in [45, 44, 43, 180, 179, 178] {
+            d.extend(tick(s));
+        }
+        d.extend(KILL_EVENT);
+        d.extend([0u8; 39]);
+        d.extend(KILL_MARK);
+        d.extend([1, b'A']);
+        d.extend([0u8; 15]);
+        d.extend([1, b'B']);
+        d.extend([0u8; 60]);
+        let k = kills_in(&d);
+        assert_eq!((k.len(), k[0].killer.as_str(), k[0].victim.as_str(), k[0].at_ms), (1, "A", "B", Some(CLOCK_START_MS + 4000)));
+        // No clock in it (a changed format): the kill still counts, without a time.
+        assert_eq!(kills_in(&d[6 * 9..])[0].at_ms, None);
     }
 
     #[test]

@@ -103,7 +103,8 @@ export function installDevMock() {
         return null;
       }
     })());
-  const secrets: Record<string, boolean> = {};
+  // ?twitch: signed in to Twitch already.
+  const secrets: Record<string, boolean> = new URLSearchParams(location.search).has("twitch") ? { twitch_tokens: true } : {};
   const withAutos = new URLSearchParams(location.search).has("auto");
   let autos = (withAutos ? ([
     ["Triple kill · Jinx", 0.02, 38, [10, 18, 26]],
@@ -202,7 +203,7 @@ export function installDevMock() {
   };
   const callbacks = new Map<number, (e: unknown) => void>();
   let nextCb = 1;
-  // Screenshot helpers (preview only): ?demo=studio opens the first clip,
+  // Screenshot helpers (preview only): ?demo=studio opens the first clip (&game=League: that game's),
   // ?demo=settings-<tab> opens that Settings tab.
   const demo = new URLSearchParams(location.search).get("demo") ?? "";
   if (demo.startsWith("settings-")) {
@@ -217,7 +218,7 @@ export function installDevMock() {
     setTimeout(() => {
       const send = (event: string, payload: unknown) =>
         (listeners.get(event) ?? []).forEach((id) => callbacks.get(id)?.({ event, id: 0, payload }));
-      if (demo === "studio") send("open-in-studio", clips[0].path);
+      if (demo === "studio") send("open-in-studio", (clips.find((c) => c.folder.includes(new URLSearchParams(location.search).get("game") ?? "") && !c.path.endsWith(".mp3")) ?? clips[0]).path);
       if (demo.startsWith("settings-")) send("show-view", "settings");
       if (demo === "performance") send("show-view", "performance");
       if (demo === "montage") send("show-view", "montage");
@@ -596,10 +597,11 @@ let mockAiEpoch = 0;
           }),
         ),
       ),
+    clip_end: () => 0,
     streamers_for_clip: async (a) => {
       await new Promise((r) => setTimeout(r, a.network ? 700 : 50));
       if (a.league) {
-        const p = (name: string, tag: string, agent: string, ally: boolean, kda: number[], me = false) => ({ player: `league:${name.toLowerCase()}#${tag.toLowerCase()}`, name, tag, agent, ally, me, kda });
+        const p = (name: string, tag: string, agent: string, ally: boolean, kda: number[], me = false) => ({ level: 9 + ((kda[0] + kda[2]) % 6), vision: 8 + kda[2] * 2, cs: 60 + kda[0] * 17, items: [1055, 3006, 3031, 3094, 3036, 3340].slice(0, 2 + (kda[0] % 5)), player: `league:${name.toLowerCase()}#${tag.toLowerCase()}`, name, tag, agent, ally, me, kda });
         const lobby = [
           p("You", "EUW", "Jinx", true, [8, 2, 6], true),
           p("Thebausffs", "EUW", "Olaf", true, [3, 9, 2]),
@@ -615,7 +617,7 @@ let mockAiEpoch = 0;
         const hit = (l: (typeof lobby)[number], login: string, killAt: number | null, youKilled: boolean) => ({ name: l.name, agent: l.agent, ally: l.ally, login, display: login === "caedrel" ? "Caedrel" : "ThebausffsTV", vod: "https://www.twitch.tv/videos/3?t=1h12m40s", killAt, youKilled, how: login === "caedrel" ? "same" : "likely", player: l.player });
         const streamers = [hit(lobby[5], "caedrel", 12, true), hit(lobby[1], "thebausffs", null, false), { ...hit(lobby[3], "sneakylol", 31, false), display: "Sneaky", how: "same", vod: "https://kick.com/sneakylol/videos/01a2?t=4352", platform: "kick" }].filter((s) => !mockDismissed.has(`${s.player}|${s.login}`));
         const unfound = lobby.filter((l) => !l.me && !streamers.some((s) => s.player === l.player)).map((l) => ({ player: l.player, name: l.name, agent: l.agent, ally: l.ally }));
-        return { matchId: "league:1", map: "Summoner's Rift", others: unfound.length, twitchNeeded: !secrets.twitch_tokens, streamers: secrets.twitch_tokens ? streamers : [], unfound, lobby, score: null };
+        return { matchId: "league:1", map: "Summoner's Rift", others: unfound.length, twitchNeeded: !secrets.twitch_tokens, streamers: secrets.twitch_tokens ? streamers : [], unfound, lobby, score: null, moments: [{ at: 12, kill: true, name: "Caedrel", agent: "Ahri" }, { at: 21.5, kill: true, name: "Kai'Sa main", agent: "Kai'Sa" }, { at: 33, kill: false, name: "xX gank Xx", agent: "Lee Sin" }], gold: Array.from({ length: 60 }, (_, i) => [i * 30 - 1200, Math.round(Math.sin(i / 7) * 1800 + i * 45 - 900)]) };
       }
       if (!secrets.twitch_tokens && !a.siege)
         return {
@@ -660,11 +662,16 @@ let mockAiEpoch = 0;
           ops: Array.from({ length: 8 }, (_, r) => (n === 3 && r === 0 ? "" : r === 7 ? l.agent : OPS[(n + r * 3) % OPS.length])),
           died: Array.from({ length: 8 }, (_, r) => (n + r) % 3 === 0),
           kd: [9 - (n % 7), 3 + (n % 5)],
+          hs: 30 + n * 4,
+          firsts: n % 4,
         }));
         const rounds = [true, false, true, false, false, true, false, false].map((won, i) => ({ won, overtime: i >= 6 }));
-        return { matchId: "siege:Match-1", map: "", others: 3 + unfound.length, twitchNeeded: false, streamers, unfound, lobby: withRounds, score: [3, 5], rounds, round: 6 };
+        return { matchId: "siege:Match-1", map: "", others: 3 + unfound.length, twitchNeeded: false, streamers, unfound, lobby: withRounds, score: [3, 5], rounds, round: 6, moments: [{ at: 9, kill: true, name: "mxlx-12", agent: "Mira" }, { at: 27.4, kill: false, name: "pixel_ttv", agent: "Ash" }] };
       }
       return {
+        moments: [{ at: 7.2, kill: true, name: "pixel", agent: "Raze" }, { at: 14, kill: true, name: "tarik", agent: "Jett" }, { at: 16.1, kill: true, name: "snowy", agent: "Clove" }, { at: 31, kill: false, name: "rattt", agent: "Cypher" }],
+        rounds: Array.from({ length: 22 }, (_, i) => ({ won: [0, 2, 3, 6, 7, 8, 11, 13, 14, 16, 18, 20, 21].includes(i), overtime: false })),
+        round: 17,
         matchId: "m1",
         map: "Ascent",
         others: 7,
@@ -672,7 +679,7 @@ let mockAiEpoch = 0;
         unfound: [],
         score: [13, 9],
         lobby: [
-          { player: "valorant:me#na1", name: "Me", tag: "NA1", agent: "Jett", ally: true, me: true, kda: [21, 12, 4], acs: 298, hs: 31 },
+          { player: "valorant:me#na1", name: "Me", tag: "NA1", agent: "Jett", ally: true, me: true, kda: [21, 12, 4], acs: 298, hs: 31, firsts: 4 },
           { player: "valorant:kyedae#na1", name: "kyedae", tag: "NA1", agent: "Sage", ally: true, me: false, kda: [9, 14, 11], acs: 152, hs: 18 },
           { player: "valorant:sleepyfox#euw", name: "sleepyfox", tag: "EUW", agent: "Omen", ally: true, me: false, kda: [14, 15, 6], acs: 201, hs: 24 },
           { player: "valorant:dr4ke#0001", name: "dr4ke", tag: "0001", agent: "Killjoy", ally: true, me: false, kda: [12, 14, 3], acs: 176, hs: 22 },

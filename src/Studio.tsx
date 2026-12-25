@@ -35,10 +35,11 @@ import {
   Eraser,
   EyeOff,
   Tag as TagIcon,
+  Skull,
   Smartphone,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, AutoClip, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, Hide, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc, studioUnsaved } from "./api";
+import { api, AutoClip, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, Hide, MatchMoment, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc, studioUnsaved } from "./api";
 import { AudioLanes, hasAudioEdits, isMutedAt } from "./AudioLanes";
 import { mediaCors, setLevel } from "./boost";
 import { finished, jobLabel, progress, started, useJob } from "./activity";
@@ -1024,6 +1025,8 @@ export function Studio({
   // it's kept (autoclip.rs's KILLS_TAG).
   const [killsFor, setKillsFor] = useState<{ path: string; kills: number[] } | null>(null);
   const autoKills = auto?.kills;
+  const [matchMoments, setMatchMoments] = useState<{ path: string; list: MatchMoment[] } | null>(null);
+  const [matchStrip, setMatchStrip] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!path) return;
     if (autoKills) {
@@ -1652,6 +1655,8 @@ export function Studio({
 
   const [a, b] = range;
   const kills = killsFor && killsFor.path === path ? [...killsFor.kills].sort((x, y) => x - y).filter((k) => !duration || k <= duration) : [];
+  // From the clip's match: your deaths, and your kills when the clip has none of its own.
+  const matchPins = matchMoments && matchMoments.path === path ? matchMoments.list.filter((m) => m.at <= duration && !(m.kill && kills.length)) : [];
   // From a second before: you see it happen.
   const jumpToKill = (k: number) => {
     seek(Math.max(0, k - 1));
@@ -1925,7 +1930,7 @@ export function Studio({
         )}
         <button className="btn" onClick={toggleTheater} aria-expanded={!theater} title={theater ? "Show the editing tools again (T)" : "Hide the editing tools for a bigger video (T)"}>
           {theater ? Icon.theaterOff : Icon.theater}
-          {theater ? "More tools" : "Focus view"}
+          {theater ? (matchMoments?.path === path ? "Match and tools" : "More tools") : "Focus view"}
           <span className="kbd">T</span>
         </button>
         </span>
@@ -2542,6 +2547,24 @@ export function Studio({
                   {i + 1}
                 </button>
               ))}
+            {matchPins.map((m, i) => {
+              const says = `${m.kill ? `Killed ${m.name || "someone"}` : m.name ? `Killed by ${m.name}` : "Died"} at ${fmtTime(m.at)}`;
+              return (
+                <button
+                  key={`m${i}`}
+                  className={`tl-kill match${m.kill ? "" : " death"}`}
+                  style={{ left: pct(m.at) }}
+                  title={`${says}: click to watch it`}
+                  aria-label={says}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    seek(Math.max(0, m.at - 2));
+                  }}
+                >
+                  {m.kill ? <Swords size={11} strokeWidth={2.4} aria-hidden="true" /> : <Skull size={11} strokeWidth={2.4} aria-hidden="true" />}
+                </button>
+              );
+            })}
             <div className="tl-head" style={{ left: pct(time) }}>
               {fast != null && (
                 <span className="head-speed" aria-hidden="true">
@@ -2623,6 +2646,7 @@ export function Studio({
             </div>
           )}
           <Ruler duration={duration} onPointerDown={drag("seek")} />
+          <div className="match-strip" ref={setMatchStrip} />
           {trackTitles.length > 0 && <>
             {/* The audio tracks fold away under the timeline: a slim bar opens them
                 (Settings → Sound decides whether they start open). */}
@@ -2690,6 +2714,7 @@ export function Studio({
             </div>
           )}
           <div className={group("details")}>
+          <StreamersPanel clip={clips?.find((c) => c.path === path)} duration={duration} settings={settings} strip={matchStrip} onMoments={setMatchMoments} onSeek={(t) => seek(Math.max(0, t - 2))} />
           <div className="label">File</div>
           <div className="facts">
             <span>Video</span>
@@ -2821,7 +2846,6 @@ export function Studio({
               </div>
             </div>
           )}
-          <StreamersPanel clip={clips?.find((c) => c.path === path)} duration={duration} settings={settings} />
           </div>
 
           {/* The extra tracks' players stay in the page whether or not the audio tracks are
