@@ -169,6 +169,7 @@ Hindsight is in beta. Found a bug? Open a [bug report](https://github.com/aattia
 <details>
 <summary><b>Coming later</b></summary>
 
+- Cloud storage for your clips, with a Hindsight account to go with it, and an iOS app. Hindsight doesn't need an account today.
 - Per-game profiles, more per-app audio tracks, the in-game overlay, text and transitions in montages, and HDR tone-mapping.
 
 </details>

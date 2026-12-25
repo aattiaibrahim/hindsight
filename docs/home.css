@@ -238,6 +238,10 @@ dialog .x:focus-visible { outline: 2px solid var(--accent); }
 .trio p, .line p { color: var(--text-2); margin: 8px 0 0; }
 .more { text-align: center; margin: 40px 0 0; }
 .line { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; border: 1px solid var(--rule); border-radius: 12px; padding: 28px 32px; margin-top: 96px; }
+.later { max-width: 860px; margin: 96px auto 0; text-align: center; }
+.later > p { color: var(--text-2); margin: 8px 0 0; }
+.later .trio { margin-top: 32px; }
+.later h3 { font-size: 17px; margin: 0; }
 #faq, #fixes { max-width: 760px; margin: 0 auto; }
 main > .sends { margin-top: 56px; }
 main + footer { margin-top: 96px; border-top: 1px solid var(--rule); }
