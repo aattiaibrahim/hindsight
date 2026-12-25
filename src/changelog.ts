@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.287",
+    title: "Auto clips in Fortnite",
+    tag: "new",
+    date: "2026-12-25T08:31:22Z",
+    notes: "Auto clips now work in Fortnite: your knocks and eliminations, with kills up to 15 seconds apart saved as one clip. Kills to save picks how many it takes. Keep Record Replays on in Fortnite's settings, that's where Hindsight reads your kills. In Studio, In this clip now puts your Valorant kills and deaths at the right moment. Matches too old to place no longer show them, as they could be wrong. Deathmatch no longer shows teams, a round score or combat score.",
+  },
+  {
     version: "0.1.286",
     title: "Auto clips in Rainbow Six Siege",
     tag: "new",
