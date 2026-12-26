@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.288",
+    title: "Kills at the exact moment",
+    tag: "fixed",
+    date: "2026-12-26T04:37:42Z",
+    notes: "Your Valorant kills and deaths in Studio now sit exactly where they happened. They showed about 0.4 to 1.4 seconds late, because a clip's time came from its file name, which has whole seconds only. Hindsight now notes the exact moment each clip ends. For clips you already have it looks in its detailed log, if you keep one; otherwise they can still be about half a second off. New auto clips place their kills more exactly too.",
+  },
+  {
     version: "0.1.287",
     title: "Auto clips in Fortnite",
     tag: "new",
