@@ -25,6 +25,8 @@ const HEADER_MAX: usize = 64 * 1024;
 /// A clip made before a match's first round file was written (that round, its
 /// operator pick and the loading before it) or after its last (the end screen).
 const BEFORE_MS: i64 = 8 * 60 * 1000;
+/// How long a match's result stays on your Discord status: shorter than the next one's first round.
+const RESULT_MS: i64 = 3 * 60 * 1000;
 const AFTER_MS: i64 = 3 * 60 * 1000;
 /// The newest matches looked at in a replay folder.
 const MATCHES_MAX: usize = 400;
@@ -447,12 +449,13 @@ pub struct Live {
     dirs: Option<Vec<PathBuf>>,
     /// Your kills and deaths in each round read so far (None: it couldn't be read).
     kd: HashMap<PathBuf, Option<(u32, u32)>>,
-    /// The last round's file, and what it came to.
-    last: Option<(PathBuf, Option<String>)>,
+    /// The last round's file, what it came to, and how long that shows.
+    last: Option<(PathBuf, Option<String>, i64)>,
 }
 
 impl Live {
-    /// "Winning 3–2 · K/D 1.5" (your score first). None: no match on, or its first round.
+    /// "Winning 3–2 · K/D 1.5" (your score first), then "Won 4–2 · K/D 1.5" for a few minutes.
+    /// None: no match on, or its first round.
     pub fn line(&mut self, now_ms: i64) -> Option<String> {
         let dirs = self.dirs.get_or_insert_with(replay_dirs);
         let m = newest(dirs, 1).into_iter().next()?;
@@ -462,11 +465,14 @@ impl Live {
             return None;
         }
         // Nothing new, or it may still be being written.
-        if now_ms - written < 3000 || self.last.as_ref().is_some_and(|(f, _)| f == file) {
-            return self.last.as_ref().and_then(|(_, line)| line.clone());
+        if now_ms - written < 3000 || self.last.as_ref().is_some_and(|(f, ..)| f == file) {
+            return self.last.as_ref().filter(|(f, _, shows)| f != file || now_ms - written <= *shows).and_then(|(_, line, _)| line.clone());
         }
-        let line = read_header(file).and_then(|h| {
-            let mut s = standing(&h)?;
+        let h = read_header(file);
+        let result = h.as_ref().and_then(result);
+        let shows = if result.is_some() { RESULT_MS } else { BEFORE_MS };
+        let line = h.and_then(|h| {
+            let mut s = result.or_else(|| standing(&h))?;
             for (p, _) in &m.rounds {
                 if !self.kd.contains_key(p) {
                     self.kd.insert(p.clone(), quietly(|| your_kd(p)));
@@ -478,8 +484,8 @@ impl Live {
             }
             Some(s)
         });
-        self.last = Some((file.clone(), line.clone()));
-        line
+        self.last = Some((file.clone(), line.clone(), shows));
+        line.filter(|_| now_ms - written <= shows)
     }
 }
 
@@ -531,13 +537,26 @@ fn your_moment(h: &Round, kills: &[Kill]) -> Option<Moment> {
 /// The score after this round. None: the match is over, or the
 /// replay doesn't say.
 fn standing(h: &Round) -> Option<String> {
+    let (you, them, over) = tally(h)?;
+    (!over).then(|| crate::discord_rpc::score(you.into(), them.into()))
+}
+
+/// How the match ended. None: it isn't over, or the replay doesn't say.
+fn result(h: &Round) -> Option<String> {
+    let (you, them, over) = tally(h)?;
+    let how = if you > them { "Won" } else if you < them { "Lost" } else { "Draw" };
+    over.then(|| format!("{how} {you}–{them}"))
+}
+
+/// Your score, theirs, and whether that decided the match.
+fn tally(h: &Round) -> Option<(u32, u32, bool)> {
     let me: usize = h.players.iter().find(|p| p.id == h.recorder)?.team.parse().ok().filter(|t| *t < 2)?;
     let (you, them) = (h.after[me]?, h.after[1 - me]?);
     let half = h.rounds / 2;
     let (most, least) = (you.max(them), you.min(them));
     // Won outright (4–2), or in overtime (5–4), or every round played (a draw).
     let over = h.rounds > 0 && ((most > half && least < half) || most > half + h.overtime_rounds / 2 || you + them >= h.rounds + h.overtime_rounds);
-    (!over).then(|| crate::discord_rpc::score(you.into(), them.into()))
+    Some((you, them, over))
 }
 
 /// Your kills and deaths in a round. None: not read, or no kills in it (a format Siege
@@ -596,6 +615,9 @@ mod tests {
         assert_eq!(standing(&round("0", [2, 2], 4, 0)), None);
         assert_eq!(standing(&round("0", [4, 0], 0, 0)).as_deref(), Some("Winning 4–0"), "not said how many: no guess");
         assert_eq!(standing(&round("7", [1, 0], 6, 3)), None);
+        let ended = |me, score| result(&round(me, score, 6, 3));
+        assert_eq!([ended("1", [1, 4]), ended("0", [4, 5]), ended("0", [3, 1])], [Some("Won 4–1".into()), Some("Lost 4–5".into()), None]);
+        assert_eq!(result(&round("0", [2, 2], 4, 0)).as_deref(), Some("Draw 2–2"));
     }
 
     #[test]
@@ -644,6 +666,22 @@ mod tests {
         // No kills in it: the score alone.
         assert_eq!(live.line(at + 5000).as_deref(), Some("Winning 2–1"));
         assert_eq!(live.line(at + BEFORE_MS + 1), None);
+        // The round that decides it: the result, for a while.
+        let mut won = header();
+        for (k, v) in [("roundspermatch", "2"), ("roundspermatchovertime", "0")] {
+            let mut pair = Vec::new();
+            s(&mut pair, k);
+            s(&mut pair, v);
+            let before = won.windows(10).position(|w| w == b"teamscore0").unwrap() - 8;
+            won.splice(before..before, pair);
+        }
+        fs::write(m.join("R02.rec"), won).unwrap();
+        let at = mtime_ms(&m.join("R02.rec")).unwrap();
+        assert_eq!(live.line(at + 5000).as_deref(), Some("Won 2–1"));
+        assert_eq!(live.line(at + RESULT_MS).as_deref(), Some("Won 2–1"));
+        assert_eq!(live.line(at + RESULT_MS + 1), None);
+        // Hindsight started after that: not shown late.
+        assert_eq!(Live { dirs: Some(vec![dir.clone()]), ..Default::default() }.line(at + RESULT_MS + 1), None);
         let _ = fs::remove_dir_all(&dir);
     }
 

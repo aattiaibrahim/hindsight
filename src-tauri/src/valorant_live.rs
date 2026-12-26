@@ -105,8 +105,11 @@ fn map_name(path: &str) -> Option<&'static str> {
 
 fn standing(d: &Value) -> Option<Playing> {
     let (game, party) = (&d["matchPresenceData"], &d["partyPresenceData"]);
+    // A custom can still carry the name of the last queue ("unrated").
+    let custom = game["provisioningFlow"] == "CustomGame";
     // Only modes played in rounds: a Deathmatch score isn't one.
     let mode = match game["queueId"].as_str()? {
+        _ if custom => "Custom",
         "unrated" => "Unrated",
         "competitive" => "Competitive",
         "swiftplay" => "Swiftplay",
@@ -119,7 +122,11 @@ fn standing(d: &Value) -> Option<Playing> {
     if game["sessionLoopState"] == "PREGAME" {
         return show("Agent select".into());
     }
-    // The score is the party leader's: yours only while you're in the same match.
+    // The score is the party leader's, who can be on the other team in a custom.
+    if custom && game["sessionLoopState"] == "INGAME" {
+        return show("In a match".into());
+    }
+    // Yours only while you're in the same match.
     if game["sessionLoopState"] != "INGAME" || party["partyOwnerSessionLoopState"] != "INGAME" || game["matchMap"] != party["partyOwnerMatchMap"] {
         return None;
     }
@@ -152,6 +159,14 @@ mod tests {
         assert_eq!(standing(&d("INGAME", "deathmatch", here)), None);
         assert_eq!(standing(&d("INGAME", "competitive", "/Game/Maps/Ascent/Ascent")), None, "the leader is in another match");
         assert_eq!(standing(&json!({})), None);
+        let custom = |state: &str, queue: &str| {
+            let mut d = d(state, queue, here);
+            d["matchPresenceData"]["provisioningFlow"] = "CustomGame".into();
+            standing(&d)
+        };
+        assert_eq!(custom("PREGAME", "unrated"), on("Custom", "Agent select"), "not the last queue's name");
+        assert_eq!(custom("INGAME", ""), on("Custom", "In a match"));
+        assert_eq!(custom("MENUS", "unrated"), None);
     }
 
     #[test]
