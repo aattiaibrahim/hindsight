@@ -351,14 +351,15 @@ impl Engine {
         }
     }
 
-    /// Write the last `seconds` of the buffer to `out` (an .mkv path).
-    pub fn save_clip(&self, seconds: u32, out: &Path) -> Result<(), String> {
+    /// Write the last `seconds` of the buffer to `out` (an .mkv path). Returns when its last
+    /// picture was recorded (Unix ms; None: compatibility capture doesn't say).
+    pub fn save_clip(&self, seconds: u32, out: &Path) -> Result<Option<i64>, String> {
         let _saving = SaveGuard::new();
         check_space(out, MIN_FREE_FOR_CLIP)?;
         self.check_window_source(true)?;
         let native_runs = self.native.lock().unwrap_or_else(|e| e.into_inner()).runs.clone();
         if !native_runs.is_empty() {
-            return native::pipeline::save(&native_runs, seconds, out, &self.buffer_root);
+            return native::pipeline::save(&native_runs, seconds, out, &self.buffer_root).map(Some);
         }
         let gens = self.gens.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let newest = gens.last().ok_or("The replay buffer isn't running yet.")?;
@@ -377,7 +378,7 @@ impl Engine {
             self.grabber(),
             games::foreground_game().unwrap_or_else(|| "not a game".into())
         ));
-        Ok(())
+        Ok(None)
     }
 
     /// Compatibility capture's way of grabbing the screen, for the diagnostics.

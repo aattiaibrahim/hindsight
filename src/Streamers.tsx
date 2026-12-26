@@ -594,8 +594,8 @@ export function StreamersPanel({
     setState({ busy: true });
     (async () => {
       // A trim keeps the clip's date, so what it cut off the end is taken away here.
-      const cut = await api.clipEnd(clip.path).catch(() => 0);
-      const [a, b] = clipSpan(clip, duration).map((t) => t - Math.round((cut ?? 0) * 1000));
+      const [cut, ended] = await api.clipEnd(clip.path).catch(() => [0, null]);
+      const [a, b] = clipSpan(clip, duration, ended).map((t) => t - Math.round((cut ?? 0) * 1000));
       const placed = (f: StreamersFound | null) => (f && cut === null ? { ...f, moments: [], gold: deadlock ? f.gold : [] } : f);
       const look = (network: boolean) => (deadlock ? api.deadlockForClip(a, b, network) : api.streamersForClip(a, b, network, siege, league));
       const known = await look(false).catch(() => null);

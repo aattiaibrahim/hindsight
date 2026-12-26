@@ -243,7 +243,7 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
     };
     let saved = engine.save_clip(secs, &out).map_err(ffmpeg::explain_own_block);
     match &saved {
-        Ok(()) => crate::log!("[rewind] saving the last {secs} s took {:.1} s", asked.elapsed().as_secs_f64()),
+        Ok(_) => crate::log!("[rewind] saving the last {secs} s took {:.1} s", asked.elapsed().as_secs_f64()),
         Err(e) => diag::event(&format!("clip NOT saved after {:.1} s: {e}", asked.elapsed().as_secs_f64())),
     }
     // Saved, but a game had the screen to itself: the clip is a still picture.
@@ -254,7 +254,7 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
     if saved.is_err() && matches!(plan, no_repeat::Plan::Extend(_)) {
         let _ = std::fs::remove_file(&out); // never leave a half-written hidden one
     }
-    saved?;
+    let end_ms = saved?;
     let mut marks = take_marks(&mut MARKS.lock().unwrap_or_else(|e| e.into_inner()), asked, secs);
     let mut out = out;
     let mut continues: Option<PathBuf> = None;
@@ -297,6 +297,7 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
             crate::log!("[rewind] couldn't keep {} marked moment(s) in the clip: {e}", marks.len());
         }
     }
+    note_end(app, &out, end_ms);
     // Asked for less than the buffer holds: that length was picked, so it's not one to trim.
     if want >= s.buffer_seconds {
         remember_save(app, &out);
@@ -350,7 +351,8 @@ fn save_moment(app: &AppHandle, game: &str, title: String, from: i64, kills: &[i
         crate::log!("[rewind] auto clip not saved, your last clip has it: {title}");
         return Ok(false);
     }
-    engine.save_clip(secs, &out).map_err(ffmpeg::explain_own_block)?;
+    let end_ms = engine.save_clip(secs, &out).map_err(ffmpeg::explain_own_block)?;
+    note_end(app, &out, end_ms);
     let cut = kills.last().map(|k| autoclip::waiting(*k, now)).filter(|c| *c > 0.0).map_or(0.0, |c| match cut_wait(app, &out, c) {
         Ok(()) => c,
         Err(e) => {
@@ -375,7 +377,7 @@ fn save_moment(app: &AppHandle, game: &str, title: String, from: i64, kills: &[i
         saved_ms: now,
         seconds: library::probe(&out.to_string_lossy()).map(|p| p.duration).unwrap_or(0.0),
         // Kills before the clip's start are in the clip before it.
-        from_end: kills.iter().map(|k| (now - k) as f64 / 1000.0).filter(|f| *f <= secs as f64 + 1.0).map(|f| f - cut).collect(),
+        from_end: kills.iter().map(|k| (end_ms.unwrap_or(now) - k) as f64 / 1000.0).filter(|f| *f <= secs as f64 + 1.0).map(|f| f - cut).collect(),
     };
     crate::log!("[rewind] auto clip: {} ({:.0} s)", entry.title, entry.seconds);
     if let Err(e) = autoclip::add(&data_file(app, "")?, &root, entry) {
@@ -399,7 +401,8 @@ fn cut_wait(app: &AppHandle, clip: &Path, secs: f64) -> Result<(), String> {
         e.to_string()
     })?;
     // So the match panel still knows when it was.
-    remember_end(app, &path, Some(secs));
+    let end_ms = clip_ends(app).get(&end_key(&path)).and_then(|e| e.end_ms);
+    remember_end(app, &path, Some(Tail { cut: secs, end_ms }));
     Ok(())
 }
 
@@ -3122,8 +3125,65 @@ async fn trim_clip(
 struct ClipEnd {
     /// Seconds cut off the end in all (None: cut inside too, so no one time fits)
     cut: Option<f64>,
-    /// The edit's length: another file by that name (an undone trim) doesn't count
+    /// The edit's length: another file by that name (an undone trim) has nothing cut off
     len: f64,
+    /// When the last picture of the clip as saved was recorded (Unix ms). Its name only has
+    /// whole seconds, and the save goes on a moment after the hotkey.
+    #[serde(default)]
+    end_ms: Option<i64>,
+}
+
+/// An edit's `ClipEnd`, before its length is known.
+#[derive(Clone, Copy)]
+struct Tail {
+    cut: f64,
+    end_ms: Option<i64>,
+}
+
+/// One change to clip-ends.json at a time.
+static ENDS: Mutex<()> = Mutex::new(());
+
+fn change_ends(app: &AppHandle, change: impl FnOnce(&mut std::collections::HashMap<String, ClipEnd>)) {
+    let _one = ENDS.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(file) = data_file(app, "clip-ends.json") else { return };
+    let mut ends = clip_ends(app);
+    change(&mut ends);
+    let _ = std::fs::write(&file, serde_json::to_string(&ends).unwrap_or_default());
+}
+
+/// A clip just saved: when it ended.
+fn note_end(app: &AppHandle, clip: &Path, end_ms: Option<i64>) {
+    if end_ms.is_some() {
+        change_ends(app, |ends| {
+            ends.insert(end_key(&clip.to_string_lossy()), ClipEnd { cut: Some(0.0), len: 0.0, end_ms });
+        });
+    }
+}
+
+/// How long a save waits for the last sound, which the clip runs on for: measured on 21 clips.
+const SAVE_WAIT_MS: i64 = 370;
+
+/// When a clip saved before its end was noted ended, by the detailed log (if it's kept): the
+/// save began this long before its "took" line.
+fn end_in_log(log: &str, stem: &str) -> Option<i64> {
+    let mut lines = log.lines();
+    let named = format!("{}.mkv\"", stem.to_lowercase());
+    lines.rfind(|l| l.contains("clip saved: \"") && l.to_lowercase().contains(&named))?;
+    // From the last such line on (rfind left only what's before it).
+    let after = &log[lines.map(|l| l.len() + 1).sum::<usize>().min(log.len())..];
+    let l = after.lines().take(4).find(|l| l.contains("saving the last "))?;
+    let took: f64 = l.rsplit_once(" took ")?.1.strip_suffix(" s")?.parse().ok()?;
+    let at = chrono::NaiveDateTime::parse_from_str(l.get(..23)?, "%Y-%m-%d %H:%M:%S%.3f").ok()?.and_local_timezone(chrono::Local).earliest()?;
+    Some(at.timestamp_millis() - (took * 1000.0) as i64 + SAVE_WAIT_MS)
+}
+
+/// When the clip as saved ended: noted then, or by the log.
+fn ended(app: &AppHandle, path: &str) -> Option<i64> {
+    let key = end_key(path);
+    clip_ends(app).get(&key).and_then(|e| e.end_ms).or_else(|| {
+        let log = data_file(app, "logs").ok()?.join("hindsight.log");
+        [log.clone(), log.with_file_name("hindsight.old.log")].iter().find_map(|f| end_in_log(&String::from_utf8_lossy(&std::fs::read(f).ok()?).replace("\r\n", "\n"), &key))
+    })
 }
 
 /// By file name without its extension (it stays the same when a clip is moved or copied to the NAS).
@@ -3143,22 +3203,23 @@ fn end_in(ends: &std::collections::HashMap<String, ClipEnd>, path: &str, len: f6
 }
 
 /// Seconds an edit ending at `end` leaves cut off the end, with what was cut before.
-fn end_after(app: &AppHandle, path: &str, end: f64) -> Option<f64> {
+fn end_after(app: &AppHandle, path: &str, end: f64) -> Option<Tail> {
     let len = duration_of(path)?;
-    Some(end_in(&clip_ends(app), path, len)? + (len - end).max(0.0))
+    Some(Tail { cut: end_in(&clip_ends(app), path, len)? + (len - end).max(0.0), end_ms: ended(app, path) })
 }
 
-fn remember_end(app: &AppHandle, out: &str, cut: Option<f64>) {
-    let (Some(len), Ok(file)) = (duration_of(out), data_file(app, "clip-ends.json")) else { return };
-    let mut ends = clip_ends(app);
-    ends.insert(end_key(out), ClipEnd { cut, len });
-    let _ = std::fs::write(&file, serde_json::to_string(&ends).unwrap_or_default());
+fn remember_end(app: &AppHandle, out: &str, tail: Option<Tail>) {
+    let Some(len) = duration_of(out) else { return };
+    change_ends(app, |ends| {
+        ends.insert(end_key(out), ClipEnd { cut: tail.map(|t| t.cut), len, end_ms: tail.and_then(|t| t.end_ms) });
+    });
 }
 
-/// Seconds cut off a clip's end by trims (0: none; null: it was cut inside, so its times are unknown).
+/// Seconds cut off a clip's end by trims (0: none; null: it was cut inside, so its times are
+/// unknown), and when it ended before them (Unix ms; null: not known exactly).
 #[tauri::command]
-async fn clip_end(app: AppHandle, path: String) -> Result<Option<f64>, String> {
-    blocking(move || Ok(duration_of(&path).and_then(|len| end_in(&clip_ends(&app), &path, len)))).await
+async fn clip_end(app: AppHandle, path: String) -> Result<(Option<f64>, Option<i64>), String> {
+    blocking(move || Ok((duration_of(&path).and_then(|len| end_in(&clip_ends(&app), &path, len)), ended(&app, &path)))).await
 }
 
 fn is_mp3(path: &str) -> bool {
@@ -3236,7 +3297,7 @@ async fn cut_clip(
     // Several new clips: made in one go (progress covers them all), each keeping the clip's date.
     let dates = library::dates_of(std::path::Path::new(&path));
     let report = progress_to(&app, &path, Some(total));
-    let tails: Vec<Option<f64>> = pieces.iter().map(|(_, end)| end_after(&app, &path, *end)).collect();
+    let tails: Vec<Option<Tail>> = pieces.iter().map(|(_, end)| end_after(&app, &path, *end)).collect();
     let p = path.clone();
     let made = blocking(move || ffmpeg::with_progress(report, || library::cut_separately(&p, &pieces, &audio, crop, &hides))).await?;
     for (i, m) in made.iter().enumerate() {
@@ -5399,14 +5460,26 @@ mod update_waits_for_trims_tests {
     #[test]
     fn a_trims_end_is_known_only_for_that_trim() {
         let ends = std::collections::HashMap::from([
-            ("a 12-24-2026 (trim)".to_string(), ClipEnd { cut: Some(12.0), len: 30.0 }),
-            ("b".to_string(), ClipEnd { cut: None, len: 20.0 }),
+            ("a 12-24-2026 (trim)".to_string(), ClipEnd { cut: Some(12.0), len: 30.0, end_ms: None }),
+            ("b".to_string(), ClipEnd { cut: None, len: 20.0, end_ms: None }),
         ]);
         assert_eq!(end_in(&ends, r"C:\x\A 12-24-2026 (trim).mkv", 30.1), Some(12.0));
         assert_eq!(end_in(&ends, "//nas/clips/a 12-24-2026 (trim).mp4", 30.0), Some(12.0), "moved or converted");
         assert_eq!(end_in(&ends, "a 12-24-2026 (trim).mkv", 120.0), Some(0.0), "the original put back");
         assert_eq!(end_in(&ends, "b.mkv", 20.0), None, "cut inside");
         assert_eq!(end_in(&ends, "never edited.mkv", 20.0), Some(0.0));
+    }
+
+    #[test]
+    fn an_older_clips_end_is_in_the_log() {
+        let log = "2026-12-25 06:00:00.000 [rewind] saving the last 130 s took 9.0 s\n\
+            2026-12-25 06:57:33.813 [rewind] clip saved: \"Valorant 12-25-2026 6-57-31 AM.mkv\" (130 s, x)\n\
+            2026-12-25 06:57:33.814 [rewind] saving the last 130 s took 2.7 s\n\
+            2026-12-25 07:37:17.290 [rewind] clip saved: \"Valorant 12-25-2026 7-37-14 AM.mkv\" (130 s, x)\n";
+        let at = chrono::NaiveDate::from_ymd_opt(2026, 12, 25).unwrap().and_hms_milli_opt(6, 57, 31, 114).unwrap().and_local_timezone(chrono::Local).unwrap().timestamp_millis();
+        assert_eq!(end_in_log(log, "valorant 12-25-2026 6-57-31 am"), Some(at + SAVE_WAIT_MS));
+        assert_eq!(end_in_log(log, "valorant 12-25-2026 7-37-14 am"), None, "the log stops there");
+        assert_eq!(end_in_log(log, "valorant 12-25-2026 6-57-31 am (trim)"), None);
     }
 
     #[test]

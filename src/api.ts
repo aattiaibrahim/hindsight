@@ -1110,8 +1110,9 @@ export const api = {
     invoke<StreamersFound | null>("streamers_for_clip", { startMs, endMs, network, siege, league }),
   /** A Deadlock clip's match, from deadlock-api.com (null: none it knows of). */
   deadlockForClip: (startMs: number, endMs: number, network: boolean) => invoke<StreamersFound | null>("deadlock_for_clip", { startMs, endMs, network }),
-  /** Seconds trims cut off a clip's end (null: it was cut inside, so when things happened is unknown). */
-  clipEnd: (path: string) => invoke<number | null>("clip_end", { path }),
+  /** Seconds trims cut off a clip's end (null: it was cut inside, so when things happened is
+   *  unknown), and exactly when it ended before them (ms; null: unknown). */
+  clipEnd: (path: string) => invoke<[number | null, number | null]>("clip_end", { path }),
   /** Your Valorant matches, newest first: no network. */
   valorantStats: () => invoke<ValorantStat[]>("valorant_stats"),
   /** Streamers already known per clip [path, start, end] (Valorant, Siege, League): no network. */

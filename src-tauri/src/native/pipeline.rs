@@ -646,8 +646,9 @@ struct Span {
     to: u64,
 }
 
-/// Save the last `seconds` across `runs` (oldest first) into `out`.
-pub fn save(runs: &[Arc<Buffers>], seconds: u32, out: &Path, scratch: &Path) -> Result<(), String> {
+/// Save the last `seconds` across `runs` (oldest first) into `out`. Returns when its last
+/// picture was recorded (Unix ms).
+pub fn save(runs: &[Arc<Buffers>], seconds: u32, out: &Path, scratch: &Path) -> Result<i64, String> {
     let newest = runs.last().ok_or("The replay buffer isn't running yet.")?;
     // Make sure the audio for the newest frames has arrived (it trails ~0.1 s).
     let deadline = Instant::now() + Duration::from_millis(400);
@@ -659,6 +660,7 @@ pub fn save(runs: &[Arc<Buffers>], seconds: u32, out: &Path, scratch: &Path) -> 
         let last = v.packets.back().ok_or("Nothing buffered yet. Wait a moment.")?;
         v.time(last.index + 1)
     };
+    let end_ms = chrono::Utc::now().timestamp_millis() - end.elapsed().as_millis() as i64;
     let want_from = end - Duration::from_secs(seconds as u64);
 
     let mut spans: Vec<Span> = Vec::new();
@@ -711,7 +713,7 @@ pub fn save(runs: &[Arc<Buffers>], seconds: u32, out: &Path, scratch: &Path) -> 
     if result.is_ok() {
         super::watch::clip_saved(out, want_from, end);
     }
-    result
+    result.map(|_| end_ms)
 }
 
 /// What a save's staging folder needs to be finished later, if Hindsight is

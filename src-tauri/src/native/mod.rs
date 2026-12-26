@@ -80,7 +80,10 @@ mod tests {
         println!("{frames} frames buffered in 16 s; process CPU {:.2} s ({:.1}% of one core)", cpu, cpu / 16.0 * 100.0);
         let out = std::env::temp_dir().join("rewind-native-sync.mkv");
         let t = Instant::now();
-        pipeline::save(&[p.buffers.clone()], 12, &out, &std::env::temp_dir()).expect("save");
+        let asked = chrono::Utc::now().timestamp_millis();
+        let end = pipeline::save(&[p.buffers.clone()], 12, &out, &std::env::temp_dir()).expect("save") - asked;
+        println!("the clip ended {end} ms after the save began");
+        assert!((0..600).contains(&end), "{end}");
         println!("saved in {:?} -> {}", t.elapsed(), out.display());
         let info = crate::library::probe(&out.to_string_lossy()).unwrap();
         println!("clip: {}x{} {} {:.2}s, {} audio tracks", info.width, info.height, info.codec, info.duration, info.audio_tracks);
