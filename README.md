@@ -55,7 +55,7 @@
 - **Sorted for you**: clips go into a folder per game, with the game's official logo. Setup finds your clips from Medal, OBS, NVIDIA and other recorders too.
 - **Studio**: frame-exact trims in seconds, crop, split, cut, speed up, hide a private moment, audio lanes for game, mic and Discord, vertical Shorts, and shortcut keys.
 - **Fix a frozen clip**: if the picture froze but the sound saved, record the match's replay and Hindsight puts your sound on it, lined up for you.
-- **Your match**: Valorant, Rainbow Six Siege and League clips open with the match beside the video: your stats, your kills on the timeline, the rounds or gold lead, the whole lobby and who was streaming. Deadlock clips can show the result, heroes and souls. Your Discord status shows the mode, score and song while you play.
+- **Your match**: Valorant, Rainbow Six Siege and League clips open with the match beside the video: your stats, your fights highlighted on the timeline, the rounds or gold lead, the whole lobby and who was streaming. Deadlock clips can show the result, heroes and souls. Your Discord status shows the mode, score and song while you play.
 - **Share**: one click uploads and copies a link that plays in Discord (Catbox, Litterbox, a Discord webhook or Streamable).
 - **Live streaming**: Twitch, YouTube, Kick or any RTMP server, with a connection test and automatic reconnects. Turn it on in Settings → Connections.
 - **Your NAS**: clips copy to a network folder in the background, checked byte for byte, and never while you're playing.
