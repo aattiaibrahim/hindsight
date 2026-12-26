@@ -51,11 +51,11 @@
 
 - **Save the moment**: the last 15 seconds to 20 minutes with `Alt+F10`, or record with `Alt+F9`. The buffer lives in RAM, so there are no constant SSD writes.
 - **Light on your game**: encoding runs on the graphics card (about 2.5 ms a frame and 3% of one CPU core at 1080p60).
-- **Auto clips**: League of Legends and Counter-Strike 2 kills, and Teamfight Tactics wins, 3-star units and late knockouts, save themselves for you to keep or drop.
+- **Auto clips**: League of Legends, Counter-Strike 2, Rainbow Six Siege and Fortnite kills, and Teamfight Tactics wins, 3-star units and late knockouts, save themselves for you to keep or drop.
 - **Sorted for you**: clips go into a folder per game, with the game's official logo. Setup finds your clips from Medal, OBS, NVIDIA and other recorders too.
 - **Studio**: frame-exact trims in seconds, crop, split, cut, speed up, hide a private moment, audio lanes for game, mic and Discord, vertical Shorts, and shortcut keys.
 - **Fix a frozen clip**: if the picture froze but the sound saved, record the match's replay and Hindsight puts your sound on it, lined up for you.
-- **Your match**: Valorant, Rainbow Six Siege and League clips open with the match beside the video: your stats, your kills on the timeline, the rounds or gold lead, the whole lobby and who was streaming. Your Discord status shows the mode, score and song while you play.
+- **Your match**: Valorant, Rainbow Six Siege and League clips open with the match beside the video: your stats, your kills on the timeline, the rounds or gold lead, the whole lobby and who was streaming. Deadlock clips can show the result, heroes and souls. Your Discord status shows the mode, score and song while you play.
 - **Share**: one click uploads and copies a link that plays in Discord (Catbox, Litterbox, a Discord webhook or Streamable).
 - **Live streaming**: Twitch, YouTube, Kick or any RTMP server, with a connection test and automatic reconnects. Turn it on in Settings → Connections.
 - **Your NAS**: clips copy to a network folder in the background, checked byte for byte, and never while you're playing.
@@ -66,7 +66,7 @@
 
 - **Replay buffer on your GPU**: NVENC, AMD AMF or Intel Quick Sync (see [Graphics cards](#graphics-cards)). AV1, HEVC or H.264, 15 s to 20 min, constant-quality mode. **Auto** (the default) checks what your GPU can encode and uses the best: AV1 on an RTX 40/50, a Radeon RX 7000 or an Intel Arc, else HEVC, else H.264. A saved choice your GPU can't do falls back the same way.
 - **Buffer in RAM by default**: no constant SSD writes. A disk mode remains for very long buffers.
-- **Auto clips** (Settings → Recording → Auto clips, off by default): League of Legends and Counter-Strike 2 kills, from every kill to only aces and pentas, and Teamfight Tactics wins, your 3-star units, and knockouts in fights you win once 3 or fewer players are left. TFT doesn't say who caused a knockout, so some may be someone else's. They wait on the Auto clips page; ones you don't keep go to the Recycle Bin after 7 days (you can change that).
+- **Auto clips** (Settings → Recording → Auto clips, off by default): League of Legends, Counter-Strike 2, Rainbow Six Siege and Fortnite kills, from every kill to only the biggest, and Teamfight Tactics wins, your 3-star units, and knockouts in fights you win once 3 or fewer players are left. TFT doesn't say who caused a knockout, so some may be someone else's. They wait on the Auto clips page; ones you don't keep go to the Recycle Bin after 7 days (you can change that).
 - **Clips that don't repeat**: saving again soon after a clip only keeps what's new, and within 10 seconds the last clip gets longer instead. Can be turned off.
 - **Record only the game** (NVIDIA, off by default): keeps notifications and other windows out of your clips while a game fills the screen.
 - **Hide my screen when I tab out** (NVIDIA, off by default): clips show an "Alt-tabbed" picture while you're out of a fullscreen game, with the length and sound kept.
@@ -106,6 +106,8 @@
 - **To trim**: the clips you haven't cut down yet. It learns how long each app's saves are from your library, so clips from other recorders are judged by their own length, and it remembers which clips Hindsight saved whole.
 - **Collections**: group clips from any game on their own page, without copying them.
 - **Lobbies and streamers** (Settings → Streamers, off by default): Valorant, Rainbow Six Siege and League of Legends clips show everyone in the match by team, with a link to each player's tracker page, a button that copies their name, and who was live on Twitch or Kick at that moment. It looks after you close the game, or in Valorant's menus. See the [setup guides](https://aattiaibrahim.github.io/hindsight/guides.html).
+- **Deadlock matches** (Settings → Connections → Streamers in my matches, off by default): a Deadlock clip shows whether you won, every hero's K/D/A and souls, and your team's soul lead. It sends your Steam ID to deadlock-api.com, which is run by fans, not by Valve, and may not have every match.
+- **Stats**: your Valorant win rate, K/D, headshots, best agents and maps, and every match with its clips, from the matches Hindsight looked up for your clips. Kept on your PC for good, at about 0.2 MB per 1,000 matches.
 - **Discord status** (Settings → Connections → Discord): the game you're playing, with the mode, score and who's winning in Valorant, Rainbow Six Siege and Counter-Strike 2, the map in Valorant and CS2, your K/D in Siege and CS2, and the song you're listening to. The match and the song can each be turned off.
 - **Medal uploads**: sign in on Medal's own page to bring in clips you uploaded to medal.tv, unlisted and private ones too, without the watermark.
 - **Clips from other recorders**: Medal, OBS, NVIDIA, Ascent, AMD ReLive, Xbox Game Bar, Outplayed, Insights Capture, SteelSeries Moments and Streamlabs folders are found (from their own settings where they keep them) and shown in the library in place, grouped by game. Nothing is moved or copied. Any other folder can be added too.
@@ -129,7 +131,7 @@
 - **Damaged section**: every clip the health check finds broken, in one place, with the same date timeline as the library. A badge on the sidebar shows how many there are.
 - **Studio**: preview, drag in/out handles, one frame-exact **Save trim** that re-encodes only the moment before the first keyframe (under a second) and copies the rest untouched, so it takes a few seconds and keeps full quality.
   - **Split, cut out, speed up**: split at the playhead, then cut a part out or run it at 2x to 16x, muted if you like.
-  - **Hide a part**: split around a moment, pick the part and choose Hide. A plain screen ("Private moment", "Alt-tabbed" or your own words) covers the picture and its sound is muted unless you turn it back on; the clip keeps its length. Sharing and exports wait until you've saved, because the original file still shows the hidden part. With **Replace original** on, that original goes to the Recycle Bin; otherwise it stays in your library.
+  - **Hide a part**: split around a moment, pick the part and choose Hide. A plain screen ("Private moment", "Alt-tabbed" or your own words) covers the picture, with the sound left on unless you mute it; the clip keeps its length. Sharing and exports wait until you've saved, because the original file still shows the hidden part. With **Replace original** on, that original goes to the Recycle Bin; otherwise it stays in your library.
   - **Make a Short**: a vertical 9:16 copy for YouTube Shorts, TikTok and Reels: cropped, fitted over a blurred fill, or with your facecam on top.
   - **Fix a frozen clip**: record the match's replay and Hindsight puts the clip's original sound on the replay's picture, lined up by the game's sound. Open the frozen clip to start, or save a clip of the replay and Hindsight offers it. Both originals are deleted once the new clip is saved, unless you untick it, and you can undo it.
   - **Leave while it saves**: go back to your library during a save; the clip can't be edited until it's done. Leaving with unsaved edits asks first.
