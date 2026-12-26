@@ -465,7 +465,7 @@ input[type="range"].track { width: auto; }
 .setting:first-of-type { border-top: 0; }
 .setting > span { font-size: 13px; color: var(--text-2); display: flex; flex-direction: column; gap: 2px; }
 .setting small { font-size: 11px; color: var(--muted); }
-/* A setting's name and its "?": the explanation stays folded until asked for. */
+/* A setting's name and its "?": the explanation opens in a bubble over the page. */
 .set-name { display: inline-flex; align-items: center; gap: 4px; }
 .set-help-btn {
   display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; margin: -3px 0; padding: 0; border: 0; border-radius: 50%;
@@ -473,7 +473,12 @@ input[type="range"].track { width: auto; }
 }
 .set-help-btn:hover, .set-help-btn[aria-expanded="true"] { color: var(--text); background: var(--raised); }
 .set-help-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
-.setting small.set-help { max-width: 560px; padding: 2px 0 4px; font-size: 12px; line-height: 1.5; }
+.setting small.set-help {
+  pointer-events: auto; inset: auto; margin: 0; box-sizing: border-box; width: max-content; max-width: min(380px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; padding: 10px 12px;
+  border: 1px solid var(--line-2); border-radius: 8px; background: var(--raised); color: var(--text-2); box-shadow: 0 8px 24px var(--shadow); font-size: 12px; line-height: 1.5; font-weight: 400; text-align: left; white-space: normal;
+}
+.set-help:popover-open { animation: set-help-in var(--fast) var(--ease); }
+@keyframes set-help-in { from { opacity: 0; } }
 .set-help-row { margin-top: 8px; }
 .setting small.setting-status:not(.err-text) { color: var(--text-2); }
 .setting small.hotkey-problem { display: block; margin-top: 4px; color: var(--danger); }
@@ -3086,7 +3091,7 @@ h2 + .page-row::before { display: none; }
 @container (max-width: 1080px) { .has-auto > .studio-slim { font-size: 0; gap: 0; padding: 0 12px; } }
 @container (max-width: 980px) { .studio-top > .studio-slim { font-size: 0; gap: 0; padding: 0 12px; } .studio-top > .studio-title { min-width: 60px; } }
 
-/* An auto clip's kills (Studio): buttons to jump to each, and numbered pins on the timeline. */
+/* An auto clip's kills (Studio): buttons to jump to each. */
 .kill-jumps { display: flex; gap: 4px; min-width: 0; overflow: hidden; flex: 0 1 auto; }
 .kill-jump { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border-radius: 999px; border: 0; background: var(--panel); color: var(--text); font-size: 12px; white-space: nowrap; cursor: pointer; flex-shrink: 0; }
 .kill-jump:hover { background: color-mix(in srgb, var(--kill) 16%, var(--panel)); }
@@ -3094,11 +3099,19 @@ h2 + .page-row::before { display: none; }
 .kill-jump .mono { color: var(--muted); font-size: 11px; }
 @container (max-width: 1080px) { .kill-jump .mono { display: none; } }
 :root { --kill: #e5484d; }
-.tl-fight { position: absolute; bottom: 0; height: 5px; background: color-mix(in srgb, var(--kill) 45%, transparent); border-radius: 0 0 6px 6px; pointer-events: none; z-index: 1; }
-.tl-kill { position: absolute; top: 4px; transform: translateX(-50%); z-index: 4; min-width: 18px; height: 18px; padding: 0 5px; border: 0; border-radius: 999px; background: var(--kill); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; cursor: pointer; box-shadow: 0 0 0 2px var(--panel); }
-.tl-kill.match { min-width: 0; width: 18px; padding: 0; display: grid; place-items: center; background: #2f7fd6; }
-.tl-kill.match.death { background: var(--kill); }
-.tl-kill:hover { transform: translateX(-50%) scale(1.15); }
+/* A fight on the timeline. The block lets clicks through, so you can still seek and split inside it. */
+.tl-fight { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border: 1px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 36%, transparent); pointer-events: none; z-index: 1; }
+.timeline.has-fights { margin-top: 18px; }
+.tl-count { all: unset; position: absolute; bottom: calc(100% + 3px); transform: translateX(-50%); padding: 0 4px; border-radius: 4px; color: var(--text-2); font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; cursor: pointer; }
+.tl-count:hover { color: var(--text); background: var(--raised); }
+.tl-dot { all: unset; position: absolute; bottom: 1px; width: 14px; height: 18px; margin-left: -7px; cursor: pointer; z-index: 4; }
+.tl-dot::after { content: ""; position: absolute; left: 4px; top: 6px; width: 6px; height: 6px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); }
+.tl-dot:hover::after { transform: scale(1.5); }
+.tl-death { position: absolute; top: 4px; width: 18px; height: 18px; padding: 0; transform: translateX(-50%); z-index: 4; display: grid; place-items: center; border: 0; border-radius: 999px; background: var(--kill); color: #fff; cursor: pointer; box-shadow: 0 0 0 2px var(--panel); }
+.tl-death:hover { transform: translateX(-50%) scale(1.15); }
+:is(.tl-count, .tl-dot, .tl-death):focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+/* The split tool splits here too. */
+.timeline.razor :is(.tl-dot, .tl-death) { pointer-events: none; }
 
 /* On this day, hidden for today: a slim line to bring it back. */
 .memories-hidden { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 14px; padding: 6px 6px 6px 12px; border-radius: 10px; background: var(--raised); font-size: 13px; }

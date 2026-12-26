@@ -52,6 +52,8 @@ pub struct Round {
     /// The match's rounds, and the most overtime adds (0: not said)
     pub rounds: u32,
     pub overtime_rounds: u32,
+    /// The map, as Siege's own number
+    pub map: String,
 }
 
 const PLAYER_KEYS: &[&str] = &["playerid", "profileid", "playername", "team", "heroname", "alliance", "roleimage", "rolename", "roleportrait"];
@@ -133,6 +135,7 @@ pub fn parse_header(b: &[u8]) -> Option<Round> {
         }
         match k.as_str() {
             "recordingplayerid" => round.recorder = v,
+            "worldid" => round.map = v,
             "starttime" => round.start_ms = v.parse().ok(),
             "overtimeroundnumber" => round.overtime = v.parse().unwrap_or(0),
             "startingteamscore0" => round.before[0] = v.parse().ok(),
@@ -371,6 +374,72 @@ pub fn as_match(saved: &Saved, round: &Round) -> (Match, String) {
     )
 }
 
+/// What a match came to for you, kept for good: Siege clears its old replays away.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Outcome {
+    /// Its replay folder's name
+    pub id: String,
+    pub started_ms: i64,
+    pub ended_ms: i64,
+    /// As Siege's own number
+    pub map: String,
+    pub won: u32,
+    pub lost: u32,
+    /// The rounds left to play when its replays end: you left, or it was cut short
+    pub unfinished: bool,
+    /// Your kills, deaths and headshot kills. None: not every round could be read.
+    pub kills: Option<[u32; 3]>,
+    /// Your operator each round
+    pub ops: Vec<String>,
+}
+
+fn outcome(m: &Saved) -> Option<Outcome> {
+    let rounds: Vec<Round> = m.rounds.iter().filter_map(|(p, _)| read_header(p)).collect();
+    let kills: Option<Vec<Vec<Kill>>> = m.rounds.iter().map(|(p, _)| quietly(|| round_data(p).map(|d| kills_in(&d)))).collect();
+    outcome_of(m, &rounds, kills.filter(|_| rounds.len() == m.rounds.len()))
+}
+
+fn outcome_of(m: &Saved, rounds: &[Round], kills: Option<Vec<Vec<Kill>>>) -> Option<Outcome> {
+    let last = rounds.last()?;
+    let me = last.players.iter().find(|p| p.id == last.recorder)?;
+    let team: usize = me.team.parse().ok().filter(|t| *t < 2)?;
+    let count = |f: &dyn Fn(&Kill) -> bool| kills.iter().flatten().flatten().filter(|k| f(k)).count() as u32;
+    Some(Outcome {
+        id: m.name.clone(),
+        started_ms: rounds[0].start_ms.unwrap_or(m.rounds.first()?.1),
+        ended_ms: m.rounds.last()?.1,
+        map: last.map.clone(),
+        won: last.after[team]?,
+        lost: last.after[1 - team]?,
+        unfinished: standing(last).is_some(),
+        // No kills at all: a format Siege changed.
+        kills: kills.as_ref().is_some_and(|k| k.iter().any(|r| !r.is_empty())).then(|| {
+            [count(&|k| k.killer == me.name), count(&|k| k.victim == me.name), count(&|k| k.killer == me.name && k.headshot)]
+        }),
+        ops: rounds.iter().map(|r| r.players.iter().find(|p| p.id == r.recorder).map(|p| p.operator.clone()).unwrap_or_default()).collect(),
+    })
+}
+
+/// Keep what each finished match came to in siege_matches.json, the oldest first (they go
+/// first), until `stop`. The replays themselves are only read.
+pub fn keep_outcomes(dir: &Path, replays: &[Saved], now_ms: i64, stop: impl Fn() -> bool) {
+    let file = dir.join("siege_matches.json");
+    let Some(mut all) = crate::streamers::kept::<Outcome>(&file) else { return };
+    for m in replays.iter().rev() {
+        if stop() {
+            return;
+        }
+        if m.rounds.last().is_none_or(|(_, t)| now_ms - t < BEFORE_MS) || all.iter().any(|o| o.id == m.name) {
+            continue;
+        }
+        if let Some(o) = outcome(m) {
+            all.push(o);
+            crate::streamers::save(&file, &all);
+        }
+    }
+}
+
 /// The match being played, for your Discord status, as its rounds are saved (Siege writes
 /// each one about 8 seconds after it ends).
 #[derive(Default)]
@@ -527,6 +596,32 @@ mod tests {
         assert_eq!(standing(&round("0", [2, 2], 4, 0)), None);
         assert_eq!(standing(&round("0", [4, 0], 0, 0)).as_deref(), Some("Winning 4–0"), "not said how many: no guess");
         assert_eq!(standing(&round("7", [1, 0], 6, 3)), None);
+    }
+
+    #[test]
+    fn what_a_match_came_to() {
+        let m = Saved { name: "m1".into(), rounds: vec![(PathBuf::from("1"), 1000), (PathBuf::from("2"), 2000)] };
+        let k = |killer: &str, victim: &str, headshot| Kill { killer: killer.into(), victim: victim.into(), headshot, at_ms: None };
+        let rounds = [round("1", [2, 3], 6, 3), round("1", [2, 4], 6, 3)];
+        let got = outcome_of(&m, &rounds, Some(vec![vec![k("me", "x", true), k("x", "me", false)], vec![k("me", "x", false)]])).unwrap();
+        assert_eq!((got.won, got.lost, got.unfinished, got.kills, got.ended_ms, got.ops.len()), (4, 2, false, Some([2, 1, 1]), 2000, 2));
+        assert!(outcome_of(&m, &rounds[..1], None).unwrap().unfinished, "3–2 isn't over");
+        assert_eq!(outcome_of(&m, &rounds, None).unwrap().kills, None);
+        assert_eq!(outcome_of(&m, &rounds, Some(vec![vec![], vec![]])).unwrap().kills, None, "no kills read at all");
+    }
+
+    /// This PC's replays, into OUT: OUT=folder cargo test --lib siege_replay::tests::live_outcomes -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn live_outcomes() {
+        let dir = PathBuf::from(std::env::var("OUT").unwrap());
+        let from = std::time::Instant::now();
+        keep_outcomes(&dir, &saved(&replay_dirs()), i64::MAX / 2, || from.elapsed().as_secs() > 60);
+        let all = crate::streamers::kept::<Outcome>(&dir.join("siege_matches.json")).unwrap();
+        println!("{} matches in {:?}, {} bytes", all.len(), from.elapsed(), fs::metadata(dir.join("siege_matches.json")).unwrap().len());
+        for o in all {
+            println!("{}-{}{} {:?} {:?} map {}", o.won, o.lost, if o.unfinished { " unfinished" } else { "" }, o.kills, o.ops, o.map);
+        }
     }
 
     #[test]

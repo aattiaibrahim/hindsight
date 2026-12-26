@@ -275,6 +275,8 @@ export type Settings = {
   riotRegion?: RiotRegion;
   /** League of Legends region, for players' op.gg pages ("" = not set). */
   leagueRegion?: string;
+  /** Look your Deadlock matches up on deadlock-api.com, which sends it your Steam ID (off until turned on) */
+  deadlockMatches?: boolean;
   /** Sidebar icons: no colour (default), each page's colour, on coloured tiles, or the accent */
   iconStyle?: "plain" | "color" | "tiles" | "accent";
 };
@@ -556,9 +558,12 @@ export type StreamerHit = { name: string; agent: string; ally: boolean; login: s
 /** A player not found on Twitch, to link by hand (`player` is their key). */
 export type StreamerUnfound = { player: string; name: string; agent: string; ally: boolean };
 /** Everyone in a clip's match, your team first and you at its top. `kda`: Valorant only. */
-export type LobbyPlayer = { player: string; name: string; tag: string; agent: string; ally: boolean; me: boolean; kda: [number, number, number] | null; acs?: number | null; hs?: number | null; cs?: number | null; /** Operator each round (Siege) */ ops?: string[]; /** Died each round (Siege) */ died?: boolean[]; /** Kills, deaths (Siege) */ kd?: [number, number] | null; /** Rounds opened with the first kill (Valorant, Siege) */ firsts?: number | null; /** League */ level?: number | null; vision?: number | null; items?: number[] };
+export type LobbyPlayer = { player: string; name: string; tag: string; agent: string; ally: boolean; me: boolean; kda: [number, number, number] | null; acs?: number | null; hs?: number | null; cs?: number | null; /** Operator each round (Siege) */ ops?: string[]; /** Died each round (Siege) */ died?: boolean[]; /** Kills, deaths (Siege) */ kd?: [number, number] | null; /** Rounds opened with the first kill (Valorant, Siege) */ firsts?: number | null; /** League */ level?: number | null; vision?: number | null; items?: number[]; /** Deadlock */ souls?: number; denies?: number };
 /** One of your kills or deaths, seconds into the clip. */
 export type MatchMoment = { at: number; kill: boolean; name: string; agent: string };
+/** One of your Valorant matches, for the Stats page (streamers.rs). */
+export type ValorantStat = { id: string; owner: string; startedMs: number; endedMs: number; map: string; mode: string; agent: string; kda: [number, number, number]; hs: number | null; score: number; won: number; lost: number };
+
 export type StreamersFound = {
   matchId: string;
   map: string;
@@ -571,8 +576,12 @@ export type StreamersFound = {
   score: [number, number] | null;
   /** Your kills and deaths in the clip, in order */
   moments?: MatchMoment[];
-  /** Your team's item gold lead over the game: [seconds from the clip's start, gold] (League, an estimate) */
+  /** Your team's item gold lead over the game: [seconds from the clip's start, gold] (League, an estimate);
+   *  or its soul lead: [seconds into the match, souls] (Deadlock) */
   gold?: [number, number][];
+  /** Whether you won, and how long the match was (Deadlock) */
+  won?: boolean;
+  lengthS?: number;
   /** Every round and whether your team won it (Valorant, Siege) */
   rounds?: { won: boolean | null; overtime: boolean }[];
   /** The clip's round, an index into rounds */
@@ -1099,8 +1108,12 @@ export const api = {
    *  `league`: a League of Legends clip, its game from what was noted while League ran. */
   streamersForClip: (startMs: number, endMs: number, network: boolean, siege = false, league = false) =>
     invoke<StreamersFound | null>("streamers_for_clip", { startMs, endMs, network, siege, league }),
+  /** A Deadlock clip's match, from deadlock-api.com (null: none it knows of). */
+  deadlockForClip: (startMs: number, endMs: number, network: boolean) => invoke<StreamersFound | null>("deadlock_for_clip", { startMs, endMs, network }),
   /** Seconds trims cut off a clip's end (null: it was cut inside, so when things happened is unknown). */
   clipEnd: (path: string) => invoke<number | null>("clip_end", { path }),
+  /** Your Valorant matches, newest first: no network. */
+  valorantStats: () => invoke<ValorantStat[]>("valorant_stats"),
   /** Streamers already known per clip [path, start, end] (Valorant, Siege, League): no network. */
   streamerBadges: (clips: [string, number, number][], siegeClips: [string, number, number][] = [], leagueClips: [string, number, number][] = []) =>
     invoke<Record<string, string[]>>("streamer_badges", { clips, siegeClips, leagueClips }),
@@ -1114,7 +1127,7 @@ export const api = {
   /** The players you linked: player key → Twitch channel. */
   streamerLinks: () => invoke<Record<string, string>>("streamer_links"),
   /** Agent (Valorant), operator (Siege) or champion (League) icons, name → image address; downloaded once. */
-  agentIcons: (game: "valorant" | "siege" | "league" | "items", names: string[]) =>
+  agentIcons: (game: "valorant" | "siege" | "league" | "items" | "deadlock", names: string[]) =>
     invoke<Record<string, string>>("agent_icons", { game, names }).then((m) =>
       Object.fromEntries(Object.entries(m).map(([k, p]) => [k, p.startsWith("data:") ? p : convertFileSrc(p)])),
     ),

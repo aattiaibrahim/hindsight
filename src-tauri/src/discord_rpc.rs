@@ -359,6 +359,10 @@ fn connect() -> Option<std::fs::File> {
     None
 }
 
+/// The same status is sent again this often: Discord can lose it (a restart, a dropped
+/// connection of its own) without telling Hindsight.
+const AGAIN: Duration = Duration::from_secs(60);
+
 /// Discord takes 5 status changes in 20 seconds and may drop the rest, which could leave
 /// an old song up: past that, the next one waits, and by then it's the latest.
 #[derive(Default)]
@@ -386,6 +390,7 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
     std::thread::spawn(move || {
         let mut pipe: Option<std::fs::File> = None;
         let mut sent: Option<Shown> = None;
+        let mut sent_at = Instant::now();
         // The game being played: its name, when it started, the clip count then, its logo's address.
         let mut session: Option<(String, i64, u32, Option<String>)> = None;
         let mut tried: Option<Instant> = None;
@@ -473,7 +478,7 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
                     }
                 }
             };
-            if sent.as_ref().is_some_and(|s| s.same(&want)) {
+            if sent.as_ref().is_some_and(|s| s.same(&want)) && (want == Shown::Nothing || sent_at.elapsed() < AGAIN) {
                 continue;
             }
             if pipe.is_none() {
@@ -502,7 +507,10 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
             pace.0.push_back(Instant::now());
             nonce += 1;
             match set_activity(pipe.as_mut().unwrap(), &want, nonce) {
-                Ok(()) => sent = Some(want),
+                Ok(()) => {
+                    sent = Some(want);
+                    sent_at = Instant::now();
+                }
                 Err(e) => {
                     if said.as_ref() != Some(&e) {
                         crate::log!("[discord] {e}");

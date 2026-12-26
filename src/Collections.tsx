@@ -39,6 +39,9 @@ function Cover({ clips }: { clips: ClipFile[] }) {
   );
 }
 
+/** The open collection, and how far down each page was ("": the list), kept while you're on other pages. */
+const memory = { open: null as string | null, tops: {} as Record<string, number> };
+
 export function CollectionsPage({
   clips,
   settings,
@@ -54,19 +57,17 @@ export function CollectionsPage({
 }) {
   const list = settings.collections ?? [];
   const byKey = useMemo(() => new Map((clips ?? []).map((c) => [spoilerKey(c.path), c])), [clips]);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(memory.open);
   const [naming, setNaming] = useState(false);
   const open = list.find((c) => c.id === openId) ?? null;
 
   // Opening deals the clips out of the cover's stack; going back stacks them up again.
   const page = useRef<HTMLDivElement>(null);
   const turning = useRef<{ id: string; was: ReturnType<typeof before> } | null>(null);
-  const listTop = useRef(0);
   const clearFlying = useRef(() => {});
   const go = (id: string | null) => {
     clearFlying.current();
     if (page.current) {
-      if (id) listTop.current = page.current.scrollTop;
       turning.current = { id: id ?? openId ?? "", was: before(page.current, id ?? openId ?? "") };
     }
     setOpenId(id);
@@ -74,13 +75,18 @@ export function CollectionsPage({
   useLayoutEffect(() => {
     const t = turning.current;
     turning.current = null;
-    if (!t || !page.current) return;
-    page.current.scrollTop = openId ? 0 : listTop.current;
-    if (!t.was) return;
+    memory.open = openId;
+    if (!page.current) return;
+    page.current.scrollTop = memory.tops[openId ?? ""] ?? 0;
+    if (!t?.was) return;
     if (openId) dealOut(page.current, t.was);
     else clearFlying.current = stackUp(page.current, t.id, t.was);
   }, [openId]);
   useEffect(() => () => clearFlying.current(), []);
+
+  const keepTop = (e: React.UIEvent<HTMLDivElement>) => {
+    memory.tops[openId ?? ""] = e.currentTarget.scrollTop;
+  };
 
   const save = (next: Collection[]) => update({ collections: next });
   const create = (name: string) => {
@@ -93,7 +99,7 @@ export function CollectionsPage({
     const inIt = clipsOf(open, byKey);
     const gone = open.clips.length - inIt.length;
     return (
-      <div className="page coll-page" ref={page}>
+      <div className="page coll-page" ref={page} onScroll={keepTop}>
         <div className="toolbar">
           <button className="btn small" onClick={() => go(null)}>
             ← Collections
@@ -169,7 +175,7 @@ export function CollectionsPage({
   }
 
   return (
-    <div className="page coll-page" ref={page}>
+    <div className="page coll-page" ref={page} onScroll={keepTop}>
       <div className="toolbar">
         <h1>Collections</h1>
       </div>

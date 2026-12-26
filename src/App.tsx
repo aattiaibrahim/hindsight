@@ -48,9 +48,11 @@ import { dupeKey, lastDupes, liveSets, lookForDupes, useDupesVersion, keptTogeth
 const loadStudio = () => import("./Studio");
 const loadMontage = () => import("./Montage");
 const loadSettings = () => import("./SettingsView");
+const loadStats = () => import("./Stats");
 const loadPerformance = () => import("./Performance");
 const Studio = lazy(() => loadStudio().then((m) => ({ default: m.Studio })));
 const MontageView = lazy(() => loadMontage().then((m) => ({ default: m.MontageView })));
+const StatsPage = lazy(() => loadStats().then((m) => ({ default: m.StatsPage })));
 const SettingsView = lazy(() => loadSettings().then((m) => ({ default: m.SettingsView })));
 // Only a new install sees it; it also brings the settings page along.
 const SetupGuide = lazy(() => import("./SetupGuide").then((m) => ({ default: m.SetupGuide })));
@@ -65,7 +67,7 @@ function usePreloadPages() {
   }, []);
 }
 
-type View = "clips" | "collections" | "auto" | "totrim" | "damaged" | "cleanup" | "montage" | "live" | "notifications" | "studio" | "performance" | "settings";
+type View = "clips" | "collections" | "auto" | "totrim" | "damaged" | "cleanup" | "montage" | "stats" | "live" | "notifications" | "studio" | "performance" | "settings";
 /** The clip lists (Studio goes back to whichever you came from). */
 // Where a clip is (this PC, the NAS) shows on its card, so there's no separate list for each.
 type ListView = "clips" | "totrim" | "damaged";
@@ -542,7 +544,7 @@ export default function App() {
   // Live is hidden until it's turned on in Settings → Stream (a stream still on air keeps it).
   const liveOn = !!settings?.liveEnabled || stream?.state === "live" || stream?.state === "reconnecting";
   useEffect(() => {
-    if (settings && !liveOn && view === "live") setView("clips");
+    if (settings && ((!liveOn && view === "live") || (!settings.streamers && view === "stats"))) setView("clips");
   }, [settings, liveOn, view, setView]);
 
   // Studio has no tab of its own: it opens when you click a clip. Performance
@@ -1008,6 +1010,8 @@ export default function App() {
     ["damaged", "Damaged"],
     ["cleanup", "Cleanup"],
     ["montage", "Montage"],
+    // Its matches come from looking up your clips' lobbies.
+    ...(settings?.streamers ? ([["stats", "Stats"]] as [View, string][]) : []),
     ...(liveOn ? ([["live", "Live"]] as [View, string][]) : []),
     ["notifications", "Notifications"],
     ...(settings?.benchmarkMode ? ([["performance", "Performance"]] as [View, string][]) : []),
@@ -1022,6 +1026,7 @@ export default function App() {
     damaged: "#d9534f",
     cleanup: "#2fa77d",
     montage: "#a356cc",
+    stats: "#3f8f5f",
     live: "#f2542d",
     notifications: "#d9568f",
     performance: "#1f9fb0",
@@ -1215,6 +1220,7 @@ export default function App() {
         )}
         {view === "montage" && <MontageView clips={clips} untrimmed={trimClips} onOpen={openInStudio} />}
         {view === "collections" && settings && <CollectionsPage clips={clips} settings={settings} update={update} onOpen={openInStudio} onToast={toast} />}
+        {view === "stats" && settings?.streamers && <StatsPage clips={clips} onOpen={openInStudio} />}
         {view === "live" && settings && (
           <LivePage
             settings={settings}

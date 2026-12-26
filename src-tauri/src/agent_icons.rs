@@ -5,6 +5,7 @@
 //! agent's icon. Siege: the r6operators icon set (MIT, not made by Ubisoft) on jsDelivr, one
 //! SVG per operator, named by its plain-letters name ("jager", "tubarao"). League: Riot's
 //! Data Dragon (public, no key) lists each champion's square icon for the latest patch.
+//! Deadlock: deadlock-api.com's hero list (no key; unofficial, not made by Valve).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,7 @@ const SIEGE_ICONS: &str = "https://cdn.jsdelivr.net/npm/r6operators@2.12.0/dist/
 const SIEGE_LIST: &str = "https://data.jsdelivr.com/v1/packages/npm/r6operators@2.12.0?structure=flat";
 /// The whole set is looked over again (only missing icons downloaded) at most this often.
 const PRELOAD_EVERY: Duration = Duration::from_secs(7 * 24 * 3600);
+const DEADLOCK_HEROES: &str = "https://api.deadlock-api.com/v1/assets/heroes";
 const DDRAGON: &str = "https://ddragon.leagueoflegends.com";
 /// An agent missing from the list (a new one) asks for it again after this long; an icon
 /// that couldn't be had is tried again after this long too.
@@ -160,6 +162,30 @@ fn league_list(dir: &Path, wanted: &[String], network: bool) -> BTreeMap<String,
     }
 }
 
+/// Deadlock's heroes as plain name → icon address, kept as that list in deadlock/heroes.json.
+fn deadlock_list(dir: &Path, wanted: &[String], network: bool) -> BTreeMap<String, String> {
+    let file = dir.join("deadlock").join("heroes.json");
+    let have: BTreeMap<String, String> = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    if !network || wanted.iter().all(|w| have.contains_key(&plain(w))) || fresh(&file) {
+        return have;
+    }
+    let got = get(DEADLOCK_HEROES).map(|b| deadlock_icons(&b)).unwrap_or_default();
+    // Couldn't be had: not again for a day, keeping what's there.
+    let list = if got.is_empty() { have } else { got };
+    keep(&file, &serde_json::to_vec(&list).unwrap_or_default());
+    list
+}
+
+fn deadlock_icons(heroes: &[u8]) -> BTreeMap<String, String> {
+    let v: Value = serde_json::from_slice(heroes).unwrap_or(Value::Null);
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|h| Some((plain(h["name"].as_str()?), h["images"]["icon_image_small"].as_str()?.to_string())))
+        .filter(|(name, url)| !name.is_empty() && url.starts_with("https://assets-bucket.deadlock-api.com/"))
+        .collect()
+}
+
 /// League item pictures by item id, from the patch the champion list is for.
 fn item_list(dir: &Path, ids: &[String], network: bool) -> BTreeMap<String, String> {
     let champions = league_list(dir, &["Ahri".into()], network);
@@ -167,20 +193,23 @@ fn item_list(dir: &Path, ids: &[String], network: bool) -> BTreeMap<String, Stri
     ids.iter().filter(|i| !i.is_empty() && i.chars().all(|c| c.is_ascii_digit())).map(|i| (i.clone(), format!("{DDRAGON}/cdn/{v}/img/item/{i}.png"))).collect()
 }
 
-/// Icons for these agents (Valorant), champions (League), item ids ("items") or operators (Siege): name → file. Missing ones are
+/// Icons for these agents (Valorant), champions (League), heroes (Deadlock), item ids ("items") or operators (Siege): name → file. Missing ones are
 /// downloaded with `network`; one that can't be had is tried again a day later.
 pub fn icons(dir: &Path, game: &str, names: &[String], network: bool) -> BTreeMap<String, PathBuf> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let siege = game == "siege";
     let league = game == "league";
     let items = game == "items";
-    let sub = dir.join(if siege { "siege" } else if league { "league" } else if items { "items" } else { "valorant" });
+    let deadlock = game == "deadlock";
+    let sub = dir.join(if siege { "siege" } else if league { "league" } else if items { "items" } else if deadlock { "deadlock" } else { "valorant" });
     let list = if siege {
         BTreeMap::new()
     } else if league {
         league_list(dir, names, network)
     } else if items {
         item_list(dir, names, network)
+    } else if deadlock {
+        deadlock_list(dir, names, network)
     } else {
         valorant_list(dir, names, network)
     };
@@ -306,6 +335,13 @@ mod tests {
         let got = item_list(&dir, &["3031".into(), "../x".into()], false);
         assert_eq!(got.into_iter().collect::<Vec<_>>(), [("3031".to_string(), "https://ddragon.leagueoflegends.com/cdn/16.24.1/img/item/3031.png".to_string())]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn deadlock_heroes_from_the_list() {
+        let list = br#"[{"name":"Mo & Krill","images":{"icon_image_small":"https://assets-bucket.deadlock-api.com/a/krill_sm.png"}},
+            {"name":"Elsewhere","images":{"icon_image_small":"https://example.com/x.png"}},{"name":"No picture","images":{}}]"#;
+        assert_eq!(deadlock_icons(list).into_iter().collect::<Vec<_>>(), [("mokrill".to_string(), "https://assets-bucket.deadlock-api.com/a/krill_sm.png".to_string())]);
     }
 
     /// Every Siege operator ahead of time, then a second run does nothing (once a week).

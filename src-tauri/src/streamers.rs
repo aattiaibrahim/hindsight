@@ -99,6 +99,9 @@ pub struct Match {
     /// The server it was played on ("na", "eu"…), when known (Valorant)
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub region: String,
+    /// "Competitive", "Swiftplay"… (Valorant; matches looked up before this have none)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mode: String,
     /// The team that won each round (Valorant; matches looked up before this have none)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub round_wins: Vec<String>,
@@ -187,9 +190,15 @@ pub struct Found {
     pub round: Option<usize>,
     /// Your kills and deaths in the clip, in order
     pub moments: Vec<Moment>,
-    /// Your team's item gold lead, as (seconds from the clip's start, gold) (League, an estimate)
+    /// Your team's item gold lead, as (seconds from the clip's start, gold) (League, an estimate);
+    /// or its soul lead, as (seconds into the match, souls) (Deadlock)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub gold: Vec<(f64, i64)>,
+    /// Whether you won, and how long the match was (Deadlock, which has no rounds to say)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub won: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub length_s: Option<u32>,
 }
 
 /// One of your kills or deaths in a clip.
@@ -215,7 +224,7 @@ pub struct RoundResult {
 }
 
 /// One player in a clip's match, for the lobby list.
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct LobbyPlayer {
     /// Their key, as in Streamer and Unfound
@@ -247,6 +256,11 @@ pub struct LobbyPlayer {
     pub vision: Option<u32>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<u32>,
+    /// Souls and denies (Deadlock)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub souls: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub denies: Option<u32>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -459,7 +473,7 @@ pub fn parse_matches(body: &Value) -> Vec<Match> {
                 })
                 .unwrap_or_default();
             let round_wins = m["rounds"].as_array().map(|a| a.iter().map(|r| s(r, &["winning_team"])).collect()).unwrap_or_default();
-            Some(Match { id, map: s(m, &["metadata", "map", "name"]), started_ms, length_ms, players, kills, teams, round_wins, ..Default::default() })
+            Some(Match { id, map: s(m, &["metadata", "map", "name"]), started_ms, length_ms, players, kills, teams, round_wins, mode: s(m, &["metadata", "queue", "name"]), ..Default::default() })
         })
         .collect()
 }
@@ -801,6 +815,7 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
             level: p.level,
             vision: p.vision,
             items: p.items.clone(),
+            ..Default::default()
         })
         .collect();
     // Your team, you first; then by kills where known (a stable sort keeps the game's order otherwise).
@@ -1193,7 +1208,15 @@ fn load(file: &Path, owner: &str) -> Cache {
     if c.owner == owner { c } else { Cache { owner: owner.to_string(), users: c.users, vods: c.vods, ..Default::default() } }
 }
 
-fn save(file: &Path, c: &Cache) {
+/// A list kept for good. None: the file is there but can't be read, so it mustn't be written over.
+pub(crate) fn kept<T: serde::de::DeserializeOwned>(file: &Path) -> Option<Vec<T>> {
+    match std::fs::read(file) {
+        Ok(b) => serde_json::from_slice(&b).ok(),
+        Err(e) => (e.kind() == std::io::ErrorKind::NotFound).then(Vec::new),
+    }
+}
+
+pub(crate) fn save(file: &Path, c: &impl Serialize) {
     if let Some(d) = file.parent() {
         let _ = std::fs::create_dir_all(d);
     }
@@ -1205,6 +1228,81 @@ fn save(file: &Path, c: &Cache) {
 
 pub fn cache_file(dir: &Path) -> PathBuf {
     dir.join("streamers.json")
+}
+
+/// One of your Valorant matches, for the Stats page. Kept on their own: the matches
+/// themselves are only kept for the last 300.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Stat {
+    pub id: String,
+    /// The Riot ID in Settings then ("name#tag"); another one has its own stats
+    pub owner: String,
+    pub started_ms: i64,
+    pub ended_ms: i64,
+    pub map: String,
+    /// "" when not known
+    pub mode: String,
+    pub agent: String,
+    pub kda: [u32; 3],
+    pub hs: Option<u32>,
+    /// Combat score for the whole match
+    pub score: u32,
+    pub won: u32,
+    pub lost: u32,
+}
+
+/// None for a match without two teams, rounds or your numbers.
+fn stat_of(m: &Match, who: &Who) -> Option<Stat> {
+    let me = who.me_in(m);
+    let p = m.players.iter().find(|p| key_of(&p.name, &p.tag) == me)?;
+    let t = m.teams.iter().find(|t| t.team == p.team)?;
+    if m.teams.len() != 2 || t.won + t.lost == 0 || m.mode.contains("Deathmatch") || m.mode == "Escalation" {
+        return None;
+    }
+    Some(Stat {
+        id: m.id.clone(),
+        owner: who.me(),
+        started_ms: m.started_ms,
+        ended_ms: m.started_ms + m.late_ms().unwrap_or(0) + m.length_ms,
+        map: m.map.clone(),
+        mode: m.mode.clone(),
+        agent: p.agent.clone(),
+        kda: p.kda?,
+        hs: p.hs,
+        score: p.score?,
+        won: t.won,
+        lost: t.lost,
+    })
+}
+
+/// Add these matches to the kept stats, and give back all of yours, newest first.
+fn keep_stats(dir: &Path, who: &Who, matches: &[Match]) -> Vec<Stat> {
+    let file = dir.join("valorant_stats.json");
+    let kept: Option<Vec<Stat>> = kept(&file);
+    let writable = kept.is_some();
+    let mut all = kept.unwrap_or_default();
+    let mut changed = false;
+    for s in matches.iter().filter_map(|m| stat_of(m, who)) {
+        match all.iter_mut().find(|x| x.id == s.id && x.owner == s.owner) {
+            Some(x) if *x == s => continue,
+            Some(x) => *x = s,
+            None => all.push(s),
+        }
+        changed = true;
+    }
+    if changed && writable {
+        save(&file, &all);
+    }
+    all.retain(|s| s.owner == who.me());
+    all.sort_by_key(|s| std::cmp::Reverse(s.started_ms));
+    all
+}
+
+/// Your Valorant matches for the Stats page, from what's already known (no network).
+pub fn stats(dir: &Path, who: &Who) -> Vec<Stat> {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    keep_stats(dir, who, &load(&cache_file(dir), &who.owner()).matches)
 }
 
 /// Bring the matches up to date for a clip ending at `end_ms` (one page; older clips
@@ -1247,7 +1345,6 @@ fn fill(c: &mut Cache, who: &Who, secrets: &Path, start_ms: i64, end_ms: i64, he
             }
         }
         c.matches.sort_by_key(|m| std::cmp::Reverse(m.started_ms));
-        c.matches.truncate(300);
     }
     let Some(m) = match_of(&c.matches, start_ms, end_ms).cloned() else { return Ok(()) };
     check_twitch(c, &m, &who.me_in(&m), secrets, start_ms, links)
@@ -1352,6 +1449,8 @@ pub fn for_clip(dir: &Path, secrets: &Path, who: &Who, start_ms: i64, end_ms: i6
             err = Some(e);
         }
         place(&mut c.matches);
+        keep_stats(dir, who, &c.matches);
+        c.matches.truncate(300);
         save(&file, &c);
     }
     let Some(m) = match_of(&c.matches, start_ms, end_ms) else {
@@ -1397,6 +1496,8 @@ pub fn refresh(dir: &Path, secrets: &Path, who: &Who, clips: &[(i64, i64)]) -> R
         r = fill(&mut c, who, secrets, *a, *b, false, &links);
     }
     place(&mut c.matches);
+    keep_stats(dir, who, &c.matches);
+    c.matches.truncate(300);
     save(&file, &c);
     r
 }
@@ -1861,6 +1962,26 @@ mod tests {
         assert!(!known.is_empty());
     }
 
+    /// Your kills and deaths in one saved Valorant clip, to hold against its video (ignored:
+    /// needs its match here). MATCH: the match's id, CLIP: the clip's start,end in ms. No names.
+    #[test]
+    #[ignore]
+    fn live_valorant_moments() {
+        let file = PathBuf::from(std::env::var_os("APPDATA").unwrap()).join("com.rewind.app").join("streamers.json");
+        let mut c: Cache = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        let id = std::env::var("MATCH").expect("MATCH");
+        let span: Vec<i64> = std::env::var("CLIP").expect("CLIP").split(',').map(|x| x.parse().unwrap()).collect();
+        c.matches.retain(|m| m.id == id);
+        place(&mut c.matches);
+        let m = &c.matches[0];
+        let late = m.late_ms().expect("placed by Valorant's log");
+        println!("late {late} ms");
+        let me = c.owner.rsplit_once('@').expect("your Riot ID").0.to_lowercase();
+        for x in moments(m, &me, span[0] - late, span[1] - late) {
+            println!("{} {:.1}", if x.kill { "kill" } else { "death" }, x.at);
+        }
+    }
+
     fn sample() -> Value {
         serde_json::json!({"status": 200, "data": [{
             "metadata": {"match_id": "m1", "map": {"id": "x", "name": "Ascent"}, "started_at": "2026-12-04T10:00:00.000Z", "game_length_in_ms": 1800000},
@@ -1896,6 +2017,29 @@ mod tests {
         // Nothing usable: nothing, not a crash.
         assert!(parse_matches(&serde_json::json!({"data": [{"metadata": {}}]})).is_empty());
         assert!(parse_matches(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn stats_outlive_the_match_list() {
+        let dir = std::env::temp_dir().join(format!("hindsight-stats-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let who = |name: &str| Who { name: name.into(), tag: "NA1".into(), region: "na".into(), key: String::new() };
+        let mut m = sample_matches();
+        let got = keep_stats(&dir, &who("Me Here"), &m);
+        assert_eq!((got.len(), got[0].won, got[0].lost, got[0].kda, got[0].score), (1, 13, 9, [21, 12, 4], 5000));
+        // Gone from the match list, still in the stats; the same match isn't added twice.
+        assert_eq!(keep_stats(&dir, &who("Me Here"), &[]), got);
+        assert_eq!(keep_stats(&dir, &who("Me Here"), &m).len(), 1);
+        assert!(keep_stats(&dir, &who("Someone"), &[]).is_empty(), "another Riot ID has its own");
+        m[0].mode = "Team Deathmatch".into();
+        assert_eq!(stat_of(&m[0], &who("Me Here")), None);
+        // A damaged file isn't written over.
+        std::fs::write(dir.join("valorant_stats.json"), "half").unwrap();
+        m[0].mode = "Swiftplay".into();
+        assert_eq!(keep_stats(&dir, &who("Me Here"), &m)[0].mode, "Swiftplay");
+        assert_eq!(std::fs::read_to_string(dir.join("valorant_stats.json")).unwrap(), "half");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Your moments in a real Siege clip, from this PC's replays (times in ms).

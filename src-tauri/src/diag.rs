@@ -292,7 +292,7 @@ fn reg(_path: &str, _name: &str) -> Option<String> {
 
 /// A setting kept as a number or as text, for this user or the whole PC. None = not set.
 #[cfg(windows)]
-fn setting(user: bool, path: &str, name: &str) -> Option<String> {
+pub(crate) fn setting(user: bool, path: &str, name: &str) -> Option<String> {
     use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_VALUE_TYPE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, REG_DWORD, RegGetValueW};
     use windows::core::HSTRING;
     let mut buf = [0u16; 512];

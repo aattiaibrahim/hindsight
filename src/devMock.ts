@@ -24,6 +24,7 @@ export function installDevMock() {
     ["Marvel Rivals", "Team-up ult", 1.1, 75],
     ["Hunt Showdown", "Bayou extract", 1.2, 40],
     ["Payday The Heist", "Clean heist", 2.2, 18],
+    ["Deadlock", "Late team fight", 2.4, 30],
   ].map(([folder, name, ago, mb]) => ({
     path: `C:\\Users\\you\\Videos\\Hindsight\\${folder}\\${name}.mkv`,
     name: name as string,
@@ -139,6 +140,7 @@ export function installDevMock() {
     pausePreviewInGame: true, hoverPlay: true,
     // ?streamers: streamers turned on (scripts/test-lag.mjs checks the list both ways).
     streamers: new URLSearchParams(location.search).has("streamers"),
+    deadlockMatches: new URLSearchParams(location.search).has("streamers"),
   };
   if (settings.streamReady) secrets.stream_key = true;
   const q = new URLSearchParams(location.search);
@@ -214,6 +216,7 @@ export function installDevMock() {
     }
   }
   if (demo === "performance") settings.benchmarkMode = true;
+  if (demo === "collections") Object.assign(settings, { collections: [40, 6].map((n, i) => ({ id: `c${i}`, name: ["Best aces", "Funny moments"][i], clips: clips.slice(i, i + n).map((c) => c.path.split("\\").pop()!.toLowerCase()) })) });
   if (demo) {
     setTimeout(() => {
       const send = (event: string, payload: unknown) =>
@@ -221,7 +224,7 @@ export function installDevMock() {
       if (demo === "studio") send("open-in-studio", (clips.find((c) => c.folder.includes(new URLSearchParams(location.search).get("game") ?? "") && !c.path.endsWith(".mp3")) ?? clips[0]).path);
       if (demo.startsWith("settings-")) send("show-view", "settings");
       if (demo === "performance") send("show-view", "performance");
-      if (demo === "montage") send("show-view", "montage");
+      if (demo === "montage" || demo === "stats" || demo === "collections") send("show-view", demo);
       if (demo === "live") send("show-view", "live");
     }, 900);
   }  const emit = (event: string) =>
@@ -598,6 +601,16 @@ let mockAiEpoch = 0;
         ),
       ),
     clip_end: () => 0,
+    deadlock_for_clip: async (a) => {
+      await new Promise((r) => setTimeout(r, a.network ? 700 : 50));
+      const rows: [string, number[], number][] = [["Haze", [10, 1, 5], 23885], ["Seven", [6, 3, 8], 20310], ["Lash", [5, 3, 9], 18120], ["Abrams", [4, 5, 7], 17240], ["Kelvin", [3, 4, 11], 15020], ["Dynamo", [2, 4, 14], 14090],
+        ["Infernus", [6, 5, 4], 19010], ["Wraith", [4, 4, 5], 17480], ["Vindicta", [5, 6, 3], 16790], ["Bebop", [3, 5, 6], 13930], ["Mo & Krill", [1, 5, 5], 12600], ["Paradox", [1, 5, 6], 12280]];
+      return {
+        matchId: "deadlock:1", map: "", streamers: [], others: 0, twitchNeeded: false, unfound: [], score: null, moments: [], won: true, lengthS: 1680,
+        gold: [[0, 0], [180, -400], [360, -1900], [540, 800], [720, 3100], [900, 4000], [1200, 8200], [1500, 13900], [1680, 16575]],
+        lobby: rows.map(([agent, kda, souls], i) => ({ player: `deadlock:${i + 1}`, name: agent, tag: "", agent, ally: i < 6, me: i === 0, kda, souls, level: 24 - (i % 6), denies: 9 - (i % 6) })),
+      };
+    },
     streamers_for_clip: async (a) => {
       await new Promise((r) => setTimeout(r, a.network ? 700 : 50));
       if (a.league) {
@@ -697,6 +710,15 @@ let mockAiEpoch = 0;
         ].map((s) => (mockLinks[s.player] ? { ...s, login: mockLinks[s.player], display: mockLinks[s.player], how: "linked", others: [] } : s)).filter((s) => !mockDismissed.has(`${s.player}|${s.login}`)),
       };
     },
+    // Your last three weeks: a match an hour on most days, the first two with your newest clips.
+    valorant_stats: () =>
+      Array.from({ length: 180 }, (_, i) => {
+        const near = clips.filter((c) => c.folder.toLowerCase() === "valorant" && c.path.endsWith(".mkv")).sort((a, b) => b.modified - a.modified)[i < 2 ? i * 3 : 9999];
+        const day = Math.floor(i / 10);
+        const startedMs = near ? near.modified - (i ? 900_000 : 30_000_000) : new Date().setHours(22 - (i % 10), 10, 0, 0) - (day + Math.floor(day / 4)) * 86_400_000;
+        const won = (i * 7) % 5 < 3 ? 5 : i % 5;
+        return { id: `v${i}`, owner: "you#na1", startedMs, endedMs: startedMs + (i ? 1_500_000 : 31_000_000), map: ["Bind", "Ascent", "Lotus", "Abyss", "Summit", "Pearl"][(i * 5) % 6], mode: i < 40 ? (i % 6 ? "Swiftplay" : "Competitive") : "", agent: ["Reyna", "Clove", "Jett", "Sage", "Sova"][(i * 3) % 5], kda: [6 + ((i * 5) % 9), 3 + (i % 6), i % 4], hs: 30 + ((i * 7) % 30), score: 2600, won, lost: won === 5 ? i % 5 : 5 };
+      }),
     streamer_badges: (a) => {
       const out: Record<string, string[]> = {};
       (a.clips as [string, number, number][]).forEach(([p], i) => {

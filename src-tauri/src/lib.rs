@@ -25,6 +25,7 @@ mod session_end;
 mod autoclip;
 mod tft_live;
 mod fortnite_live;
+mod deadlock;
 mod background;
 mod prepare;
 mod game_icons;
@@ -2466,6 +2467,33 @@ async fn streamers_lookup(app: AppHandle, start_ms: i64, end_ms: i64, network: b
     let dir = data_file(&app, "")?;
     let secrets_file = data_file(&app, "secrets.json")?;
     blocking(move || streamers::for_clip(&dir, &secrets_file, &who, start_ms, end_ms, network)).await
+}
+
+/// A Deadlock clip's match, if looking them up is on (see deadlock.rs).
+#[tauri::command]
+async fn deadlock_for_clip(app: AppHandle, start_ms: i64, end_ms: i64, network: bool) -> Result<Option<streamers::Found>, String> {
+    if !settings_of(&app).deadlock_matches {
+        return Err("Deadlock matches are off (Settings → Connections).".into());
+    }
+    let dir = data_file(&app, "")?;
+    blocking(move || {
+        let waiting = if network { streamers::waiting_for() } else { None };
+        match (deadlock::for_clip(&dir, start_ms, end_ms, network), waiting) {
+            (Ok(None), Some(game)) => Err(streamers::waiting_text(&game)),
+            (got, _) => got,
+        }
+    })
+    .await
+}
+
+/// Your Valorant matches for the Stats page. No network.
+#[tauri::command]
+async fn valorant_stats(app: AppHandle) -> Result<Vec<streamers::Stat>, String> {
+    let s = settings_of(&app);
+    let (name, tag) = streamers::split_riot_id(&s.riot_id).unwrap_or_default();
+    let who = streamers::Who { name, tag, region: s.riot_region, key: String::new() };
+    let dir = data_file(&app, "")?;
+    blocking(move || Ok(streamers::stats(&dir, &who))).await
 }
 
 /// For clip cards: the streamers known per clip (path, start, end). No network.
@@ -5060,6 +5088,20 @@ pub fn run() {
             });
             let h = handle.clone();
             thread::spawn(move || follow_tft(&h));
+            // Siege results, before Siege clears its old replays away (never while a game runs).
+            let h = handle.clone();
+            thread::spawn(move || {
+                loop {
+                    thread::sleep(Duration::from_secs(10 * 60));
+                    if settings_of(&h).streamers
+                        && streamers::waiting_for().is_none()
+                        && let Ok(dir) = data_file(&h, "")
+                    {
+                        let replays = siege_replay::saved(&siege_replay::replay_dirs());
+                        siege_replay::keep_outcomes(&dir, &replays, chrono::Utc::now().timestamp_millis(), || streamers::waiting_for().is_some());
+                    }
+                }
+            });
             let h = handle.clone();
             thread::spawn(move || follow_cs2(&h));
             let h = handle.clone();
@@ -5276,7 +5318,9 @@ get_settings,
             set_secret,
             secrets_set,
             streamers_for_clip,
+            deadlock_for_clip,
             streamer_badges,
+            valorant_stats,
             streamers_refresh,
             twitch_sign_in,
             siege_replays,

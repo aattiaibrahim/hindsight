@@ -108,6 +108,8 @@ pub struct Settings {
     pub riot_region: String,
     /// Your League of Legends region, for players' op.gg pages: "" (not set) or op.gg's code ("euw", "na"…)
     pub league_region: String,
+    /// Look your Deadlock matches up on deadlock-api.com, which sends it your Steam ID: off until turned on
+    pub deadlock_matches: bool,
     /// Show what you're clipping as your Discord status (Settings → Sharing): on unless turned off
     pub discord_presence: bool,
     /// On that status, the match being played: Siege's score and K/D, Valorant's mode, score
@@ -386,6 +388,7 @@ impl Default for Settings {
             riot_id: String::new(),
             riot_region: "na".into(),
             league_region: String::new(),
+            deadlock_matches: false,
             discord_presence: true,
             discord_match_on: true,
             discord_listening: true,

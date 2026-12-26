@@ -54,6 +54,9 @@ export const isLeague = (c: ClipFile | undefined | null) => {
   return k === "leagueoflegends" || k === "lol";
 };
 
+/** A Deadlock clip: its match comes from deadlock-api.com, if that's on. */
+const isDeadlock = (c: ClipFile | undefined | null) => c?.folder.toLowerCase() === "deadlock";
+
 /** The lobby by team: yours first (you, then streamers, then the rest), or one list when
  *  you aren't in it (a replay recorded by someone else) or there are no teams (Deathmatch). */
 function lobbyGroups(f: StreamersFound): [string, LobbyPlayer[], "ally" | "enemy" | "all"][] {
@@ -68,6 +71,8 @@ function lobbyGroups(f: StreamersFound): [string, LobbyPlayer[], "ally" | "enemy
   ).filter(([, xs]) => xs.length);
 }
 
+const thousands = (n: number) => `${(n / 1000).toFixed(1)}k`;
+
 /** The leaderboard's number columns, shown only when someone in the lobby has that number. */
 type LobbyCol = { key: string; label: string; title: string; get: (l: LobbyPlayer) => string | null };
 const LOBBY_COLS: LobbyCol[] = [
@@ -76,10 +81,11 @@ const LOBBY_COLS: LobbyCol[] = [
   { key: "acs", label: "ACS", title: "Average combat score per round", get: (l) => (l.acs != null ? String(l.acs) : null) },
   { key: "hs", label: "HS%", title: "Share of hits that were headshots", get: (l) => (l.hs != null && !l.kd ? `${l.hs}%` : null) },
   { key: "cs", label: "CS", title: "Minions and monsters killed", get: (l) => (l.cs != null ? String(l.cs) : null) },
+  { key: "souls", label: "Souls", title: "Souls at the end of the match", get: (l) => (l.souls != null ? thousands(l.souls) : null) },
 ];
 const lobbyCols = (ls: LobbyPlayer[]) => LOBBY_COLS.filter((c) => ls.some((l) => c.get(l) !== null));
-/** How a player did, for the bar under their name: ACS where known, else kills and assists. */
-const barOf = (l: LobbyPlayer) => l.acs ?? (l.kda ? l.kda[0] * 2 + l.kda[2] : l.kd ? l.kd[0] : 0);
+/** How a player did, for the bar under their name: ACS or souls where known, else kills and assists. */
+const barOf = (l: LobbyPlayer) => l.acs ?? l.souls ?? (l.kda ? l.kda[0] * 2 + l.kda[2] : l.kd ? l.kd[0] : 0);
 
 /** A player's stats page: Valorant's on tracker.gg by Riot ID (Name#TAG), Siege's on R6
  *  Tracker by Ubisoft name, League's on op.gg by region and Riot ID. */
@@ -98,10 +104,18 @@ export function matchStats(me: LobbyPlayer, lobby: LobbyPlayer[]): [string, stri
   const kd = k != null && d != null ? (k / Math.max(1, d)).toFixed(1) : null;
   const team = lobby.filter((l) => l.ally).reduce((n, l) => n + (l.kda?.[0] ?? 0), 0);
   const league = me.level != null || me.cs != null;
-  const all: [string, string | number | null | undefined, string][] = league
+  const part: [string, string | null, string] = ["Kill part.", team > 0 && k != null ? `${Math.round((100 * (k + a)) / team)}%` : null, "Share of your team's kills you had a part in"];
+  const all: [string, string | number | null | undefined, string][] = me.souls != null
+    ? [
+        ["Souls", thousands(me.souls), "Souls at the end of the match"],
+        part,
+        ["Denies", me.denies, "Enemy souls you denied"],
+        ["Level", me.level, "Hero level"],
+      ]
+    : league
     ? [
         ["CS", me.cs, "Minions and monsters killed"],
-        ["Kill part.", team > 0 && k != null ? `${Math.round((100 * (k + a)) / team)}%` : null, "Share of your team's kills you had a part in"],
+        part,
         ["Vision", me.vision, "Vision score"],
         ["Level", me.level, "Champion level"],
       ]
@@ -115,25 +129,27 @@ export function matchStats(me: LobbyPlayer, lobby: LobbyPlayer[]): [string, stri
   return all.filter((s) => s[1] != null).map(([l, v, t]) => [l, String(v), t]);
 }
 
-/** Your team's item gold lead over the whole game, with the clip's part marked (League). */
-function GoldGraph({ gold, duration }: { gold: [number, number][]; duration: number }) {
+/** Your team's item gold lead over the whole game, with the clip's part marked (League), or its
+ *  soul lead (Deadlock: where the clip was in the match isn't known, so it isn't marked). */
+function GoldGraph({ gold, duration, souls }: { gold: [number, number][]; duration: number; souls: boolean }) {
   const [t0, t1] = [gold[0][0], gold[gold.length - 1][0]];
   const top = Math.max(500, ...gold.map(([, g]) => Math.abs(g)));
   const x = (t: number) => Math.min(1000, Math.max(0, ((t - t0) / (t1 - t0)) * 1000));
   const y = (g: number) => 30 - (g / top) * 27;
   const line = gold.map(([t, g]) => `${x(t).toFixed(1)},${y(g).toFixed(1)}`).join(" ");
-  const now = gold.reduce((was, p) => (p[0] <= duration ? p : was), gold[0])[1];
-  const says = `${now >= 0 ? "Ahead" : "Behind"} by ${(Math.abs(now) / 1000).toFixed(1)}k`;
+  const now = souls ? gold[gold.length - 1][1] : gold.reduce((was, p) => (p[0] <= duration ? p : was), gold[0])[1];
+  const by = `${now >= 0 ? "ahead" : "behind"} by ${thousands(Math.abs(now))}`;
+  const says = souls ? `Finished ${by}` : `${by[0].toUpperCase()}${by.slice(1)} at this clip`;
   return (
     <div className="match-gold">
       <div className="match-strip-head">
-        <span title="Added up from what everyone's items cost, so gold not spent yet isn't in it">Item gold lead <span className="muted">· estimate</span></span>
-        <span className={now >= 0 ? "ally" : "enemy"}>{says} at this clip</span>
+        {souls ? <span>Soul lead</span> : <span title="Added up from what everyone's items cost, so gold not spent yet isn't in it">Item gold lead <span className="muted">· estimate</span></span>}
+        <span className={now >= 0 ? "ally" : "enemy"}>{says}</span>
       </div>
-      <svg viewBox="0 0 1000 60" preserveAspectRatio="none" role="img" aria-label={`Your team's item gold lead over the game, an estimate. ${says} at this clip.`}>
+      <svg viewBox="0 0 1000 60" preserveAspectRatio="none" role="img" aria-label={`Your team's ${souls ? "soul lead over the match" : "item gold lead over the game, an estimate"}. ${says}.`}>
         <clipPath id="gold-up"><rect x="0" y="0" width="1000" height="30" /></clipPath>
         <clipPath id="gold-down"><rect x="0" y="30" width="1000" height="30" /></clipPath>
-        <rect className="clip" x={x(0)} y="0" width={Math.max(6, x(duration) - x(0))} height="60" />
+        {!souls && <rect className="clip" x={x(0)} y="0" width={Math.max(6, x(duration) - x(0))} height="60" />}
         <polygon className="up" clipPath="url(#gold-up)" points={`0,30 ${line} 1000,30`} />
         <polygon className="down" clipPath="url(#gold-down)" points={`0,30 ${line} 1000,30`} />
         <line x1="0" x2="1000" y1="30" y2="30" />
@@ -249,6 +265,7 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
     }
   };
   return (
+    <>
     <section className="group" hidden={hidden}>
       <h2>Streamers in my matches</h2>
       <label className="setting">
@@ -437,10 +454,22 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
         </div>
       )}
     </section>
+    <section className="group" hidden={hidden}>
+      <h2>Deadlock matches</h2>
+      <label className="setting">
+        <span>
+          <SettingLabel help={<>Finding your matches sends your Steam ID to deadlock-api.com. It's run by fans, not by Valve, and may not have every match.
+            Hindsight only asks when you open a Deadlock clip, never while you play.</>}>Look up my Deadlock matches</SettingLabel>
+          <small>Shows the result, heroes and souls next to a Deadlock clip. Sends your Steam ID to deadlock-api.com.</small>
+        </span>
+        <Toggle label="Look up my Deadlock matches" checked={!!s.deadlockMatches} onChange={(v) => set({ deadlockMatches: v })} />
+      </label>
+    </section>
+    </>
   );
 }
 
-/** The editor's "In this match" panel for a Valorant, Siege or League clip. */
+/** The editor's "In this match" panel for a Valorant, Siege, League or Deadlock clip. */
 export function StreamersPanel({
   clip,
   duration,
@@ -460,7 +489,8 @@ export function StreamersPanel({
 }) {
   const siege = isSiege(clip);
   const league = isLeague(clip);
-  const on = !!settings?.streamers && (isValorant(clip) || siege || league) && duration > 0;
+  const deadlock = isDeadlock(clip);
+  const on = (deadlock ? !!settings?.deadlockMatches : !!settings?.streamers && (isValorant(clip) || siege || league)) && duration > 0;
   const [state, setState] = useState<{ found?: StreamersFound | null; err?: string; busy?: boolean }>({});
   const [again, setAgain] = useState(0);
   // The lobby's agent / operator icons (letters until they're here, or if they can't be had).
@@ -472,13 +502,13 @@ export function StreamersPanel({
     if (!agentsKey) return;
     let alive = true;
     api
-      .agentIcons(siege ? "siege" : league ? "league" : "valorant", agentsKey.split("|"))
+      .agentIcons(siege ? "siege" : league ? "league" : deadlock ? "deadlock" : "valorant", agentsKey.split("|"))
       .then((m) => alive && setIcons((was) => ({ ...was, ...m })))
       .catch(() => {});
     return () => {
       alive = false;
     };
-  }, [agentsKey, siege, league]);
+  }, [agentsKey, siege, league, deadlock]);
   const itemsKey = [...new Set((state.found?.lobby ?? []).flatMap((l) => l.items ?? []))].sort().join("|");
   useEffect(() => {
     if (!itemsKey) return;
@@ -566,11 +596,12 @@ export function StreamersPanel({
       // A trim keeps the clip's date, so what it cut off the end is taken away here.
       const cut = await api.clipEnd(clip.path).catch(() => 0);
       const [a, b] = clipSpan(clip, duration).map((t) => t - Math.round((cut ?? 0) * 1000));
-      const placed = (f: StreamersFound | null) => (f && cut === null ? { ...f, moments: [], gold: [] } : f);
-      const known = await api.streamersForClip(a, b, false, siege, league).catch(() => null);
+      const placed = (f: StreamersFound | null) => (f && cut === null ? { ...f, moments: [], gold: deadlock ? f.gold : [] } : f);
+      const look = (network: boolean) => (deadlock ? api.deadlockForClip(a, b, network) : api.streamersForClip(a, b, network, siege, league));
+      const known = await look(false).catch(() => null);
       if (!alive) return;
       if (known) setState({ found: placed(known), busy: true });
-      const f = await api.streamersForClip(a, b, true, siege, league);
+      const f = await look(true);
       if (alive) setState({ found: placed(f) });
     })().catch((e) => alive && setState((s) => ({ found: s.found, err: errText(e) })));
     return () => {
@@ -596,11 +627,11 @@ export function StreamersPanel({
   const f = state.found;
   const me = f?.lobby.find((l) => l.me);
   const mine = me ? me.kda ?? me.kd : null;
-  const result = f?.score ? (f.score[0] > f.score[1] ? "Won" : f.score[0] < f.score[1] ? "Lost" : "Draw") : null;
+  const result = f?.won != null ? (f.won ? "Won" : "Lost") : f?.score ? (f.score[0] > f.score[1] ? "Won" : f.score[0] < f.score[1] ? "Lost" : "Draw") : null;
   const cols = f ? lobbyCols(f.lobby) : [];
   const best = f ? Math.max(1, ...f.lobby.map(barOf)) : 1;
   // The name gets what's left: numbers take only the room they need.
-  const grid = `26px minmax(0, 1fr)${cols.map((c) => (c.key === "kda" ? " 54px" : c.key === "kd" ? " 40px" : c.key === "hs" ? " 32px" : " 28px")).join("")}`;
+  const grid = `26px minmax(0, 1fr)${cols.map((c) => (c.key === "kda" ? " 54px" : c.key === "kd" ? " 40px" : c.key === "hs" ? " 32px" : c.key === "souls" ? " 38px" : " 28px")).join("")}`;
   // The round shown (Siege): the one picked in the strip, else the clip's own.
   const nRounds = f?.rounds?.length ?? 0;
   const sel = nRounds ? Math.min(pickRound ?? f?.round ?? nRounds - 1, nRounds - 1) : -1;
@@ -626,7 +657,7 @@ export function StreamersPanel({
   const under = (
     <>
       {rounds}
-      {f?.gold && f.gold.length > 1 && <GoldGraph gold={f.gold} duration={duration} />}
+      {f?.gold && f.gold.length > 1 && <GoldGraph gold={f.gold} duration={duration} souls={deadlock} />}
     </>
   );
   return (
@@ -647,7 +678,9 @@ export function StreamersPanel({
                 {result} {f.score[0]}–{f.score[1]}
               </span>
             )}
+            {f.won != null && <span className={`match-result ${f.won ? "won" : "lost"}`}>{result}</span>}
             {f.map && <span className="muted">{f.map}</span>}
+            {f.lengthS != null && <span className="muted" title="How long the match was">{fmt(f.lengthS)}</span>}
           </span>
           <dl className="match-stats">
             {matchStats(me, f.lobby).slice(0, 4).map(([label, value, title]) => (
@@ -688,7 +721,9 @@ export function StreamersPanel({
               ? "Hindsight didn't see this game: League only says who's in a game while it runs, so games played before this was on (or while Hindsight was closed) can't be checked."
               : tooSoon
                 ? "This match isn't listed yet. That can take a few minutes after it ends, so Hindsight keeps looking."
-                : "No match found for this clip."}
+                : deadlock
+                  ? "The Deadlock stats site doesn't have a match for this clip."
+                  : "No match found for this clip."}
         </small>
       )}
       {state.err && !f?.streamers.length && <small className="muted">{state.err}</small>}
@@ -711,7 +746,8 @@ export function StreamersPanel({
                 <span>{label}</span>
                 {side === "ally" && f.score && <span>{f.score[0] > f.score[1] ? "Won" : f.score[0] < f.score[1] ? "Lost" : "Draw"}</span>}
                 {side === "enemy" && f.score && <span>{f.score[1] > f.score[0] ? "Won" : f.score[1] < f.score[0] ? "Lost" : "Draw"}</span>}
-                {league && players.some((l) => l.kda) && <span>{players.reduce((n, l) => n + (l.kda?.[0] ?? 0), 0)} kills</span>}
+                {side !== "all" && f.won != null && <span>{f.won === (side === "ally") ? "Won" : "Lost"}</span>}
+                {(league || deadlock) && players.some((l) => l.kda) && <span>{players.reduce((n, l) => n + (l.kda?.[0] ?? 0), 0)} kills</span>}
               </div>
               {players.map((l) => {
                 const p = f.streamers.find((x) => x.player === l.player);
@@ -826,7 +862,9 @@ export function StreamersPanel({
               })}
             </div>
           ))}
-          {f.twitchNeeded ? (
+          {deadlock ? (
+            <small className="muted">From deadlock-api.com, which isn't made by Valve.</small>
+          ) : f.twitchNeeded ? (
             <small className="muted">Sign in to Twitch in Settings → Connections → Streamers to see who was streaming.</small>
           ) : (
             <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
