@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.296",
+    title: "A cleaner side menu, and matches you can open",
+    tag: "improved",
+    date: "2026-12-27T23:53:27Z",
+    notes: "The bottom bar is gone: Ready now sits in the side menu, above Settings. Click it for the replay buffer, Save clip, recording and camera. Turning off the replay buffer now asks first, so it's hard to do by accident. In Stats, click a match to see your clips from it, and for Valorant, League and Siege both teams and the rounds where they were saved. Stats also keeps your last 1,000 Valorant matches instead of 300. When you come back to a collection, the pulsing border now follows the clip's picture.",
+  },
+  {
     version: "0.1.295",
     title: "Better-looking clips on Discord",
     tag: "improved",
