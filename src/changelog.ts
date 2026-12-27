@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.295",
+    title: "Better-looking clips on Discord",
+    tag: "improved",
+    date: "2026-12-27T22:29:21Z",
+    notes: "Clips sent to a Discord webhook look better: they can now be up to 20 MB instead of 10 MB. If Discord says a clip is too big, Hindsight sends a version under 10 MB instead. In Studio, Compress to has a 20 MB choice, and it's the default.",
+  },
+  {
     version: "0.1.294",
     title: "A simpler bottom bar",
     tag: "improved",
