@@ -1,4 +1,4 @@
-//! Your Siege and League matches for the Stats page, from what's already kept (no network).
+//! Your Siege, League, CS2 and TFT matches for the Stats page, from what's kept on this PC (no network).
 //! Valorant's are streamers::stats.
 
 use crate::{league_live, siege_replay, streamers};
@@ -8,8 +8,10 @@ use std::path::Path;
 /// A League game shorter than this was a remake.
 const REMAKE_MS: i64 = 5 * 60_000;
 const LEAGUE_FILE: &str = "league_stats.json";
+pub const CS2_FILE: &str = "cs2_matches.json";
+pub const TFT_FILE: &str = "tft_matches.json";
 
-#[derive(Serialize, Deserialize, Debug, Default, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Row {
     pub id: String,
@@ -19,14 +21,16 @@ pub struct Row {
     pub mode: String,
     /// The operator you played most, or your champion
     pub agent: String,
-    /// Every operator you played
+    /// Every operator you played, or your final TFT board
     pub agents: Vec<String>,
     /// Kills, deaths, and assists (League). Empty: not known.
     pub kda: Vec<u32>,
     /// Siege: the share of your kills that were headshots
     pub hs: Option<u32>,
     pub cs: Option<u32>,
-    /// Rounds; for League 1–0 or 0–1. None: not known who won.
+    /// TFT: where you finished, 1 to 8
+    pub place: Option<u32>,
+    /// Rounds; for League, and a top 4 in TFT, 1–0 or 0–1. None: not known who won.
     pub won: Option<u32>,
     pub lost: Option<u32>,
     pub unfinished: bool,
@@ -70,6 +74,27 @@ pub fn league(dir: &Path) -> Vec<Row> {
     rows.extend(league_live::saved(dir).into_iter().filter_map(league_row));
     rows.sort_by_key(|r| std::cmp::Reverse(r.started_ms));
     rows
+}
+
+/// CS2's and TFT's: they're only ever told once, so each is kept as it ends.
+pub fn ended(dir: &Path, file: &str) -> Vec<Row> {
+    let mut rows: Vec<Row> = streamers::kept(&dir.join(file)).unwrap_or_default();
+    rows.sort_by_key(|r| std::cmp::Reverse(r.started_ms));
+    rows
+}
+
+/// Keep a match that ended, or what's now known of it.
+pub fn keep(dir: &Path, file: &str, row: Row) {
+    let file = dir.join(file);
+    let Some(mut rows) = streamers::kept::<Row>(&file) else { return };
+    // Watching your own CS2 match again (a demo) tells it again, with the same numbers.
+    let again = |r: &Row| r.id != row.id && !row.kda.is_empty() && (&r.map, r.won, r.lost, &r.kda) == (&row.map, row.won, row.lost, &row.kda);
+    if rows.contains(&row) || rows.iter().any(again) {
+        return;
+    }
+    rows.retain(|r| r.id != row.id);
+    rows.push(row);
+    streamers::save(&file, &rows);
 }
 
 /// Keep your numbers from games league_live is about to forget.
@@ -135,6 +160,26 @@ mod tests {
         keep_league(&dir, vec![g(&me, 1_800_000, Some(true))]);
         keep_league(&dir, vec![g(&me, 1_900_000, None)]);
         assert_eq!(league(&dir).iter().map(|r| (r.agent.as_str(), r.won)).collect::<Vec<_>>(), [("Jinx", Some(1)), ("Jinx", None)], "kept once forgotten");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_ended_match_is_kept_once() {
+        let dir = std::env::temp_dir().join(format!("hindsight-ended-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let r = Row { id: "1".into(), started_ms: 1, map: "Mirage".into(), kda: vec![20, 11, 4], won: Some(12), lost: Some(8), ..Default::default() };
+        let last = Row { won: Some(13), ..r.clone() };
+        keep(&dir, CS2_FILE, r);
+        keep(&dir, CS2_FILE, last.clone());
+        keep(&dir, CS2_FILE, Row { id: "2".into(), started_ms: 2, ..last.clone() });
+        assert_eq!(ended(&dir, CS2_FILE), [last], "the last word on it, and not its demo");
+        for id in ["a", "b"] {
+            keep(&dir, TFT_FILE, Row { id: id.into(), place: Some(1), won: Some(1), lost: Some(0), ..Default::default() });
+        }
+        assert_eq!(ended(&dir, TFT_FILE).len(), 2, "two wins alike are two matches");
+        std::fs::write(dir.join(TFT_FILE), "half").unwrap();
+        keep(&dir, TFT_FILE, Row::default());
+        assert_eq!(std::fs::read_to_string(dir.join(TFT_FILE)).unwrap(), "half", "never written over when it can't be read");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

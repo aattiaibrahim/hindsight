@@ -520,6 +520,9 @@ fn follow_cs2(app: &AppHandle) {
                 }
             }
         }
+        if let (Some(r), Ok(dir)) = (cs2_live::ended(), data_file(app, "")) {
+            stats::keep(&dir, stats::CS2_FILE, r);
+        }
         // The match is over: say how many there are, once.
         let (pending, in_match) = cs2_live::busy();
         if !pending && (!playing || !in_match) {
@@ -532,12 +535,13 @@ fn follow_cs2(app: &AppHandle) {
     }
 }
 
-/// Teamfight Tactics' files while it runs, every second, for auto clips (tft_live).
+/// Teamfight Tactics' files while it runs, for auto clips (every second) and Stats (tft_live).
 fn follow_tft(app: &AppHandle) {
     let mut tft: Option<tft_live::Follower> = None;
     let (mut saved, mut told) = (0u32, false);
     loop {
-        let playing = settings_of(app).auto_clips && games::running_game().as_deref() == Some(tft_live::GAME);
+        let auto = settings_of(app).auto_clips;
+        let playing = games::running_game().as_deref() == Some(tft_live::GAME);
         if playing && tft.is_none() {
             tft = tft_live::Follower::new();
         }
@@ -546,7 +550,12 @@ fn follow_tft(app: &AppHandle) {
             if playing {
                 t.look(now);
             }
-            if let Some(m) = t.due(now) {
+            if let (Some(r), Ok(dir)) = (t.ended(), data_file(app, "")) {
+                stats::keep(&dir, stats::TFT_FILE, r);
+            }
+            if let Some(m) = t.due(now)
+                && auto
+            {
                 match save_moment(app, tft_live::GAME, m.title(), m.from, &[]) {
                     Ok(made) => saved += u32::from(made),
                     Err(e) => {
@@ -569,7 +578,11 @@ fn follow_tft(app: &AppHandle) {
                 }
             }
         }
-        thread::sleep(if tft.is_some() { Duration::from_secs(1) } else { league_live::EVERY });
+        thread::sleep(match tft {
+            Some(_) if auto => Duration::from_secs(1),
+            Some(_) => Duration::from_secs(5),
+            None => league_live::EVERY,
+        });
     }
 }
 
@@ -2524,7 +2537,13 @@ async fn valorant_stats(app: AppHandle) -> Result<Vec<streamers::Stat>, String> 
 #[tauri::command]
 async fn match_stats(app: AppHandle, game: String) -> Result<Vec<stats::Row>, String> {
     let dir = data_file(&app, "")?;
-    blocking(move || Ok(if game == "siege" { stats::siege(&dir) } else { stats::league(&dir) })).await
+    blocking(move || Ok(match game.as_str() {
+        "siege" => stats::siege(&dir),
+        "cs2" => stats::ended(&dir, stats::CS2_FILE),
+        "tft" => stats::ended(&dir, stats::TFT_FILE),
+        _ => stats::league(&dir),
+    }))
+    .await
 }
 
 /// For clip cards: the streamers known per clip (path, start, end). No network.

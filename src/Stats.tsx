@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, ClipFile, errText, MatchStat } from "./api";
 import { HoverPreview } from "./ClipPreview";
 import { Seg } from "./SettingsView";
-import { isLeague, isSiege, isValorant } from "./Streamers";
+import { isCs2, isLeague, isSiege, isTft, isValorant } from "./Streamers";
 import { best, byDay, clipsByMatch, lastDays, result, totals } from "./valStats";
 import "./Stats.css";
 
@@ -10,7 +10,7 @@ const PAGE = 20;
 /** Kept while you're on other pages, so coming back from a clip finds the page as you left it. */
 const memory = { all: null as Record<Game, MatchStat[]> | null, game: null as Game | null, shown: PAGE, open: "", top: 0 };
 
-type Game = "valorant" | "siege" | "league";
+type Game = "valorant" | "siege" | "league" | "cs2" | "tft";
 const GAMES: Record<Game, { name: string; mine: typeof isSiege; empty: string; from: string }> = {
   valorant: {
     name: "Valorant",
@@ -29,6 +29,18 @@ const GAMES: Record<Game, { name: string; mine: typeof isSiege; empty: string; f
     mine: isLeague,
     empty: "Hindsight adds your League games here while you play.",
     from: "From games played while Hindsight was running. League often closes before saying who won, so some games have no result.",
+  },
+  cs2: {
+    name: "CS2",
+    mine: isCs2,
+    empty: "Hindsight adds your CS2 matches here as they end. Keep auto clips or your match on Discord on: CS2 only talks to Hindsight then.",
+    from: "From matches that ended while Hindsight was running, with auto clips or your match on Discord on. Matches you left early aren't counted.",
+  },
+  tft: {
+    name: "TFT",
+    mine: isTft,
+    empty: "Hindsight adds your Teamfight Tactics matches here as they end. Double Up isn't counted.",
+    from: "From matches played while Hindsight was running, in the Teamfight Tactics app. Units are the ones on your board at the end. Double Up isn't counted.",
   },
 };
 
@@ -76,6 +88,7 @@ function Best({ title, list, icons, bar, cols }: { title: string; list: ReturnTy
   );
 }
 
+const ordinal = (n: number) => `${n}${["st", "nd", "rd"][n - 1] ?? "th"}`;
 const pct = (n: number | null) => (n == null ? "–" : `${n}%`);
 
 const WIN: [string, (t: Total) => string] = ["Win", (t) => pct(t.win)];
@@ -94,6 +107,7 @@ export function StatsPage({ clips, onOpen }: { clips: ClipFile[] | null; onOpen:
   const newest = (g: Game) => Math.max(0, ...(data?.[g] ?? []).map((r) => r.startedMs));
   const game = picked ?? (Object.keys(GAMES) as Game[]).reduce((a, b) => (newest(b) > newest(a) ? b : a));
   const league = game === "league";
+  const tft = game === "tft";
   const rows = data?.[game] ?? null;
   const pick = (g: Game) => {
     setPicked((memory.game = g));
@@ -102,8 +116,8 @@ export function StatsPage({ clips, onOpen }: { clips: ClipFile[] | null; onOpen:
   };
   useEffect(() => {
     let alive = true;
-    Promise.all([api.valorantStats(), api.matchStats("siege"), api.matchStats("league")])
-      .then(([valorant, siege, league]) => alive && setData((memory.all = { valorant, siege, league })))
+    Promise.all([api.valorantStats(), api.matchStats("siege"), api.matchStats("league"), api.matchStats("cs2"), api.matchStats("tft")])
+      .then(([valorant, siege, league, cs2, tft]) => alive && setData((memory.all = { valorant, siege, league, cs2, tft })))
       .catch((e) => alive && setErr(errText(e)));
     return () => {
       alive = false;
@@ -117,7 +131,7 @@ export function StatsPage({ clips, onOpen }: { clips: ClipFile[] | null; onOpen:
   }, [shown, open]);
   const agents = useMemo(() => [...new Set((rows ?? []).flatMap((r) => r.agents ?? [r.agent]))].filter(Boolean).sort().join("|"), [rows]);
   useEffect(() => {
-    if (!agents) return;
+    if (!agents || game === "cs2" || game === "tft") return;
     let alive = true;
     api
       .agentIcons(game, agents.split("|"))
@@ -132,6 +146,7 @@ export function StatsPage({ clips, onOpen }: { clips: ClipFile[] | null; onOpen:
   const matchClips = useMemo(() => clipsByMatch(rows ?? [], (clips ?? []).filter(GAMES[game].mine)), [rows, clips, game]);
   const dayTotals = useMemo(() => new Map(byDay(rows ?? []).map(([d, l]) => [d, totals(l)])), [rows]);
   const mostPlayed = best(rows ?? [], "agent", "games")[0]?.games || 1;
+  const [up, down] = tft ? ["Top 4", "Bottom 4"] : ["Won", "Lost"];
   const top = Math.max(1, ...days.flatMap((d) => [d.won, d.lost]));
 
   return (
@@ -152,10 +167,16 @@ export function StatsPage({ clips, onOpen }: { clips: ClipFile[] | null; onOpen:
                   ["CS", all.cs == null ? "–" : String(all.cs), "average per game"],
                   ...(all.win == null ? [] : [["Win rate", pct(all.win), `${all.won} won, ${all.lost} lost, where known`]]),
                 ]
+              : tft
+              ? [
+                  ["Average place", all.place ?? "–", `${all.games} match${all.games === 1 ? "" : "es"}`],
+                  ["Top 4", pct(all.win), `${all.won} of ${all.games}`],
+                  ["1st places", String(all.firsts), `of ${all.games} match${all.games === 1 ? "" : "es"}`],
+                ]
               : [
                   ["Win rate", pct(all.win), `${all.won} won, ${all.lost} lost`],
                   ["K/D", all.kd, `${all.games} match${all.games === 1 ? "" : "es"}`],
-                  ["Headshots", pct(all.hs), game === "siege" ? "of your kills, average per match" : "average per match"],
+                  ...(game === "cs2" ? [] : [["Headshots", pct(all.hs), game === "siege" ? "of your kills, average per match" : "average per match"]]),
                   ...(game === "valorant" ? [["Combat score", String(all.acs), "average per round"]] : []),
                 ]
             ).map(([name, value, sub]) => (
@@ -168,14 +189,14 @@ export function StatsPage({ clips, onOpen }: { clips: ClipFile[] | null; onOpen:
           </div>
           {!league && <section className="stats-card">
             <div className="stats-head">
-              <span>Wins and losses by day</span>
+              <span>{tft ? "Top 4 and bottom 4 by day" : "Wins and losses by day"}</span>
               <span className="muted stats-key">
-                <i className="won" /> Won <i className="lost" /> Lost
+                <i className="won" /> {up} <i className="lost" /> {down}
               </span>
             </div>
             <div className="stats-days">
               {days.map((d) => (
-                <div key={d.day} title={`${dayName(d.day)}: ${d.won} won, ${d.lost} lost`} role="img" aria-label={`${dayName(d.day)}: ${d.won} won, ${d.lost} lost`}>
+                <div key={d.day} title={`${dayName(d.day)}: ${d.won} ${up.toLowerCase()}, ${d.lost} ${down.toLowerCase()}`} role="img" aria-label={`${dayName(d.day)}: ${d.won} ${up.toLowerCase()}, ${d.lost} ${down.toLowerCase()}`}>
                   <span className="up">
                     <i className="won" style={{ height: `${(100 * d.won) / top}%` }} />
                   </span>
@@ -190,6 +211,8 @@ export function StatsPage({ clips, onOpen }: { clips: ClipFile[] | null; onOpen:
           <div className="stats-two">
             {league ? (
               <Best title="Most played champions" list={best(rows, "agent", "games")} icons={icons} bar={(t) => (100 * t.games) / mostPlayed} cols={[["KDA", (t) => t.kda], ["CS", (t) => String(t.cs ?? "–")]]} />
+            ) : tft ? (
+              <Best title="Most played units" list={best(rows, "agent", "games")} bar={(t) => (100 * t.games) / mostPlayed} cols={[["Place", (t) => t.place ?? "–"], ["Top 4", (t) => pct(t.win)]]} />
             ) : (
               <>
                 <Best title={game === "siege" ? "Best operators" : "Best agents"} list={best(rows, "agent")} icons={icons} bar={(t) => t.win ?? 0} cols={game === "siege" ? [WIN] : [WIN, KD]} />
@@ -205,24 +228,25 @@ export function StatsPage({ clips, onOpen }: { clips: ClipFile[] | null; onOpen:
                 <h3 className="stats-day">
                   {dayName(day)}{" "}
                   <span className="muted">
-                    · {league ? `${t.games} game${t.games === 1 ? "" : "s"} · KDA ${t.kda}` : `${t.won} won, ${t.lost} lost · K/D ${t.kd}`}
+                    · {league ? `${t.games} game${t.games === 1 ? "" : "s"} · KDA ${t.kda}` : tft ? `${t.games} match${t.games === 1 ? "" : "es"} · average place ${t.place}` : `${t.won} won, ${t.lost} lost · K/D ${t.kd}`}
                   </span>
                 </h3>
                 {list.map((m) => {
                   const mine = matchClips[m.id] ?? [];
                   const how = result(m);
                   const played = m.agents?.join(", ") || m.agent;
+                  const first = tft ? m.mode : m.map;
                   return (
                     <div key={m.id} className={`stats-match ${how.toLowerCase()}`}>
                       <div className="stats-row">
                         <b>
-                          {how || "–"} {how && how !== "Unfinished" && !league && `${m.won}–${m.lost}`}
+                          {m.place ? ordinal(m.place) : how || "–"} {how && how !== "Unfinished" && !league && !tft && `${m.won}–${m.lost}`}
                         </b>
                         <span className="who" title={played}>
                           {icons[m.agent] && <img src={icons[m.agent]} alt="" />}
-                          {game === "siege" && m.map ? (
+                          {(tft || game === "siege" || game === "cs2") && first ? (
                             <>
-                              {m.map} <span className="muted">{played}</span>
+                              {first} <span className="muted">{played || m.mode}</span>
                             </>
                           ) : (
                             <>

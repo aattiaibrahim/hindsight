@@ -12,6 +12,7 @@ export function totals(list: MatchStat[]) {
   const sum = (f: (s: MatchStat) => number) => list.reduce((n, s) => n + f(s), 0);
   const won = list.filter((s) => result(s) === "Won").length;
   const lost = list.filter((s) => result(s) === "Lost").length;
+  const places = list.flatMap((s) => s.place ?? []);
   const [k, d, a] = [0, 1, 2].map((i) => sum((s) => s.kda[i] ?? 0));
   return {
     games: list.length,
@@ -22,6 +23,8 @@ export function totals(list: MatchStat[]) {
     kda: ((k + a) / Math.max(1, d)).toFixed(2),
     hs: avg(list.flatMap((s) => s.hs ?? [])),
     cs: avg(list.flatMap((s) => s.cs ?? [])),
+    place: places.length ? (places.reduce((n, p) => n + p, 0) / places.length).toFixed(1) : null,
+    firsts: places.filter((p) => p === 1).length,
     acs: Math.round(sum((s) => s.score ?? 0) / Math.max(1, sum((s) => (s.won ?? 0) + (s.lost ?? 0)))),
   };
 }

@@ -37,10 +37,10 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "0.1.292",
-    title: "Performance test: compare with Ascent",
-    tag: "improved",
+    title: "Stats for Counter-Strike 2 and Teamfight Tactics",
+    tag: "new",
     date: "2026-12-27T09:03:01Z",
-    notes: "The performance test (Settings → App → more options → Benchmark mode) can now compare Hindsight with Ascent too. It ticks only the recorders it finds on your PC, keeps the results after you close Hindsight, and you no longer have to play while it runs: just leave the game in front.",
+    notes: "Stats now has Counter-Strike 2 and Teamfight Tactics: your win rate, K/D and best maps in CS2, and your average place, top 4s and most played units in TFT. Matches are added as they end while Hindsight is running, so the list starts from this version. CS2 needs auto clips or your match on Discord to be on. The performance test (Settings → App → more options → Benchmark mode) can now compare Hindsight with Ascent too. It ticks only the recorders it finds on your PC, keeps the results after you close Hindsight, and you no longer have to play while it runs: just leave the game in front.",
   },
   {
     version: "0.1.291",

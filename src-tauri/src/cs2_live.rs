@@ -1,11 +1,12 @@
 //! The map, mode, round, score and your K/D in Counter-Strike 2, for your Discord status,
-//! and your kills in each round, for auto clips.
+//! your kills in each round, for auto clips, and each finished match, for Stats.
 //! CS2's Game State Integration (Valve's own, documented on its developer wiki): a file of
 //! ours in CS2's cfg folder makes CS2 send the match, as it changes, to 127.0.0.1:PORT.
 //! CS2 reads the file when it starts. Turning the switch off removes the file.
 
 use crate::autoclip::Moment;
 use crate::discord_rpc::Playing;
+use crate::stats::Row;
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -32,6 +33,71 @@ static LAST: Mutex<Option<(Instant, Option<Playing>)>> = Mutex::new(None);
 static YOU: Mutex<Option<(u64, u64, String)>> = Mutex::new(None);
 
 static KILLS: Mutex<Kills> = Mutex::new(Kills { seen: None, round: Vec::new(), run: None, done: false, in_match: false });
+
+static MATCH: Mutex<Match> = Mutex::new(Match { started: 0, ended: 0, map: String::new(), you: None });
+static ENDED: Mutex<Option<Row>> = Mutex::new(None);
+
+/// The match being played, for Stats. One you leave early isn't counted: CS2 never says how it ended.
+#[derive(Default)]
+struct Match {
+    /// The warmup's end, or when Hindsight first heard of it
+    started: i64,
+    ended: i64,
+    map: String,
+    /// Your kills, deaths and assists, and your team
+    you: Option<(Vec<u32>, String)>,
+}
+
+impl Match {
+    /// Your match, once it's over. CS2 says so more than once: the last has the final score.
+    fn feed(&mut self, d: &Value, now: i64) -> Option<Row> {
+        let map = &d["map"];
+        let (mode, phase, name) = (map["mode"].as_str()?, map["phase"].as_str()?, map["name"].as_str()?);
+        if !ROUNDS.contains(&mode) {
+            return None;
+        }
+        let over = phase == "gameover";
+        if phase == "warmup" || self.map != name || (self.ended > 0 && !over) {
+            *self = Match { started: now, map: name.into(), ..Default::default() };
+        }
+        if phase == "warmup" {
+            return None;
+        }
+        // CS2 describes whoever you're watching: only your own numbers count.
+        let p = &d["player"];
+        let n = |k: &str| p["match_stats"][k].as_u64().map(|n| n as u32);
+        if d["provider"]["steamid"].as_str().is_some_and(|me| p["steamid"].as_str() == Some(me))
+            && let (Some(k), Some(dd), Some(a), Some(team)) = (n("kills"), n("deaths"), n("assists"), p["team"].as_str())
+        {
+            self.you = Some((vec![k, dd, a], team.into()));
+        }
+        if !over {
+            return None;
+        }
+        if self.ended == 0 {
+            self.ended = now;
+        }
+        let (kda, team) = self.you.clone()?;
+        let (ct, t) = (map["team_ct"]["score"].as_u64()? as u32, map["team_t"]["score"].as_u64()? as u32);
+        let (won, lost) = if team == "T" { (t, ct) } else { (ct, t) };
+        Some(Row {
+            id: self.started.to_string(),
+            started_ms: self.started,
+            ended_ms: self.ended,
+            map: map_name(name),
+            mode: mode_name(mode),
+            kda,
+            won: Some(won),
+            lost: Some(lost),
+            ..Default::default()
+        })
+    }
+}
+
+/// The match that just ended, handed out once.
+pub fn ended() -> Option<Row> {
+    ENDED.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
 
 /// Your kills this round. CS2 counts them itself (round_kills) and starts again each round.
 #[derive(Default)]
@@ -210,7 +276,11 @@ fn take(mut s: TcpStream) -> std::io::Result<()> {
     if token.is_none() || d["auth"]["token"].as_str() != token.as_deref() {
         return Ok(());
     }
-    KILLS.lock().unwrap_or_else(|e| e.into_inner()).feed(&d, chrono::Utc::now().timestamp_millis());
+    let now = chrono::Utc::now().timestamp_millis();
+    KILLS.lock().unwrap_or_else(|e| e.into_inner()).feed(&d, now);
+    if let Some(r) = MATCH.lock().unwrap_or_else(|e| e.into_inner()).feed(&d, now) {
+        *ENDED.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+    }
     let mut you = YOU.lock().unwrap_or_else(|e| e.into_inner());
     let shown = standing(&d, &mut you);
     *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), shown));
@@ -322,6 +392,29 @@ mod tests {
         assert_eq!(standing(&update("live", "casual", "1111", "T", 3, 3), &mut you), on("Casual", "Winning 8–5"));
         // In the menu: no map.
         assert_eq!(standing(&json!({ "provider": { "steamid": "7656" } }), &mut None), None);
+    }
+
+    #[test]
+    fn a_finished_match_is_yours_even_while_dead() {
+        let mut m = Match::default();
+        let u = |phase: &str, who: &str, team: &str, k: u64, t: u64| {
+            let mut u = update(phase, "competitive", who, team, k, 9);
+            u["player"]["match_stats"]["assists"] = json!(4);
+            u["map"]["team_t"]["score"] = json!(t);
+            u
+        };
+        assert_eq!(m.feed(&u("warmup", "7656", "CT", 3, 0), 1_000), None);
+        assert_eq!(m.feed(&u("warmup", "7656", "CT", 5, 0), 60_000), None);
+        assert_eq!(m.feed(&u("live", "7656", "T", 21, 12), 1_800_000), None);
+        // Dead for the last round, watching the other side's best player.
+        let r = m.feed(&u("gameover", "1111", "CT", 40, 12), 1_900_000).unwrap();
+        assert_eq!((r.started_ms, r.ended_ms, r.won, r.lost, r.kda.clone()), (60_000, 1_900_000, Some(12), Some(8), vec![21, 9, 4]));
+        let last = m.feed(&u("gameover", "1111", "CT", 40, 13), 1_905_000).unwrap();
+        assert_eq!((last.id == r.id, last.ended_ms, last.won), (true, 1_900_000, Some(13)), "the same match, with its last round");
+        // The same map again: another match. One you only watched isn't yours.
+        assert_eq!(m.feed(&u("live", "1111", "CT", 1, 0), 2_000_000), None);
+        assert_eq!(m.feed(&u("gameover", "1111", "CT", 30, 13), 3_000_000), None);
+        assert_eq!(m.feed(&update("gameover", "deathmatch", "7656", "CT", 20, 9), 4_000_000), None);
     }
 
     /// Your count of kills this round, health, and whether it's you on screen.

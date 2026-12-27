@@ -54,6 +54,16 @@ export const isLeague = (c: ClipFile | undefined | null) => {
   return k === "leagueoflegends" || k === "lol";
 };
 
+export const isCs2 = (c: ClipFile | undefined | null) => {
+  const k = c ? c.folder.toLowerCase().replace(/[^a-z0-9]/g, "") : "";
+  return k.startsWith("counterstrike") || k === "cs2";
+};
+
+export const isTft = (c: ClipFile | undefined | null) => {
+  const k = c ? c.folder.toLowerCase().replace(/[^a-z]/g, "") : "";
+  return k === "teamfighttactics" || k === "tft";
+};
+
 /** A Deadlock clip: its match comes from deadlock-api.com, if that's on. */
 const isDeadlock = (c: ClipFile | undefined | null) => c?.folder.toLowerCase() === "deadlock";
 

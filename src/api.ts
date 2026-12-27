@@ -566,7 +566,7 @@ export type MatchMoment = { at: number; kill: boolean; name: string; agent: stri
 export type ValorantStat = { id: string; owner: string; startedMs: number; endedMs: number; map: string; mode: string; agent: string; kda: [number, number, number]; hs: number | null; score: number; won: number; lost: number };
 
 /** A match on the Stats page, any game. Empty `kda` / null `won`: not known. */
-export type MatchStat = { id: string; startedMs: number; endedMs: number; map: string; mode: string; agent: string; agents?: string[]; kda: number[]; hs: number | null; score?: number; cs?: number | null; won: number | null; lost: number | null; unfinished?: boolean };
+export type MatchStat = { id: string; startedMs: number; endedMs: number; map: string; mode: string; agent: string; agents?: string[]; kda: number[]; hs: number | null; score?: number; cs?: number | null; /** TFT: 1 to 8 */ place?: number | null; won: number | null; lost: number | null; unfinished?: boolean };
 
 export type StreamersFound = {
   matchId: string;
@@ -1119,7 +1119,7 @@ export const api = {
   clipEnd: (path: string) => invoke<[number | null, number | null]>("clip_end", { path }),
   /** Your Valorant matches, newest first: no network. */
   valorantStats: () => invoke<ValorantStat[]>("valorant_stats"),
-  matchStats: (game: "siege" | "league") => invoke<MatchStat[]>("match_stats", { game }),
+  matchStats: (game: "siege" | "league" | "cs2" | "tft") => invoke<MatchStat[]>("match_stats", { game }),
   /** Streamers already known per clip [path, start, end] (Valorant, Siege, League): no network. */
   streamerBadges: (clips: [string, number, number][], siegeClips: [string, number, number][] = [], leagueClips: [string, number, number][] = []) =>
     invoke<Record<string, string[]>>("streamer_badges", { clips, siegeClips, leagueClips }),

@@ -1,4 +1,4 @@
-//! Auto clips in Teamfight Tactics (its own client, not the one inside League).
+//! Auto clips and finished matches (for Stats) in Teamfight Tactics (its own client, not the one inside League).
 //!
 //! TFT has no live data to ask for, but it writes two files while you play: its log (your
 //! fights starting and being won, your units reaching 3 stars) and the match's standings
@@ -6,6 +6,7 @@
 //! 3-star unit, and a knockout in a fight you won once few players are left. TFT doesn't
 //! say who knocked someone out. Nothing looks at the screen or reads the game's memory.
 
+use crate::stats::Row;
 use serde_json::Value;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
@@ -67,9 +68,14 @@ struct Watcher {
     run: Option<Moment>,
 }
 
-/// "DA_RenataGlasc19" → "Renata Glasc"
+/// The unit in a line of the log
 fn unit(line: &str) -> Option<String> {
-    let id = line.split_once("{DA_")?.1.split_once('}')?.0.trim_end_matches(|c: char| c.is_ascii_digit());
+    unit_name(line[line.find("{DA_")? + 1..].split_once('}')?.0)
+}
+
+/// "DA_RenataGlasc19" → "Renata Glasc"
+fn unit_name(id: &str) -> Option<String> {
+    let id = id.strip_prefix("DA_")?.trim_end_matches(|c: char| c.is_ascii_digit());
     let mut out = String::new();
     for c in id.chars() {
         if c.is_uppercase() && out.ends_with(char::is_lowercase) {
@@ -78,6 +84,59 @@ fn unit(line: &str) -> Option<String> {
         out.push(c);
     }
     (!out.is_empty()).then_some(out)
+}
+
+fn is_me(p: &Value, me: &str) -> bool {
+    let t = |k: &str| p[k].as_str().unwrap_or("").to_lowercase();
+    !me.is_empty() && format!("{}#{}", t("riotIdGameName"), t("riotIdTagLine")) == me
+}
+
+fn is_out(p: &Value) -> bool {
+    p["health"].as_i64().is_some_and(|h| h <= 0) && p["ffaStanding"].as_i64().unwrap_or(0) > 0
+}
+
+/// Before the match starts everyone's health is -1.
+fn started(players: &[Value]) -> bool {
+    players.iter().any(|p| p["health"].as_i64().unwrap_or(-1) != -1)
+}
+
+/// Your match in the standings, once it's decided for you. `ended`: when they were written.
+/// Double Up isn't counted: whether its places are yours or your pair's isn't known.
+fn result(v: &Value, me: &str, ended: i64) -> Option<Row> {
+    let (game, players) = (v["gameId"].as_u64()?, v["statsBlock"]["players"].as_array()?);
+    let you = players.iter().find(|p| is_me(p, me))?;
+    let length = v["statsBlock"]["gameLengthSeconds"].as_i64().filter(|s| *s > 0)?;
+    let place = you["ffaStanding"].as_u64().filter(|p| (1..=8).contains(p))? as u32;
+    let won = players.iter().all(|p| is_me(p, me) || is_out(p));
+    if !started(players) || you["partnerGroupId"].as_i64().unwrap_or(0) != 0 || !(is_out(you) || won) {
+        return None;
+    }
+    // Your strongest units first.
+    let mut board: Vec<&Value> = you["boardPieces"].as_array().map(|b| b.iter().collect()).unwrap_or_default();
+    board.sort_by_key(|u| std::cmp::Reverse((u["starLevel"].as_u64(), u["price"].as_u64())));
+    let mut agents: Vec<String> = Vec::new();
+    for u in board.iter().filter_map(|u| unit_name(u["championName"].as_str()?)) {
+        if !agents.contains(&u) {
+            agents.push(u);
+        }
+    }
+    Some(Row {
+        id: game.to_string(),
+        started_ms: ended - length * 1000,
+        ended_ms: ended,
+        mode: match v["queueType"].as_str() {
+            Some("RANKED_TFT") => "Ranked",
+            Some("NORMAL_TFT") => "Normal",
+            _ => "",
+        }
+        .into(),
+        agent: agents.first().cloned().unwrap_or_default(),
+        agents,
+        place: Some(place),
+        won: Some(u32::from(place <= 4)),
+        lost: Some(u32::from(place > 4)),
+        ..Default::default()
+    })
 }
 
 impl Watcher {
@@ -128,11 +187,9 @@ impl Watcher {
     /// The match's standings, just rewritten.
     fn standings(&mut self, v: &Value, now: i64) {
         let (Some(game), Some(players)) = (v["gameId"].as_u64(), v["statsBlock"]["players"].as_array()) else { return };
-        // Before the match starts everyone's health is -1.
-        let started = players.iter().any(|p| p["health"].as_i64().unwrap_or(-1) != -1);
-        let is_out = |p: &Value| started && p["health"].as_i64().is_some_and(|h| h <= 0) && p["ffaStanding"].as_i64().unwrap_or(0) > 0;
-        let t = |p: &Value, k: &str| p[k].as_str().unwrap_or("").to_lowercase();
-        let me = players.iter().find(|p| !self.me.is_empty() && format!("{}#{}", t(p, "riotIdGameName"), t(p, "riotIdTagLine")) == self.me);
+        let on = started(players);
+        let is_out = |p: &Value| on && is_out(p);
+        let me = players.iter().find(|p| is_me(p, &self.me));
         // In Double Up your partner wins with you.
         let pair = me.and_then(|m| m["partnerGroupId"].as_i64()).unwrap_or(0);
         let others: Vec<&Value> = players.iter().filter(|p| !me.is_some_and(|m| std::ptr::eq(m, *p)) && (pair == 0 || p["partnerGroupId"].as_i64() != Some(pair))).collect();
@@ -172,25 +229,30 @@ pub struct Follower {
     at: Option<u64>,
     /// A line only half written so far
     rest: Vec<u8>,
-    stats: Option<SystemTime>,
+    /// When the standings last looked at were written, and whether your name was known
+    stats: Option<(SystemTime, bool)>,
+    ended: Option<Row>,
 }
 
 impl Follower {
     pub fn new() -> Option<Follower> {
         let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("TFT/Saved/Logs");
-        Some(Follower { dir, w: Watcher::default(), at: None, rest: Vec::new(), stats: None })
+        Some(Follower { dir, w: Watcher::default(), at: None, rest: Vec::new(), stats: None, ended: None })
     }
 
     pub fn look(&mut self, now: i64) {
         let _ = self.read_log(now);
         let file = self.dir.join("TFTEoGStats.json");
         let Ok(changed) = fs::metadata(&file).and_then(|m| m.modified()) else { return };
+        let seen = Some((changed, !self.w.me.is_empty()));
         // Caught half written: read again at the next look.
-        if self.stats != Some(changed)
+        if self.stats != seen
             && let Some(v) = fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok())
         {
-            self.stats = Some(changed);
+            self.stats = seen;
             self.w.standings(&v, now);
+            let written = changed.duration_since(SystemTime::UNIX_EPOCH).map_or(now, |d| d.as_millis() as i64);
+            self.ended = result(&v, &self.w.me, written).or(self.ended.take());
         }
     }
 
@@ -228,6 +290,11 @@ impl Follower {
 
     pub fn pending(&self) -> bool {
         self.w.run.is_some()
+    }
+
+    /// The match that just ended for you, handed out once (and TFT's last one, when it opens).
+    pub fn ended(&mut self) -> Option<Row> {
+        self.ended.take()
     }
 
     pub fn over(&self) -> bool {
@@ -322,6 +389,39 @@ mod tests {
     }
 
     #[test]
+    fn a_match_counts_once_its_decided_for_you() {
+        let v = |health: &[i64]| {
+            let mut v = table(health);
+            v["queueType"] = json!("RANKED_TFT");
+            v["statsBlock"]["gameLengthSeconds"] = json!(2000);
+            v["statsBlock"]["players"][0]["ffaStanding"] = json!(5);
+            v["statsBlock"]["players"][0]["boardPieces"] = json!([{"championName": "DA_Alune19", "starLevel": 2, "price": 4}, {"championName": "DA_DrMundo19", "starLevel": 2, "price": 5}, {"championName": "DA_Alune19", "starLevel": 1, "price": 4}]);
+            v
+        };
+        assert_eq!(result(&v(&[-1; 8]), "me#na1", 9_000_000), None, "not started");
+        assert_eq!(result(&v(&[20, 9, 9, 9, 9, 0, -3, -5]), "me#na1", 9_000_000), None, "still playing");
+        let out = v(&[-2, 9, 9, 9, 9, 0, -3, -5]);
+        let r = result(&out, "me#na1", 9_000_000).unwrap();
+        assert_eq!((r.place, r.won, r.mode.as_str(), r.started_ms), (Some(5), Some(0), "Ranked", 7_000_000));
+        assert_eq!(r.agents, ["Dr Mundo", "Alune"]);
+        assert_eq!(result(&out, "", 9_000_000), None, "your name isn't known yet");
+        let mut won = v(&[35, 0, 0, 0, 0, 0, -3, -5]);
+        won["statsBlock"]["players"][0]["ffaStanding"] = json!(1);
+        assert_eq!(result(&won, "me#na1", 0).map(|r| (r.place, r.won)), Some((Some(1), Some(1))));
+        won["statsBlock"]["players"][0]["partnerGroupId"] = json!(2);
+        assert_eq!(result(&won, "me#na1", 0), None, "Double Up");
+    }
+
+    /// This PC's last match: cargo test --lib tft_live::tests::live_last -- --ignored --nocapture --exact
+    #[test]
+    #[ignore]
+    fn live_last() {
+        let mut f = Follower::new().unwrap();
+        f.look(0);
+        println!("{:?}", f.ended());
+    }
+
+    #[test]
     fn reads_only_whats_new_in_the_log() {
         use std::io::Write;
         let dir = std::env::temp_dir().join(format!("hindsight-tft-{}", std::process::id()));
@@ -329,8 +429,14 @@ mod tests {
         let log = dir.join("TFT.log");
         let star = "Trigger[Audio.Event.VO.Unit.StarUp.3Star] Actor[A {DA_Jax19}]\r\n";
         fs::write(&log, format!("X: Received an updated game name/tag line: Me#NA1\r\n{star}")).unwrap();
-        let mut f = Follower { dir: dir.clone(), w: Watcher::default(), at: None, rest: Vec::new(), stats: None };
+        let mut f = Follower { dir: dir.clone(), w: Watcher::default(), at: None, rest: Vec::new(), stats: None, ended: None };
+        let mut over = table(&[40, -9, -2, -1, 0, 0, -3, -5]);
+        over["statsBlock"]["gameLengthSeconds"] = json!(1500);
+        fs::write(dir.join("TFTEoGStats.json"), over.to_string()).unwrap();
         f.look(0);
+        assert_eq!(f.ended().and_then(|r| r.place), Some(1), "the last match, still in the file");
+        f.look(0);
+        assert_eq!(f.ended(), None);
         assert_eq!((f.w.me.as_str(), f.pending()), ("me#na1", false));
         let mut a = fs::OpenOptions::new().append(true).open(&log).unwrap();
         a.write_all(&star.as_bytes()[..30]).unwrap();

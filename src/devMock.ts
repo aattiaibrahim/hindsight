@@ -720,11 +720,17 @@ let mockAiEpoch = 0;
         return { id: `v${i}`, owner: "you#na1", startedMs, endedMs: startedMs + (i ? 1_500_000 : 31_000_000), map: ["Bind", "Ascent", "Lotus", "Abyss", "Summit", "Pearl"][(i * 5) % 6], mode: i < 40 ? (i % 6 ? "Swiftplay" : "Competitive") : "", agent: ["Reyna", "Clove", "Jett", "Sage", "Sova"][(i * 3) % 5], kda: [6 + ((i * 5) % 9), 3 + (i % 6), i % 4], hs: 30 + ((i * 7) % 30), score: 2600, won, lost: won === 5 ? i % 5 : 5 };
       }),
     match_stats: (a) =>
-      Array.from({ length: a.game === "siege" ? 37 : 70 }, (_, i) => {
+      Array.from({ length: ({ siege: 37, league: 70, cs2: 24, tft: 31 } as Record<string, number>)[a.game as string] }, (_, i) => {
         const siege = a.game === "siege";
         const startedMs = new Date().setHours(21 - (i % 5) * 2, 20, 0, 0) - (Math.floor(i / 5) + 1) * 86_400_000;
         const won = (i * 7) % 5 < 3 ? 4 : i % 4;
         const base = { id: `${a.game}${i}`, startedMs, endedMs: startedMs + 1_800_000, mode: "" };
+        if (a.game === "tft") {
+          const place = 1 + ((i * 5) % 8);
+          const agents = ["Lee Sin", "Dr Mundo", "Janna", "Miss Fortune", "Xayah", "Alune", "Leona", "Wukong"].slice(i % 3, (i % 3) + 4 + (i % 3));
+          return { ...base, mode: i % 4 ? "Ranked" : "Normal", map: "", agent: agents[0], agents, kda: [], hs: null, place, won: place <= 4 ? 1 : 0, lost: place <= 4 ? 0 : 1 };
+        }
+        if (a.game === "cs2") return { ...base, mode: i % 6 ? "Competitive" : "Wingman", map: ["Mirage", "Dust II", "Inferno", "Ancient"][(i * 3) % 4], agent: "", agents: [], kda: [12 + (i % 11), 9 + (i % 7), 2 + (i % 5)], hs: null, won: i % 5 < 3 ? 13 : 5 + (i % 7), lost: i % 5 < 3 ? 4 + (i % 8) : 13 };
         if (!siege) return { ...base, map: i % 9 ? "Summoner's Rift" : "Howling Abyss", agent: ["Jinx", "Ahri", "Lee Sin", "Thresh", "Garen"][(i * 3) % 5], kda: [3 + (i % 9), 2 + (i % 6), 4 + (i % 8)], hs: null, cs: i < 21 ? 120 + ((i * 17) % 90) : null, won: i < 6 ? i % 2 : null, lost: i < 6 ? 1 - (i % 2) : null };
         const agents = ["Ash", "Jäger", "Thermite", "Mira", "Sledge", "Bandit"].slice(i % 4, (i % 4) + 1 + (i % 3));
         return { ...base, map: ["Outback", "Bank", "Kafe Dostoyevsky", "Lair", ""][(i * 3) % 5], agent: agents[0], agents, kda: [2 + (i % 7), 1 + (i % 5)], hs: 30 + ((i * 7) % 40), won, lost: won === 4 ? i % 4 : 4, unfinished: i % 12 === 5 };
