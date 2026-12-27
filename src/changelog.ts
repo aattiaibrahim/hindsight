@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.293",
+    title: "Record in MP4",
+    tag: "new",
+    date: "2026-12-27T21:23:43Z",
+    notes: "Full recordings can be saved as MP4: Settings, Storage, \"Save recordings as\". MKV stays the default and is recommended, because an MP4 that gets cut off can't be opened. Hindsight still records in safe pieces and only makes the MP4 when you stop. If that fails, you get an MKV instead, and a recording interrupted by a crash is still recovered as an MKV.",
+  },
+  {
     version: "0.1.292",
     title: "Stats for Counter-Strike 2 and Teamfight Tactics",
     tag: "new",
