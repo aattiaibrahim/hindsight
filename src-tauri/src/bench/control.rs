@@ -1,9 +1,9 @@
-//! Switching NVIDIA Instant Replay and Medal on and off during the
+//! Switching NVIDIA Instant Replay, Medal and Ascent on and off during the
 //! performance test, so the player doesn't have to.
 //!
 //! - NVIDIA: presses the player's own Instant Replay shortcut (read from
 //!   NVIDIA's settings, Alt+Shift+F10 by default).
-//! - Medal: closed to stop clipping, opened again to start it.
+//! - Medal and Ascent: closed to stop recording, opened again to start it.
 //!
 //! The caller checks the encoder afterwards, and asks the player by voice
 //! only if this didn't work.
@@ -26,6 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::BOOL;
 
 use super::measure::{self, App};
+use super::recorders::reg_string;
 
 const NO_WINDOW: u32 = 0x0800_0000;
 const VK_SHIFT: u16 = 0x10;
@@ -94,23 +95,38 @@ fn medal_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Medal")).filter(|d| d.join("Medal.exe").exists())
 }
 
-pub fn medal_running() -> bool {
-    measure::app_pids().get(&App::Medal).is_some_and(|p| !p.is_empty())
+fn ascent_exe() -> Option<PathBuf> {
+    let listed = reg_string(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Ascent", "InstallLocation").map(|p| PathBuf::from(p.trim_matches('"')));
+    let usual = ["LOCALAPPDATA", "ProgramFiles"].into_iter().filter_map(std::env::var_os).map(|d| PathBuf::from(d).join("Ascent"));
+    listed.into_iter().chain(usual).map(|d| d.join("Ascent.exe")).find(|p| p.is_file())
 }
 
-/// Open Medal (it starts clipping by itself when clipping is on in its
-/// settings). Its window is minimized and the game brought back to the front.
-pub fn open_medal(game: u32) -> bool {
-    let Some(dir) = medal_dir() else { return false };
-    // Medal.exe in its folder is the launcher that starts the current version.
-    if Command::new(dir.join("Medal.exe")).current_dir(&dir).creation_flags(NO_WINDOW).spawn().is_err() {
+/// What opens Medal or Ascent. None: not found on this PC.
+/// Medal.exe in its folder is the launcher that starts the current version.
+pub fn exe(app: App) -> Option<PathBuf> {
+    match app {
+        App::Medal => medal_dir().map(|d| d.join("Medal.exe")),
+        App::Ascent => ascent_exe(),
+        _ => None,
+    }
+}
+
+pub fn running(app: App) -> bool {
+    measure::app_pids().get(&app).is_some_and(|p| !p.is_empty())
+}
+
+/// Open Medal or Ascent (they start by themselves when recording is on in
+/// their settings). Its window is minimized and the game brought back to the front.
+pub fn open(app: App, game: u32) -> bool {
+    let Some(exe) = exe(app) else { return false };
+    if Command::new(&exe).current_dir(exe.parent().unwrap()).creation_flags(NO_WINDOW).spawn().is_err() {
         return false;
     }
-    // Medal's window can take a while to appear and takes focus when it does.
+    // Its window can take a while to appear and takes focus when it does.
     let until = Instant::now() + Duration::from_secs(20);
     while Instant::now() < until {
         thread::sleep(Duration::from_millis(500));
-        if minimize_windows_of(App::Medal) {
+        if minimize_windows_of(app) {
             thread::sleep(Duration::from_millis(300));
             focus(game);
             break;
@@ -120,17 +136,17 @@ pub fn open_medal(game: u32) -> bool {
     true
 }
 
-/// Close every Medal process. False if any are still running.
-pub fn close_medal() -> bool {
-    let pids = measure::app_pids().remove(&App::Medal).unwrap_or_default();
+/// Close every process of Medal or Ascent. False if any are still running.
+pub fn close(app: App) -> bool {
+    let pids = measure::app_pids().remove(&app).unwrap_or_default();
     for pid in pids {
         let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).creation_flags(NO_WINDOW).output();
     }
     let until = Instant::now() + Duration::from_secs(8);
-    while Instant::now() < until && medal_running() {
+    while Instant::now() < until && running(app) {
         thread::sleep(Duration::from_millis(300));
     }
-    !medal_running()
+    !running(app)
 }
 
 /// Visible top-level windows of a process.

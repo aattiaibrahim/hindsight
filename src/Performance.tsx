@@ -17,6 +17,7 @@ const OTHERS: { app: BenchApp; label: string; how: string }[] = [
   { app: "obs", label: "OBS replay buffer", how: "Hindsight opens and closes OBS for you." },
   { app: "nvidia", label: "NVIDIA Instant Replay", how: "Hindsight presses your Instant Replay shortcut for you." },
   { app: "medal", label: "Medal", how: "Hindsight opens and closes Medal for you. Clipping must be on in Medal's settings." },
+  { app: "ascent", label: "Ascent", how: "Hindsight opens and closes Ascent for you. Ascent must be set to record your game." },
 ];
 
 const NAME: Record<BenchApp, string> = {
@@ -24,6 +25,7 @@ const NAME: Record<BenchApp, string> = {
   obs: "OBS replay buffer",
   nvidia: "NVIDIA Instant Replay",
   medal: "Medal",
+  ascent: "Ascent",
 };
 
 const f1 = (n: number) => n.toFixed(1);
@@ -116,6 +118,7 @@ function asText(r: BenchReport) {
 
 export function Performance() {
   const [compare, setCompare] = useState<BenchApp[]>(["obs", "nvidia", "medal"]);
+  const [found, setFound] = useState<BenchApp[] | null>(null);
   const [seconds, setSeconds] = useState(20);
   const [rounds, setRounds] = useState(3);
   const [running, setRunning] = useState(false);
@@ -127,7 +130,9 @@ export function Performance() {
   const upd = useUpdate();
 
   useEffect(() => {
-    api.benchState().then(([r, last]) => {
+    api.benchState().then(([r, last, here]) => {
+      setFound(here);
+      setCompare(here);
       setRunning(r);
       setReport(last);
     });
@@ -154,7 +159,7 @@ export function Performance() {
     }
   };
 
-  // Each recorder run and the baseline after it, plus switching time (opening OBS or Medal takes longer).
+  // Each recorder run and the baseline after it, plus switching time (opening the others takes longer).
   const recorders = 1 + compare.length;
   const slow = compare.filter((a) => a !== "nvidia").length;
   const minutes = Math.ceil(
@@ -166,7 +171,7 @@ export function Performance() {
       <h1>Performance test</h1>
       <p className="muted" style={{ margin: 0, maxWidth: 760, lineHeight: 1.6 }}>
         Shows how much each recorder slows your game. Hindsight measures your frame rate with nothing recording, then with each
-        recorder on, back and forth several times, and switches every recorder on and off by itself. You just play.
+        recorder on, back and forth several times, and switches every recorder on and off by itself.
       </p>
 
       {!running && (
@@ -180,7 +185,7 @@ export function Performance() {
             <label key={o.app} className="setting">
               <span>
                 {o.label}
-                <small>{o.how}</small>
+                <small>{found && !found.includes(o.app) ? `Not found on this PC. ${o.how}` : o.how}</small>
               </span>
               <input
                 type="checkbox"
@@ -221,8 +226,8 @@ export function Performance() {
             <li>Turn off V-Sync and any FPS cap in the game, or the cost gets hidden.</li>
             <li>Press <b>Start test</b>, then switch to the game within 10 seconds.</li>
             <li>
-              Keep playing in that spot until a voice says the test is finished (about {minutes} min). Don't switch windows. If
-              something needs you, the voice tells you.
+              Leave the game in front until a voice says the test is finished (about {minutes} min). You don't have to play:
+              standing still gives fairer numbers. If something needs you, the voice tells you.
             </li>
             <li>Come back here for the results.</li>
           </ol>
@@ -496,7 +501,7 @@ function Results({
             minus what it used while idle. RAM is private memory, which includes the replay buffer.
           </li>
           <li>
-            <b>Limits</b>: the scene isn't perfectly repeatable unless you use a built-in benchmark; settings for NVIDIA and Medal
+            <b>Limits</b>: the scene isn't perfectly repeatable unless you use a built-in benchmark; settings for NVIDIA, Medal and Ascent
             are only partly readable; and a CPU-bound or capped game hides GPU-side costs (GPU time per frame still shows them).
           </li>
         </ul>

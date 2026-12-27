@@ -4,7 +4,7 @@ How Hindsight compares with other recorders on real PCs, measured with Hindsight
 
 ## Share a result
 
-1. In Hindsight, open **Performance** and run the test with the recorders you have (OBS replay buffer, NVIDIA Instant Replay, Medal).
+1. In Hindsight, open **Performance** and run the test with the recorders you have (OBS replay buffer, NVIDIA Instant Replay, Medal, Ascent).
 2. Click **Share on GitHub**. It copies the full results and opens the [benchmark form](https://github.com/aattiaibrahim/Rewind/issues/new?template=benchmark.yml).
 3. Paste the results, fill in your PC, and drag in screenshots: the Results page, each recorder's settings, anything odd.
 
@@ -30,8 +30,8 @@ Every submission is a GitHub issue labelled [`benchmark`](https://github.com/aat
 
 ## Results
 
-| Date | PC (GPU / CPU) | Game | Hindsight | OBS | NVIDIA | Medal | Link |
-|------|----------------|------|--------|-----|--------|-------|------|
-| _No submissions yet_ | | | | | | | |
+| Date | PC (GPU / CPU) | Game | Hindsight | OBS | NVIDIA | Medal | Ascent | Link |
+|------|----------------|------|--------|-----|--------|-------|--------|------|
+| _No submissions yet_ | | | | | | | | |
 
 Values are the average FPS change against nothing recording, with the 95% range.

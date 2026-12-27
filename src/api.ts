@@ -353,7 +353,7 @@ export type UpdateState = {
   blocked?: boolean;
 };
 
-export type BenchApp = "rewind" | "obs" | "nvidia" | "medal";
+export type BenchApp = "rewind" | "obs" | "nvidia" | "medal" | "ascent";
 export type AppUse = { cpuPercent: number; ramMb: number; gpu3dPercent: number; encoderPercent: number };
 export type BenchFrames = {
   frames: number;
@@ -951,7 +951,7 @@ export const api = {
   startBench: (compare: BenchApp[], seconds: number, rounds: number) =>
     invoke<void>("start_bench", { options: { compare, seconds, rounds } }),
   cancelBench: () => invoke<void>("cancel_bench"),
-  benchState: () => invoke<[boolean, BenchReport | null]>("bench_state"),
+  benchState: () => invoke<[boolean, BenchReport | null, BenchApp[]]>("bench_state"),
   previewAudio: (path: string) => invoke<PreviewAudio>("preview_audio", { path }),
   remuxMp4: (path: string, replace: boolean) => invoke<string>("remux_mp4", { path, replace }),
   trim: (path: string, start: number, end: number, exact: boolean, replace = false, audio?: TrackEdit[], crop?: CropRect) =>

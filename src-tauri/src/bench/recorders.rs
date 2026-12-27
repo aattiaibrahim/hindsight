@@ -236,7 +236,7 @@ pub struct ClipFolder {
     pub exists: bool,
 }
 
-fn reg_string(path: &str, name: &str) -> Option<String> {
+pub(super) fn reg_string(path: &str, name: &str) -> Option<String> {
     unsafe {
         let mut buf = vec![0u8; 2048];
         let mut len = buf.len() as u32;
@@ -342,6 +342,7 @@ pub fn read(app: App) -> RecorderSettings {
         App::Obs => obs(),
         App::Nvidia => nvidia(),
         App::Medal => medal(),
+        App::Ascent => RecorderSettings::empty(App::Ascent, "Ascent's settings aren't stored where Hindsight can read them"),
         App::Rewind => RecorderSettings::empty(App::Rewind, ""),
     }
 }
@@ -421,7 +422,7 @@ mod tests {
     #[test]
     #[ignore]
     fn read_live_recorder_settings() {
-        for a in [App::Obs, App::Nvidia, App::Medal] {
+        for a in [App::Obs, App::Nvidia, App::Medal, App::Ascent] {
             println!("{:?}", read(a));
         }
     }

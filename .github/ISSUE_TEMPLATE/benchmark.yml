@@ -1,5 +1,5 @@
 name: Performance test result
-description: Share a Hindsight Performance test (vs OBS, NVIDIA Instant Replay, Medal) with screenshots.
+description: Share a Hindsight Performance test (vs OBS, NVIDIA Instant Replay, Medal, Ascent) with screenshots.
 title: "[Benchmark] "
 labels: ["benchmark"]
 body:
@@ -44,6 +44,7 @@ body:
         - label: OBS replay buffer
         - label: NVIDIA Instant Replay (NVIDIA App / ShadowPlay)
         - label: Medal
+        - label: Ascent
   - type: textarea
     id: results
     attributes:

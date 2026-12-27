@@ -100,7 +100,22 @@ pub fn name(app: App) -> &'static str {
         App::Obs => "OBS replay buffer",
         App::Nvidia => "NVIDIA Instant Replay",
         App::Medal => "Medal",
+        App::Ascent => "Ascent",
     }
+}
+
+/// The recorders found on this PC, by the names the page uses.
+pub fn installed() -> Vec<&'static str> {
+    let nvidia = recorders::nvidia();
+    [
+        ("obs", Path::new(OBS_EXE).is_file()),
+        ("nvidia", nvidia.width.is_some() || nvidia.fps.is_some()),
+        ("medal", control::exe(App::Medal).is_some()),
+        ("ascent", control::exe(App::Ascent).is_some()),
+    ]
+    .into_iter()
+    .filter_map(|(name, here)| here.then_some(name))
+    .collect()
 }
 
 pub fn last_report() -> Option<Report> {
@@ -249,7 +264,7 @@ impl Ctx {
                 excluded = Some(format!("{} was still recording.", on.join(" and ")));
             }
         }
-        self.progress(&format!("Measuring with {what} recording. Keep playing, stay where you are."), false);
+        self.progress(&format!("Measuring with {what} recording. Leave the game in front."), false);
         let t0 = *self.t0.get_or_insert_with(Instant::now);
         let at_secs = t0.elapsed().as_secs_f64();
         let (game, mut ticks, mut away) = (self.game, 0u32, 0u32);
@@ -313,23 +328,24 @@ impl Ctx {
                 self.progress(&format!("Turn on Instant Replay: press {k}."), true);
                 self.wait_encoding(App::Nvidia, true, 60)
             }
-            App::Medal => {
-                if measure::encoder_use(App::Medal) > ENCODING {
+            App::Medal | App::Ascent => {
+                let n = name(app);
+                if measure::encoder_use(app) > ENCODING {
                     return Ok(true);
                 }
-                self.progress("Opening Medal…", false);
-                // Medal open but not clipping: restart it so it starts clipping.
-                if control::medal_running() {
-                    control::close_medal();
+                self.progress(&format!("Opening {n}…"), false);
+                // Open but not recording: restart it so it starts.
+                if control::running(app) {
+                    control::close(app);
                 }
-                if control::open_medal(self.game) && self.wait_encoding(App::Medal, true, 45)? {
+                if control::open(app, self.game) && self.wait_encoding(app, true, 45)? {
                     control::focus(self.game);
                     return Ok(true);
                 }
                 control::focus(self.game);
-                say(&format!("{r}Medal isn't clipping. Turn on Medal's clipping now."));
-                self.progress("Medal opened but isn't clipping. Turn clipping on in Medal.", true);
-                self.wait_encoding(App::Medal, true, 60)
+                say(&format!("{r}{n} isn't recording. Turn on recording in {n} now."));
+                self.progress(&format!("{n} isn't recording. Open it and turn recording on."), true);
+                self.wait_encoding(app, true, 60)
             }
         }
     }
@@ -364,14 +380,15 @@ impl Ctx {
                 self.progress(&format!("Turn off Instant Replay: press {k}."), true);
                 self.wait_encoding(App::Nvidia, false, 45)
             }
-            App::Medal => {
-                self.progress("Closing Medal…", false);
-                if control::close_medal() {
-                    return self.wait_encoding(App::Medal, false, 10);
+            App::Medal | App::Ascent => {
+                let n = name(app);
+                self.progress(&format!("Closing {n}…"), false);
+                if control::close(app) {
+                    return self.wait_encoding(app, false, 10);
                 }
-                say("Close Medal now.");
-                self.progress("Close Medal (Hindsight couldn't).", true);
-                self.wait_encoding(App::Medal, false, 60)
+                say(&format!("Close {n} now."));
+                self.progress(&format!("Close {n} (Hindsight couldn't)."), true);
+                self.wait_encoding(app, false, 60)
             }
         }
     }
@@ -439,30 +456,34 @@ pub fn start(app: AppHandle, opts: Options) -> Result<(), String> {
     thread::spawn(move || {
         let restore_buffer = crate::settings_of(&app).buffer_enabled;
         let nvidia_was_on = measure::encoder_use(App::Nvidia) > ENCODING;
-        let medal_was_open = control::medal_running();
+        let was_open = [App::Medal, App::Ascent].map(|a| (a, control::running(a)));
         let obs_was = (obs_running(), measure::encoder_use(App::Obs) > ENCODING);
         let report = run(&app, &opts);
         set_rewind_buffer(&app, restore_buffer);
-        // Leave NVIDIA and Medal the way they were before the test.
+        // Leave the others the way they were before the test.
         if opts.compare.contains(&App::Nvidia) && (measure::encoder_use(App::Nvidia) > ENCODING) != nvidia_was_on {
             control::press(&control::nvidia_shortcut());
         }
         if opts.compare.contains(&App::Obs) && obs_was.0 && !obs_running() {
             launch_obs_with(obs_was.1);
         }
-        if opts.compare.contains(&App::Medal) {
-            match (medal_was_open, control::medal_running()) {
+        for (a, open) in was_open.into_iter().filter(|(a, _)| opts.compare.contains(a)) {
+            match (open, control::running(a)) {
                 (true, false) => {
-                    control::open_medal(0);
+                    control::open(a, 0);
                 }
                 (false, true) => {
-                    control::close_medal();
+                    control::close(a);
                 }
                 _ => {}
             }
         }
         if report.error.is_none() {
             say("Performance test finished. Switch back to Hindsight to see the results.");
+        }
+        // Kept, so the numbers outlive the app closing.
+        if let (Ok(file), Ok(json)) = (crate::data_file(&app, "last_benchmark.json"), serde_json::to_vec_pretty(&report)) {
+            let _ = std::fs::write(file, json);
         }
         *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(report.clone());
         let _ = app.emit("bench-done", report);
@@ -545,7 +566,7 @@ fn run_rounds(ctx: &mut Ctx, report: &mut Report, compare: &[App], rounds: u32) 
     let game = foreground_pid().ok_or("No game was in front.")?;
     let exe = measure::exe_of(game).unwrap_or_default();
     let lower = exe.to_ascii_lowercase();
-    if ["rewind.exe", "explorer.exe", "msedgewebview2.exe", "claude.exe"].contains(&lower.as_str()) {
+    if ["hindsight.exe", "rewind.exe", "explorer.exe", "msedgewebview2.exe", "claude.exe"].contains(&lower.as_str()) {
         return Err("No game was in front. Start a game, click Start, then switch to the game.".into());
     }
     report.game = exe.trim_end_matches(".exe").to_string();
@@ -562,8 +583,8 @@ fn run_rounds(ctx: &mut Ctx, report: &mut Report, compare: &[App], rounds: u32) 
 
     // 3. Warm up, unmeasured.
     ctx.step = "Warming up".into();
-    say("Warming up for twenty seconds. Stay where you are and keep playing.");
-    ctx.progress(&format!("Playing for {WARMUP_SECS} s before measuring, so the game settles."), false);
+    say("Warming up for twenty seconds. Leave the game in front.");
+    ctx.progress(&format!("Waiting {WARMUP_SECS} s before measuring, so the game settles."), false);
     ctx.wait(WARMUP_SECS)?;
 
     // 4. Rounds: B, then each recorder followed by B, in a shuffled order.

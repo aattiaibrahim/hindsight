@@ -14,6 +14,10 @@ pub mod run {
         None
     }
 
+    pub fn installed() -> Vec<&'static str> {
+        Vec::new()
+    }
+
     pub fn is_running() -> bool {
         false
     }

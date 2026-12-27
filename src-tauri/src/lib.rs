@@ -4696,8 +4696,8 @@ fn cancel_bench() {
 }
 
 #[tauri::command]
-fn bench_state() -> (bool, Option<bench::run::Report>) {
-    (bench::run::is_running(), bench::run::last_report())
+fn bench_state() -> (bool, Option<bench::run::Report>, Vec<&'static str>) {
+    (bench::run::is_running(), bench::run::last_report(), bench::run::installed())
 }
 
 /// The tray panel's page says how tall it needs to be (for its width).

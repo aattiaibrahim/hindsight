@@ -30,10 +30,11 @@ pub enum App {
     Obs,
     Nvidia,
     Medal,
+    Ascent,
 }
 
 impl App {
-    pub const ALL: [App; 4] = [App::Rewind, App::Obs, App::Nvidia, App::Medal];
+    pub const ALL: [App; 5] = [App::Rewind, App::Obs, App::Nvidia, App::Medal, App::Ascent];
 
     fn matches(self, exe: &str) -> bool {
         let e = exe.to_ascii_lowercase();
@@ -45,6 +46,8 @@ impl App {
                 "nvcontainer.exe" | "nvidia share.exe" | "nvidia overlay.exe" | "nvsphelper64.exe" | "nvidia app.exe"
             ),
             App::Medal => e.contains("medal"),
+            // Its window and its recorder (ascent-obs.exe). Not the game The Ascent.
+            App::Ascent => e.starts_with("ascent"),
         }
     }
 }
@@ -382,6 +385,12 @@ pub fn frames_from_csv(text: &str, pid: u32) -> Option<Frames> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ascent_is_the_recorder_not_the_game() {
+        assert!(["Ascent.exe", "ascent-obs.exe"].iter().all(|e| App::Ascent.matches(e)));
+        assert!(!App::ALL.iter().any(|a| a.matches("TheAscent-Win64-Shipping.exe")));
+    }
 
     #[test]
     fn frame_stats_from_presentmon_csv() {

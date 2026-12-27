@@ -1070,7 +1070,7 @@ let mockAiEpoch = 0;
       setTimeout(() => emit("clips-changed"));
       return back.length;
     },
-    bench_state: () => [false, sampleBenchReport()],
+    bench_state: () => [false, sampleBenchReport(), ["obs", "nvidia"]],
     start_bench: () => null,
     cancel_bench: () => null,
     "plugin:event|listen": (a) => {
