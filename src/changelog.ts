@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.289",
+    title: "Save clips as MP4",
+    tag: "new",
+    date: "2026-12-27T05:25:22Z",
+    notes: "Clips can be saved as MP4: Settings, Storage, \"Save clips as\". Each one is still saved as MKV first, so a crash can't ruin it, then changed to MP4 right after with nothing lost. In Studio, one \"Make an MP4\" button replaces \"Change to .mp4\" and \"Export H.264\": pick the same video or one that plays everywhere, and whether it replaces the clip or makes a copy. Explorer then opens with the file selected, ready to share. On Discord, a finished Rainbow Six Siege match shows its result for 3 minutes (\"Won 4–1 · K/D 1.5\"), and Valorant custom games say Custom instead of the last mode you queued for.",
+  },
+  {
     version: "0.1.288",
     title: "Kills at the exact moment",
     tag: "fixed",
