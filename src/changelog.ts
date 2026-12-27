@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.291",
+    title: "Stats for Siege and League",
+    tag: "new",
+    date: "2026-12-27T08:47:45Z",
+    notes: "Stats now covers Rainbow Six Siege and League of Legends as well as Valorant: pick the game at the top. Siege shows your win rate, K/D, headshots, best operators and maps. League shows your KDA, CS and most played champions, and who won when League says so before it closes. Kills and deaths on a clip's timeline are now small round icons in a row above it, instead of blue blocks; click one to play from just before it.",
+  },
+  {
     version: "0.1.290",
     title: "Clips save with Record only the game",
     tag: "fixed",
