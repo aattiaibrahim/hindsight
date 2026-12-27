@@ -553,6 +553,11 @@ fn concat(segs: &[Seg], out: &Path, scratch: &Path) -> Result<(), String> {
     let mut args = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i"]);
     args.push(list_path.clone().into());
     args.extend(ffmpeg::args(&["-map", "0", "-c", "copy"]));
+    if out.extension().is_some_and(|e| e == "mp4") {
+        // An MP4 loses the tracks' names, and Hindsight's own tags later, without these.
+        args.extend(ffmpeg::args(&["-movflags", "+use_metadata_tags"]));
+        args.extend(paths.first().map(|p| crate::library::keep_track_names(&p.to_string_lossy())).unwrap_or_default());
+    }
     args.push(out.into());
     let result = ffmpeg::run("ffmpeg", &args);
     let _ = fs::remove_file(&list_path);
@@ -657,6 +662,21 @@ fn serve_ram(listener: TcpListener, ring: Arc<RamRing>) {
     }
 }
 
+/// Join a recording's pieces into an MP4, made and checked in its own folder: the pieces are
+/// still there if it fails, or if the PC goes off (recovery then only takes the MKV pieces).
+fn join_mp4(pieces: &[PathBuf], tmp: &Path, out: &Path, scratch: &Path) -> Result<(), String> {
+    let made = tmp.join("joined.mp4");
+    let segs: Vec<Seg> = pieces.iter().cloned().map(Seg::File).collect();
+    concat(&segs, &made, scratch)?;
+    let (was, now) = (crate::library::probe(&pieces[0].to_string_lossy())?, crate::library::probe(&made.to_string_lossy())?);
+    let size = |p: &PathBuf| fs::metadata(p).map_or(0, |m| m.len());
+    // The same video and sound, only copied: much smaller means some is missing.
+    if now.codec != was.codec || now.audio_tracks != was.audio_tracks || size(&made) < pieces.iter().map(size).sum::<u64>() / 10 * 9 {
+        return Err("the MP4 didn't come out the same".into());
+    }
+    fs::rename(&made, out).map_err(|e| e.to_string())
+}
+
 /// Join a recording folder into `out` (or "out (part N)" when the resolution
 /// changed mid-recording), then delete the folder.
 pub fn finalize(tmp: &Path, out: &Path, scratch: &Path) -> Result<Vec<String>, String> {
@@ -687,11 +707,21 @@ pub fn finalize(tmp: &Path, out: &Path, scratch: &Path) -> Result<Vec<String>, S
     let n = groups.len();
     for (i, g) in groups.iter().enumerate() {
         let target = if n == 1 {
-            out.to_path_buf()
+            out.with_extension("mkv")
         } else {
             let stem = out.file_stem().unwrap_or_default().to_string_lossy();
             out.with_file_name(format!("{stem} (part {}).mkv", i + 1))
         };
+        if out.extension().is_some_and(|e| e == "mp4") {
+            let mp4 = target.with_extension("mp4");
+            match join_mp4(g, tmp, &mp4, scratch) {
+                Ok(()) => {
+                    saved.push(mp4.to_string_lossy().into_owned());
+                    continue;
+                }
+                Err(e) => crate::log!("[rewind] couldn't make the recording an MP4, saving an MKV: {e}"),
+            }
+        }
         let segs: Vec<Seg> = g.iter().cloned().map(Seg::File).collect();
         concat(&segs, &target, scratch)?;
         saved.push(target.to_string_lossy().into_owned());
@@ -1871,6 +1901,38 @@ mod tests {
         assert_eq!(next_grabber(GRAB_WGC, false, short, LOSSES_TO_SWITCH), GRAB_WGC);
     }
 
+    #[test]
+    fn a_recording_becomes_an_mp4_or_stays_an_mkv() {
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        let base = std::env::temp_dir().join(format!("rewind-rec-mp4-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let record = |name: &str, codec: &str| {
+            let rec = base.join(name);
+            fs::create_dir_all(&rec).unwrap();
+            for i in 0..2 {
+                let args = ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=2", "-f", "lavfi", "-i", "sine=d=2", "-map", "0", "-map", "1", "-map", "1", "-metadata:s:a:0", "title=Desktop", "-metadata:s:a:1", "title=Microphone", "-c:a", "aac", "-c:v", codec];
+                let mut args = ffmpeg::args(&args);
+                args.push(rec.join(format!("{i:06}_a.mkv")).into());
+                ffmpeg::run("ffmpeg", &args).unwrap();
+            }
+            let files = finalize(&rec, &base.join(format!("{name}.mp4")), &base.join("scratch")).unwrap();
+            assert!(!rec.exists() && files.len() == 1);
+            files[0].clone()
+        };
+        let mp4 = record("good", "mpeg4");
+        let p = crate::library::probe(&mp4).unwrap();
+        assert!(mp4.ends_with("good.mp4") && (3.8..4.3).contains(&p.duration), "{mp4} {}", p.duration);
+        assert_eq!(crate::library::track_titles(&mp4), ["Desktop", "Microphone"]);
+        // Video an MP4 can't hold: nothing is lost.
+        let mkv = record("odd", "huffyuv");
+        assert!(mkv.ends_with("odd.mkv") && !base.join("odd.mp4").exists());
+        assert!((3.8..4.3).contains(&crate::library::probe(&mkv).unwrap().duration));
+        let _ = fs::remove_dir_all(&base);
+    }
+
     /// The real recorder with the real camera drawn in (needs a camera), on both engines,
     /// with the blurred background and a border: the clip keeps its frame rate and the
     /// border is where the box goes. Only one-pixel rows along the border are read.
@@ -2113,7 +2175,7 @@ mod tests {
         assert_eq!(p.audio_tracks as usize, st.audio.len() + usize::from(engine_kind == "native" && st.audio.len() >= 2));
 
         // 3. Record ~7 s.
-        let rec_out = clips.join("Desktop").join("recording.mkv");
+        let rec_out = clips.join("Desktop").join("recording.mp4");
         engine.start_recording(&rec_out).unwrap();
         assert!(engine.start_recording(&rec_out).is_err(), "no double start");
         thread::sleep(Duration::from_secs(7));
@@ -2121,7 +2183,9 @@ mod tests {
         let files = engine.stop_recording().unwrap();
         assert_eq!(files.len(), 1);
         let r = probe(Path::new(&files[0]));
-        println!("recording: {:.2}s", r.duration);
+        println!("recording: {:.2}s {} {} audio tracks {:?}", r.duration, r.codec, r.audio_tracks, crate::library::track_titles(&files[0]));
+        assert!(files[0].ends_with("recording.mp4") && r.audio_tracks == p.audio_tracks, "{files:?}");
+        ffmpeg::run("ffmpeg", &ffmpeg::args(&["-v", "error", "-xerror", "-i", &files[0], "-f", "null", "-"])).expect("plays through");
         // Never shorter than the time recorded (it may start up to ~1 s early).
         assert!((7.0..=11.5).contains(&r.duration), "recording length {}", r.duration);
         assert!(engine.stop_recording().is_err(), "no double stop");

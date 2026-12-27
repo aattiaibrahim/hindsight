@@ -177,6 +177,8 @@ export type Settings = {
   startMinimized: boolean;
   /** Clips are changed to MP4 once saved */
   saveAsMp4: boolean;
+  /** Recordings are joined into an MP4 when they stop */
+  recordAsMp4: boolean;
   replaceOriginalOnEdit: boolean;
   detailedLog: boolean;
   /** A camera drawn into clips and recordings (Native engine only) */

@@ -1096,7 +1096,7 @@ export function SettingsView({
           <h2>Storage</h2>
           <div className="setting">
             <span>
-              <SettingLabel help="Clips from a detected game go in a folder named after it. Everything else goes in “Desktop”. Recordings are always MKV.">
+              <SettingLabel help="Clips from a detected game go in a folder named after it. Everything else goes in “Desktop”.">
                 Clips folder
               </SettingLabel>
               <small style={{ wordBreak: "break-all" }}>{s.clipsDir}</small>
@@ -1126,6 +1126,23 @@ export function SettingsView({
               </label>
             ))}
           </div>
+          {s.recordingEnabled && (
+            <div className="setting mp4-opts" role="radiogroup" aria-label="Save recordings as">
+              <span>Save recordings as</span>
+              {([
+                [false, "MKV (recommended)", "Safest: a crash or power cut doesn't ruin it. Studio can make an MP4 of it later."],
+                [true, "MP4 (not recommended)", "MP4 files are easier to corrupt: one that gets cut off can't be opened. Hindsight records in safe pieces and only makes the MP4 when you stop. If that fails, you get an MKV instead."],
+              ] as const).map(([v, name, hint]) => (
+                <label key={name} className="guide-opt">
+                  <input type="radio" name="record-as" checked={s.recordAsMp4 === v} onChange={() => set({ recordAsMp4: v })} />
+                  <span>
+                    {name}
+                    <small>{hint}</small>
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
           <Switch
             label="Replace the original when I save an edit"
             name="Replace original on edit"

@@ -50,6 +50,8 @@ pub struct Settings {
     pub start_minimized: bool,
     /// Clips are changed to MP4 once saved (as MKV, which a crash can't ruin)
     pub save_as_mp4: bool,
+    /// Recordings are joined into an MP4 when they stop (an MKV if that fails)
+    pub record_as_mp4: bool,
     /// Trims / exports replace the file you edited (original goes to the Recycle Bin)
     pub replace_original_on_edit: bool,
     /// Videos opened from outside the clips folder
@@ -362,6 +364,7 @@ impl Default for Settings {
             test_updates: false,
             start_minimized: true,
             save_as_mp4: false,
+            record_as_mp4: false,
             replace_original_on_edit: true,
             external_files: Vec::new(),
             desktop_audio: true,

@@ -170,7 +170,7 @@ fn clip_stem(s: &Settings, folder: &str, recording: bool) -> String {
 /// `stem` in `dir`, with " (2)" if that's taken (here or on the NAS).
 fn free_name(s: &Settings, dir: &Path, stem: &str) -> PathBuf {
     let there = |p: &Path| p.exists() || nas::exists_on_nas(s, p);
-    let taken = |p: &PathBuf| there(p) || (s.save_as_mp4 && there(&p.with_extension("mp4")));
+    let taken = |p: &PathBuf| there(p) || there(&p.with_extension("mp4"));
     let mut p = dir.join(format!("{stem}.mkv"));
     let mut n = 2;
     while taken(&p) {
@@ -790,7 +790,7 @@ fn toggle_record_now(app: &AppHandle) -> Result<Option<String>, String> {
         }
         #[cfg(windows)]
         ai_gate.recording_starting()?;
-        let out = output_path(&settings, true);
+        let out = output_path(&settings, true).with_extension(if settings.record_as_mp4 { "mp4" } else { "mkv" });
         if let Err(e) = st.engine.start_recording(&out) {
             #[cfg(windows)]
             ai_gate.recording_stopped();
