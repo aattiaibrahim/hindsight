@@ -1096,7 +1096,7 @@ export function SettingsView({
           <h2>Storage</h2>
           <div className="setting">
             <span>
-              <SettingLabel help="Clips from a detected game go in a folder named after it. Everything else goes in “Desktop”. They're saved as MKV, which survives crashes: remux any of them to MP4 when you want it.">
+              <SettingLabel help="Clips from a detected game go in a folder named after it. Everything else goes in “Desktop”. Recordings are always MKV.">
                 Clips folder
               </SettingLabel>
               <small style={{ wordBreak: "break-all" }}>{s.clipsDir}</small>
@@ -1111,10 +1111,25 @@ export function SettingsView({
             </div>
           </div>
           <FileNameSetting s={s} set={set} />
+          <div className="setting mp4-opts" role="radiogroup" aria-label="Save clips as">
+            <span>Save clips as</span>
+            {([
+              [false, "MKV (recommended)", "Safest: a crash while saving doesn't ruin the clip. Studio can make an MP4 of any clip later."],
+              [true, "MP4", "Saved as MKV first, then changed to MP4 right after. If that fails, you keep the MKV. Some phones and apps can't play AV1 or HEVC video, even as an MP4."],
+            ] as const).map(([v, name, hint]) => (
+              <label key={name} className="guide-opt">
+                <input type="radio" name="save-as" checked={s.saveAsMp4 === v} onChange={() => set({ saveAsMp4: v })} />
+                <span>
+                  {name}
+                  <small>{hint}</small>
+                </span>
+              </label>
+            ))}
+          </div>
           <Switch
             label="Replace the original when I save an edit"
             name="Replace original on edit"
-            help="Trims, exports and compresses overwrite the file. The old one goes to the Recycle Bin."
+            help="Trims, crops and compresses overwrite the file. The old one goes to the Recycle Bin."
             checked={s.replaceOriginalOnEdit}
             onChange={(v) => set({ replaceOriginalOnEdit: v })}
           />
@@ -1122,13 +1137,6 @@ export function SettingsView({
           {row("import", "Medal, OBS, NVIDIA…")}
           <MoreOptions id="storage" searching={searching}>
             <FileNamePc s={s} set={set} />
-            <Switch
-              label="Keep the original after remuxing to MP4"
-              name="Keep original after remux"
-              help="Off sends the original to the Recycle Bin."
-              checked={s.keepOriginalAfterRemux}
-              onChange={(v) => set({ keepOriginalAfterRemux: v })}
-            />
             <BehindTheScenes s={s} set={set} Toggle={Toggle} />
             <div className="setting">
               <span>

@@ -168,7 +168,8 @@ fn clip_stem(s: &Settings, folder: &str, recording: bool) -> String {
 
 /// `stem` in `dir`, with " (2)" if that's taken (here or on the NAS).
 fn free_name(s: &Settings, dir: &Path, stem: &str) -> PathBuf {
-    let taken = |p: &PathBuf| p.exists() || nas::exists_on_nas(s, p);
+    let there = |p: &Path| p.exists() || nas::exists_on_nas(s, p);
+    let taken = |p: &PathBuf| there(p) || (s.save_as_mp4 && there(&p.with_extension("mp4")));
     let mut p = dir.join(format!("{stem}.mkv"));
     let mut n = 2;
     while taken(&p) {
@@ -178,15 +179,26 @@ fn free_name(s: &Settings, dir: &Path, stem: &str) -> PathBuf {
     p
 }
 
+/// A clip just saved, changed to an MP4 if that's what you save as. It stays an MKV if that fails.
+fn as_saved(s: &Settings, clip: PathBuf) -> PathBuf {
+    if !s.save_as_mp4 || library::ext_of(&clip) != "mkv" {
+        return clip;
+    }
+    library::into_mp4(&clip).unwrap_or_else(|e| {
+        crate::log!("[rewind] couldn't change a clip to MP4, kept the MKV: {e}");
+        clip
+    })
+}
+
 /// What a clip saved now would be called, for the example in Settings.
 #[tauri::command]
-fn preview_file_name(template: String, pc: bool) -> String {
+fn preview_file_name(app: AppHandle, template: String, pc: bool) -> String {
     let pc_name = nas::pc_suffix().trim_start_matches(" - ").to_string();
     let mut stem = naming::file_stem(&template, "Valorant", false, chrono::Local::now(), &pc_name);
     if pc && !template.contains("{pc}") {
         stem.push_str(&nas::pc_suffix());
     }
-    format!("{stem}.mkv")
+    format!("{stem}.{}", if settings_of(&app).save_as_mp4 { "mp4" } else { "mkv" })
 }
 
 /// Moments marked with the mark key, waiting for the save that covers them.
@@ -238,7 +250,7 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
         engine.reach(s.buffer_seconds),
     );
     let (out, secs) = match (plan, &last) {
-        (no_repeat::Plan::Extend(n), Some(l)) => (no_repeat::joining_path(&l.path), n),
+        (no_repeat::Plan::Extend(n), Some(l)) => (no_repeat::joining_path(&l.path).with_extension("mkv"), n),
         (no_repeat::Plan::Extend(n) | no_repeat::Plan::NewPart(n) | no_repeat::Plan::Full(n), _) => (output_path(&s, false), n),
     };
     let saved = engine.save_clip(secs, &out).map_err(ffmpeg::explain_own_block);
@@ -265,7 +277,9 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
             for m in montage_moments::parse_marks(&library::format_tag(&l.path.to_string_lossy(), MARKS_TAG)) {
                 marks.push(((m + gap) * 10.0).round() / 10.0);
             }
-            match std::fs::rename(&out, &l.path) {
+            // The last clip is an MP4: the longer one has to be too.
+            let same = if library::ext_of(&l.path) == "mp4" { library::into_mp4(&out).map(|p| out = p) } else { Ok(()) };
+            match same.and_then(|_| std::fs::rename(&out, &l.path).map_err(|e| e.to_string())) {
                 Ok(()) => {
                     crate::log!("[rewind] saved {:.0} s after the last clip: made it longer ({secs} s)", gap);
                     out = l.path.clone();
@@ -273,7 +287,7 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
                 Err(e) => {
                     // Open somewhere (Studio): keep the longer one as its own clip instead.
                     crate::log!("[rewind] couldn't make the last clip longer ({e}); kept as a new clip");
-                    let alt = output_path(&s, false);
+                    let alt = output_path(&s, false).with_extension(library::ext_of(&out));
                     std::fs::rename(&out, &alt).map_err(|e| format!("Couldn't save the clip: {e}"))?;
                     out = alt;
                 }
@@ -285,6 +299,7 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
         }
         _ => {}
     }
+    let out = as_saved(&s, out);
     no_repeat::set_last(no_repeat::LastSave { at: asked, path: out.clone(), seconds: secs, auto: false });
     if let (Some(prev), Ok(dir)) = (&continues, data_file(app, ""))
         && let Err(e) = no_repeat::note(&dir, &out, prev)
@@ -696,6 +711,7 @@ async fn keep_auto_clip(app: AppHandle, path: String) -> Result<String, String> 
         let dir = PathBuf::from(&s.clips_dir).join(consolidate::safe_name(&merged_name(&s, c.folder)));
         let dest = free_name(&s, &dir, &from.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
         autoclip::move_to(&from, &dest)?;
+        let dest = as_saved(&s, dest);
         let _ = a.emit("auto-clips-changed", ());
         let _ = a.emit("clips-changed", ());
         if !s.nas_dir.is_empty() {
@@ -2955,10 +2971,9 @@ async fn preview_audio(app: AppHandle, path: String) -> Result<PreviewAudio, Str
 }
 
 #[tauri::command]
-async fn remux_mp4(app: AppHandle, path: String) -> Result<String, String> {
-    let keep = settings_of(&app).keep_original_after_remux;
-    let report = progress_to(&app, &path, duration_of(&path));
-    blocking(move || ffmpeg::with_progress(report, || library::remux_mp4(&path, keep))).await
+async fn remux_mp4(app: AppHandle, path: String, replace: bool) -> Result<String, String> {
+    let secs = duration_of(&path);
+    edit(app, path, replace, secs, library::remux_mp4).await
 }
 
 /// Report an ffmpeg job's progress on `path` to the page, as "edit-progress"
@@ -3065,11 +3080,9 @@ async fn edit(
     if cut {
         remember_edited(&app, &final_path);
     }
-    // Keep an imported file in the list even if its extension changed.
-    let mut s = settings_of(&app);
-    if let Some(p) = s.external_files.iter_mut().find(|p| **p == original) {
-        *p = final_path.clone();
-        let _ = set_settings(app, s);
+    // An MKV that's now an MP4 keeps its tags, title, collections and the rest.
+    if final_path != original {
+        follow_rename(&app, &[(original, final_path.clone())]);
     }
     Ok(final_path)
 }
@@ -3966,10 +3979,16 @@ async fn rename_clip(app: AppHandle, path: String, name: String) -> Result<Strin
         return Err(format!("Couldn't rename it: {why}"));
     }
     let renamed = new_paths.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    follow_rename(&app, &renamed);
+    renamed.iter().find(|(from, _)| from.eq_ignore_ascii_case(&path)).map(|(_, to)| to.clone()).ok_or_else(|| "Couldn't rename it.".into())
+}
+
+/// Everything kept about a clip by its path or file name follows it to its new one.
+fn follow_rename(app: &AppHandle, renamed: &[(String, String)]) {
     // Lists that remember clips by path follow the new name.
-    let mut s = settings_of(&app);
+    let mut s = settings_of(app);
     let mut changed = false;
-    for (from, to) in &renamed {
+    for (from, to) in renamed {
         for list in [&mut s.external_files, &mut s.keep_whole, &mut s.detect_dismissed] {
             for p in list.iter_mut().filter(|p| p.eq_ignore_ascii_case(from)) {
                 *p = to.clone();
@@ -3990,9 +4009,9 @@ async fn rename_clip(app: AppHandle, path: String, name: String) -> Result<Strin
     }
     // Its share links, "edited" and spoiler marks follow it too.
     {
-        let mut s = settings_of(&app);
+        let mut s = settings_of(app);
         let mut changed = false;
-        for (from, to) in &renamed {
+        for (from, to) in renamed {
             let (old, new) = (settings::spoiler_key(from), settings::spoiler_key(to));
             if old != new {
                 if let Some(t) = s.clip_tags.remove(&old) {
@@ -4023,11 +4042,11 @@ async fn rename_clip(app: AppHandle, path: String, name: String) -> Result<Strin
             let _ = set_settings(app.clone(), s);
         }
     }
-    for (from, to) in &renamed {
-        if let Ok(f) = data_file(&app, "uploads.json") {
+    for (from, to) in renamed {
+        if let Ok(f) = data_file(app, "uploads.json") {
             upload::renamed(&f, from, to);
         }
-        if let Ok(f) = data_file(&app, "edited.json") {
+        if let Ok(f) = data_file(app, "edited.json") {
             let mut list: Vec<String> = std::fs::read_to_string(&f).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
             if let Some(p) = list.iter_mut().find(|p| p.eq_ignore_ascii_case(from)) {
                 *p = to.clone();
@@ -4036,11 +4055,10 @@ async fn rename_clip(app: AppHandle, path: String, name: String) -> Result<Strin
         }
         // The old name stays: harmless, and an undo needs it.
         if Path::new(from).file_name().is_some_and(|n| whole_saves(app.clone()).contains(&n.to_string_lossy().to_lowercase())) {
-            remember_save(&app, Path::new(to));
+            remember_save(app, Path::new(to));
         }
     }
     let _ = app.emit("uploads-changed", ());
-    renamed.iter().find(|(from, _)| from.eq_ignore_ascii_case(&path)).map(|(_, to)| to.clone()).ok_or_else(|| "Couldn't rename it.".into())
 }
 
 /// Run a move plan (sorting into game folders, Move to…, a rename): never while

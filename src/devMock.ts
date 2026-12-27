@@ -124,7 +124,7 @@ export function installDevMock() {
     clipsDir: "C:\\Users\\you\\Videos\\Hindsight", encoder: "auto", quality: 24, fps: 60, bufferSeconds: 120,
     setupGuide: new URLSearchParams(location.search).has("guide"), bufferInRam: true, captureEngine: "native", monitorMode: "primary", fixedMonitor: "", fixedMonitorId: "", drawCursor: true, captureArea: new URLSearchParams(location.search).has("area") ? { x: 0, y: 0, w: 1, h: 0.952 } : null, hotkey: "Alt+F10",
     recordHotkey: "Alt+F9", recordingEnabled: true, bufferEnabled: true, launchOnStartup: false, autoUpdate: true, startMinimized: true,
-    keepOriginalAfterRemux: true, replaceOriginalOnEdit: true, detailedLog: true, cameraEnabled: false, cameraId: "", cameraName: "", cameraX: 0.76, cameraY: 0.71, cameraSize: 0.22, cameraMirror: false, cameraBorder: false, cameraFill: false, cameraBackground: "off", externalFiles: [], desktopAudio: true, discordTrack: true,
+    saveAsMp4: false, replaceOriginalOnEdit: true, detailedLog: true, cameraEnabled: false, cameraId: "", cameraName: "", cameraX: 0.76, cameraY: 0.71, cameraSize: 0.22, cameraMirror: false, cameraBorder: false, cameraFill: false, cameraBackground: "off", externalFiles: [], desktopAudio: true, discordTrack: true,
     micEnabled: true, micMono: true, micDevice: "", micGainDb: 0, theme: "night", accent: "theme", customCss: "", customCssOn: false, keepWhole: [], spoilers: new URLSearchParams(location.search).has("spoiler") ? clips.slice(0, 2).map((c) => (c.path.split(/[\\/]/).pop() ?? "").toLowerCase()) : [], reduceMotion: false, sidebar: "names",
     saveSound: true, saveSoundKind: "rise", noRepeatClips: true, fileNameTemplate: "{game} {date} {time}", fileNamePc: false, nasDir: "\\\\nas\\clips", nasLibraryId: "mock", nasServer: "", nasRemoveLocal: false, nasSyncWhileGaming: false, linkedFolders: [] as string[], benchmarkMode: false, uploadHost: "catbox", litterboxTime: "72h", autoUpload: false, postLinkToDiscord: false, catboxShrink: true, catboxFallback: false, clipSize: "medium", streamableEmail: "", discordWebhookName: "", confirmUploads: true, healthCheck: true, prepareThumbnails: true, gameDetect: true, detectDismissed: [] as string[], notGameFolders: [] as string[],
     folderNames: {} as Record<string, string>, similarDismissed: [] as string[], cleanupKept: {} as Record<string, number>, dupesKept: [] as string[][], // ?tags: a few tags on the first clips (for screenshots).
@@ -853,6 +853,8 @@ let mockAiEpoch = 0;
       examples: [["2024-01-01 10-00-00.mkv", "recording\\recording 2024-01-01 10-00-00.mkv"]],
     }),
     import_folder: async () => (await new Promise((r) => setTimeout(r, 900)), { moved: 37, failed: [] }),
+    remux_mp4: async (a) => (await new Promise((r) => setTimeout(r, 900)), (a.path as string).replace(/\.\w+$/, ".mp4")),
+    export_h264: async (a) => (await new Promise((r) => setTimeout(r, 900)), (a.path as string).replace(/\.\w+$/, a.replace ? ".mp4" : " (H.264).mp4")),
     shrink_clip: async (a) => (await new Promise((r) => setTimeout(r, 900)), (a.path as string).replace(/\.\w+$/, ".mp4")),
     similar_game_folders: () => similar.filter((g) => !settings.similarDismissed.includes(g.key)),
     merge_game_folders: async (a) => {

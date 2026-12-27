@@ -175,7 +175,8 @@ export type Settings = {
   /** Game logos from Steam (only the game's name is sent) */
   onlineGameLogos: boolean;
   startMinimized: boolean;
-  keepOriginalAfterRemux: boolean;
+  /** Clips are changed to MP4 once saved */
+  saveAsMp4: boolean;
   replaceOriginalOnEdit: boolean;
   detailedLog: boolean;
   /** A camera drawn into clips and recordings (Native engine only) */
@@ -949,7 +950,7 @@ export const api = {
   cancelBench: () => invoke<void>("cancel_bench"),
   benchState: () => invoke<[boolean, BenchReport | null]>("bench_state"),
   previewAudio: (path: string) => invoke<PreviewAudio>("preview_audio", { path }),
-  remuxMp4: (path: string) => invoke<string>("remux_mp4", { path }),
+  remuxMp4: (path: string, replace: boolean) => invoke<string>("remux_mp4", { path, replace }),
   trim: (path: string, start: number, end: number, exact: boolean, replace = false, audio?: TrackEdit[], crop?: CropRect) =>
     invoke<string>("trim_clip", { path, start, end, exact, replace, audio: audio ?? null, crop: crop ?? null }),
   /** Cut parts out: `pieces` are the parts kept. `join`: one clip; else each piece on its own. */

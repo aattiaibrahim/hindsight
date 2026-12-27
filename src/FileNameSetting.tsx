@@ -55,7 +55,7 @@ export function FileNameSetting({ s, set }: { s: Settings; set: (p: Partial<Sett
         .catch(() => {});
     }, 150);
     return () => clearTimeout(t);
-  }, [template, s.fileNamePc]);
+  }, [template, s.fileNamePc, s.saveAsMp4]);
   // Save a custom template a moment after typing stops (not on every key).
   useEffect(() => {
     if (!custom || draft === s.fileNameTemplate || !draft.trim()) return;

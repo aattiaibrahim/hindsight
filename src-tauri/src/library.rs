@@ -540,6 +540,9 @@ pub fn set_format_tags(path: &Path, tags: &[(&str, &str)]) -> Result<(), String>
     let mut args = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-i"]);
     args.push(path.into());
     args.extend(ffmpeg::args(&["-map", "0", "-c", "copy"]));
+    if ext_of(path) == "mp4" {
+        args.extend(ffmpeg::args(&["-movflags", "+faststart+use_metadata_tags"]));
+    }
     for (key, value) in tags {
         args.extend(ffmpeg::args(&["-metadata", &format!("{key}={value}")]));
     }
@@ -1020,21 +1023,39 @@ fn audio_only(path: &str, out: &Path, audio: &AudioEdit) -> Result<String, Strin
 }
 
 /// Same video/audio, new MP4 container. No quality loss, takes a second.
-pub fn remux_mp4(path: &str, keep_original: bool) -> Result<String, String> {
+pub fn remux_mp4(path: &str) -> Result<String, String> {
     let src = Path::new(path);
     let out = unique(src, if ext_of(src) == "mp4" { " (remux)" } else { "" }, "mp4");
     let mut args = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-i"]);
     args.push(path.into());
-    args.extend(ffmpeg::args(&["-map", "0", "-c", "copy", "-movflags", "+faststart"]));
+    // use_metadata_tags: an MP4 loses Hindsight's own tags (marked moments, kills) without it.
+    args.extend(ffmpeg::args(&["-map", "0", "-c", "copy", "-movflags", "+faststart+use_metadata_tags"]));
     args.extend(keep_track_names(path));
     args.push(out.clone().into());
-    let result = finish(args, out)?;
-    if !keep_original {
-        let original_secs = probe(path).map(|p| p.duration).ok();
-        verify_output(Path::new(&result), original_secs)?;
-        discard(src).map_err(|e| format!("Remuxed, but couldn't recycle the original: {e}"))?;
+    finish(args, out)
+}
+
+/// Change a clip just saved to an MP4, in place. The MKV only goes once the MP4 is checked;
+/// on any trouble it's what stays.
+pub fn into_mp4(clip: &Path) -> Result<PathBuf, String> {
+    let path = clip.to_string_lossy();
+    let was = probe(&path)?;
+    let dates = dates_of(clip);
+    let out = PathBuf::from(remux_mp4(&path)?);
+    let swapped = probe(&out.to_string_lossy()).and_then(|now| {
+        if now.codec != was.codec || now.audio_tracks != was.audio_tracks || (now.duration - was.duration).abs() > 1.0 {
+            return Err("the MP4 didn't come out the same".into());
+        }
+        if let Some(d) = dates {
+            set_dates(&out, d);
+        }
+        fs::remove_file(clip).map_err(|e| e.to_string())
+    });
+    if let Err(e) = swapped {
+        let _ = fs::remove_file(&out);
+        return Err(e);
     }
-    Ok(result)
+    Ok(out)
 }
 
 /// Fast = cut on keyframes, no re-encode. Exact = frame-accurate, re-encoded on NVENC.
@@ -3703,28 +3724,43 @@ mod tests {
         }
         let d = tmp("remux");
         let src = sample(&d, "a.mkv");
-        let out = remux_mp4(&src, true).unwrap();
+        let out = remux_mp4(&src).unwrap();
         assert!(out.ends_with("a.mp4"));
         let p = probe(&out).unwrap();
         assert_eq!((p.codec.as_str(), p.audio_tracks), ("av1", 2));
         assert!(Path::new(&src).exists());
         // Remuxing again must not overwrite the first MP4.
-        let out2 = remux_mp4(&src, true).unwrap();
+        let out2 = remux_mp4(&src).unwrap();
         assert_ne!(out, out2);
         let _ = fs::remove_dir_all(d);
     }
 
     #[test]
-    fn remux_without_keep_removes_original_only_after_success() {
+    fn a_saved_clip_becomes_an_mp4_with_its_marks() {
         crate::ffmpeg::init(None);
         if crate::ffmpeg::skip_media_tests() {
             return;
         }
-        let d = tmp("remux-nokeep");
-        let src = sample(&d, "a.mkv");
-        let out = remux_mp4(&src, false).unwrap();
-        assert!(Path::new(&out).exists());
-        assert!(!Path::new(&src).exists());
+        let d = tmp("into-mp4");
+        let src = PathBuf::from(sample(&d, "a.mkv"));
+        set_format_tag(&src, "HINDSIGHT_MARKS", "1.5,3.0").unwrap();
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        set_dates(&src, (old, Some(old)));
+        let names = track_titles(&src.to_string_lossy());
+        let out = into_mp4(&src).unwrap();
+        assert_eq!(out, d.join("a.mp4"));
+        assert!(!src.exists());
+        let p = out.to_string_lossy();
+        assert_eq!((format_tag(&p, "HINDSIGHT_MARKS").as_str(), track_titles(&p)), ("1.5,3.0", names.clone()));
+        assert_eq!(dates_of(&out).unwrap().1, Some(old));
+        // Another tag on the MP4 keeps the first.
+        set_format_tag(&out, "HINDSIGHT_KILLS", "2").unwrap();
+        assert_eq!((format_tag(&p, "HINDSIGHT_MARKS").as_str(), format_tag(&p, "HINDSIGHT_KILLS").as_str(), track_titles(&p)), ("1.5,3.0", "2", names));
+        // Not a video: it stays, with nothing left next to it.
+        let bad = d.join("bad.mkv");
+        fs::write(&bad, b"not a video").unwrap();
+        assert!(into_mp4(&bad).is_err());
+        assert!(bad.exists() && !d.join("bad.mp4").exists());
         let _ = fs::remove_dir_all(d);
     }
 

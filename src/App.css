@@ -3226,6 +3226,9 @@ h2 + .page-row::before { display: none; }
 .guide-how .guide-opt { align-items: flex-start; }
 .guide-opt > input { flex-shrink: 0; margin: 2px 0 0; accent-color: var(--accent); }
 .guide-opt > input + span { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; }
+.mp4-opts { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.mp4-opts strong { font-size: 13px; font-weight: 600; }
+.mp4-opts .guide-opt { align-items: flex-start; }
 .guide-opt .guide-size { flex-shrink: 0; margin: 0; }
 .guide-list { display: flex; flex-direction: column; gap: 8px; max-height: max(120px, min(230px, 100vh - 530px)); overflow-y: auto; }
 .guide-medal { padding: 5px 14px; border-radius: 10px; background: color-mix(in srgb, var(--text) 5%, transparent); }

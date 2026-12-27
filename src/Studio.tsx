@@ -53,6 +53,7 @@ import { DiagnosticsButton } from "./About";
 import { ClipTitle } from "./ClipTitle";
 import { defaultCam, ShortSheet, ShortTrim } from "./ShortSheet";
 import { HealReview } from "./HealReview";
+import { MakeMp4, Mp4Kind } from "./MakeMp4";
 import { HealthNotice } from "./Health";
 import { StudioNas } from "./NasProgress";
 import { Tip } from "./Tip";
@@ -114,7 +115,7 @@ const SIDE_TABS: [SideTab, string][] = [
   ["audio", "Audio"],
   ["details", "Details"],
 ];
-type Result = { text: string; path?: string; err?: boolean } | null;
+type Result = { text: string; /** The saved clip this is about, when it's opened at once */ on?: string; path?: string; err?: boolean } | null;
 
 // The player's icons, from the same set as the rest of the app.
 const ic = { strokeWidth: 2, "aria-hidden": true } as const;
@@ -943,7 +944,7 @@ export function Studio({
     const was = movedFrom && snap.current?.path === movedFrom ? snap.current : null;
     setInfo(null);
     setPlayErrorFor(null);
-    setResult(null);
+    setResult((r) => (r?.on === path ? r : null));
     setTime(was?.time ?? 0);
     setRange(was?.range ?? [0, 0]);
     setSplits(was?.cuts[0] ?? []);
@@ -1483,7 +1484,7 @@ export function Studio({
   };
 
   /** `mapTime`: where a moment of the clip is in the saved one (a trim starts later, a cut leaves parts out). */
-  const run = async (label: string, fn: (path: string) => Promise<string>, replaces = false, mapTime: (t: number) => number = (t) => t) => {
+  const run = async (label: string, fn: (path: string) => Promise<string>, replaces = false, mapTime: (t: number) => number = (t) => t, what = "your edit") => {
     if (!path) return;
     const id = ++jobSeq.current;
     setJob({ id, for: path, label });
@@ -1540,9 +1541,10 @@ export function Studio({
         onOpen(out);
         setReload((k) => k + 1);
         setResult({
+          on: out,
           text: inNas
-            ? "Replaced the original on the NAS with your edit (the old file is in the NAS app's Trash for 30 days)."
-            : "Replaced the original with your edit (old file is in the Recycle Bin).",
+            ? `Replaced the original on the NAS with ${what} (the old file is in the NAS app's Trash for 30 days).`
+            : `Replaced the original with ${what} (old file is in the Recycle Bin).`,
         });
         return;
       }
@@ -1557,6 +1559,24 @@ export function Studio({
       else clear();
       finished([from], made ? [made] : []);
     }
+  };
+
+  const [mp4, setMp4] = useState<Mp4Kind | null>(null);
+  const askMp4 = (kind: Mp4Kind) => (hidden.length ? setResult({ text: saveFirst, err: true }) : setMp4(kind));
+  const makeMp4 = (kind: Mp4Kind, over: boolean) => {
+    setMp4(null);
+    void run(
+      kind === "same" ? "Remuxing…" : "Exporting H.264…",
+      async (p) => {
+        const out = await (kind === "same" ? api.remuxMp4(p, over) : api.exportH264(p, over, editsForSave, cropForSave));
+        // Ready to share from Explorer. Not over a game or another page you've gone to.
+        if (mounted.current && openPath.current === p && document.hasFocus()) api.reveal(out).catch(() => {});
+        return out;
+      },
+      over,
+      undefined,
+      "the MP4",
+    );
   };
 
   // While playing, the ramps play as they'll be saved: the speed follows the curve next to
@@ -2322,8 +2342,8 @@ export function Studio({
                   >
                     Try again
                   </button>
-                  <button className="btn" disabled={busy} onClick={() => (hidden.length ? setResult({ text: saveFirst, err: true }) : run("Exporting…", (p) => api.exportH264(p)))}>
-                    Export H.264
+                  <button className="btn" disabled={busy} onClick={() => askMp4("h264")}>
+                    Make an MP4…
                   </button>
                 </div>
               </div>
@@ -2331,7 +2351,7 @@ export function Studio({
             {playError && !missing && (
               <div className="video-msg">
                 <strong style={{ color: "var(--text)" }}>The preview can't play this file</strong>
-                <span>Edits still work. To preview it, try again, or make an MP4 or H.264 copy:</span>
+                <span>Edits still work. To preview it, try again, or make an MP4 that plays everywhere:</span>
                 <div className="row">
                   <button
                     className="btn"
@@ -2342,11 +2362,8 @@ export function Studio({
                   >
                     Try again
                   </button>
-                  <button className="btn" disabled={busy} onClick={() => run("Remuxing…", (p) => api.remuxMp4(p))}>
-                    Remux to MP4
-                  </button>
-                  <button className="btn" disabled={busy} onClick={() => (hidden.length ? setResult({ text: saveFirst, err: true }) : run("Exporting…", (p) => api.exportH264(p)))}>
-                    Export H.264
+                  <button className="btn" disabled={busy} onClick={() => askMp4("h264")}>
+                    Make an MP4…
                   </button>
                 </div>
               </div>
@@ -2928,6 +2945,18 @@ export function Studio({
             }}
             onRescued={(p) => onRescued?.(p)}
           />
+          {mp4 && path && (
+            <MakeMp4
+              path={path}
+              codec={info ? codecLabel(info.codec) : "this video"}
+              start={mp4}
+              noReplace={noReplace}
+              inNas={inNas}
+              edited={!!editsForSave || !!cropForSave}
+              onMake={makeMp4}
+              onClose={() => setMp4(null)}
+            />
+          )}
           {healOpen && health && clips?.find((c) => c.path === path) && (
             <HealReview
               clips={clips.filter((c) => c.path === path)}
@@ -2955,6 +2984,9 @@ export function Studio({
           <div className="stack">
             <button className="btn block" onClick={() => api.reveal(path)}>
               Show in Explorer
+            </button>
+            <button className="btn block" disabled={busy} onClick={() => askMp4("same")}>
+              {path.toLowerCase().endsWith(".mp4") ? "Make an H.264 MP4…" : "Make an MP4…"}
             </button>
             <DiagnosticsButton clip={path} label="Report a problem with this clip…" />
             <button
@@ -2999,26 +3031,6 @@ export function Studio({
                 </Select>
               </div>
               <span className="file-why">Small enough to send on Discord (10 MB without Nitro).</span>
-              {!path.toLowerCase().endsWith(".mp4") && (
-                <button
-                  className="btn block"
-                  disabled={busy}
-                  title="Same video and sound, just in an .mp4 file instead of .mkv. Instant and lossless, but the video stays AV1/HEVC, which some phones and older apps can't play."
-                  onClick={() => run("Remuxing…", (p) => api.remuxMp4(p))}
-                >
-                  Change to .mp4
-                </button>
-              )}
-              {!path.toLowerCase().endsWith(".mp4") && <span className="file-why">Same video, instant, nothing lost. For apps and editors that only open .mp4.</span>}
-              <button
-                className="btn block"
-                disabled={busy}
-                title="Re-encodes the video as H.264 and mixes the audio into one track, so it plays on every phone, browser, editor and Discord. Slower and a little bigger, with your audio changes."
-                onClick={() => run("Exporting H.264…", (p) => api.exportH264(p, replace, editsForSave, cropForSave), replace)}
-              >
-                Export H.264
-              </button>
-              <span className="file-why">For phones, older PCs and sites that can't play {info ? codecLabel(info.codec) : "this video"}. Slower, a little bigger.</span>
               <div className="row">
                 <button
                   className="btn block"
@@ -3059,9 +3071,9 @@ export function Studio({
             {noReplace
               ? "This clip is on a network folder, which has no Recycle Bin, so edits are always saved as new files next to it."
               : replace && inNas
-              ? "Trims, exports and compresses replace this clip on the NAS and keep its date. The old version goes to the NAS app's Trash for 30 days."
+              ? "Trims, crops and compresses replace this clip on the NAS and keep its date. The old version goes to the NAS app's Trash for 30 days."
               : replace
-              ? "Trims, exports and compresses overwrite this file and keep its date. The old version goes to the Recycle Bin."
+              ? "Trims, crops and compresses overwrite this file and keep its date. The old version goes to the Recycle Bin."
               : "The original is kept. Edits are saved as new files next to it."}
           </span>
           </div>

@@ -48,7 +48,8 @@ pub struct Settings {
     /// (for whoever tests Hindsight before a release goes public). Off by default.
     pub test_updates: bool,
     pub start_minimized: bool,
-    pub keep_original_after_remux: bool,
+    /// Clips are changed to MP4 once saved (as MKV, which a crash can't ruin)
+    pub save_as_mp4: bool,
     /// Trims / exports replace the file you edited (original goes to the Recycle Bin)
     pub replace_original_on_edit: bool,
     /// Videos opened from outside the clips folder
@@ -360,7 +361,7 @@ impl Default for Settings {
             auto_update: true,
             test_updates: false,
             start_minimized: true,
-            keep_original_after_remux: true,
+            save_as_mp4: false,
             replace_original_on_edit: true,
             external_files: Vec::new(),
             desktop_audio: true,
