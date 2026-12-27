@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Features · Hindsight</title>
-  <meta name="description" content="Everything Hindsight does: clipping, editing, match details, NAS copies and sharing, and how it compares with Medal, NVIDIA App and OBS Studio.">
+  <meta name="description" content="Everything Hindsight does: clipping, editing, match details, NAS copies and sharing, and how it compares with Medal, Ascent, NVIDIA App and OBS Studio.">
   <meta name="theme-color" content="#000000">
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -172,24 +172,31 @@
       <div class="head">
         <span class="n mono">Compared</span>
         <h2>How it stacks up.</h2>
-        <p>Only the things that are different, including what Hindsight can't do yet.</p>
+        <p>Coming from another recorder? Here's what changes, including what Hindsight can't do yet.</p>
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><td></td><th scope="col">Hindsight</th><th scope="col">Medal</th><th scope="col">NVIDIA App</th><th scope="col">OBS Studio</th></tr></thead>
+          <thead><tr><td></td><th scope="col">Hindsight</th><th scope="col">Medal</th><th scope="col">Ascent</th><th scope="col">NVIDIA App</th><th scope="col">OBS Studio</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Source code</th><td class="us">Open</td><td>Closed</td><td>Closed</td><td>Open</td></tr>
-            <tr><th scope="row">Account needed</th><td class="us">No</td><td>Yes</td><td>No</td><td>No</td></tr>
-            <tr><th scope="row">Ads</th><td class="us">None</td><td>Yes</td><td>No</td><td>No</td></tr>
-            <tr><th scope="row">Discord on its own audio track</th><td class="us">Automatic</td><td>No</td><td>No</td><td>With manual setup</td></tr>
-            <tr><th scope="row">Copies clips to your own NAS</th><td class="us">Yes, checked</td><td>No (its own cloud)</td><td>No</td><td>No</td></tr>
-            <tr><th scope="row">Finds and heals damaged clips</th><td class="us">Yes</td><td>No</td><td>No</td><td>No</td></tr>
-            <tr><th scope="row">AMD and Intel graphics</th><td class="us">Yes (new)</td><td>Yes</td><td>No (NVIDIA only)</td><td>Yes</td></tr>
-            <tr><th scope="row">Cloud backup</th><td class="gap">Not yet (your NAS today)</td><td>Yes</td><td>No</td><td>No</td></tr>
+            <tr><th scope="row">Price</th><td class="us">Free</td><td>Free, or paid Premium</td><td>Free, or Pro at $4.99 a month</td><td>Free</td><td>Free</td></tr>
+            <tr><th scope="row">Made for</th><td class="us">Saving the last moments</td><td>Clips and sharing them</td><td>Recording whole matches</td><td>Saving the last moments</td><td>Streaming and recording</td></tr>
+            <tr><th scope="row">Records every match by itself</th><td class="gap">No, clips only (or press record)</td><td>Yes, if you turn it on</td><td>Yes</td><td>No</td><td>No</td></tr>
+            <tr><th scope="row">Source code</th><td class="us">Open</td><td>Closed</td><td>Only its recorder is open</td><td>Closed</td><td>Open</td></tr>
+            <tr><th scope="row">Account needed</th><td class="us">No</td><td>Yes</td><td>Only for its cloud</td><td>No</td><td>No</td></tr>
+            <tr><th scope="row">Ads</th><td class="us">None</td><td>Yes, unless you pay</td><td>None</td><td>No</td><td>No</td></tr>
+            <tr><th scope="row">Discord on its own audio track</th><td class="us">Automatic</td><td>No</td><td>Not mentioned</td><td>No</td><td>With manual setup</td></tr>
+            <tr><th scope="row">Copies clips to your own NAS</th><td class="us">Yes, checked</td><td>No (its own cloud)</td><td>No (its own cloud)</td><td>No</td><td>No</td></tr>
+            <tr><th scope="row">Finds and heals damaged clips</th><td class="us">Yes</td><td>No</td><td>Not mentioned</td><td>No</td><td>No</td></tr>
+            <tr><th scope="row">AMD and Intel graphics</th><td class="us">Yes (new)</td><td>Yes</td><td>Yes</td><td>No (NVIDIA only)</td><td>Yes</td></tr>
+            <tr><th scope="row">Cloud backup</th><td class="gap">Not yet (your NAS today)</td><td>Yes</td><td>Yes, 15 GB free</td><td>No</td><td>No</td></tr>
+            <tr><th scope="row">Phone app</th><td class="gap">Not yet</td><td>Yes</td><td>No</td><td>No</td><td>No</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="note">Last checked November 2026 against <a href="https://medal.tv">medal.tv</a>, <a href="https://www.nvidia.com/en-us/software/nvidia-app/">NVIDIA App</a> and <a href="https://obsproject.com">obsproject.com</a>. Something out of date? <a href="https://github.com/aattiaibrahim/hindsight/issues/new?template=bug_report.yml">Tell us</a>.</p>
+      <h3 id="speed">Is it lighter on my PC?</h3>
+      <p>All of these can have your graphics card's video chip make the video, so your game keeps most of its power. What's left is what the app does around that. On our test PC (Ryzen 7 9800X3D, RTX 5080), keeping the last two minutes ready at 1080p60 takes Hindsight 3 to 4% of one processor core, which is under half a percent of the whole processor. It keeps those minutes in memory instead of writing to your drive all the time, so longer clips use more memory.</p>
+      <p>We haven't tested it side by side with the others in a game yet, so we don't claim it's faster. Ascent has published <a href="https://www.ascent.gg/blog/best-game-recorder-no-fps-drop">its own test</a> of itself, Medal, NVIDIA and OBS, without Hindsight. To see for yourself, turn on Benchmark mode in Settings → App: it measures your game's FPS with Hindsight, OBS, NVIDIA and Medal in turn.</p>
+      <p class="note">Ascent checked December 2026 against <a href="https://www.ascent.gg">ascent.gg</a>. The others last checked November 2026 against <a href="https://medal.tv">medal.tv</a>, <a href="https://www.nvidia.com/en-us/software/nvidia-app/">NVIDIA App</a> and <a href="https://obsproject.com">obsproject.com</a>. Something out of date? <a href="https://github.com/aattiaibrahim/hindsight/issues/new?template=bug_report.yml">Tell us</a>.</p>
     </section>
   </main>
 

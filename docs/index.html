@@ -113,10 +113,15 @@
         </details>
         <details>
           <summary>Will it slow my game down?</summary>
-          <p>Very little: encoding happens on the GPU's video chip. On NVIDIA that's about 3% of one CPU core at 1080p60; AMD and Intel use a little more, since each frame is converted on the CPU first. Copying to the NAS, thumbnails, damage checks and duplicate searches wait until you're out of game.</p>
+          <p>Very little. Your graphics card has a separate chip for making video, and Hindsight uses that, the same way Medal, Ascent, NVIDIA and OBS can. The rest is small: on an NVIDIA card, about 3% of one processor core at 1080p and 60 FPS. AMD and Intel cards use a little more.</p>
+          <p>Heavier jobs, like copying clips to your NAS or making thumbnails, wait until you've closed the game. See <a href="features.html#speed">how that compares with other recorders</a>.</p>
         </details>
         <details>
-          <summary>Can I bring my clips from Medal, NVIDIA or OBS?</summary>
+          <summary>How is it different from Medal, Ascent or NVIDIA?</summary>
+          <p>Hindsight saves the last moments when you press a key, needs no account and has no ads, and your clips stay yours: on your PC, and on your NAS if you have one. It doesn't record every match by itself like Ascent, and it has no cloud or phone app yet like Medal. See <a href="features.html#compare">the full comparison</a>.</p>
+        </details>
+        <details>
+          <summary>Can I bring my clips from Medal, Ascent, NVIDIA or OBS?</summary>
           <p>Yes. Setup finds them for you. Hindsight shows their clips by game and can move them into its own folders, with undo. Clips you uploaded to Medal can be brought in too. Once a recorder's folder is empty, it offers to send it to the Recycle Bin.</p>
         </details>
       </div>

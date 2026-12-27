@@ -50,7 +50,7 @@
 ## Features
 
 - **Save the moment**: the last 15 seconds to 20 minutes with `Alt+F10`, or record with `Alt+F9`. The buffer lives in RAM, so there are no constant SSD writes.
-- **Light on your game**: encoding runs on the graphics card (about 2.5 ms a frame and 3% of one CPU core at 1080p60).
+- **Light on your game**: your graphics card's own video chip makes the video, so your game keeps its power (about 3% of one CPU core at 1080p60). [How it compares with Medal, Ascent, NVIDIA and OBS](https://aattiaibrahim.github.io/hindsight/features.html#compare).
 - **Auto clips**: League of Legends, Counter-Strike 2, Rainbow Six Siege and Fortnite kills, and Teamfight Tactics wins, 3-star units and late knockouts, save themselves for you to keep or drop.
 - **Sorted for you**: clips go into a folder per game, with the game's official logo. Setup finds your clips from Medal, OBS, NVIDIA and other recorders too.
 - **Studio**: frame-exact trims in seconds, crop, split, cut, speed up, hide a private moment, audio lanes for game, mic and Discord, vertical Shorts, and shortcut keys.
