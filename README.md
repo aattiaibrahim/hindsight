@@ -120,7 +120,7 @@
 - **Share** (Share on a clip, or the Share box in Studio; set up under Settings → Connections):
   - Uploads the clip and copies a link. The clip is first turned into an H.264 MP4 that plays inside Discord for everyone, no Nitro needed.
   - **Catbox** (free, no account, permanent, up to 200 MB) and **Litterbox** (free, temporary, up to 1 GB) give direct links that play inline in Discord. A clip over 200 MB starts on Litterbox; Catbox isn't offered for it.
-  - A **Discord webhook** posts the clip straight into a channel, compressed under Discord's 10 MB. Links from the other services can be posted there too.
+  - A **Discord webhook** posts the clip straight into a channel, compressed under Discord's 20 MB. Links from the other services can be posted there too.
   - **Streamable** needs an account.
   - Optional auto-upload of every new clip, ShareX-style.
   - The webhook address and Streamable password are stored encrypted with Windows DPAPI, never in settings.json.

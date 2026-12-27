@@ -1,7 +1,7 @@
 //! Share a clip with a link, ShareX-style.
 //!
 //! 1. Prepare: Discord and most players only play H.264 MP4 inline, so an
-//!    AV1/HEVC/MKV clip is turned into one (or squeezed under 10 MB for a
+//!    AV1/HEVC/MKV clip is turned into one (or squeezed under 20 MB for a
 //!    Discord file upload). A clip that already fits is sent as it is.
 //! 2. Upload to Catbox (permanent), Litterbox (temporary), a Discord webhook
 //!    (posts the file into a channel) or Streamable, with progress.
@@ -47,8 +47,8 @@ impl Host {
         match self {
             Host::Catbox => CATBOX_LIMIT,
             Host::Litterbox => 1_000 * 1_000_000,
-            // Discord without Nitro or a boosted server: 10 MB.
-            Host::Discord => 10 * 1024 * 1024,
+            // Discord without Nitro or a boosted server: 20 MB.
+            Host::Discord => 20 * 1024 * 1024,
             Host::Streamable => 250 * 1_000_000,
         }
     }
@@ -142,8 +142,8 @@ pub fn prepare(path: &str, host: Host, work: &Path, shrink: bool) -> Result<Path
     let out = work.join(format!("{stem}.mp4"));
     let _ = fs::remove_file(&out);
     if host == Host::Discord {
-        // 9 MB target leaves room under Discord's 10 MB.
-        crate::library::compress_into(path, 9, out.clone(), &Default::default())?;
+        // 18 MB target leaves room under Discord's 20 MB.
+        crate::library::compress_into(path, 18, out.clone(), &Default::default())?;
     } else {
         crate::library::shareable_mp4(path, out.clone())?;
         let made = fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
@@ -164,6 +164,22 @@ pub fn prepare(path: &str, host: Host, work: &Path, shrink: bool) -> Result<Path
         return Err(format!("Couldn't get the clip under {} MB for {}.", host.limit() / 1_000_000, host.label()));
     }
     Ok(out)
+}
+
+/// Discord said the file is too big (its docs say 20 MB, but not whether webhooks get it):
+/// a copy under the old 10 MB to send instead. None when that's not what went wrong, or
+/// the file was already that small.
+pub fn smaller_for_discord(error: &str, path: &str, sent_bytes: u64, work: &Path) -> Option<Result<PathBuf, String>> {
+    if !error.starts_with("Discord upload failed") || !error.contains("(error 413") || sent_bytes <= 10 * 1024 * 1024 {
+        return None;
+    }
+    crate::log!("[upload] Discord refused {sent_bytes} bytes as too big; sending it under 10 MB instead");
+    let stem = Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "clip".into());
+    let out = work.join("small").join(format!("{stem}.mp4"));
+    Some(fs::create_dir_all(work.join("small")).map_err(|e| e.to_string()).and_then(|_| {
+        let _ = fs::remove_file(&out);
+        crate::library::compress_into(path, 9, out, &Default::default()).map(PathBuf::from)
+    }))
 }
 
 /// Did Catbox fail in a way Litterbox may not (no link, an empty file, a server error,
@@ -957,6 +973,15 @@ Max 200MB");
             let original = fs::metadata(&src).unwrap().len();
             assert!(size <= original + original / 20, "sharing doesn't make the clip bigger ({size} > {original})");
         }
+        // Discord refuses the 20 MB file: one under 10 MB goes instead. Nothing else retries.
+        let (url, _rx) = fake(413, r#"{"message":"Request entity too large","code":40005}"#);
+        let cfg = Config { discord_webhook: Some(format!("{url}/hook")), ..Default::default() };
+        let e = send(Host::Discord, &clip_file(500), &cfg, &eps(&url), Box::new(|_, _| {})).unwrap_err();
+        let small = smaller_for_discord(&e, &s, 15 << 20, &d.join("work")).expect("tries again").unwrap();
+        assert!(fs::metadata(&small).unwrap().len() <= 10 << 20);
+        assert_eq!(crate::library::probe(&small.to_string_lossy()).unwrap().codec, "h264");
+        assert!(smaller_for_discord(&e, &s, 9 << 20, &d.join("work")).is_none(), "already small");
+        assert!(smaller_for_discord("Discord upload failed: it said no (error 400)", &s, 15 << 20, &d.join("work")).is_none());
         // Too big for Catbox, with shrinking off: refused before any work, with the way out.
         let big = d.join("big.mp4");
         fs::File::create(&big).unwrap().set_len(CATBOX_LIMIT + 1).unwrap();

@@ -2235,7 +2235,7 @@ fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload:
                 let _ = std::fs::remove_file(&made);
             }
         }
-        let file = file.ok_or("The clip kept changing while it was being prepared. Try again in a moment.")?;
+        let mut file = file.ok_or("The clip kept changing while it was being prepared. Try again in a moment.")?;
         crate::log!(
             "[upload] {} to {}: {} MB → {} MB ({}) in {:.1}s",
             path,
@@ -2257,7 +2257,7 @@ fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload:
             // The clip itself decides (the file sent may be a smaller copy with another name).
             spoiler: s.is_spoiler(path),
         };
-        let bytes = fs_len(&file);
+        let mut bytes = fs_len(&file);
         let report = || -> Box<dyn FnMut(u64, u64) + Send> {
             let (a, p, h) = (app.clone(), path.to_string(), name.clone());
             Box::new(move |sent: u64, total: u64| {
@@ -2265,8 +2265,16 @@ fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload:
             })
         };
         // Sent, checked, and to Litterbox instead if Catbox fails and the setting says so.
-        let (host, sent, why) = upload::send_checked(host, &file, &cfg, &upload::Endpoints::default(), s.catbox_fallback, Duration::from_secs(2), report);
+        let (host, mut sent, why) = upload::send_checked(host, &file, &cfg, &upload::Endpoints::default(), s.catbox_fallback, Duration::from_secs(2), report);
         fell_back = why;
+        if let Some(small) = sent.as_ref().err().and_then(|e| upload::smaller_for_discord(e, path, bytes, &work)) {
+            if file != std::path::Path::new(path) {
+                let _ = std::fs::remove_file(&file);
+            }
+            file = small?;
+            bytes = fs_len(&file);
+            sent = upload::send(host, &file, &cfg, &upload::Endpoints::default(), report());
+        }
         if file != std::path::Path::new(path) {
             let _ = std::fs::remove_file(&file);
         }

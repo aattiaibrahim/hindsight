@@ -796,7 +796,7 @@ export function Studio({
       onOpen(there.path);
     }
   }, [clips, movedTo, onOpen]);
-  const [targetMb, setTargetMb] = useState(10);
+  const [targetMb, setTargetMb] = useState(20);
   // Crop: the box over the video (fractions of the frame), whether it's being
   // edited, and its locked shape (null = free).
   const [crop, setCrop] = useState<Crop | null>(null);
@@ -3002,6 +3002,7 @@ export function Studio({
                   onChange={(e) => setTargetMb(Number(e.target.value))}
                 >
                   <option value={10}>10 MB</option>
+                  <option value={20}>20 MB</option>
                   <option value={25}>25 MB</option>
                   <option value={50}>50 MB</option>
                   <option value={100}>100 MB</option>
@@ -3010,7 +3011,7 @@ export function Studio({
                   <option value={500}>500 MB</option>
                 </Select>
               </div>
-              <span className="file-why">Small enough to send on Discord (10 MB without Nitro).</span>
+              <span className="file-why">Small enough to send on Discord (20 MB without Nitro).</span>
               <div className="row">
                 <button
                   className="btn block"

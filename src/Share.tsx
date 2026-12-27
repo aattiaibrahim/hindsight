@@ -257,7 +257,7 @@ function shrinks(host: UploadHost, bytes: number | undefined, on?: boolean) {
 const HOST_FACTS: Record<UploadHost, string> = {
   catbox: "Keeps it · up to 200 MB",
   litterbox: "Expires · up to 1 GB",
-  discord: "Your channel · 10 MB",
+  discord: "Your channel · 20 MB",
   streamable: "Needs an account",
 };
 
