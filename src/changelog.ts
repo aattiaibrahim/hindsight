@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.292",
+    title: "Performance test: compare with Ascent",
+    tag: "improved",
+    date: "2026-12-27T09:03:01Z",
+    notes: "The performance test (Settings → App → more options → Benchmark mode) can now compare Hindsight with Ascent too. It ticks only the recorders it finds on your PC, keeps the results after you close Hindsight, and you no longer have to play while it runs: just leave the game in front.",
+  },
+  {
     version: "0.1.291",
     title: "Stats for Siege and League",
     tag: "new",
