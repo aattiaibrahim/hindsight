@@ -215,6 +215,8 @@ struct NativeState {
 
 struct NativeRun {
     window: Option<native::window::WindowId>,
+    /// `window` is the game's, picked by Hindsight (Record only the game), not chosen in Live.
+    auto: bool,
     p: native::pipeline::Pipeline,
     sig: String,
     started: Instant,
@@ -234,6 +236,12 @@ const NATIVE_MAX_FAILURES: u32 = 3;
 /// ...and is tried again this long after (e.g. once an NVIDIA driver update,
 /// which takes the GPU away for a minute or two, has finished).
 const NATIVE_RETRY: Duration = Duration::from_secs(120);
+
+/// Still on a window chosen in Live after going back to the screen: nothing may be saved
+/// from it. The game's own window stands in for the screen, so clips of it are fine.
+fn left_window(window: Option<native::window::WindowId>, auto: bool) -> bool {
+    window.is_some() && !auto
+}
 
 /// The supervisor's inbox, for wake().
 static WAKE: Mutex<Option<Sender<Cmd>>> = Mutex::new(None);
@@ -312,7 +320,7 @@ impl Engine {
             if mismatched || (require_buffer && state.run.is_none()) {
                 return Err("The selected app capture is getting ready. Try again in a moment.".into());
             }
-        } else if self.native.lock().unwrap_or_else(|e| e.into_inner()).run.as_ref().is_some_and(|run| run.window.is_some()) {
+        } else if self.native.lock().unwrap_or_else(|e| e.into_inner()).run.as_ref().is_some_and(|run| left_window(run.window, run.auto)) {
             return Err("The screen capture is getting ready. Try again in a moment.".into());
         }
         Ok(())
@@ -1006,7 +1014,7 @@ fn supervise_native(
                 st.audio = p.labels.clone();
                 st.audio_error = p.audio_error.clone();
                 drop(st);
-                n.run = Some(NativeRun { p, window, sig: sig.to_string(), started: Instant::now(), recording_part: None });
+                n.run = Some(NativeRun { p, window, auto, sig: sig.to_string(), started: Instant::now(), recording_part: None });
             }
             Err(e) => {
                 let mut n = native.lock().unwrap_or_else(|e| e.into_inner());
@@ -1657,6 +1665,14 @@ mod tests {
     }
 
     #[test]
+    fn the_games_own_window_can_be_clipped() {
+        let id = native::window::WindowId { handle: 1, pid: 1 };
+        assert!(!left_window(Some(id), true), "Record only the game");
+        assert!(left_window(Some(id), false), "a window chosen in Live, then left");
+        assert!(!left_window(None, false), "the screen");
+    }
+
+    #[test]
     fn watchdog_sees_a_frozen_capture() {
         // A "capture" that started 20 s ago and whose last segment is 9 s old.
         let ring = Arc::new(RamRing {
@@ -1770,6 +1786,19 @@ mod tests {
     #[ignore]
     fn live_native() {
         live_run("native", true);
+    }
+
+    /// Record only the game: a clip and a recording while an app's window stands in for the screen.
+    #[test]
+    #[ignore]
+    fn live_native_game_window() {
+        let id = native::window::list().into_iter().find(|w| w.id.dimensions().is_some_and(|(w, h)| w > 600 && h > 400)).expect("an app window open").id;
+        native::window::set_game_only(true);
+        native::window::set_auto(Some(id));
+        live_run("native", true);
+        assert_eq!(native::window::auto(), Some(id), "the window was recorded all along");
+        native::window::set_auto(None);
+        native::window::set_game_only(false);
     }
 
     #[test]
