@@ -953,7 +953,8 @@ let mockAiEpoch = 0;
       mockOwnSounds = mockOwnSounds.filter(([k]) => k !== a.kind);
       return null;
     },
-    clip_kills: () => (new URLSearchParams(location.search).has("kills") ? [6.2, 11.8, 15.4] : []),
+    // ?kills=3,8.5: at those seconds.
+    clip_kills: () => { const k = new URLSearchParams(location.search).get("kills"); return k?.includes(",") ? k.split(",").map(Number) : k != null ? [6.2, 11.8, 15.4] : []; },
     clip_moments: async (a: Record<string, unknown>) => { await new Promise((r) => setTimeout(r, 250)); const n = [...String(a.path)].reduce((x, c) => x + c.charCodeAt(0), 0); const kinds = [["gunfire"], ["mic", "gunfire"], ["explosion"], ["friends"]]; const list = [0, 1].slice(0, 1 + (n % 2)).map((i) => { const at = 8 + i * 15 + (n % 7); return { at, start: at - 4, end: at + 3, reasons: kinds[(n + i) % 4], score: 4 + ((n + i) % 9) }; }); return [...list, ...(n % 3 === 0 ? [{ at: 30, start: 26, end: 33, reasons: ["kill"], score: 12 }] : []), { at: 43.5, start: 39.5, end: 45, reasons: ["saved"], score: 4 }]; },
     cfa_status: () => ({ on: q.has("cfa"), protectedFolder: q.has("cfa"), allowed: false, blocked: false, managed: false, needsAllow: q.has("cfa") }),
     allow_cfa: async () => { await new Promise((r) => setTimeout(r, 800)); return { on: true, protectedFolder: true, allowed: true, blocked: false, managed: false, needsAllow: false }; },

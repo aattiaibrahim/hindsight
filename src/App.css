@@ -3099,19 +3099,24 @@ h2 + .page-row::before { display: none; }
 .kill-jump .mono { color: var(--muted); font-size: 11px; }
 @container (max-width: 1080px) { .kill-jump .mono { display: none; } }
 :root { --kill: #e5484d; }
-/* A fight on the timeline. The block lets clicks through, so you can still seek and split inside it. */
-.tl-fight { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border: 1px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 36%, transparent); pointer-events: none; z-index: 1; }
-.timeline.has-fights { margin-top: 18px; }
-.tl-count { all: unset; position: absolute; bottom: calc(100% + 3px); transform: translateX(-50%); padding: 0 4px; border-radius: 4px; color: var(--text-2); font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; cursor: pointer; }
-.tl-count:hover { color: var(--text); background: var(--raised); }
-.tl-dot { all: unset; position: absolute; bottom: 1px; width: 14px; height: 18px; margin-left: -7px; cursor: pointer; z-index: 4; }
-.tl-dot::after { content: ""; position: absolute; left: 4px; top: 6px; width: 6px; height: 6px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); }
-.tl-dot:hover::after { transform: scale(1.5); }
-.tl-death { position: absolute; top: 4px; width: 18px; height: 18px; padding: 0; transform: translateX(-50%); z-index: 4; display: grid; place-items: center; border: 0; border-radius: 999px; background: var(--kill); color: #fff; cursor: pointer; box-shadow: 0 0 0 2px var(--panel); }
-.tl-death:hover { transform: translateX(-50%) scale(1.15); }
-:is(.tl-count, .tl-dot, .tl-death):focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
-/* The split tool splits here too. */
-.timeline.razor :is(.tl-dot, .tl-death) { pointer-events: none; }
+/* Kills and deaths: round icons in a row above the timeline. What else shows above it moves up. */
+.timeline.has-marks { margin-top: 42px; }
+.timeline.has-marks :is(.tl-preview, .part-menu) { bottom: calc(100% + 46px); }
+.timeline.has-marks .tl-handle .tl-time { bottom: calc(100% + 42px); }
+.timeline.has-marks.has-parts { margin-top: 82px; }
+.timeline.has-marks.has-parts .tl-preview { bottom: calc(100% + 90px); }
+.tl-mark {
+  position: absolute; bottom: calc(100% + 13px); z-index: 4; transform: translateX(-50%); box-sizing: border-box; min-width: 26px; height: 26px; padding: 0;
+  display: flex; align-items: center; justify-content: center; gap: 4px; border: 1.5px solid var(--muted); border-radius: 13px;
+  background: var(--bg); color: var(--text-2); cursor: pointer;
+}
+.tl-mark:hover { border-color: var(--text); background: var(--raised); color: var(--text); }
+.tl-mark:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.tl-mark.death { border-color: color-mix(in srgb, var(--kill) 75%, var(--text)); }
+.tl-mark .lucide-skull { color: color-mix(in srgb, var(--kill) 60%, var(--text)); }
+.tl-mark.both { padding: 0 7px; }
+.tl-mark em { font-size: 11px; font-style: normal; font-weight: 600; line-height: 15px; }
+.tl-mark:not(.both) em { position: absolute; top: -6px; right: -7px; min-width: 15px; border-radius: 8px; background: var(--line-2); color: var(--text); text-align: center; }
 
 /* On this day, hidden for today: a slim line to bring it back. */
 .memories-hidden { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 14px; padding: 6px 6px 6px 12px; border-radius: 10px; background: var(--raised); font-size: 13px; }

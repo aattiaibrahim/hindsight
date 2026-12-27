@@ -1682,10 +1682,14 @@ export function Studio({
   const jumpToKill = (k: number) => {
     seek(Math.max(0, k - 1));
   };
-  // The timeline's kills: the clip's own, else its match's. Close ones are one fight.
-  const shownKills = duration > 0 ? (kills.length ? kills.map((at, i) => ({ at, says: `Kill ${i + 1}` })) : matchPins.filter((m) => m.kill).map((m) => ({ at: m.at, says: `Killed ${m.name || "someone"}` }))) : [];
-  const fights = fightsOf(shownKills.map((k) => k.at), duration);
-  const watchKill = (at: number) => (kills.length ? jumpToKill(at) : seek(Math.max(0, at - 2)));
+  // The timeline's icons: the clip's own kills, else its match's, and your deaths. `from` is where a click plays from.
+  const marks = duration > 0
+    ? [
+        ...kills.map((at, i) => ({ at, says: `Kill ${i + 1}`, death: false, from: at - 1 })),
+        ...matchPins.map((m) => ({ at: m.at, says: m.kill ? `Killed ${m.name || "someone"}` : m.name ? `Killed by ${m.name}` : "Died", death: !m.kill, from: m.at - 2 })),
+      ].sort((x, y) => x.at - y.at)
+    : [];
+  const fights = fightsOf(marks, duration);
   const pct = (t: number) => (duration ? `${Math.min(100, Math.max(0, (t / duration) * 100))}%` : "0%");
   const busy = !!job || keeping;
   busyNow.current = busy;
@@ -2479,12 +2483,12 @@ export function Studio({
             )}
           </div>
           <div
-            className={`timeline ${razor ? "razor" : ""} ${parts.length > 1 ? "has-parts" : ""} ${fights.length ? "has-fights" : ""}`}
+            className={`timeline ${razor ? "razor" : ""} ${parts.length > 1 ? "has-parts" : ""} ${fights.length ? "has-marks" : ""}`}
             ref={bar}
             onPointerDown={drag("seek")}
             onPointerMove={(e) => {
               if (!duration) return;
-              if ((e.target as Element).closest(".part-menu, .tl-snip")) {
+              if ((e.target as Element).closest(".part-menu, .tl-snip, .tl-mark")) {
                 setTlHover(null);
                 setRazorAt(null);
                 return;
@@ -2516,19 +2520,6 @@ export function Studio({
               </div>
             )}
             {tlHover != null && !razor && duration > 0 && <div className="tl-hover" style={{ left: pct(tlHover) }} />}
-            {/* Before the trim's handles, so their times show over these. */}
-            {fights.map((f) => (
-              <button
-                key={f[0]}
-                className="tl-count"
-                style={{ left: `clamp(26px, calc((${pct(f[0])} + ${pct(f[f.length - 1])}) / 2), calc(100% - 26px))` }}
-                title="Watch this fight"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => watchKill(f[0])}
-              >
-                {f.length} kill{f.length === 1 ? "" : "s"}
-              </button>
-            ))}
             <div className="tl-range" inert={busy} style={{ left: pct(a), width: `calc(${pct(b)} - ${pct(a)})` }}>
               <div className="tl-handle in" onPointerDown={drag("in")} title="Drag to set where the clip starts (I)">
                 <span className="tl-grip" />
@@ -2563,33 +2554,22 @@ export function Studio({
             ))}
             {slice && <SliceFx key={slice.n} left={pct(slice.t)} />}
             {partFx && <PartFx key={partFx.n} fx={partFx} left={pct(partFx.s)} width={`calc(${pct(partFx.e)} - ${pct(partFx.s)})`} />}
-            {fights.map((f) => (
-              <div key={f[0]} className="tl-fight" style={{ left: pct(f[0] - 2), width: `calc(${pct(f[f.length - 1] + 2)} - ${pct(f[0] - 2)})` }} aria-hidden="true" />
-            ))}
-            {shownKills.map((k, i) => (
-              <button
-                key={`k${i}`}
-                className="tl-dot"
-                style={{ left: pct(k.at) }}
-                title={`${k.says} at ${fmtTime(k.at)}: click to watch it`}
-                aria-label={`${k.says} at ${fmtTime(k.at)}`}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => watchKill(k.at)}
-              />
-            ))}
-            {matchPins.filter((m) => !m.kill).map((m, i) => {
-              const says = `${m.name ? `Killed by ${m.name}` : "Died"} at ${fmtTime(m.at)}`;
+            {fights.map((f) => {
+              const kd = f.filter((m) => !m.death).length;
+              const says = f.map((m) => `${m.says} at ${fmtTime(m.at)}`).join(", ");
               return (
                 <button
-                  key={`d${i}`}
-                  className="tl-death"
-                  style={{ left: pct(m.at) }}
-                  title={`${says}: click to watch it`}
+                  key={f[0].at}
+                  className={`tl-mark ${kd ? "" : "death"} ${kd && kd < f.length ? "both" : ""}`}
+                  style={{ left: `clamp(13px, ${pct(f[0].at)}, calc(100% - 13px))` }}
+                  title={`${says}: click to watch`}
                   aria-label={says}
                   onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => seek(Math.max(0, m.at - 2))}
+                  onClick={() => seek(Math.max(0, f[0].from))}
                 >
-                  <Skull size={11} strokeWidth={2.4} aria-hidden="true" />
+                  {kd > 0 && <Swords size={13} strokeWidth={2} aria-hidden="true" />}
+                  {kd > 1 && <em>{kd}</em>}
+                  {kd < f.length && <Skull size={13} strokeWidth={2} aria-hidden="true" />}
                 </button>
               );
             })}
