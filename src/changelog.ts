@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.290",
+    title: "Clips save with Record only the game",
+    tag: "fixed",
+    date: "2026-12-27T07:54:25Z",
+    notes: "Fixed: with \"Record only the game\" on, saving a clip in a game that fills your screen failed with \"The screen capture is getting ready\". It didn't matter how you saved it: hotkey, Stream Deck, tray or auto clips. Starting a recording and going live were blocked the same way. All of them work again.",
+  },
+  {
     version: "0.1.289",
     title: "Save clips as MP4",
     tag: "new",
