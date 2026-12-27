@@ -103,6 +103,7 @@ mod league_live;
 mod valorant_live;
 mod cs2_live;
 mod agent_icons;
+mod stats;
 mod startup;
 mod stream;
 #[cfg(windows)]
@@ -445,6 +446,10 @@ fn follow_league(app: &AppHandle) {
             match league_live::events(&client) {
                 Some(ev) => {
                     silent = 0;
+                    // Who won is only said in the moments before the game closes.
+                    if ev["Events"].as_array().into_iter().flatten().any(|e| e["EventName"].as_str() == Some("GameEnd")) {
+                        noted = None;
+                    }
                     if w.has_news(&ev)
                         && let Some(clock) = league_live::clock(&client)
                     {
@@ -482,7 +487,7 @@ fn follow_league(app: &AppHandle) {
             }
             (saved, told) = (0, false);
         }
-        let busy = w.pending() || (playing && auto && silent < 3);
+        let busy = w.pending() || (playing && streamers && noted.is_none()) || (playing && auto && silent < 3);
         thread::sleep(if busy { Duration::from_secs(1) } else if playing && auto { Duration::from_secs(5) } else { league_live::EVERY });
     }
 }
@@ -2513,6 +2518,13 @@ async fn valorant_stats(app: AppHandle) -> Result<Vec<streamers::Stat>, String> 
     let who = streamers::Who { name, tag, region: s.riot_region, key: String::new() };
     let dir = data_file(&app, "")?;
     blocking(move || Ok(streamers::stats(&dir, &who))).await
+}
+
+/// Your Siege or League matches for the Stats page. No network.
+#[tauri::command]
+async fn match_stats(app: AppHandle, game: String) -> Result<Vec<stats::Row>, String> {
+    let dir = data_file(&app, "")?;
+    blocking(move || Ok(if game == "siege" { stats::siege(&dir) } else { stats::league(&dir) })).await
 }
 
 /// For clip cards: the streamers known per clip (path, start, end). No network.
@@ -5400,6 +5412,7 @@ get_settings,
             deadlock_for_clip,
             streamer_badges,
             valorant_stats,
+            match_stats,
             streamers_refresh,
             twitch_sign_in,
             siege_replays,

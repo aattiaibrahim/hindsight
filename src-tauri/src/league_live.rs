@@ -18,7 +18,7 @@ use std::time::Duration;
 const URL: &str = "https://127.0.0.1:2999/liveclientdata/";
 /// How often to ask while League is running.
 pub const EVERY: Duration = Duration::from_secs(10);
-/// The most games kept.
+/// The most games kept whole; older ones keep only your own numbers (stats.rs).
 const GAMES_MAX: usize = 500;
 /// The same game seen again: its start this close to the last one's (game time stops
 /// while a game is paused, so its start moves a little).
@@ -33,6 +33,9 @@ pub struct Saved {
     #[serde(rename = "match")]
     pub m: Match,
     pub me: String,
+    /// Whether you won, when League said so before it closed. None: not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub won: Option<bool>,
 }
 
 pub fn games_file(dir: &Path) -> PathBuf {
@@ -202,7 +205,13 @@ pub fn parse(body: &Value, now_ms: i64) -> Option<Saved> {
         gold,
         ..Default::default()
     };
-    Some(Saved { m, me })
+    let result = body["events"]["Events"].as_array().into_iter().flatten().find(|e| e["EventName"].as_str() == Some("GameEnd")).and_then(|e| e["Result"].as_str());
+    let won = match result {
+        Some("Win") => Some(true),
+        Some("Lose") => Some(false),
+        _ => None,
+    };
+    Some(Saved { m, me, won })
 }
 
 fn same_people(a: &Match, b: &Match) -> bool {
@@ -230,7 +239,7 @@ pub fn merge(games: &mut Vec<Saved>, seen: Saved, now_ms: i64) -> bool {
             let now = std::mem::replace(&mut m.gold, was.m.gold.clone());
             m.gold.extend(now.into_iter().filter(|(t, _)| was.m.gold.last().is_none_or(|(l, _)| t - l >= GOLD_EVERY_MS)));
             let me = if seen.me.is_empty() { was.me.clone() } else { seen.me };
-            let next = Saved { m, me };
+            let next = Saved { m, me, won: seen.won.or(was.won) };
             if *was == next {
                 return false;
             }
@@ -241,10 +250,6 @@ pub fn merge(games: &mut Vec<Saved>, seen: Saved, now_ms: i64) -> bool {
     };
     games.push(next);
     games.sort_by_key(|g| g.m.started_ms);
-    if games.len() > GAMES_MAX {
-        let extra = games.len() - GAMES_MAX;
-        games.drain(..extra);
-    }
     true
 }
 
@@ -255,6 +260,10 @@ pub fn note(dir: &Path, body: &Value, now_ms: i64) -> Result<(), String> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if !merge(&mut games, seen, now_ms) {
         return Ok(());
+    }
+    if games.len() > GAMES_MAX {
+        let old = games.drain(..games.len() - GAMES_MAX).collect();
+        crate::stats::keep_league(dir, old);
     }
     let file = games_file(dir);
     let tmp = file.with_extension("part");

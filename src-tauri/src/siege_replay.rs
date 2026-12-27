@@ -376,6 +376,41 @@ pub fn as_match(saved: &Saved, round: &Round) -> (Match, String) {
     )
 }
 
+/// A map from Siege's own number for it. A reworked map gets a new number. "" for one this
+/// doesn't know. (From r6-dissect, MIT, and other replay readers that agree.)
+pub fn map_name(number: &str) -> &'static str {
+    match number {
+        "355496559878" | "413779563590" => "Bank",
+        "2697268122" => "Bartlett University",
+        "305979357167" | "407987100456" => "Border",
+        "419965653950" => "Calypso Casino",
+        "259816839773" | "407558616688" => "Chalet",
+        "407193663917" | "837214085" => "Clubhouse",
+        "42090092951" | "436375283234" => "Coastline",
+        "2609221242" | "379218689149" | "418126004176" => "Consulate",
+        "365284490964" => "Emerald Plains",
+        "329867321446" => "Favela",
+        "126196841359" | "398899676157" => "Fortress",
+        "127951053400" => "Hereford Base",
+        "237873412352" => "House",
+        "1378191338" | "413845419788" => "Kafe Dostoyevsky",
+        "1460220617" | "441408792952" => "Kanal",
+        "388073319671" | "417890697769" => "Lair",
+        "378595635123" | "418119057546" => "Nighthaven Labs",
+        "231702797556" | "434715462383" => "Oregon",
+        "362605108559" | "441825219764" => "Outback",
+        "2609218856" => "Presidential Plane",
+        "276279025182" => "Skyscraper",
+        "270063334510" => "Stadium Bravo",
+        "405306299908" => "Stadium",
+        "199824623654" | "430788891316" => "Theme Park",
+        "454245490351" | "53627213396" => "Tower",
+        "409325881472" | "88107330328" => "Villa",
+        "1767965020" => "Yacht",
+        _ => "",
+    }
+}
+
 /// What a match came to for you, kept for good: Siege clears its old replays away.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

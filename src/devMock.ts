@@ -719,6 +719,16 @@ let mockAiEpoch = 0;
         const won = (i * 7) % 5 < 3 ? 5 : i % 5;
         return { id: `v${i}`, owner: "you#na1", startedMs, endedMs: startedMs + (i ? 1_500_000 : 31_000_000), map: ["Bind", "Ascent", "Lotus", "Abyss", "Summit", "Pearl"][(i * 5) % 6], mode: i < 40 ? (i % 6 ? "Swiftplay" : "Competitive") : "", agent: ["Reyna", "Clove", "Jett", "Sage", "Sova"][(i * 3) % 5], kda: [6 + ((i * 5) % 9), 3 + (i % 6), i % 4], hs: 30 + ((i * 7) % 30), score: 2600, won, lost: won === 5 ? i % 5 : 5 };
       }),
+    match_stats: (a) =>
+      Array.from({ length: a.game === "siege" ? 37 : 70 }, (_, i) => {
+        const siege = a.game === "siege";
+        const startedMs = new Date().setHours(21 - (i % 5) * 2, 20, 0, 0) - (Math.floor(i / 5) + 1) * 86_400_000;
+        const won = (i * 7) % 5 < 3 ? 4 : i % 4;
+        const base = { id: `${a.game}${i}`, startedMs, endedMs: startedMs + 1_800_000, mode: "" };
+        if (!siege) return { ...base, map: i % 9 ? "Summoner's Rift" : "Howling Abyss", agent: ["Jinx", "Ahri", "Lee Sin", "Thresh", "Garen"][(i * 3) % 5], kda: [3 + (i % 9), 2 + (i % 6), 4 + (i % 8)], hs: null, cs: i < 21 ? 120 + ((i * 17) % 90) : null, won: i < 6 ? i % 2 : null, lost: i < 6 ? 1 - (i % 2) : null };
+        const agents = ["Ash", "Jäger", "Thermite", "Mira", "Sledge", "Bandit"].slice(i % 4, (i % 4) + 1 + (i % 3));
+        return { ...base, map: ["Outback", "Bank", "Kafe Dostoyevsky", "Lair", ""][(i * 3) % 5], agent: agents[0], agents, kda: [2 + (i % 7), 1 + (i % 5)], hs: 30 + ((i * 7) % 40), won, lost: won === 4 ? i % 4 : 4, unfinished: i % 12 === 5 };
+      }),
     streamer_badges: (a) => {
       const out: Record<string, string[]> = {};
       (a.clips as [string, number, number][]).forEach(([p], i) => {
