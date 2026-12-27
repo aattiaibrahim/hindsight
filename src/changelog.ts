@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.294",
+    title: "A simpler bottom bar",
+    tag: "improved",
+    date: "2026-12-27T21:48:08Z",
+    notes: "The bar along the bottom is simpler: it just says Ready. It says more only when something is happening, like clips copying to the NAS, or when something is wrong, like recording having stopped. Click Ready for the rest: how much of the buffer is filled, the video quality, sound, where clips go and the NAS. The hotkeys for Save clip, Record and Go live now show when you hover over the buttons.",
+  },
+  {
     version: "0.1.293",
     title: "Record in MP4",
     tag: "new",
