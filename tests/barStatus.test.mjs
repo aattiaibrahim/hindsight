@@ -2,17 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bufferWord, nasWord } from "../src/barStatus.ts";
 
-test("the bottom bar says one word while all is well, and names a problem", () => {
+test("the side menu says a word or two while all is well, and names a problem", () => {
   const on = { enabled: true, running: true, lastError: null, audioError: null };
   assert.deepEqual(bufferWord(on), { text: "Ready", look: "on" });
   assert.equal(bufferWord(null).text, "Starting…");
-  assert.equal(bufferWord({ ...on, enabled: false, running: false, lastError: "old" }).text, "Paused");
+  assert.equal(bufferWord({ ...on, enabled: false, running: false, lastError: "old" }).text, "Replay off");
   assert.equal(bufferWord({ ...on, running: false }).text, "Starting…");
   assert.equal(bufferWord({ ...on, running: false, lastError: "x" }).look, "err");
   assert.equal(bufferWord({ ...on, audioError: "x" }).text, "Sound problem: see why");
 });
 
-test("the NAS shows up in the bottom bar only when there's something to say", () => {
+test("the NAS shows up in the side menu only when there's something to say", () => {
   const ok = { enabled: true, reachable: true, pending: 0, copying: null, lastError: null, doneFiles: 0, totalFiles: 0 };
   assert.equal(nasWord(ok), null);
   assert.equal(nasWord({ ...ok, enabled: false, reachable: false }), null);

@@ -1632,7 +1632,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
         <div className="empty">
           <strong>No clips yet</strong>
           <span>
-            Play something and {hotkey ? <>press <span className="kbd">{hotkey}</span></> : <>click Save clip at the bottom</>} to save the last moments. Or open a video or MP3 from
+            Play something and {hotkey ? <>press <span className="kbd">{hotkey}</span></> : <>click Ready in the side menu, then Save</>} to save the last moments. Or open a video or MP3 from
             anywhere on your PC to edit it.
           </span>
           <button className="btn" onClick={openAny} title="Open any video or MP3 from your PC">

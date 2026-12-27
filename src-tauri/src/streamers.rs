@@ -1230,8 +1230,11 @@ pub fn cache_file(dir: &Path) -> PathBuf {
     dir.join("streamers.json")
 }
 
+/// Full Valorant matches kept (about 8 KB each): years of them, and still quick to read.
+const MATCHES_KEPT: usize = 1000;
+
 /// One of your Valorant matches, for the Stats page. Kept on their own: the matches
-/// themselves are only kept for the last 300.
+/// themselves are only kept for the last MATCHES_KEPT.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Stat {
@@ -1438,6 +1441,78 @@ pub fn waiting_text(game: &str) -> String {
     format!("{WAITING}{when}, so it never costs you FPS. It'll show up here then.")
 }
 
+/// A whole match, for opening it on the Stats page: everyone in it and its rounds, with
+/// no clip and nobody looked up on Twitch.
+fn whole(m: &Match, me: &str) -> Found {
+    let c = Cache::default();
+    let mut f = found(m, me, m.started_ms, m.started_ms, &known(&c, &Links::default()));
+    f.round = None;
+    f
+}
+
+const SIEGE_BOARDS: &str = "siege_boards.json";
+
+/// A Siege match's scoreboard, kept for good: Siege clears its old replays away.
+#[derive(Serialize, Deserialize)]
+struct Board {
+    id: String,
+    /// A Found; null when the replay couldn't be read
+    board: Value,
+}
+
+fn siege_board(dir: &Path, replays: &[crate::siege_replay::Saved], saved: &crate::siege_replay::Saved, read: bool) -> Option<Found> {
+    let rounds = siege_rounds(dir, replays, saved, read);
+    let (m, me) = crate::siege_replay::as_match(saved, &rounds.last()?.1);
+    let mut f = whole(&m, &me);
+    siege_lobby(&mut f, Path::new(""), &rounds);
+    Some(f)
+}
+
+/// Keep the scoreboard of each Siege match that's over (`id` is in siege_matches.json), until `stop`.
+pub fn keep_siege_boards(dir: &Path, replays: &[crate::siege_replay::Saved], stop: impl Fn() -> bool) {
+    let file = dir.join(SIEGE_BOARDS);
+    let Some(mut all) = kept::<Board>(&file) else { return };
+    let over: HashSet<String> = crate::stats::siege(dir).into_iter().map(|r| r.id).collect();
+    for m in replays.iter().rev() {
+        if stop() {
+            return;
+        }
+        if !over.contains(&m.name) || all.iter().any(|b| b.id == m.name) {
+            continue;
+        }
+        let board = siege_board(dir, replays, m, true).and_then(|f| serde_json::to_value(f).ok()).unwrap_or_default();
+        all.push(Board { id: m.name.clone(), board });
+        save(&file, &all);
+    }
+}
+
+/// One match of the Stats page opened: its Found, from what's kept on this PC (no network).
+/// None: only your own numbers are known.
+pub fn board(dir: &Path, who: &Who, game: &str, id: &str) -> Option<Value> {
+    let f = match game {
+        "valorant" => {
+            let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let c = load(&cache_file(dir), &who.owner());
+            let m = c.matches.iter().find(|m| m.id == id)?;
+            whole(m, &who.me_in(m))
+        }
+        "league" => {
+            let games = crate::league_live::saved(dir);
+            let g = games.iter().find(|g| g.m.id == id)?;
+            whole(&g.m, &g.me)
+        }
+        "siege" => {
+            if let Some(b) = kept::<Board>(&dir.join(SIEGE_BOARDS)).unwrap_or_default().into_iter().find(|b| b.id == id) {
+                return Some(b.board).filter(|b| !b.is_null());
+            }
+            let replays = crate::siege_replay::saved(&crate::siege_replay::replay_dirs());
+            siege_board(dir, &replays, replays.iter().find(|r| r.name == id)?, false)?
+        }
+        _ => return None,
+    };
+    serde_json::to_value(f).ok()
+}
+
 pub fn for_clip(dir: &Path, secrets: &Path, who: &Who, start_ms: i64, end_ms: i64, network: bool) -> Result<Option<Found>, String> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let file = cache_file(dir);
@@ -1450,7 +1525,7 @@ pub fn for_clip(dir: &Path, secrets: &Path, who: &Who, start_ms: i64, end_ms: i6
         }
         place(&mut c.matches);
         keep_stats(dir, who, &c.matches);
-        c.matches.truncate(300);
+        c.matches.truncate(MATCHES_KEPT);
         save(&file, &c);
     }
     let Some(m) = match_of(&c.matches, start_ms, end_ms) else {
@@ -1497,7 +1572,7 @@ pub fn refresh(dir: &Path, secrets: &Path, who: &Who, clips: &[(i64, i64)]) -> R
     }
     place(&mut c.matches);
     keep_stats(dir, who, &c.matches);
-    c.matches.truncate(300);
+    c.matches.truncate(MATCHES_KEPT);
     save(&file, &c);
     r
 }
@@ -2039,6 +2114,60 @@ mod tests {
         m[0].mode = "Swiftplay".into();
         assert_eq!(keep_stats(&dir, &who("Me Here"), &m)[0].mode, "Swiftplay");
         assert_eq!(std::fs::read_to_string(dir.join("valorant_stats.json")).unwrap(), "half");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_match_opens_with_both_teams() {
+        let dir = std::env::temp_dir().join(format!("hindsight-board-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let who = Who { name: "Me Here".into(), tag: "NA1".into(), region: "na".into(), key: String::new() };
+        let m = sample_matches();
+        save(&cache_file(&dir), &Cache { owner: who.owner(), matches: m.clone(), ..Default::default() });
+        let b = board(&dir, &who, "valorant", &m[0].id).unwrap();
+        assert_eq!((&b["score"], &b["round"]), (&serde_json::json!([13, 9]), &Value::Null));
+        assert_eq!((b["lobby"].as_array().unwrap().len(), &b["lobby"][0]["me"]), (m[0].players.len(), &Value::Bool(true)));
+        assert!(b["moments"].as_array().unwrap().is_empty() && b["streamers"].as_array().unwrap().is_empty());
+        assert!(board(&dir, &who, "valorant", "gone").is_none() && board(&dir, &who, "tft", "x").is_none());
+        // A kept Siege scoreboard outlives its replay; one that couldn't be read says so.
+        save(&dir.join(SIEGE_BOARDS), &[Board { id: "a".into(), board: b.clone() }, Board { id: "b".into(), board: Value::Null }]);
+        assert_eq!(board(&dir, &who, "siege", "a"), Some(b));
+        assert_eq!(board(&dir, &who, "siege", "b"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Open every real match on the Stats page (names aren't printed; Siege's go in a copy).
+    /// cargo test --lib streamers::tests::live_boards -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn live_boards() {
+        let real = PathBuf::from(std::env::var("APPDATA").unwrap()).join("com.rewind.app");
+        let dir = std::env::temp_dir().join(format!("hindsight-boards-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in ["streamers.json", "league_games.json", "siege_matches.json", "siege_kills2.json"] {
+            let _ = std::fs::copy(real.join(f), dir.join(f));
+        }
+        let owner = load_shared(&cache_file(&dir)).owner;
+        let (riot, region) = owner.rsplit_once('@').unwrap();
+        let (name, tag) = split_riot_id(riot).unwrap_or_default();
+        let who = Who { name, tag, region: region.into(), key: String::new() };
+        let from = std::time::Instant::now();
+        let replays = crate::siege_replay::saved(&crate::siege_replay::replay_dirs());
+        keep_siege_boards(&dir, &replays, || from.elapsed().as_secs() > 60);
+        println!("siege boards kept in {:?}, {} bytes", from.elapsed(), std::fs::metadata(dir.join(SIEGE_BOARDS)).map_or(0, |m| m.len()));
+        let ids: [(&str, Vec<String>); 3] = [
+            ("valorant", stats(&dir, &who).into_iter().map(|s| s.id).collect()),
+            ("league", crate::stats::league(&dir).into_iter().map(|r| r.id).collect()),
+            ("siege", crate::stats::siege(&dir).into_iter().map(|r| r.id).collect()),
+        ];
+        for (game, ids) in ids {
+            let from = std::time::Instant::now();
+            let got: Vec<Value> = ids.iter().filter_map(|id| board(&dir, &who, game, id)).collect();
+            let full = got.iter().filter(|b| b["lobby"].as_array().is_some_and(|l| l.len() >= 6 && l[0]["me"] == true)).count();
+            let rounds = got.iter().filter(|b| b["rounds"].is_array()).count();
+            println!("{game}: {} matches, {} open, {full} with everyone and you first, {rounds} with rounds, {:?} each", ids.len(), got.len(), from.elapsed() / ids.len().max(1) as u32);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

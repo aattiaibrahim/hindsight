@@ -1122,6 +1122,8 @@ export const api = {
   /** Your Valorant matches, newest first: no network. */
   valorantStats: () => invoke<ValorantStat[]>("valorant_stats"),
   matchStats: (game: "siege" | "league" | "cs2" | "tft") => invoke<MatchStat[]>("match_stats", { game }),
+  /** One of those matches, opened: both teams and the rounds. Null: only your own numbers are kept. */
+  matchBoard: (game: string, id: string) => invoke<StreamersFound | null>("match_board", { game, id }),
   /** Streamers already known per clip [path, start, end] (Valorant, Siege, League): no network. */
   streamerBadges: (clips: [string, number, number][], siegeClips: [string, number, number][] = [], leagueClips: [string, number, number][] = []) =>
     invoke<Record<string, string[]>>("streamer_badges", { clips, siegeClips, leagueClips }),

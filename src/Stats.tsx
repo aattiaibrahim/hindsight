@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, ClipFile, errText, MatchStat } from "./api";
+import { api, ClipFile, errText, MatchStat, StreamersFound } from "./api";
 import { HoverPreview } from "./ClipPreview";
+import { Icon } from "./icons";
 import { Seg } from "./SettingsView";
-import { isCs2, isLeague, isSiege, isTft, isValorant } from "./Streamers";
+import { isCs2, isLeague, isSiege, isTft, isValorant, lobbyCols, lobbyGroups } from "./Streamers";
 import { best, byDay, clipsByMatch, lastDays, result, totals } from "./valStats";
 import "./Stats.css";
 
@@ -94,7 +95,83 @@ const pct = (n: number | null) => (n == null ? "–" : `${n}%`);
 const WIN: [string, (t: Total) => string] = ["Win", (t) => pct(t.win)];
 const KD: [string, (t: Total) => string] = ["K/D", (t) => t.kd];
 
-/** One game's matches added up, then the matches themselves with their clips. */
+/** A match, opened: its rounds, both teams, and your clips from it. */
+function Board({ game, id, clips, onOpen }: { game: Game; id: string; clips: ClipFile[]; onOpen: (path: string) => void }) {
+  // undefined: still being read
+  const [board, setBoard] = useState<StreamersFound | null>();
+  const [icons, setIcons] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let alive = true;
+    api
+      .matchBoard(game, id)
+      .then((b) => {
+        if (!alive) return;
+        setBoard(b);
+        const who = [...new Set((b?.lobby ?? []).map((l) => l.agent))].filter(Boolean);
+        if (who.length && game !== "cs2" && game !== "tft") api.agentIcons(game, who).then((m) => alive && setIcons(m)).catch(() => {});
+      })
+      .catch(() => alive && setBoard(null));
+    return () => {
+      alive = false;
+    };
+  }, [game, id]);
+  if (board === undefined) return <div className="stats-board" />;
+  const groups = board ? lobbyGroups(board) : [];
+  const cols = board ? lobbyCols(board.lobby) : [];
+  return (
+    <div className="stats-board">
+      {!groups.length && <p className="muted">Only your own numbers are saved for this match.</p>}
+      {!!board?.rounds?.length && (
+        <div className="stats-rounds">
+          {board.rounds.map((r, i) => {
+            const says = `Round ${i + 1}: ${r.won == null ? "result not saved" : r.won ? "won" : "lost"}`;
+            return <i key={i} className={r.won == null ? "" : r.won ? "won" : "lost"} role="img" aria-label={says} title={says} />;
+          })}
+        </div>
+      )}
+      {groups.length > 0 && (
+        <div className="stats-teams">
+          {groups.map(([name, players]) => (
+            <table key={name}>
+              <thead>
+                <tr>
+                  <th scope="col">{name}</th>
+                  {cols.map((c) => (
+                    <th key={c.key} scope="col" title={c.title}>{c.label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {players.map((l) => (
+                  <tr key={l.player} className={l.me ? "me" : ""}>
+                    <th scope="row" title={`${l.name}${l.agent ? ` · ${l.agent}` : ""}`}>
+                      {icons[l.agent] && <img src={icons[l.agent]} alt="" />}
+                      {l.name || l.agent || "Hidden name"} {l.name && <span className="muted">{l.agent}</span>}
+                    </th>
+                    {cols.map((c) => (
+                      <td key={c.key}>{c.get(l) ?? "–"}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ))}
+        </div>
+      )}
+      {clips.length > 0 && (
+        <div className="stats-clips">
+          {clips.map((c) => (
+            <div key={c.path} data-path={c.path}>
+              <HoverPreview path={c.path} modified={c.modified} className="coll-thumb" onOpen={() => onOpen(c.path)} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One game's matches added up, then the matches themselves: click one to open it. */
 export function StatsPage({ clips, onOpen }: { clips: ClipFile[] | null; onOpen: (path: string) => void }) {
   const [data, setData] = useState(memory.all);
   const [picked, setPicked] = useState(memory.game);
@@ -236,9 +313,10 @@ export function StatsPage({ clips, onOpen }: { clips: ClipFile[] | null; onOpen:
                   const how = result(m);
                   const played = m.agents?.join(", ") || m.agent;
                   const first = tft ? m.mode : m.map;
+                  const isOpen = open === m.id;
                   return (
                     <div key={m.id} className={`stats-match ${how.toLowerCase()}`}>
-                      <div className="stats-row">
+                      <div className="stats-row" onClick={() => setOpen(isOpen ? "" : m.id)}>
                         <b>
                           {m.place ? ordinal(m.place) : how || "–"} {how && how !== "Unfinished" && !league && !tft && `${m.won}–${m.lost}`}
                         </b>
@@ -261,28 +339,13 @@ export function StatsPage({ clips, onOpen }: { clips: ClipFile[] | null; onOpen:
                         )}
                         <span title={`Kills / deaths${m.kda.length > 2 ? " / assists" : ""}`}>{m.kda.join("/")}</span>
                         <span className="muted">{new Date(m.startedMs).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span>
-                        <span>
-                          {mine.length === 1 && (
-                            <button className="btn small" data-path={mine[0].path} onClick={() => onOpen(mine[0].path)}>
-                              1 clip
-                            </button>
-                          )}
-                          {mine.length > 1 && (
-                            <button className="btn small" aria-expanded={open === m.id} onClick={() => setOpen(open === m.id ? "" : m.id)}>
-                              {mine.length} clips
-                            </button>
-                          )}
-                        </span>
+                        <span className="muted">{mine.length > 0 && `${mine.length} clip${mine.length === 1 ? "" : "s"}`}</span>
+                        {/* The whole row opens it; this is the way in by keyboard (its click reaches the row). */}
+                        <button className="stats-open" aria-expanded={isOpen} aria-label={`${played || m.map || "Match"}, ${how || "result not known"}: the match`}>
+                          <Icon name="chevron" size={16} />
+                        </button>
                       </div>
-                      {mine.length > 1 && open === m.id && (
-                        <div className="stats-clips">
-                          {mine.map((c) => (
-                            <div key={c.path} data-path={c.path}>
-                              <HoverPreview path={c.path} modified={c.modified} className="coll-thumb" onOpen={() => onOpen(c.path)} />
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                      {isOpen && <Board game={game} id={m.id} clips={mine} onOpen={onOpen} />}
                     </div>
                   );
                 })}

@@ -739,7 +739,7 @@ export function LiveStrip({ stream, hotkey, onGoLive, onToast }: { stream: Strea
     }
   };
   const label =
-    st.state === "live" ? `Live ${fmtClock(st.seconds)} · ${mbps(st.kbps)}` : st.state === "connecting" ? "Connecting…" : "Reconnecting…";
+    st.state === "live" ? `Live ${fmtClock(st.seconds)}` : st.state === "connecting" ? "Connecting…" : "Reconnecting…";
   return (
     <div className="sb-live" ref={wrap}>
       <button className={`live-pill ${st.state === "live" ? "" : "wait"}`} onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Stream details">
@@ -776,14 +776,5 @@ export function LiveStrip({ stream, hotkey, onGoLive, onToast }: { stream: Strea
         </div>
       )}
     </div>
-  );
-}
-
-/** The status bar's camera switch: one click turns the camera box on or off. */
-export function CamButton({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <button className={`btn small sb-cam ${on ? "on" : ""}`} onClick={() => onChange(!on)} aria-pressed={on} aria-label="Camera" title={on ? "Camera on: click to turn it off" : "Camera off: click to turn it on"}>
-      <Icon name="camera" size={14} />
-    </button>
   );
 }

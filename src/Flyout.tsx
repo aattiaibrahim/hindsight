@@ -54,6 +54,9 @@ export function Flyout() {
   const [busy, setBusy] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ text: string; err?: boolean } | null>(null);
 
+  // Turning the replay buffer off asks first, like in the app.
+  const [askOff, setAskOff] = useState(false);
+
   const inner = useRef<HTMLDivElement>(null);
   useFitWindow(inner);
 
@@ -99,9 +102,20 @@ export function Flyout() {
             className="switch"
             aria-label="Replay buffer on"
             checked={!!settings?.bufferEnabled}
-            onChange={(e) => update({ bufferEnabled: e.target.checked })}
+            onChange={(e) => (e.target.checked ? update({ bufferEnabled: true }) : setAskOff(true))}
           />
         </div>
+        {askOff && (
+          <div className="fly-row" role="alertdialog" aria-label="Turn off the replay buffer?">
+            <span>Turn it off? You can't save clips until it's back on.</span>
+            <button className="btn small" onClick={() => { setAskOff(false); update({ bufferEnabled: false }); }}>
+              Turn off
+            </button>
+            <button className="btn small primary" autoFocus onClick={() => setAskOff(false)}>
+              Keep on
+            </button>
+          </div>
+        )}
         <div className="meter" aria-hidden="true">
           <div style={{ width: `${pct}%` }} />
         </div>

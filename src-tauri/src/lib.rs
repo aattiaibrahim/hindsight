@@ -2534,11 +2534,23 @@ async fn deadlock_for_clip(app: AppHandle, start_ms: i64, end_ms: i64, network: 
 /// Your Valorant matches for the Stats page. No network.
 #[tauri::command]
 async fn valorant_stats(app: AppHandle) -> Result<Vec<streamers::Stat>, String> {
-    let s = settings_of(&app);
-    let (name, tag) = streamers::split_riot_id(&s.riot_id).unwrap_or_default();
-    let who = streamers::Who { name, tag, region: s.riot_region, key: String::new() };
+    let who = stats_who(&app);
     let dir = data_file(&app, "")?;
     blocking(move || Ok(streamers::stats(&dir, &who))).await
+}
+
+fn stats_who(app: &AppHandle) -> streamers::Who {
+    let s = settings_of(app);
+    let (name, tag) = streamers::split_riot_id(&s.riot_id).unwrap_or_default();
+    streamers::Who { name, tag, region: s.riot_region, key: String::new() }
+}
+
+/// One match of the Stats page, opened: both teams and the rounds. No network.
+#[tauri::command]
+async fn match_board(app: AppHandle, game: String, id: String) -> Result<Option<serde_json::Value>, String> {
+    let who = stats_who(&app);
+    let dir = data_file(&app, "")?;
+    blocking(move || Ok(streamers::board(&dir, &who, &game, &id))).await
 }
 
 /// Your Siege or League matches for the Stats page. No network.
@@ -5217,6 +5229,7 @@ pub fn run() {
                     {
                         let replays = siege_replay::saved(&siege_replay::replay_dirs());
                         siege_replay::keep_outcomes(&dir, &replays, chrono::Utc::now().timestamp_millis(), || streamers::waiting_for().is_some());
+                        streamers::keep_siege_boards(&dir, &replays, || streamers::waiting_for().is_some());
                     }
                 }
             });
@@ -5440,6 +5453,7 @@ get_settings,
             streamer_badges,
             valorant_stats,
             match_stats,
+            match_board,
             streamers_refresh,
             twitch_sign_in,
             siege_replays,

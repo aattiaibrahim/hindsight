@@ -736,6 +736,12 @@ let mockAiEpoch = 0;
         const agents = ["Ash", "Jäger", "Thermite", "Mira", "Sledge", "Bandit"].slice(i % 4, (i % 4) + 1 + (i % 3));
         return { ...base, map: ["Outback", "Bank", "Kafe Dostoyevsky", "Lair", ""][(i * 3) % 5], agent: agents[0], agents, kda: [2 + (i % 7), 1 + (i % 5)], hs: 30 + ((i * 7) % 40), won, lost: won === 4 ? i % 4 : 4, unfinished: i % 12 === 5 };
       }),
+    // Every third match only has your own numbers left.
+    match_board: (a) => {
+      const n = Number(String(a.id).replace(/\D/g, ""));
+      if (a.game === "cs2" || a.game === "tft" || n % 3 === 2) return null;
+      return handlers.streamers_for_clip({ network: false, siege: a.game === "siege", league: a.game === "league" });
+    },
     streamer_badges: (a) => {
       const out: Record<string, string[]> = {};
       (a.clips as [string, number, number][]).forEach(([p], i) => {

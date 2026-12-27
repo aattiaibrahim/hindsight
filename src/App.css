@@ -669,6 +669,7 @@ table.bench td.verdict.dim { color: var(--muted); }
 .fly-card .btn:not(.primary) { background: color-mix(in srgb, var(--text) 9%, var(--raised)); }
 .fly-card .btn:not(.primary):hover:not(:disabled) { background: color-mix(in srgb, var(--text) 18%, var(--raised)); }
 .fly-card { background: var(--raised); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.fly-row > .btn { flex: none; }
 .fly-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; }
 .save-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .save-row .btn { height: 40px; }
@@ -980,10 +981,10 @@ body.razor-on, body.razor-on * { cursor: url("data:image/svg+xml,%3Csvg xmlns='h
 .ruler .tick.end { transform: translateX(-1px); }
 .ruler .tick.end em { transform: translateX(-100%); }
 
-/* ---- The window: a black frame holding a slim icon rail, one panel and a status bar ---- */
+/* ---- The window: a black frame holding a slim icon rail and one panel ---- */
 .shell {
-  height: 100%; display: grid; grid-template-columns: 60px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
-  gap: 8px; padding: 8px 8px 0; background: var(--frame);
+  height: 100%; display: grid; grid-template-columns: 60px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+  gap: 8px; padding: 8px; background: var(--frame);
 }
 .nav {
   grid-row: 1; width: auto; border: 0; border-radius: var(--radius); background: var(--bg); padding: 10px 8px;
@@ -1020,22 +1021,43 @@ h1 .beta-tag { margin-left: 10px; font-size: 11px; position: relative; top: -2px
 .studio-top { border-bottom: 1px solid var(--line); }
 .side { border-left: 1px solid var(--line); }
 
-/* Status bar along the bottom of the window. */
-.statusbar {
-  grid-column: 1 / -1; grid-row: 2; height: 40px; display: flex; align-items: center; gap: 4px; padding: 0 2px;
-  font-size: 12.5px; color: var(--muted); min-width: 0;
+/* What the app is doing, at the bottom of the side menu (SideStatus.tsx). */
+.nav-status { margin-top: auto; flex-shrink: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.nav-status + .nav-item.nav-bottom { margin-top: 0; }
+.sb-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 38px; padding: 5px 9px; border-radius: var(--r-sm); border: 0; background: none;
+  color: var(--muted); font-size: 13px; line-height: 1.3; text-align: left;
 }
-.sb-item { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border-radius: 6px; border: 0; background: none; color: var(--text-2); white-space: nowrap; }
-button.sb-item:hover { background: var(--bg); color: var(--text); }
-.sb-item.quiet { color: var(--muted); }
-.sb-item.bad { color: var(--danger); }
+button.sb-item:hover { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
+.sb-item.off { color: var(--warn, #f0b45a); }
+.sb-item.bad, .sb-item.err { color: var(--danger); }
+/* As wide as the tiles below, so the names line up. */
+.sb-item > svg, .sb-item > .sb-rec { box-sizing: content-box; width: 16px; padding: 0 5px; }
+.sb-rec { display: grid; place-items: center; }
+.nav-status > .btn.small { margin-left: 9px; align-self: flex-start; }
+.shell.side-icons .nav-status > .btn, .shell.side-icons .sb-item .sb-text, .shell.side-icons .live-pill .mono { display: none; }
+.shell.side-icons .sb-item { width: 44px; min-height: 42px; justify-content: center; padding: 0; }
+.shell:not(.side-icons) .sb-move-panel { display: none; }
+/* A short window: everything a little closer, so Settings stays in view. */
+@media (max-height: 760px) {
+  .nav { gap: 2px; padding-block: 6px; }
+  .nav .brand { padding-bottom: 4px; }
+  .nav-item { height: 35px; }
+  .shell .nav > .slide-pill { margin-top: 7.5px; }
+  .nav-status { gap: 2px; }
+  .sb-item, .shell.side-icons .sb-item { min-height: 32px; padding-block: 2px; }
+}
+.sb-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; font-size: 13px; color: var(--text); }
+.sb-row small { display: block; font-size: 12px; }
+.sb-details { border-top: 1px solid var(--float-line); padding-top: 10px; font-size: 12.5px; }
+.sb-details summary { cursor: pointer; }
+.sb-details[open] summary { margin-bottom: 10px; }
 .sb-item .nas-badge { filter: none; color: var(--muted); --nas-bg: var(--frame); }
-.statusbar .btn.small { height: 28px; }
-.sb-buffer { position: relative; }
 .sb-pop {
-  position: absolute; left: 0; bottom: calc(100% + 8px); width: 300px; padding: 14px; border-radius: var(--radius);
+  position: fixed; left: 76px; bottom: 8px; width: 300px; padding: 14px; border-radius: var(--radius);
   background: var(--float); border: 1px solid var(--float-line); box-shadow: var(--elev-3); display: flex; flex-direction: column; gap: 10px; z-index: 40;
 }
+.shell.side-names .sb-pop { left: 200px; }
 .dot.on { box-shadow: none; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2052,6 +2074,7 @@ p.small { font-size: 12px; margin: 0; }
 .timeline-rail.active .tl-day em { opacity: 0.55; }
 
 /* Status bar: NAS activity with a small progress bar, and Stop / Resume */
+.nav-status > .sb-item .sb-meter { display: none; }
 .sb-meter { width: 64px; height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
 .sb-meter i { display: block; height: 100%; background: var(--accent); }
 .sb-stop { height: 24px; padding: 0 10px; font-size: 12px; }
@@ -2121,7 +2144,6 @@ p.small { font-size: 12px; margin: 0; }
 :root[data-motion="reduce"] .thumb img.fade.in, :root[data-motion="reduce"] .clip-row-thumb img.fade.in { animation: none; }
 
 /* NAS sync in the status bar (SyncStatus.tsx): an item that spins while syncing, and its panel. */
-.sb-sync { position: relative; }
 .sb-sync .sb-item svg { flex: none; }
 .sync-spin { animation: sync-turn 1.1s linear infinite; color: var(--accent); }
 @keyframes sync-turn { to { transform: rotate(360deg); } }
@@ -2183,12 +2205,8 @@ p.small { font-size: 12px; margin: 0; }
 /* The status bar never runs off the window: the items on the left give up room
    (their text is cut with "…"), Record and Save clip keep their full size, and on
    narrow windows the least important bits go. */
-.statusbar > * { flex-shrink: 0; }
-.statusbar .sb-item, .statusbar .sb-sync, .statusbar .sb-buffer { flex-shrink: 1; min-width: 0; }
-.sb-sync > .sb-item, .sb-buffer > .sb-item { max-width: 100%; }
-.sb-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-text { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
 .sb-item > svg, .sb-item > .dot, .sb-item > .sb-spin { flex: none; }
-@media (max-width: 1250px) { .statusbar .sb-meter { display: none; } }
 
 /* Montage: a saved draft, at the top of the setup. */
 .me-draft { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--raised); margin-bottom: 12px; }
@@ -2678,7 +2696,6 @@ h2 + .page-row::before { display: none; }
    leave (it keeps the clip's shape: .video-box sizes it by --ar, and the picture is
    object-fit: contain, so it is never stretched, only letterboxed), but never drops
    below a usable size: then the page scrolls instead. */
-.shell.in-studio .statusbar { display: none; }
 .studio-body:not(.narrow) .stage > .video-box { min-height: 200px; }
 .studio-focus .stage { padding: 14px 18px; }
 

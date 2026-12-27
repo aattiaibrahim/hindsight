@@ -4,7 +4,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ShareConfirm, ShareRequest, useUploads } from "./Share";
 import { useHealth } from "./Health";
 import type { UploadHost, UploadProgress } from "./api";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import { AutoClip, api, ClipFile, DOWNLOAD_PAGE, errText, forDesktop, GameSuggestion, logUi, studioUnsaved } from "./api";
 import { finished, leave, started, stay, useJobs } from "./activity";
@@ -14,7 +14,7 @@ import { setTitleSaver, setTitleState } from "./titles";
 import { setDiscordClipSaver } from "./DiscordClip";
 import { TagMenu } from "./TagMenu";
 import { Intro } from "./Intro";
-import { StatusBar } from "./StatusBar";
+import { SideStatus } from "./SideStatus";
 import { LivePage, StreamSetupDialog, useStreamStatus } from "./Live";
 import { Icon, IconName } from "./icons";
 import { AutoClipsPage, Kept, useAutoClips } from "./AutoClips";
@@ -27,7 +27,7 @@ import { MergeDialog, spellings, useSimilarFolders } from "./FolderMerge";
 import { Notice, NotificationsPage, useActivityLog, useNoticeState, useWhatsNew } from "./Notifications";
 import { GameSortDialog, useGameSuggestions } from "./GameSort";
 import { useNasState } from "./NasProgress";
-import type { CfaStatus, MoveOutcome, OldFolder, ReplayMatch } from "./api";
+import type { CfaStatus, MoveOutcome, OldFolder, ReplayMatch, Settings } from "./api";
 import { fmtSize, hostRefuses, UPLOAD_HOSTS } from "./api";
 import { hideAll, setMarked, spoilerKey } from "./spoiler";
 import { OldFolderDialog } from "./OldFolder";
@@ -123,7 +123,17 @@ export default function App() {
   const navRef = useRef<HTMLElement>(null);
   const nextId = useRef(1);
   const status = useStatus();
-  const [settings, update] = useSettings();
+  const [settings, save] = useSettings();
+  // Wherever the replay buffer is turned off in this window, it asks first: without it, no clips.
+  const [askOff, setAskOff] = useState(false);
+  const bufferIsOn = !!settings?.bufferEnabled;
+  const update = useCallback(
+    async (patch: Partial<Settings>) => {
+      if (bufferIsOn && patch.bufferEnabled === false) return setAskOff(true);
+      return save(patch);
+    },
+    [save, bufferIsOn],
+  );
   const stream = useStreamStatus();
   useAppearance(settings);
   const [clips, refresh] = useClips();
@@ -1094,8 +1104,8 @@ export default function App() {
   }, [view, settings, studioPath, backTo, setView]);
 
   return (
-    // In Studio the clip gets the room: the sidebar shows icons only and the status bar
-    // tucks away (App.css, .in-studio). Everything comes back on the other pages.
+    // In Studio the clip gets the room: the sidebar shows icons only
+    // (App.css, .in-studio). The names come back on the other pages.
     <div className={`shell side-${view === "studio" || settings?.sidebar === "icons" ? "icons" : "names"} ${view === "studio" ? "in-studio" : ""}`}>
       {/* The sidebar, open with the names next to the icons; or (Settings → Look) a slim
           rail of icons, each one's name showing on hover or keyboard focus. */}
@@ -1105,8 +1115,27 @@ export default function App() {
           <img src={logo} alt="Hindsight" width={28} height={28} />
         </div>
         {nav.map(([id, label, sub]) => (
+          <Fragment key={id}>
+          {id === "settings" && (
+          <SideStatus
+            status={status}
+            hotkey={settings?.hotkey ?? "Alt+F10"}
+            recordHotkey={settings?.recordingEnabled ? settings.recordHotkey : null}
+            stream={stream}
+            streamHotkey={settings?.streamHotkey ?? "Alt+F8"}
+            onGoLive={liveOn ? goLive : undefined}
+            camera={settings ? settings.cameraEnabled : null}
+            onCamera={(on) => update({ cameraEnabled: on }).catch((e) => toast(errText(e), true))}
+            onToast={(t, err) => toast(t, !!err)}
+            onOpenClip={openInStudio}
+            buffer={settings?.bufferEnabled ?? null}
+            onBuffer={(on) => update({ bufferEnabled: on }).catch((e) => toast(errText(e), true))}
+            customArea={!!settings?.captureArea}
+            onSyncWhilePlaying={() => update({ nasSyncWhileGaming: true }).then(() => toast("Syncing to the NAS while you play (turn it off in Settings → Storage → NAS)")).catch((e) => toast(errText(e), true))}
+            onFitScreen={() => update({ captureArea: null }).then(() => toast("Recording the whole screen again")).catch((e) => toast(errText(e), true))}
+          />
+          )}
           <button
-            key={id}
             className={`nav-item ${sub ? "nav-sub" : ""} ${navOn(id) ? "on" : ""} ${id === "settings" ? "nav-bottom" : ""}`}
             onClick={() => {
               logUi(`navigation: section clicked: ${id}`);
@@ -1161,6 +1190,7 @@ export default function App() {
               </span>
             )}
           </button>
+          </Fragment>
         ))}
       </nav>
       <main className="main">
@@ -1233,6 +1263,21 @@ export default function App() {
           />
         )}
         {view === "notifications" && <NotificationsPage state={noticeState} whatsNew={whatsNew} clips={clips} log={activityLog} onOpen={openInStudio} />}
+        {askOff && (
+          <ConfirmDialog
+            title="Turn off the replay buffer?"
+            confirmLabel="Turn off"
+            cancelLabel="Keep it on"
+            danger
+            onConfirm={() => {
+              setAskOff(false);
+              save({ bufferEnabled: false }).catch((e) => toast(errText(e), true));
+            }}
+            onCancel={() => setAskOff(false)}
+          >
+            You can't save clips until you turn it back on. Your saved clips stay as they are.
+          </ConfirmDialog>
+        )}
         {askLeave && (
           <ConfirmDialog
             title="Leave without saving?"
@@ -1296,21 +1341,6 @@ export default function App() {
       </main>
       <TagMenu />
       <Intro />
-      <StatusBar
-        status={status}
-        hotkey={settings?.hotkey ?? "Alt+F10"}
-        recordHotkey={settings?.recordingEnabled ? settings.recordHotkey : null}
-        stream={stream}
-        streamHotkey={settings?.streamHotkey ?? "Alt+F8"}
-        onGoLive={liveOn ? goLive : undefined}
-        camera={settings ? settings.cameraEnabled : null}
-        onCamera={(on) => update({ cameraEnabled: on }).catch((e) => toast(errText(e), true))}
-        onToast={(t, err) => toast(t, !!err)}
-        onOpenClip={openInStudio}
-        customArea={!!settings?.captureArea}
-        onSyncWhilePlaying={() => update({ nasSyncWhileGaming: true }).then(() => toast("Syncing to the NAS while you play (turn it off in Settings → Storage → NAS)")).catch((e) => toast(errText(e), true))}
-        onFitScreen={() => update({ captureArea: null }).then(() => toast("Recording the whole screen again")).catch((e) => toast(errText(e), true))}
-      />
       {streamSetup && settings && (
         <StreamSetupDialog settings={settings} update={update} onClose={() => setStreamSetup(false)} onGoLive={goLive} />
       )}

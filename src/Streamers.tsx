@@ -69,7 +69,7 @@ const isDeadlock = (c: ClipFile | undefined | null) => c?.folder.toLowerCase() =
 
 /** The lobby by team: yours first (you, then streamers, then the rest), or one list when
  *  you aren't in it (a replay recorded by someone else) or there are no teams (Deathmatch). */
-function lobbyGroups(f: StreamersFound): [string, LobbyPlayer[], "ally" | "enemy" | "all"][] {
+export function lobbyGroups(f: StreamersFound): [string, LobbyPlayer[], "ally" | "enemy" | "all"][] {
   const live = new Set(f.streamers.map((s) => s.player));
   const order = (xs: LobbyPlayer[]) => [...xs].sort((a, b) => Number(b.me) - Number(a.me) || Number(live.has(b.player)) - Number(live.has(a.player)));
   if (!f.lobby.some((l) => l.me) || !f.lobby.some((l) => l.ally)) return f.lobby.length ? [["Players", order(f.lobby), "all"]] : [];
@@ -93,7 +93,7 @@ const LOBBY_COLS: LobbyCol[] = [
   { key: "cs", label: "CS", title: "Minions and monsters killed", get: (l) => (l.cs != null ? String(l.cs) : null) },
   { key: "souls", label: "Souls", title: "Souls at the end of the match", get: (l) => (l.souls != null ? thousands(l.souls) : null) },
 ];
-const lobbyCols = (ls: LobbyPlayer[]) => LOBBY_COLS.filter((c) => ls.some((l) => c.get(l) !== null));
+export const lobbyCols = (ls: LobbyPlayer[]) => LOBBY_COLS.filter((c) => ls.some((l) => c.get(l) !== null));
 /** How a player did, for the bar under their name: ACS or souls where known, else kills and assists. */
 const barOf = (l: LobbyPlayer) => l.acs ?? l.souls ?? (l.kda ? l.kda[0] * 2 + l.kda[2] : l.kd ? l.kd[0] : 0);
 

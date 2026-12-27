@@ -17,10 +17,12 @@ export function flashClip(root: ParentNode, path: string): boolean {
   const r = el.getBoundingClientRect();
   const view = (el.closest(".page, .lib-scroll") ?? document.documentElement).getBoundingClientRect();
   if (r.top < view.top + 60 || r.bottom > view.bottom) el.scrollIntoView({ block: "center" });
+  // On the picture itself where there is one, not around its name and buttons too.
+  const mark = el.querySelector<HTMLElement>(".hover-preview") ?? el;
   // Restart the flicker if it's still going from a moment ago.
-  el.removeAttribute("data-returned");
-  void el.offsetWidth;
-  el.setAttribute("data-returned", "");
-  window.setTimeout(() => el.removeAttribute("data-returned"), FOR_MS);
+  mark.removeAttribute("data-returned");
+  void mark.offsetWidth;
+  mark.setAttribute("data-returned", "");
+  window.setTimeout(() => mark.removeAttribute("data-returned"), FOR_MS);
   return true;
 }
