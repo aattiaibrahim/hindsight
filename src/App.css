@@ -2188,8 +2188,7 @@ p.small { font-size: 12px; margin: 0; }
 .sb-sync > .sb-item, .sb-buffer > .sb-item { max-width: 100%; }
 .sb-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-item > svg, .sb-item > .dot, .sb-item > .sb-spin { flex: none; }
-@media (max-width: 1250px) { .statusbar .sb-meter, .statusbar .sb-version { display: none; } }
-@media (max-width: 1050px) { .statusbar .sb-enc { display: none; } }
+@media (max-width: 1250px) { .statusbar .sb-meter { display: none; } }
 
 /* Montage: a saved draft, at the top of the setup. */
 .me-draft { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--raised); margin-bottom: 12px; }

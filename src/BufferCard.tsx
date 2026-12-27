@@ -18,8 +18,8 @@ export function folderLine(s: Status | null) {
   return `Clips go to: ${s?.game ?? "Desktop"}`;
 }
 
-/** `hotkey` null: recordings are off in Settings, so no button (unless one is still running). */
-export function RecordButton({ status, hotkey, className = "" }: { status: Status | null; hotkey: string | null; className?: string }) {
+/** `hotkey` null: recordings are off in Settings, so no button (unless one is still running). `short`: the hotkey only on hover. */
+export function RecordButton({ status, hotkey, className = "", short = false }: { status: Status | null; hotkey: string | null; className?: string; short?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const rec = !!status?.recording;
@@ -44,7 +44,7 @@ export function RecordButton({ status, hotkey, className = "" }: { status: Statu
         title={`Start or stop a full recording${hotkey ? ` (${hotkey})` : ""}`}
       >
         <span className={`rec-dot ${rec ? "on" : ""}`} aria-hidden="true" />
-        {busy ? (rec ? "Saving…" : "Starting…") : rec ? `Stop · ${fmtDuration(status!.recordingSeconds)}` : hotkey ? `Record · ${hotkey}` : "Record"}
+        {busy ? (rec ? "Saving…" : "Starting…") : rec ? `Stop · ${fmtDuration(status!.recordingSeconds)}` : hotkey && !short ? `Record · ${hotkey}` : "Record"}
       </button>
       {err && <div className="err-text">{err}</div>}
     </>

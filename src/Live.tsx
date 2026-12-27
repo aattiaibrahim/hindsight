@@ -721,7 +721,7 @@ export function LiveStrip({ stream, hotkey, onGoLive, onToast }: { stream: Strea
     return (
       <button className="btn small sb-golive" onClick={onGoLive} title={`Stream your screen${hotkey ? ` (${hotkey})` : ""}`}>
         <span className="live-dot" aria-hidden="true" />
-        {hotkey ? `Go live · ${hotkey}` : "Go live"}
+        Go live
       </button>
     );
   }
@@ -782,9 +782,8 @@ export function LiveStrip({ stream, hotkey, onGoLive, onToast }: { stream: Strea
 /** The status bar's camera switch: one click turns the camera box on or off. */
 export function CamButton({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return (
-    <button className={`btn small sb-cam ${on ? "on" : ""}`} onClick={() => onChange(!on)} aria-pressed={on} title={on ? "Camera on: click to turn it off" : "Camera off: click to turn it on"}>
+    <button className={`btn small sb-cam ${on ? "on" : ""}`} onClick={() => onChange(!on)} aria-pressed={on} aria-label="Camera" title={on ? "Camera on: click to turn it off" : "Camera off: click to turn it on"}>
       <Icon name="camera" size={14} />
-      Cam
     </button>
   );
 }

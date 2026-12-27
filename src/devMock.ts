@@ -177,6 +177,7 @@ export function installDevMock() {
   };
   const pendingUpdate = new URLSearchParams(location.search).has("update");
   if (pendingUpdate) Object.assign(status, { recording: true, recordingSeconds: 151, game: "VALORANT" });
+  if (new URLSearchParams(location.search).has("stopped")) Object.assign(status, { running: false, bufferedSeconds: 0, lastError: "The screen could not be captured: the monitor is off." });
   const listeners = new Map<string, number[]>();
   const mockMedal = {
     signedIn: false,
@@ -287,7 +288,7 @@ let mockAiEpoch = 0;
           ? { enabled: true, reachable: false, connecting: true, pending: 0, copying: null, copied: 0, lastError: null, lastSync: null, paused: false, totalFiles: 0, doneFiles: 0, totalBytes: 0, doneBytes: 0, pendingBytes: 0, checking: false, rate: 0, etaSecs: null, freeDone: 0, freeTotal: 0, freeing: false, stopped: false }
           : new URLSearchParams(location.search).has("freeing")
           ? { enabled: true, reachable: true, pending: 0, copying: "OBS/OBS 2026-07-19 04-09-26.mp4", copied: 0, lastError: null, lastSync: Date.now() - 20_000, paused: false, totalFiles: 0, doneFiles: 0, totalBytes: 0, doneBytes: 0, pendingBytes: 0, checking: true, rate: 0, etaSecs: null, freeDone: 119, freeTotal: 298, freeing: true, stopped: false }
-          : { enabled: true, reachable: true, pending: 1, copying: null, copied: 3, lastError: null, lastSync: Date.now() - 20_000, paused: false, totalFiles: 0, doneFiles: 0, totalBytes: 0, doneBytes: 0, pendingBytes: 0, checking: false, rate: 0, etaSecs: null, freeDone: 0, freeTotal: 0, freeing: false, stopped: false,
+          : { enabled: true, reachable: true, pending: new URLSearchParams(location.search).has("synced") ? 0 : 1, copying: null, copied: 3, lastError: null, lastSync: Date.now() - 20_000, paused: false, totalFiles: 0, doneFiles: 0, totalBytes: 0, doneBytes: 0, pendingBytes: 0, checking: false, rate: 0, etaSecs: null, freeDone: 0, freeTotal: 0, freeing: false, stopped: false,
               recent: [
                 { at: Date.now() - 20_000, kind: "ok", text: "Copied 3 clips to the NAS" },
                 { at: Date.now() - 9 * 60_000, kind: "info", text: "Game closed: syncing again" },

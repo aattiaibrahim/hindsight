@@ -1,22 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { api, codecLabel, errText, fmtDuration, Status, StreamStatus } from "./api";
+import { api, errText, fmtDuration, Status, StreamStatus } from "./api";
 import { CamButton, LiveStrip } from "./Live";
-import { audioLine, folderLine, RecordButton } from "./BufferCard";
-import { NasProgress, useNasState } from "./NasProgress";
-import { SyncStatus } from "./SyncStatus";
+import { audioLine, folderLine, RecordButton, statusLine } from "./BufferCard";
+import { useNasState } from "./NasProgress";
+import { SyncPanel, SyncStatus } from "./SyncStatus";
+import { bufferWord } from "./barStatus";
 import { MoveStatusItem } from "./MoveStatus";
 import { JobStatusItem } from "./JobStatus";
 
 /**
- * One thin line along the bottom of the window: the buffer, what it records,
- * the NAS, and the save / record buttons. Replaces the big card that used to
- * sit in the sidebar; its details open from the buffer part.
+ * One thin line along the bottom of the window: "Ready" and the save / record
+ * buttons. It says more only when something is happening (copying to the NAS, a
+ * problem); the buffer, quality, sound and NAS details open from "Ready".
  */
 export function StatusBar({
   status,
   hotkey,
   recordHotkey,
-  version,
   customArea = false,
   onFitScreen,
   onSyncWhilePlaying,
@@ -42,7 +42,6 @@ export function StatusBar({
   hotkey: string;
   /** null: recordings are off */
   recordHotkey: string | null;
-  version?: string;
   /** Only part of the screen is being recorded (Settings → Recording area) */
   customArea?: boolean;
   onFitScreen?: () => void;
@@ -56,7 +55,7 @@ export function StatusBar({
   const wrap = useRef<HTMLDivElement>(null);
   const on = !!status?.running;
   const bufferOn = on && !!status?.enabled;
-  const problem = (status?.lastError && !on && status.enabled) || (on && status?.audioError);
+  const word = bufferWord(status);
 
   useEffect(() => {
     if (!open) return;
@@ -82,48 +81,43 @@ export function StatusBar({
     }
   };
 
-  const bufferText = !status
-    ? "Starting…"
-    : bufferOn
-      ? `Buffer on · ${fmtDuration(status.bufferedSeconds)} of ${fmtDuration(status.bufferSeconds)}`
-      : status.enabled === false
-        ? "Buffer paused"
-        : "Buffer starting…";
-
   return (
     <footer className="statusbar">
       <div className="sb-buffer" ref={wrap}>
-        <button className={`sb-item ${problem ? "bad" : ""}`} onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Buffer details">
-          <span className={`dot ${bufferOn ? "on" : problem ? "err" : ""}`} />
-          <span className="sb-text">{bufferText}</span>
+        <button className={`sb-item ${word.look === "err" ? "bad" : ""}`} onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Buffer, quality, sound and NAS details">
+          <span className={`dot ${word.look}`} />
+          <span className="sb-text">{word.text}</span>
         </button>
         {open && (
-          <div className="sb-pop" role="dialog" aria-label="Buffer details">
+          <div className="sb-pop sync-pop" role="dialog" aria-label="Buffer details">
+            {status?.lastError && !on && status.enabled && <div className="err-text">{status.lastError}</div>}
+            {on && status?.audioError && <div className="err-text">{status.audioError}</div>}
             <div className="meter" aria-hidden="true">
               <div style={{ width: `${bufferOn && status?.bufferSeconds ? (status.bufferedSeconds / status.bufferSeconds) * 100 : 0}%` }} />
             </div>
             <div className="buffer-meta">
-              {status && bufferOn ? (status.inRam ? `${status.bufferMb} MB in RAM` : "Held on disk") : "Not recording right now"}
+              {status && bufferOn
+                ? `Last ${fmtDuration(status.bufferedSeconds)} of ${fmtDuration(status.bufferSeconds)} kept · ${status.inRam ? `${status.bufferMb} MB in RAM` : "on disk"}`
+                : "Not recording right now"}
               <br />
+              {on && (
+                <>
+                  {statusLine(status)}
+                  {customArea && " · part of the screen"}
+                  <br />
+                </>
+              )}
               {audioLine(status) ?? "No audio"}
               <br />
               {folderLine(status)}
             </div>
-            <NasProgress n={nas} compact />
-            {status?.lastError && !on && status.enabled && <div className="err-text">{status.lastError}</div>}
-            {on && status?.audioError && <div className="err-text">{status.audioError}</div>}
+            <SyncPanel nas={nas} onSyncWhilePlaying={onSyncWhilePlaying} />
           </div>
         )}
       </div>
-      {on && (
-        <span className="sb-item quiet sb-enc" title={customArea ? `Recording only part of the screen: ${status!.width} × ${status!.height}` : undefined}>
-          {codecLabel(status!.encoder)} · {status!.height}p{status!.fps}
-          {customArea && " · part of the screen"}
-        </span>
-      )}
       {/* A changed recording area is easy to forget (clips come out an odd size): one click back to the whole screen. */}
       {on && customArea && onFitScreen && (
-        <button className="btn small" onClick={onFitScreen} title="Record the whole screen again (Settings → Recording, more options)">
+        <button className="btn small" onClick={onFitScreen} title={`Recording only part of the screen (${status!.width} × ${status!.height}). Record the whole screen again (Settings → Recording, more options)`}>
           Fit to screen
         </button>
       )}
@@ -132,11 +126,10 @@ export function StatusBar({
       <MoveStatusItem />
       <span style={{ flex: 1 }} />
       {err && <span className="sb-item bad">{err}</span>}
-      {version && <span className="sb-item quiet sb-version">v{version} beta</span>}
       {camera !== null && onCamera && <CamButton on={camera} onChange={onCamera} />}
-      <RecordButton status={status} hotkey={recordHotkey} className="small" />
+      <RecordButton status={status} hotkey={recordHotkey} className="small" short />
       <button className="btn small primary" disabled={!bufferOn || busy} onClick={save} title={`Save the last ${status ? fmtDuration(status.bufferSeconds) : "moments"}${hotkey ? ` (${hotkey})` : ""}`}>
-        {busy ? "Saving…" : hotkey ? `Save clip · ${hotkey}` : "Save clip"}
+        {busy ? "Saving…" : "Save clip"}
       </button>
       {onGoLive && <LiveStrip stream={stream} hotkey={streamHotkey} onGoLive={onGoLive} onToast={onToast} />}
     </footer>

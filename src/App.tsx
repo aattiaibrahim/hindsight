@@ -1300,7 +1300,6 @@ export default function App() {
         status={status}
         hotkey={settings?.hotkey ?? "Alt+F10"}
         recordHotkey={settings?.recordingEnabled ? settings.recordHotkey : null}
-        version={upd?.current}
         stream={stream}
         streamHotkey={settings?.streamHotkey ?? "Alt+F8"}
         onGoLive={liveOn ? goLive : undefined}

@@ -96,7 +96,7 @@
   - Clips save to this PC first, so saving stays instant and works offline. They then copy in the background to a network folder in the same `<Game>\` layout. Each copy is read back from the NAS and checked byte for byte (SHA-256) against the original before it counts.
   - Several PCs can share one NAS: a name that's taken gets " (2)" (or tick "Add this PC's name" in Settings), and clips from other PCs show up in the library.
   - Copying waits until your game is closed (in front or tabbed out of) and stops between files if one starts, so it never costs frames. **Sync while you play** keeps it going instead.
-  - The status bar shows what it's doing, which game it's waiting for (with its logo) and when it last synced; click it for Sync now, Stop and the recent activity.
+  - The status bar shows it while there's something to copy or a problem; click it (or Ready, once all is copied) for when it last synced, which game it's waiting for, Sync now, Stop and the recent activity.
   - A copy goes to a hidden file first and counts only once it's checked, so a crash, a restart, an update or a pulled cable never costs a clip: that clip is copied again, and leftovers are cleaned up at start. Updates wait until a copy is done.
   - Optionally, the local copy goes to the Recycle Bin once its NAS copy is checked identical.
   - Progress shows in the sidebar and in Settings: clips and GB left, percent, speed and time left.
