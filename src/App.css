@@ -945,6 +945,9 @@ body.razor-on, body.razor-on * { cursor: url("data:image/svg+xml,%3Csvg xmlns='h
 .tl-handle.in .tl-time { left: 0; }
 .tl-handle.out .tl-time { right: 0; }
 .timeline:hover .tl-handle .tl-time, .tl-handle:active .tl-time { opacity: 1; }
+/* Nothing trimmed off yet: grey, so the colored frame means "this is what you keep". */
+.timeline.whole > .tl-range { border: 1px solid var(--line-2); background: none; }
+.timeline.whole > .tl-range > .tl-handle { background: var(--track); }
 /* Above the trim handles (and outlined), so it never hides under them. */
 .tl-head { border-radius: 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); }
 /* Settings › Look › Custom theme. */
@@ -1822,9 +1825,8 @@ p.small { font-size: 12px; margin: 0; }
    showing it again is instant (display: none would rebuild 500+ cards). */
 .main { position: relative; }
 .lib.inactive { content-visibility: hidden; position: absolute; inset: 0; pointer-events: none; }
-.studio-nas { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); white-space: nowrap; margin-right: 8px; }
+.studio-nas { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; margin-right: 8px; }
 .studio-nas .nas-badge { filter: none; color: var(--text-2); --nas-bg: var(--bg); }
-.studio-nas.not-synced { color: #ff9a8a; }
 .studio-nas.synced { color: color-mix(in srgb, #2fbf71 70%, var(--text)); }
 
 /* Notifications page */
@@ -1888,8 +1890,7 @@ p.small { font-size: 12px; margin: 0; }
 /* A button with an icon and its keyboard key (Studio's Hide / Show editing tools). */
 .studio-top .btn svg { width: 16px; height: 16px; }
 /* When the bar runs short of room (a smaller window), the buttons keep their words and
-   the clip's name keeps some room: the key hints go first, then the NAS status shrinks
-   to its icon (its words stay in the tooltip). */
+   the clip's name keeps some room: the NAS status shrinks to its icon (its words stay in the tooltip). */
 .studio-top { container-type: inline-size; }
 .studio-top > .btn, .studio-top > .tip-anchor { flex-shrink: 0; }
 .studio-top > .studio-title { flex: 1 1 auto; min-width: 90px; }
@@ -1898,7 +1899,6 @@ p.small { font-size: 12px; margin: 0; }
 .studio-top > .studio-tags { flex-shrink: 50; min-width: 40px; }
 .studio-nas > .nas-badge { flex-shrink: 0; }
 .studio-nas-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-@container (max-width: 1180px) { .studio-top .key-hint, .studio-top .tip-anchor > .btn .kbd { display: none; } }
 @container (max-width: 1040px) { .studio-nas-text { display: none; } .studio-top .studio-nas { margin-right: 0; } }
 
 .btn .kbd { font-size: 11px; padding: 1px 5px; border-color: color-mix(in srgb, var(--text) 25%, transparent); color: var(--muted); }
@@ -1918,7 +1918,9 @@ p.small { font-size: 12px; margin: 0; }
 .studio-body.narrow .side-group .facts { grid-template-columns: auto 1fr auto 1fr; }
 /* Narrow: the video keeps a good share of the height; the rest of the stage scrolls. */
 .studio-body.narrow .stage { flex: 1; min-height: 0; overflow-y: auto; }
-.studio-body.narrow .video-box { flex: 1 0 clamp(200px, 42vh, 100%); }
+.studio-body.narrow .video-box { flex: 1 0 clamp(190px, 31vh, 100%); }
+/* The smallest windows: the panel gives way first, so Crop, Split and the times stay in view. */
+@media (max-height: 700px) { .studio-body.narrow .side { max-height: 21vh; } }
 .studio-body.narrow .lanes-hint,
 .studio-body.narrow .tl-foot > span:last-child { display: none; }
 .studio-body.narrow .stage > :not(.video-box) { flex-shrink: 0; }
@@ -2616,10 +2618,18 @@ h2 + .page-row::before { display: none; }
 .settings-grid [data-miss] { display: none !important; }
 .settings-grid.searching > .about { order: 99; }
 /* Focus: preview first, compact tools, original editing features in More tools. */
-.studio-focus .studio-top { gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--border); }
+/* The clip page's bar: plain words, only Save filled. */
+.studio-focus .studio-top { gap: 4px; padding: 12px 18px; border-bottom: 0; }
+.studio-top .btn:not(.primary, .save-main) { background: none; color: var(--text-2); }
+.studio-top .btn:not(.primary, .save-main):hover:not(:disabled), .studio-top .studio-more.on { background: var(--raised); color: var(--text); }
+.studio-top .btn.back { padding: 0 8px; }
+.studio-top .save-main { margin-left: 8px; }
+/* Nothing to save yet: as quiet as the words beside it. */
+.studio-top .save-main:disabled:not(.saving) { background: var(--panel); color: var(--muted); opacity: 1; }
 .studio-focus .stage { gap: 10px; padding: 18px 22px; }
 .studio-focus .transport { gap: 8px; flex-wrap: wrap; }
 .studio-focus .transport-pill { box-shadow: none; border: 1px solid var(--border); border-radius: 8px; }
+.studio-focus .edit-bar .transport-pill { border: 0; background: none; }
 .studio-focus .timeline { height: 58px; flex-shrink: 0; margin-inline: 10px; overflow: visible; }
 .studio-focus .tl-foot { gap: 8px; }
 .studio-focus .tl-foot > span:last-child { display: none; }
@@ -2659,24 +2669,7 @@ h2 + .page-row::before { display: none; }
 .more-item .game-icon { flex-shrink:0;border-radius: 4px; }
 
 /* Studio: the audio tracks folded under the timeline behind one slim bar. */
-.audio-bar {
-  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; margin-top: 6px; padding: 0 10px;
-  border: 0; border-radius: 8px; background: transparent; color: var(--text-2); font-size: 13px; font-weight: 500; text-align: left;
-  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
-}
-.audio-bar:hover { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
-.audio-bar-chev { flex: none; transition: transform var(--fast) var(--ease); }
-.audio-bar.open .audio-bar-chev { transform: rotate(90deg); }
-.audio-bar-edited { font-size: 11px; padding: 1px 7px; border-radius: 999px; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
-.audio-bar-names { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 400; }
 /* Each track on the folded bar: a tiny live meter and its name. */
-.audio-bar-tracks { display: flex; align-items: center; gap: 14px; min-width: 0; overflow: hidden; margin-left: 6px; font-weight: 400; color: var(--text-2); }
-.audio-bar-track { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.audio-bar-track.muted { color: var(--muted); text-decoration: line-through; }
-.track-meter { display: inline-flex; align-items: flex-end; gap: 1.5px; width: 12px; height: 12px; }
-.track-meter i { display: block; flex: 1; height: 100%; border-radius: 1px; background: #4fc39a; transform-origin: bottom; transition: transform 0.12s linear; }
-.audio-bar-track.muted .track-meter i { background: var(--muted); }
-.audio-bar-hint { margin-left: auto; flex: none; color: var(--muted); font-weight: 400; }
 
 /* Studio gives the clip the room. The player always fills whatever height the tools
    leave (it keeps the clip's shape: .video-box sizes it by --ar, and the picture is
@@ -2692,13 +2685,14 @@ h2 + .page-row::before { display: none; }
 .video-wrap:not(.fs) .vid-volume { width: 96px !important; }
 @container (max-width: 640px) { .video-wrap:not(.fs) .vid-volume { display: none; } }
 @container (max-width: 500px) { .video-wrap:not(.fs) .speed-pick { display: none; } }
-.transport.edit-bar { gap: 6px; margin-inline: 10px; }
+/* Under the timeline, in plain words. Visible: a tip opens above Sound. */
+.transport.edit-bar { gap: 6px; margin-inline: 2px; overflow: visible; }
 .transport.edit-bar .pill-label { display: none; }
 .transport.edit-bar .transport-pill { padding: 2px; gap: 2px; }
-.transport.edit-bar .btn.pill { height: 30px; padding: 0 9px; }
+.transport.edit-bar .btn.pill { height: 30px; padding: 0 9px; border-radius: var(--r-sm); color: var(--text-2); }
+.transport.edit-bar .btn.pill:hover:not(:disabled), .transport.edit-bar .btn.pill.on { color: var(--text); }
 .transport.edit-bar .round.icon { width: 30px; height: 30px; }
 .transport.edit-bar .round.icon svg { width: 16px; height: 16px; }
-.transport.edit-bar .pill-divider { height: 18px; margin: 0 2px; }
 .tl-times { font-size: 12px; color: var(--text); padding: 0 6px; white-space: nowrap; }
 .tl-times .muted { color: var(--muted); }
 .studio-focus .transport.edit-bar { gap: 6px; flex-wrap: nowrap; }
@@ -3094,17 +3088,9 @@ h2 + .page-row::before { display: none; }
 .studio-auto-left { font-size: 12px; white-space: nowrap; flex-shrink: 0; }
 .studio-kept { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--accent); white-space: nowrap; animation: fade-in 0.2s ease-out; }
 @container (max-width: 1180px) { .studio-auto-left { display: none; } }
-/* Keep and Delete need the room: the others show only their icon (the name on hover). */
-@container (max-width: 1080px) { .has-auto > .studio-slim { font-size: 0; gap: 0; padding: 0 12px; } }
-@container (max-width: 980px) { .studio-top > .studio-slim { font-size: 0; gap: 0; padding: 0 12px; } .studio-top > .studio-title { min-width: 60px; } }
+@container (max-width: 980px) { .studio-top > .studio-title { min-width: 60px; } }
 
 /* An auto clip's kills (Studio): buttons to jump to each. */
-.kill-jumps { display: flex; gap: 4px; min-width: 0; overflow: hidden; flex: 0 1 auto; }
-.kill-jump { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border-radius: 999px; border: 0; background: var(--panel); color: var(--text); font-size: 12px; white-space: nowrap; cursor: pointer; flex-shrink: 0; }
-.kill-jump:hover { background: color-mix(in srgb, var(--kill) 16%, var(--panel)); }
-.kill-jump svg { color: var(--kill); }
-.kill-jump .mono { color: var(--muted); font-size: 11px; }
-@container (max-width: 1080px) { .kill-jump .mono { display: none; } }
 :root { --kill: #e5484d; }
 /* Kills and deaths: round icons in a row above the timeline. What else shows above it moves up. */
 .timeline.has-marks { margin-top: 42px; }

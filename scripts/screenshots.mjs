@@ -187,7 +187,7 @@ for (let i = 0; i < 5; i++) {
   await sleep(900);
   await js(`(() => { const b=[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Got it"); b && b.click(); })()`);
 }
-await js(`(() => { const b=[...document.querySelectorAll("button")].find(b=>b.textContent.trim().startsWith("More tools")); b && b.click(); })()`);
+await js(`(() => { const b=[...document.querySelectorAll("button")].find(b=>b.classList.contains("studio-more")); b && b.click(); })()`);
 await sleep(2500);
 {
   // The right half: some of the video, and the whole lobby.

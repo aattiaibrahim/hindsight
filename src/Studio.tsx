@@ -12,10 +12,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   AudioLines,
   Check,
-  ArrowLeftFromLine,
-  ArrowRightFromLine,
   ChevronLeft,
-  ChevronRight,
   Maximize,
   Minimize,
   PanelRight,
@@ -34,9 +31,7 @@ import {
   FastForward,
   Eraser,
   EyeOff,
-  Tag as TagIcon,
   Skull,
-  Smartphone,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, AutoClip, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, Hide, MatchMoment, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc, studioUnsaved } from "./api";
@@ -129,8 +124,6 @@ const Icon = {
   back5: <RotateCcw {...ic} />,
   fwd5: <RotateCw {...ic} />,
   faster: <FastForward {...ic} fill="currentColor" />,
-  markIn: <ArrowRightFromLine {...ic} />,
-  markOut: <ArrowLeftFromLine {...ic} />,
   reset: <Undo2 {...ic} />,
 };
 
@@ -250,24 +243,6 @@ function everyVideoFrame(video: () => HTMLVideoElement | null, tick: () => void)
     window.clearTimeout(watchdog);
     if (frame) frame.v.cancelVideoFrameCallback(frame.id);
   };
-}
-
-/** Three small bars for how loud a track is around `time` (its waveform, 0–255). */
-function TrackMeter({ wave, time }: { wave?: Waveform; time: number }) {
-  const at = (dt: number) => {
-    if (!wave || !wave.step || !wave.levels.length) return 0;
-    const i = Math.floor((time + dt) / wave.step);
-    return i >= 0 && i < wave.levels.length ? wave.levels[i] / 255 : 0;
-  };
-  return (
-    <span className="track-meter" aria-hidden="true">
-      {[-0.2, 0, 0.2].map((dt) => (
-        // Scaled, not resized: a change of height lays out the page on every frame of its
-        // transition, several times a second while a clip plays.
-        <i key={dt} style={{ transform: `scaleY(${Math.max(2 / 12, Math.round(at(dt) * 100) / 100)})` }} />
-      ))}
-    </span>
-  );
 }
 
 /** An MP3 has no picture: its sound drawn big instead, the part played so far brighter. */
@@ -1210,6 +1185,13 @@ export function Studio({
     markTipNow.current("tools");
     setTheater((t: boolean) => !t);
   }, []);
+  const shareBox = useRef<HTMLDivElement>(null);
+  const showShare = () => {
+    markTip("tools");
+    setTheater(false);
+    setSideTab("share");
+    window.setTimeout(() => shareBox.current?.scrollIntoView({ block: "start" }));
+  };
 
   // Clicking the video (or Space) plays or pauses, and the new state's icon flashes
   // once in the middle, then goes: nothing stays over the picture while it plays.
@@ -1679,9 +1661,6 @@ export function Studio({
   // From the clip's match: your deaths, and your kills when the clip has none of its own.
   const matchPins = matchMoments && matchMoments.path === path ? matchMoments.list.filter((m) => m.at <= duration && !(m.kill && kills.length)) : [];
   // From a second before: you see it happen.
-  const jumpToKill = (k: number) => {
-    seek(Math.max(0, k - 1));
-  };
   // The timeline's icons: the clip's own kills, else its match's, and your deaths. `from` is where a click plays from.
   const marks = duration > 0
     ? [
@@ -1690,6 +1669,8 @@ export function Studio({
       ].sort((x, y) => x.at - y.at)
     : [];
   const fights = fightsOf(marks, duration);
+  // Nothing trimmed off: the timeline's frame stays grey, and there's nothing to reset.
+  const wholeRange = a <= 0.05 && b >= duration - 0.05;
   const pct = (t: number) => (duration ? `${Math.min(100, Math.max(0, (t / duration) * 100))}%` : "0%");
   const busy = !!job || keeping;
   busyNow.current = busy;
@@ -1890,9 +1871,8 @@ export function Studio({
   return (
     <div className="studio studio-focus" ref={studioRef}>
       <div className={`studio-top ${auto ? "has-auto" : ""}`}>
-        <button className="btn back" onClick={onBack} title={job ? `Back to ${backLabel} (Esc). It carries on without you.` : `Back to ${backLabel} (Esc)`}>
-          <ChevronLeft size={16} strokeWidth={2} aria-hidden="true" />
-          {backLabel}
+        <button className="btn back" onClick={onBack} aria-label={`Back to ${backLabel}`} title={job ? `Back to ${backLabel} (Esc). It carries on without you.` : `Back to ${backLabel} (Esc)`}>
+          <ChevronLeft size={18} strokeWidth={2} aria-hidden="true" />
         </button>
         <div className="studio-title" style={{ flex: 1 }}>
           {/* The first clip you open: the name here is Hindsight's, not the file's. */}
@@ -1918,49 +1898,32 @@ export function Studio({
           </span>
         )}
         <StudioNas clip={clips?.find((c) => c.path === path)} />
-        {path && onSpoiler && (
-          <button
-            className={`btn studio-slim ${spoiler.marked ? "on" : ""}`}
-            aria-pressed={spoiler.marked}
-            onClick={() => onSpoiler([path], !spoiler.marked)}
-            title={spoiler.marked ? "Show it normally again" : "Blur it everywhere until clicked, and post it to Discord as a spoiler"}
-          >
-            <EyeOff size={15} strokeWidth={2} aria-hidden="true" />
-            {spoiler.marked ? "Spoiler" : "Mark as spoiler"}
-          </button>
-        )}
         {path && (
-          <button className="btn studio-tags studio-slim" onClick={(e) => openTagMenu([path], menuPoint(e))} title="Tag it (G): Aim, Good shot… to find it again in the library">
-            {tagsHere.length ? (
+          <button className="btn studio-tags" onClick={(e) => openTagMenu([path], menuPoint(e))} title="Tag it (G): Aim, Good shot… to find it again in the library">
+            {tagsHere.length > 0 && (
               <span className="tag-dots inline" aria-hidden="true">
                 {tagsHere.map((t) => (
                   <span key={t.id} style={{ background: t.color }} />
                 ))}
               </span>
-            ) : (
-              <TagIcon size={15} strokeWidth={2} aria-hidden="true" />
             )}
             {tagsHere.length ? tagsHere.map((t) => t.name).join(", ") : "Tags"}
-            <kbd className="key-hint">G</kbd>
           </button>
         )}
-        {path && !soundFile && (
-          <button className="btn studio-slim" onClick={() => setShortOpen(true)} disabled={busy} title="A vertical 9:16 copy for YouTube Shorts, TikTok and Reels">
-            <Smartphone size={15} strokeWidth={2} aria-hidden="true" />
-            Make a Short
+        {path && !(soundFile && narrow) && (
+          <button className="btn" onClick={showShare} title="Share it: Discord, a link or the file">
+            Share
           </button>
         )}
-        {/* One button both ways, with its key, so nobody has to know about T. */}
+        {/* One button both ways (T does the same). */}
         <span className="tip-anchor">
         {tip === "tools" && (
           <Tip place="below" title="Export, share and details" onDone={() => markTip("tools")}>
-            They're all in More tools. Press <kbd>T</kbd> anytime.
+            They're all in More. Press <kbd>T</kbd> anytime.
           </Tip>
         )}
-        <button className="btn" onClick={toggleTheater} aria-expanded={!theater} title={theater ? "Show the editing tools again (T)" : "Hide the editing tools for a bigger video (T)"}>
-          {theater ? Icon.theaterOff : Icon.theater}
-          {theater ? (matchMoments?.path === path ? "Match and tools" : "More tools") : "Focus view"}
-          <span className="kbd">T</span>
+        <button className={`btn studio-more ${theater ? "" : "on"}`} onClick={toggleTheater} aria-expanded={!theater} title={theater ? "Show the match, export and file details (T)" : "Hide them for a bigger video (T)"}>
+          More
         </button>
         </span>
         {auto && (
@@ -2014,7 +1977,6 @@ export function Studio({
                       ? "Save with ramps"
                       : "Save hidden part"
               : wholeFile && cropped ? "Save crop" : wholeFile && audioEdited ? "Save audio changes" : "Save trim"}
-          {!job && <kbd className="key-hint">Ctrl+S</kbd>}
         </button>
       </div>
       {shortOpen && path && (
@@ -2374,116 +2336,8 @@ export function Studio({
             )}
           </div>
           </div>
-          <div className="transport edit-bar" inert={busy}>
-            {/* Cropping hides the picture's controls: play stays at hand here. */}
-            {cropping && (
-              <button className="round icon" aria-label={playing ? "Pause" : "Play"} title="Play / pause (Space)" onClick={toggle}>
-                {playing ? Icon.pause : Icon.play}
-              </button>
-            )}
-            {cropping ? (
-              <span className="transport-pill crop-tools" role="group" aria-label="Crop shape">
-                {CROP_PRESETS.map(([name, r, hint]) => (
-                  <button key={name} className={`btn pill ${cropRatio === r ? "on" : ""}`} aria-pressed={cropRatio === r} title={hint} onClick={() => pickRatio(r)}>
-                    {name}
-                  </button>
-                ))}
-                <span className="crop-sep" aria-hidden="true" />
-                {(
-                  [
-                    ["crop", "Crop", "Cut the picture to the shape"],
-                    ["blur", "Fit · blur", "Keep the whole picture, over a blurred copy of it"],
-                    ["bars", "Fit · bars", "Keep the whole picture, with black bars"],
-                  ] as const
-                ).map(([m, name, hint]) => (
-                  <button
-                    key={m}
-                    className={`btn pill ${fitMode === m ? "on" : ""}`}
-                    aria-pressed={fitMode === m}
-                    disabled={m !== "crop" && !cropRatio}
-                    title={m !== "crop" && !cropRatio ? "Pick a shape first, like 9:16" : hint}
-                    onClick={() => pickFit(m)}
-                  >
-                    {name}
-                  </button>
-                ))}
-                <button className="round icon" aria-label="Reset crop" title="Keep the whole picture" onClick={() => { setCrop(null); setCropRatio(null); }}>
-                  {Icon.reset}
-                </button>
-                <button className="btn primary crop-done" title="Done (Enter)" onClick={() => setCropping(false)}>
-                  Done
-                </button>
-              </span>
-            ) : (
-              <span className="transport-pill">
-              {!soundFile && (
-              <>
-              <button
-                className={`btn pill ${cropped ? "on" : ""}`}
-                aria-label={cropped ? (crop?.fit ? `Fit ${fitName}` : "Cropped") : "Crop"}
-                title={cropped ? "Change the crop. Save trim, Export H.264 and Compress use it." : "Crop the picture, for example to 9:16 for TikTok or Shorts (C)"}
-                disabled={!!playError}
-                onClick={() => {
-                  if (fullscreen) toggleFullscreen();
-                  video.current?.pause();
-                  setCropping(true);
-                }}
-              >
-                <CropIcon size={15} strokeWidth={2} aria-hidden="true" />
-                <span className="pill-label always">{cropped ? (crop?.fit ? `Fit ${fitName}` : "Cropped") : "Crop"} <kbd className="key-hint">C</kbd></span>
-              </button>
-              <span className="pill-divider" aria-hidden="true" />
-              </>
-              )}
-              <button
-                className={`btn pill ${razor ? "on" : ""}`}
-                aria-label="Split"
-                aria-pressed={razor}
-                title={razor ? "Split tool is on: click the timeline to split (V to stop)" : "Split at the playhead (S), or press V for the split tool: click the timeline to split anywhere"}
-                onClick={() => (razor ? setRazor(false) : splitAt(time))}
-                disabled={!duration}
-              >
-                <Scissors size={15} strokeWidth={2} aria-hidden="true" />
-                <span className="pill-label always">Split <kbd className="key-hint">S</kbd></span>
-              </button>
-              <button className="round icon" aria-label="Undo cut" title="Undo the last split or cut (Ctrl+Z)" disabled={!cutHistory.current.length} onClick={undoCut}>
-                <Undo2 size={15} strokeWidth={2} aria-hidden="true" />
-              </button>
-              </span>
-            )}
-            {!cropping && kills.length > 0 && (
-              <span className="kill-jumps" role="group" aria-label="Kills">
-                {kills.map((k, i) => (
-                  <button key={k} className="kill-jump" title={`Watch kill ${i + 1} (from a second before it)`} onClick={() => jumpToKill(k)}>
-                    <Swords size={13} strokeWidth={2} aria-hidden="true" />
-                    <span>Kill {i + 1}</span>
-                    <span className="mono">{fmtTime(k, true)}</span>
-                  </button>
-                ))}
-              </span>
-            )}
-            <span style={{ flex: 1 }} />
-            {!cropping && (
-            <span className="transport-pill trim-points">
-              <button className="btn pill" aria-label="Start" title="Start the trim here (I)" onClick={() => setRange(([, y]) => [Math.min(time, y - 0.1), y])}>
-                {Icon.markIn}
-                <span className="pill-label always">Start <kbd className="key-hint">I</kbd></span>
-              </button>
-              <span className="mono tl-times" title="Start, end and length of the trim">
-                {fmtTime(a)} – {fmtTime(b)} <span className="muted">· {fmtTime(Math.max(0, b - a))}</span>
-              </span>
-              <button className="btn pill" aria-label="End" title="End the trim here (O)" onClick={() => setRange(([x]) => [x, Math.max(time, x + 0.1)])}>
-                {Icon.markOut}
-                <span className="pill-label always">End <kbd className="key-hint">O</kbd></span>
-              </button>
-              <button className="round icon" aria-label="Reset trim" title="Use the whole clip" onClick={() => setRange([0, duration])}>
-                {Icon.reset}
-              </button>
-            </span>
-            )}
-          </div>
           <div
-            className={`timeline ${razor ? "razor" : ""} ${parts.length > 1 ? "has-parts" : ""} ${fights.length ? "has-marks" : ""}`}
+            className={`timeline ${wholeRange ? "whole" : ""} ${razor ? "razor" : ""} ${parts.length > 1 ? "has-parts" : ""} ${fights.length ? "has-marks" : ""}`}
             ref={bar}
             onPointerDown={drag("seek")}
             onPointerMove={(e) => {
@@ -2655,43 +2509,128 @@ export function Studio({
           )}
           <Ruler duration={duration} onPointerDown={drag("seek")} />
           <div className="match-strip" ref={setMatchStrip} />
-          {trackTitles.length > 0 && <>
-            {/* The audio tracks fold away under the timeline: a slim bar opens them
-                (Settings → Sound decides whether they start open). */}
-            <div className="tip-anchor block">
-            {tip === "audio" && (
-              <Tip place="above" title="Each sound on its own track" onDone={() => markTip("audio")}>
-                Game, mic and Discord each have their own track. Open them to mute parts or change a volume.
-              </Tip>
+          <div className="transport edit-bar" inert={busy}>
+            {/* Cropping hides the picture's controls: play stays at hand here. */}
+            {cropping && (
+              <button className="round icon" aria-label={playing ? "Pause" : "Play"} title="Play / pause (Space)" onClick={toggle}>
+                {playing ? Icon.pause : Icon.play}
+              </button>
             )}
-            <button
-              className={`audio-bar ${audioEditingOpen ? "open" : ""}`}
-              aria-expanded={audioEditingOpen}
-              aria-controls="studio-audio-editing"
-              onClick={() => {
-                markTip("audio");
-                setAudioEditingOpen((open) => !open);
-              }}
-              title={audioEditingOpen ? "Fold the audio tracks away" : "Show each audio track, to mute parts or change its volume"}
-            >
-              <ChevronRight size={15} strokeWidth={2} className="audio-bar-chev" aria-hidden="true" />
-              Audio
-              {/* Each track with a small meter of its sound right now (from its waveform), so
-                  it's plain there's separate game, mic and Discord audio in here. */}
-              <span className="audio-bar-tracks">
-                {trackTitles.map((t, i) =>
-                  i === tracks?.mix ? null : (
-                    <span key={i} className={`audio-bar-track ${trackMuted[t] ? "muted" : ""}`}>
-                      <TrackMeter wave={waves?.[i]} time={time} />
-                      {t.replace(/ audio$/i, "")}
-                    </span>
-                  ),
-                )}
+            {cropping ? (
+              <span className="transport-pill crop-tools" role="group" aria-label="Crop shape">
+                {CROP_PRESETS.map(([name, r, hint]) => (
+                  <button key={name} className={`btn pill ${cropRatio === r ? "on" : ""}`} aria-pressed={cropRatio === r} title={hint} onClick={() => pickRatio(r)}>
+                    {name}
+                  </button>
+                ))}
+                <span className="crop-sep" aria-hidden="true" />
+                {(
+                  [
+                    ["crop", "Crop", "Cut the picture to the shape"],
+                    ["blur", "Fit · blur", "Keep the whole picture, over a blurred copy of it"],
+                    ["bars", "Fit · bars", "Keep the whole picture, with black bars"],
+                  ] as const
+                ).map(([m, name, hint]) => (
+                  <button
+                    key={m}
+                    className={`btn pill ${fitMode === m ? "on" : ""}`}
+                    aria-pressed={fitMode === m}
+                    disabled={m !== "crop" && !cropRatio}
+                    title={m !== "crop" && !cropRatio ? "Pick a shape first, like 9:16" : hint}
+                    onClick={() => pickFit(m)}
+                  >
+                    {name}
+                  </button>
+                ))}
+                <button className="round icon" aria-label="Reset crop" title="Keep the whole picture" onClick={() => { setCrop(null); setCropRatio(null); }}>
+                  {Icon.reset}
+                </button>
+                <button className="btn primary crop-done" title="Done (Enter)" onClick={() => setCropping(false)}>
+                  Done
+                </button>
               </span>
-              {audioEdited && <span className="audio-bar-edited" title="A track has changes">edited</span>}
-              <span className="audio-bar-hint">{audioEditingOpen ? "Fold away" : "Edit levels"}</span>
-            </button>
-            </div>
+            ) : (
+              <span className="transport-pill">
+              {!soundFile && (
+              <>
+              <button
+                className={`btn pill ${cropped ? "on" : ""}`}
+                aria-label={cropped ? (crop?.fit ? `Fit ${fitName}` : "Cropped") : "Crop"}
+                title={cropped ? "Change the crop. Save trim, Export H.264 and Compress use it." : "Crop the picture, for example to 9:16 for TikTok or Shorts (C)"}
+                disabled={!!playError}
+                onClick={() => {
+                  if (fullscreen) toggleFullscreen();
+                  video.current?.pause();
+                  setCropping(true);
+                }}
+              >
+                <CropIcon size={15} strokeWidth={2} aria-hidden="true" />
+                <span className="pill-label always">{cropped ? (crop?.fit ? `Fit ${fitName}` : "Cropped") : "Crop"}</span>
+              </button>
+              </>
+              )}
+              <button
+                className={`btn pill ${razor ? "on" : ""}`}
+                aria-label="Split"
+                aria-pressed={razor}
+                title={razor ? "Split tool is on: click the timeline to split (V to stop)" : "Split at the playhead (S), or press V for the split tool: click the timeline to split anywhere"}
+                onClick={() => (razor ? setRazor(false) : splitAt(time))}
+                disabled={!duration}
+              >
+                <Scissors size={15} strokeWidth={2} aria-hidden="true" />
+                <span className="pill-label always">Split</span>
+              </button>
+              {trackTitles.length > 0 && (
+                <span className="tip-anchor">
+                  {tip === "audio" && (
+                    <Tip place="above" title="Each sound on its own track" onDone={() => markTip("audio")}>
+                      Game, mic and Discord each have their own track. Open them to mute parts or change a volume.
+                    </Tip>
+                  )}
+                  <button
+                    className={`btn pill studio-sound ${audioEditingOpen ? "on" : ""}`}
+                    aria-expanded={audioEditingOpen}
+                    aria-controls="studio-audio-editing"
+                    onClick={() => {
+                      markTip("audio");
+                      setAudioEditingOpen((open) => !open);
+                    }}
+                    title={audioEditingOpen ? "Fold the audio tracks away" : "Show each audio track, to mute parts or change its volume"}
+                  >
+                    <Volume2 size={15} strokeWidth={2} aria-hidden="true" />
+                    <span className="pill-label always">Sound{audioEdited && " · edited"}</span>
+                  </button>
+                </span>
+              )}
+              {cutHistory.current.length > 0 && (
+                <button className="round icon" aria-label="Undo cut" title="Undo the last split or cut (Ctrl+Z)" onClick={undoCut}>
+                  <Undo2 size={15} strokeWidth={2} aria-hidden="true" />
+                </button>
+              )}
+              </span>
+            )}
+            <span style={{ flex: 1 }} />
+            {!cropping && (
+            <span className="transport-pill trim-points">
+              <button className="btn pill" aria-label="Start" title="Start the trim here (I)" onClick={() => setRange(([, y]) => [Math.min(time, y - 0.1), y])}>
+                <span className="pill-label always">Start</span>
+              </button>
+              <span className="mono tl-times" title="Start, end and length of the trim">
+                {fmtTime(a)} – {fmtTime(b)} <span className="muted">· {fmtTime(Math.max(0, b - a))}</span>
+              </span>
+              <button className="btn pill" aria-label="End" title="End the trim here (O)" onClick={() => setRange(([x]) => [x, Math.max(time, x + 0.1)])}>
+                <span className="pill-label always">End</span>
+              </button>
+              {!wholeRange && (
+                <button className="round icon" aria-label="Reset trim" title="Use the whole clip" onClick={() => setRange([0, duration])}>
+                  {Icon.reset}
+                </button>
+              )}
+            </span>
+            )}
+          </div>
+          {trackTitles.length > 0 && <>
+            {/* The audio tracks: Sound opens them (Settings → Sound decides whether they start open). */}
             <div id="studio-audio-editing" hidden={!audioEditingOpen} inert={busy}>
             {audioEditingOpen && <AudioLanes
               titles={trackTitles}
@@ -2741,6 +2680,21 @@ export function Studio({
                 </span>
               </>
             ) : null}
+            {onSpoiler && (
+              <>
+                <span>Spoiler</span>
+                <span>
+                  <button
+                    className="file-chip"
+                    aria-pressed={spoiler.marked}
+                    onClick={() => onSpoiler([path], !spoiler.marked)}
+                    title={spoiler.marked ? "Show it normally again" : "Blur it everywhere until clicked, and post it to Discord as a spoiler"}
+                  >
+                    {spoiler.marked ? "Marked: show it again" : "Mark as spoiler"}
+                  </button>
+                </span>
+              </>
+            )}
             {openClip && !auto && !soundFile && (
               <>
                 <span>Folder</span>
@@ -2952,7 +2906,7 @@ export function Studio({
           </div>
           {!soundFile && (
           <>
-          <div className={group("share")}>
+          <div className={group("share")} ref={shareBox}>
           <div className="label">Share</div>
           {hidden.length > 0 && <span className="file-why hide-why">{saveFirst}</span>}
           <div inert={hidden.length > 0}>
@@ -2962,6 +2916,11 @@ export function Studio({
           <div className={group("save")}>
           <div className="label">This file only</div>
           <div className="stack">
+            {!soundFile && (
+              <button className="btn block" onClick={() => setShortOpen(true)} disabled={busy} title="A vertical 9:16 copy for YouTube Shorts, TikTok and Reels">
+                Make a Short…
+              </button>
+            )}
             <button className="btn block" onClick={() => api.reveal(path)}>
               Show in Explorer
             </button>
