@@ -814,7 +814,7 @@ h1 { letter-spacing: -0.02em; }
   transition: border-color var(--med) var(--ease), background-color var(--med) var(--ease);
 }
 .select, .text-input { border-radius: var(--r-sm); }
-.search:focus-within, .select:focus, .text-input:focus { box-shadow: 0 0 0 2px var(--accent); }
+.search:focus-within, .select:focus-visible, .text-input:focus { box-shadow: 0 0 0 2px var(--accent); }
 /* That glow is their focus ring: not the page-wide outline as well (two rings). */
 .select:focus-visible, .text-input:focus-visible { outline: none; }
 
@@ -1732,7 +1732,7 @@ p.small { font-size: 12px; margin: 0; }
 .lib-bar .search input { color: var(--text); }
 .lib-bar .select, .lib-bar .view-btn { height: 34px; background: none; color: var(--text-2); }
 .lib-bar .view-btn { padding: 0 9px; }
-.lib-bar .select:hover, .lib-bar .view-btn:hover, .lib-bar .view-btn.on { background: var(--raised); color: var(--text); }
+.lib-bar .select:hover, .lib-bar .select.open, .lib-bar .view-btn:hover, .lib-bar .view-btn.on { background: var(--raised); color: var(--text); }
 .lib-filters .open-file { margin-left: auto; }
 .more-games { position: relative; }
 .more-chip.open { border-color: var(--accent); }
