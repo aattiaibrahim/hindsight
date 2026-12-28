@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.300",
+    title: "Key letters back on the clip page, tidier dropdowns",
+    tag: "improved",
+    date: "2026-12-28T11:44:25Z",
+    notes: "The I and O keys are shown on the Start and End buttons again when you trim a clip, and C and S on Crop and Split. Dropdowns no longer keep a blue ring around them after you click one: the ring now only shows when you use the keyboard.",
+  },
+  {
     version: "0.1.299",
     title: "A calmer Cleanup, To trim, Damaged and Notifications",
     tag: "improved",
