@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.301",
+    title: "Trim handles that stay blue",
+    tag: "improved",
+    date: "2026-12-28T13:51:52Z",
+    notes: "The trim handles on a clip's timeline are always blue now. Before, they were gray until you trimmed something and then changed color.",
+  },
+  {
     version: "0.1.300",
     title: "Key letters back on the clip page, tidier dropdowns",
     tag: "improved",
