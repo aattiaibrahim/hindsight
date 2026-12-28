@@ -1,10 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ClipFile } from "./api";
 import { GameIcon } from "./GameIcon";
-import { SlidingPill } from "./SlidingPill";
-import { Check } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 
-/** Chips for your most-clipped games; the rest are one click away in "All games". */
+/** Chips for your most-clipped games; the rest are one click away in "More". */
 const TOP = 4;
 
 /** Same game, any spelling: "VALORANT" and "Valorant". */
@@ -14,7 +13,7 @@ type Game = { name: string; key: string; count: number; latest: number };
 
 /**
  * Choosing a game without a wall of chips: one row with "All", your most-clipped
- * games, and "All games" for a searchable grid of every game with its logo and
+ * games, and "More" for a searchable grid of every game with its logo and
  * clip count. The chosen game always shows as a chip.
  */
 export function GamePicker({
@@ -76,7 +75,7 @@ export function GamePicker({
   },[open]);
   useEffect(() => {
     if (!open) return;
-    input.current?.focus();
+    input.current?.focus({ preventScroll: true });
     const onDown = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
     const onKey = (e: KeyboardEvent) => {
       if(e.key === "Escape") { setOpen(false); box.current?.querySelector<HTMLButtonElement>(".more-chip")?.focus(); }
@@ -111,22 +110,19 @@ export function GamePicker({
   };
   if (games.length < 2 && !onNewGame) return null;
   return (
-    // data-picked, not a class: SlidingPill adds its own class to this row, which a changing className would wipe.
-    <div className="chips game-picker" data-picked={folder !== "All" || undefined}>
-      <SlidingPill />
+    <div className="chips game-picker">
       <button className={`chip ${folder === "All" ? "on" : ""}`} onClick={() => setFolder("All")}>
         All
       </button>
       {chips.map((g) => (
         <button key={g.key} className={`chip game-chip ${gameKey(folder) === g.key ? "on" : ""}`} onClick={() => setFolder(g.name)} title={`${g.count} clip${g.count === 1 ? "" : "s"}`}>
-          <GameIcon name={g.name} size={16} />
           {g.name}
         </button>
       ))}
       {games.length > 1 && (
         <div className="more-games" ref={box}>
-          <button className={`chip more-chip ${open ? "open" : ""}`} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-            All games ({games.length}) ▾
+          <button className={`chip more-chip ${open ? "open" : ""}`} onClick={() => setOpen((o) => !o)} aria-expanded={open} title={`All ${games.length} games`}>
+            More <ChevronDown size={14} aria-hidden="true" />
           </button>
           {open && (
             <div ref={menu} className="more-menu more-grid" style={{left:menuLeft}} role="dialog" aria-label="Choose a game">
@@ -147,11 +143,16 @@ export function GamePicker({
                 {list.map((g) => row(g, "a-"))}
                 {!list.length && <p className="muted" style={{ margin: 8 }}>No game matches “{q.trim()}”.</p>}
               </div>
+              {onNewGame && (
+                <button className="btn ghost" onClick={() => { setOpen(false); onNewGame(); }} title="Make a folder for a game and move clips into it">
+                  + New game
+                </button>
+              )}
             </div>
           )}
         </div>
       )}
-      {onNewGame && (
+      {onNewGame && games.length < 2 && (
         <button className="chip new-game-chip" onClick={onNewGame} title="Make a folder for a game and move clips into it">
           + New game
         </button>

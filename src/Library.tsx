@@ -27,7 +27,7 @@ import { useSmoothPct } from "./smoothPct";
 
 /** A thumbnail fades in once its picture has loaded (not before, which looked like a pop). */
 const fadeIn = (e: React.SyntheticEvent<HTMLImageElement>) => e.currentTarget.classList.add("in");
-import { AudioLines, Check, Layers, Minus, Pause, Play, Plus, Scissors, Twitch, Eye, EyeOff, FolderOpen, Share2, Tag as TagIcon, Trash2 } from "lucide-react";
+import { AudioLines, Check, Layers, Minus, Pause, Play, Plus, Scissors, Twitch, Eye, EyeOff, FolderOpen, Share2, SlidersHorizontal, Tag as TagIcon, Trash2 } from "lucide-react";
 import { menuPoint, openTagMenu, tagIdsOf, useTags } from "./tags";
 import { ClipName } from "./ClipName";
 import { CardMenu } from "./CardMenu";
@@ -220,7 +220,10 @@ function ClipCard({
   view,
   sharp = false,
   streamers,
+  showSize,
 }: {
+  /** Sorted by size: say it */
+  showSize?: boolean;
   /** Streamers found in its match (Settings → Streamers) */
   streamers?: string[];
   /** Big enough on screen to want the sharper thumbnail */
@@ -347,7 +350,7 @@ function ClipCard({
       }}
       data-path={clip.path}
     >
-      <div className={`thumb ${nasState ? "has-nas" : ""} ${clip.folder ? "has-game" : ""} ${loading && !soundOnly ? "loading" : ""} ${soundOnly ? "sound-only" : ""}`}>
+      <div className={`thumb ${nasState ? "has-nas" : ""} ${loading && !soundOnly ? "loading" : ""} ${soundOnly ? "sound-only" : ""}`}>
         {thumb && <img src={thumb} alt="" decoding="async" className="fade" onLoad={fadeIn} />}
         {thumb && sharpThumb && !spoiler.hidden && <img src={sharpThumb} alt="" decoding="async" className="fade sharp" onLoad={fadeIn} />}
         {playing && thumb && !spoiler.hidden && !soundOnly && <CardVideo src={mediaSrc(clip.path, clip.modified) ?? ""} onStop={still} />}
@@ -520,12 +523,6 @@ function ClipCard({
           )}
           {clip.location === "linked" && <span className="src-tag">{clip.source}</span>}
         </div>
-        {/* Which game it's from, at a glance (its folder). */}
-        {clip.folder && (
-          <span className="card-game" title={clip.folder}>
-            <GameIcon name={clip.folder} size={18} />
-          </span>
-        )}
         {/* Stays put on hover: at a glance, which clips are safely on the NAS. */}
         {nasState && (
           <span className="card-nas">
@@ -537,10 +534,10 @@ function ClipCard({
           A clip with a title shows its file name at the end of the details. */}
       <div className="card-under">
         <div className="card-title">{title || clip.name}</div>
-        <div className="card-meta">
-          {time} · {fmtSize(clip.size)}
-          {title ? ` · ${clip.name}` : info && <span className="codec"> · {codecLabel(info.codec)} {containerLabel(clip.path)}</span>}
-          {!title && clip.folder && <span className="where"> · {clip.folder}</span>}
+        <div className="card-meta" title={[clip.name, fmtSize(clip.size), info && `${codecLabel(info.codec)} ${containerLabel(clip.path)}`].filter(Boolean).join(" · ")}>
+          {clip.folder && `${clip.folder} · `}
+          {time}
+          {showSize && ` · ${fmtSize(clip.size)}`}
         </div>
       </div>
     </button>
@@ -658,7 +655,7 @@ function AudioCard({ clip, from, onDelete, onEdit, onToast }: { clip: ClipFile; 
       aria-label={`${state === "playing" ? "Pause" : "Play"} ${clip.name} (MP3)`}
       data-path={clip.path}
     >
-      <div className={`thumb sound-only ${clip.folder ? "has-game" : ""}`}>
+      <div className={`thumb sound-only`}>
         <span className="sound-only-art" aria-hidden="true">
           <AudioLines size={34} strokeWidth={1.5} />
         </span>
@@ -713,11 +710,6 @@ function AudioCard({ clip, from, onDelete, onEdit, onToast }: { clip: ClipFile; 
                 },
           ]}
         />
-        {clip.folder && (
-          <span className="card-game" title={clip.folder}>
-            <GameIcon name={clip.folder} size={18} />
-          </span>
-        )}
         {state !== "idle" && (
           <span className="audio-progress" aria-hidden="true">
             <span style={{ width: `${pct}%` }} />
@@ -727,7 +719,7 @@ function AudioCard({ clip, from, onDelete, onEdit, onToast }: { clip: ClipFile; 
       <div className="card-under">
         <div className="card-title">{clip.name}</div>
         <div className="card-meta">
-          {time} · {fmtSize(clip.size)}
+          {time}
           {from ? ` · From ${from}` : " · Audio"}
         </div>
       </div>
@@ -1704,6 +1696,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
                     ) : (
                     <StableCard
                       streamers={streamerBadges[c.path]}
+                      showSize={sort === "big"}
                       sharp={sharp}
                       view={mode}
                       nasOn={nasOn}
@@ -1769,53 +1762,18 @@ clips === null ? null : clips.length === 0 && trimMode ? (
           {folder !== "All" && <FolderScan place="title" folder={folder} sortList={sortList} onSortReview={onSortReview} onReviewList={onReviewList} onToast={onToast} />}
         </h1>
         <label className="search">
-          <span className="muted" style={{ fontSize: 12 }}>
-            Search
-          </span>
-          <input placeholder="clips, games…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Icon name="search" size={15} />
+          <input placeholder="Search" aria-label="Search clips and games" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
-        <div className="seg" role="group" aria-label="View">
-          <SlidingPill />
-          {(["gallery", "folders"] as ViewMode[]).map((v) => (
-            <button key={v} className={viewMode === v ? "on" : ""} onClick={() => setViewMode(v)}>
-              {v === "gallery" ? "Gallery" : v === "folders" ? "Folders" : "List"}
-            </button>
-          ))}
-        </div>
-        {sizeShown ? (
-          <div className="clip-size" role="group" aria-label="Clip size" title="Clip size (Ctrl + and Ctrl − too)">
-            <button
-              aria-label="Smaller clips"
-              disabled={CLIP_SIZES.indexOf(size) === 0}
-              onClick={() => resize(CLIP_SIZES[Math.max(0, CLIP_SIZES.indexOf(size) - 1)].id)}
-            >
-              <Minus size={14} aria-hidden />
-            </button>
-            <span className="clip-size-name" aria-live="polite">
-              {size.label}
-            </span>
-            <button
-              aria-label="Bigger clips"
-              disabled={CLIP_SIZES.indexOf(size) === CLIP_SIZES.length - 1}
-              onClick={() => resize(CLIP_SIZES[Math.min(CLIP_SIZES.length - 1, CLIP_SIZES.indexOf(size) + 1)].id)}
-            >
-              <Plus size={14} aria-hidden />
-            </button>
-          </div>
-        ) : null}
-        <button className={`btn ${showFilters ? "on" : ""}`} onClick={() => setShowFilters((s) => !s)} aria-expanded={showFilters}>
-          Filters{activeFilters > 0 && <span className="count">{activeFilters}</span>}
-        </button>
         <Select className="select" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort">
           <option value="new">Newest first</option>
           <option value="old">Oldest first</option>
           <option value="big">Biggest first</option>
         </Select>
-        {mode === "clips" && (
-          <button className="btn" onClick={openAny} title="Open any video or MP3 from your PC">
-            Open file…
-          </button>
-        )}
+        <button className={`btn view-btn ${showFilters ? "on" : ""}`} onClick={() => setShowFilters((s) => !s)} aria-expanded={showFilters} aria-label="View and filters" title="View and filters">
+          <SlidersHorizontal size={16} aria-hidden="true" />
+          {activeFilters > 0 && <span className="count">{activeFilters}</span>}
+        </button>
         {damagedMode && !!clips?.length && (
           <button className="btn primary" onClick={() => setHealing(true)} title="Go through them one by one: watch what's kept, then cut the damage out or skip each">
             Review and cut ({clips.length})…
@@ -1854,6 +1812,43 @@ clips === null ? null : clips.length === 0 && trimMode ? (
       )}
       {showFilters && (
         <div className="lib-filters">
+          <div className="fgroup">
+            <span className="label">View</span>
+            <div className="seg" role="group" aria-label="View">
+              <SlidingPill />
+              {(["gallery", "folders"] as ViewMode[]).map((v) => (
+                <button key={v} className={viewMode === v ? "on" : ""} onClick={() => setViewMode(v)}>
+                  {v === "gallery" ? "Gallery" : v === "folders" ? "Folders" : "List"}
+                </button>
+              ))}
+            </div>
+            {sizeShown ? (
+              <div className="clip-size" role="group" aria-label="Clip size" title="Clip size (Ctrl + and Ctrl − too)">
+                <button
+                  aria-label="Smaller clips"
+                  disabled={CLIP_SIZES.indexOf(size) === 0}
+                  onClick={() => resize(CLIP_SIZES[Math.max(0, CLIP_SIZES.indexOf(size) - 1)].id)}
+                >
+                  <Minus size={14} aria-hidden />
+                </button>
+                <span className="clip-size-name" aria-live="polite">
+                  {size.label}
+                </span>
+                <button
+                  aria-label="Bigger clips"
+                  disabled={CLIP_SIZES.indexOf(size) === CLIP_SIZES.length - 1}
+                  onClick={() => resize(CLIP_SIZES[Math.min(CLIP_SIZES.length - 1, CLIP_SIZES.indexOf(size) + 1)].id)}
+                >
+                  <Plus size={14} aria-hidden />
+                </button>
+              </div>
+            ) : null}
+            {mode === "clips" && (
+              <button className="btn small open-file" onClick={openAny} title="Open any video or MP3 from your PC">
+                Open file…
+              </button>
+            )}
+          </div>
           {mode === "clips" && (
             <div className="fgroup">
               <span className="label">Where</span>
@@ -2049,9 +2044,6 @@ clips === null ? null : clips.length === 0 && trimMode ? (
         !atFolderRoot && (
           <div className="row game-row">
             <GamePicker clips={clips ?? []} folder={folder} setFolder={pickGame} onNewGame={onMoveTo ? () => setNaming(true) : undefined} />
-            <span className="muted" style={{ fontSize: 12, marginLeft: "auto" }}>
-              Tip: Ctrl+click or Shift+click to select several
-            </span>
             {spotNote && (
               <span className="spot-note" role="status">
                 {spotNote}

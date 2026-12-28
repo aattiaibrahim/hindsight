@@ -39,7 +39,7 @@ export function OldFolderDialog({ folder, onClose, onDone }: { folder: OldFolder
             : " It's empty."}
         </p>
         <code className="old-path">{folder.path}</code>
-        <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
+        <p className="muted" style={{ margin: 0, fontSize: 13 }}>
           It goes to the Recycle Bin, and Hindsight stops showing it in your library. Undo for the move still works afterwards.
         </p>
         {err && <small className="err-text">{err}</small>}

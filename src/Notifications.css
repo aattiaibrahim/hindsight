@@ -1,6 +1,6 @@
 /* What's new: a card per new feature, the full notes folded under them. */
 .feat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin: 8px 0 4px; }
-.feat-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; border-radius: 10px; background: var(--raised); }
+.feat-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; border-radius: 8px; background: var(--raised); }
 .feat-card b { font-size: 13px; color: var(--text); }
 .feat-text { font-size: 12px; line-height: 1.5; color: var(--text-2); flex: 1; }
 .feat-card .btn { margin-top: 2px; }
@@ -17,21 +17,21 @@
 .feed-day-btn:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
 .feed-row {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px;
-  width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left;
+  width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; text-align: left;
 }
 .feed-row.link { cursor: pointer; }
 .feed-row.link:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .feed-thumb { width: 64px; height: 36px; border-radius: 6px; overflow: hidden; display: grid; place-items: center; color: var(--dim); background: color-mix(in srgb, var(--text) 7%, transparent); }
 .feed-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .feed-icon { width: 64px; height: 36px; display: grid; place-items: center; }
-.feed-icon > * { width: 32px; height: 32px; padding: 8px; border-radius: 9px; box-sizing: border-box; }
+.feed-icon > * { width: 32px; height: 32px; padding: 8px; border-radius: 8px; box-sizing: border-box; }
 .feed-icon.nas-ok > *, .feed-icon.nas-info > * { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .feed-icon.nas-bad > * { color: #f0a35e; background: color-mix(in srgb, #f0a35e 14%, transparent); }
 .feed-icon.update > * { color: #4fd18b; background: color-mix(in srgb, #4fd18b 14%, transparent); }
 .feed-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.feed-title { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feed-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feed-text small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.feed-new { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.feed-new { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .feed-row:not(:has(.feed-new)) { grid-template-columns: auto minmax(0, 1fr) auto; }
 .feed-when { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .feed-older { align-self: flex-start; margin-left: 10px; }
@@ -66,7 +66,7 @@
 .wn-try-grid .feat-card .btn { align-self: flex-start; }
 .feat-go { display: inline-flex; align-items: center; gap: 6px; }
 .feat-go small { color: var(--muted); font-size: 11px; }
-.wn-next { margin: 0 0 18px; padding: 9px 12px; border-radius: 10px; background: var(--raised); font-size: 12.5px; color: var(--text-2, var(--text)); }
+.wn-next { margin: 0 0 18px; padding: 9px 12px; border-radius: 8px; background: var(--raised); font-size: 13px; color: var(--text-2, var(--text)); }
 .wn-next span { color: var(--muted); }
 .wn-items { list-style: none; padding-left: 0; }
 .wn-items li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
@@ -75,5 +75,5 @@
 .wn-items .didnt-hold { color: var(--muted); }
 .wn-items .didnt-hold svg { color: var(--bad, #ff6b63); }
 .wn-items .didnt-hold s { text-decoration-color: var(--bad, #ff6b63); }
-.wn-later { font-size: 11.5px; color: #ffb36b; }
+.wn-later { font-size: 12px; color: #ffb36b; }
 .news-card.quiet { background: var(--raised); }

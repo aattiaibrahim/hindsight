@@ -37,7 +37,6 @@ import { Library } from "./Library";
 import { ReplayFix, watchForReplays } from "./ReplayFix";
 import { clipWhen } from "./miniClip";
 import logo from "./logo.svg";
-import { SlidingPill } from "./SlidingPill";
 import { flashClip } from "./flash";
 import { asked, driveChecks, unfinished } from "./checks";
 import { overlapPairs } from "./overlapPairs";
@@ -1010,23 +1009,24 @@ export default function App() {
   useEffect(() => {
     if (isList(view)) setListView(view);
   }, [view]);
-  /** [view, label, sub-item under Clips] */
-  const nav: [View, string, boolean?][] = [
+  /** [view, label] */
+  const nav: [View, string][] = [
     ["clips", "Clips"],
     ["collections", "Collections"],
-    // Only for those who use them (or still have some waiting).
-    ...(settings?.autoClips || autoList?.length ? ([["auto", "Auto clips"]] as [View, string][]) : []),
-    ["totrim", "To trim"],
-    ["damaged", "Damaged"],
-    ["cleanup", "Cleanup"],
     ["montage", "Montage"],
     // Its matches come from looking up your clips' lobbies.
     ...(settings?.streamers ? ([["stats", "Stats"]] as [View, string][]) : []),
     ...(liveOn ? ([["live", "Live"]] as [View, string][]) : []),
-    ["notifications", "Notifications"],
     ...(settings?.benchmarkMode ? ([["performance", "Performance"]] as [View, string][]) : []),
+    // Under "Needs a look". Auto clips: only for those who use them (or still have some waiting).
+    ...(settings?.autoClips || autoList?.length ? ([["auto", "Auto clips"]] as [View, string][]) : []),
+    ["totrim", "To trim"],
+    ["cleanup", "Cleanup"],
+    ["damaged", "Damaged"],
+    ["notifications", "Notifications"],
     ["settings", "Settings"],
   ];
+  const firstToLookAt = nav.find(([id]) => id === "auto" || id === "totrim")?.[0];
   // Each section's tile colour in the sidebar (like Settings' own tiles).
   const navTile: Partial<Record<View, string>> = {
     clips: "#2f86e6",
@@ -1110,13 +1110,13 @@ export default function App() {
       {/* The sidebar, open with the names next to the icons; or (Settings → Look) a slim
           rail of icons, each one's name showing on hover or keyboard focus. */}
       <nav className="nav" aria-label="Hindsight" ref={navRef}>
-        <SlidingPill selector=".nav-item.on" glideFar />
         <div className="brand" title={`Hindsight${upd?.current ? ` ${upd.current}` : ""} (beta)`}>
           <img src={logo} alt="Hindsight" width={28} height={28} />
         </div>
-        {nav.map(([id, label, sub]) => (
+        {nav.map(([id, label]) => (
           <Fragment key={id}>
-          {id === "settings" && (
+          {id === firstToLookAt && <div className="nav-group"><span>Needs a look</span></div>}
+          {id === "notifications" && (
           <SideStatus
             status={status}
             hotkey={settings?.hotkey ?? "Alt+F10"}
@@ -1138,7 +1138,7 @@ export default function App() {
           />
           )}
           <button
-            className={`nav-item ${sub ? "nav-sub" : ""} ${navOn(id) ? "on" : ""} ${id === "settings" ? "nav-bottom" : ""}`}
+            className={`nav-item ${navOn(id) ? "on" : ""}`}
             onClick={() => {
               logUi(`navigation: section clicked: ${id}`);
               if (id === view && isList(id)) window.dispatchEvent(new Event("rewind-top"));
@@ -1155,18 +1155,18 @@ export default function App() {
               {label}
             </span>
             {id === "auto" && !!autoList?.length && (
-              <span className="nav-badge quiet" title={`${autoList.length} auto clip${autoList.length === 1 ? "" : "s"} to keep or delete`}>
+              <span className="nav-badge" title={`${autoList.length} auto clip${autoList.length === 1 ? "" : "s"} to keep or delete`}>
                 {autoList.length}
               </span>
             )}
             {id === "totrim" && !!trimClips?.length && (
-              <span className="nav-badge quiet" title={`${trimClips.length} clip${trimClips.length === 1 ? "" : "s"} not trimmed yet`}>
+              <span className="nav-badge" title={`${trimClips.length} clip${trimClips.length === 1 ? "" : "s"} not trimmed yet`}>
                 {trimClips.length}
               </span>
             )}
             {id === "cleanup" && cleanupCounts.dupes + cleanupCounts.overlaps + cleanupCounts.trimmed + gameSorts.length > 0 && (
               <span
-                className="nav-badge quiet"
+                className="nav-badge"
                 title={[
                   cleanupCounts.dupes && `${cleanupCounts.dupes} clip${cleanupCounts.dupes === 1 ? "" : "s"} saved more than once`,
                   cleanupCounts.overlaps && `${cleanupCounts.overlaps} pair${cleanupCounts.overlaps === 1 ? "" : "s"} of clips that overlap`,
@@ -1180,12 +1180,10 @@ export default function App() {
               </span>
             )}
             {id === "notifications" && noticeState.shown.length > 0 && (
-              <span className="nav-badge notif-count" title={`${noticeState.shown.length} notification${noticeState.shown.length === 1 ? "" : "s"}`}>
+              <span className="nav-badge" title={`${noticeState.shown.length} notification${noticeState.shown.length === 1 ? "" : "s"}`}>
                 {noticeState.shown.length}
               </span>
             )}
-            {id === "live" && <span className="nav-badge beta-tag" title="Live streaming is in beta: it hasn't been tested much yet">BETA</span>}
-            {id === "montage" && <span className="nav-badge beta-tag" title="Montage is in beta: it doesn't fully work yet">BETA</span>}
             {id === "damaged" && !!damagedClips?.length && (
               <span className="nav-badge" title={`${damagedClips.length} damaged clip${damagedClips.length === 1 ? "" : "s"}`}>
                 {damagedClips.length}
