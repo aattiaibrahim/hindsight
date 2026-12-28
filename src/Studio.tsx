@@ -2565,7 +2565,7 @@ export function Studio({
                 }}
               >
                 <CropIcon size={15} strokeWidth={2} aria-hidden="true" />
-                <span className="pill-label always">{cropped ? (crop?.fit ? `Fit ${fitName}` : "Cropped") : "Crop"}</span>
+                <span className="pill-label always">{cropped ? (crop?.fit ? `Fit ${fitName}` : "Cropped") : "Crop"} <kbd className="key-hint">C</kbd></span>
               </button>
               </>
               )}
@@ -2578,7 +2578,7 @@ export function Studio({
                 disabled={!duration}
               >
                 <Scissors size={15} strokeWidth={2} aria-hidden="true" />
-                <span className="pill-label always">Split</span>
+                <span className="pill-label always">Split <kbd className="key-hint">S</kbd></span>
               </button>
               {trackTitles.length > 0 && (
                 <span className="tip-anchor">
@@ -2613,13 +2613,13 @@ export function Studio({
             {!cropping && (
             <span className="transport-pill trim-points">
               <button className="btn pill" aria-label="Start" title="Start the trim here (I)" onClick={() => setRange(([, y]) => [Math.min(time, y - 0.1), y])}>
-                <span className="pill-label always">Start</span>
+                <span className="pill-label always">Start <kbd className="key-hint">I</kbd></span>
               </button>
               <span className="mono tl-times" title="Start, end and length of the trim">
                 {fmtTime(a)} – {fmtTime(b)} <span className="muted">· {fmtTime(Math.max(0, b - a))}</span>
               </span>
               <button className="btn pill" aria-label="End" title="End the trim here (O)" onClick={() => setRange(([x]) => [x, Math.max(time, x + 0.1)])}>
-                <span className="pill-label always">End</span>
+                <span className="pill-label always">End <kbd className="key-hint">O</kbd></span>
               </button>
               {!wholeRange && (
                 <button className="round icon" aria-label="Reset trim" title="Use the whole clip" onClick={() => setRange([0, duration])}>
