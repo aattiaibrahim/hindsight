@@ -19,7 +19,8 @@
 .stats-days i { width: 100%; }
 .stats-days .won { border-radius: 3px 3px 0 0; }
 .stats-days .lost { border-radius: 0 0 3px 3px; }
-.stats-days small { display: block; margin-top: 4px; }
+.stats-days small { display: flex; justify-content: center; font-size: 11px; line-height: 1.4; white-space: nowrap; }
+.stats-days .down { margin-bottom: 4px; }
 .stats-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px 48px; margin-top: 16px; }
 .stats-best { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .stats-best th, .stats-best td { padding: 6px 0 6px 12px; text-align: right; font-weight: 400; white-space: nowrap; }

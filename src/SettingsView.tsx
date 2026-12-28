@@ -955,12 +955,12 @@ export function SettingsView({
             <Switch label="Show mouse cursor in clips" name="Capture cursor" checked={s.drawCursor} onChange={(v) => set({ drawCursor: v })} />
             <Switch
               label="Record only the game"
-              help="While a game fills your screen, clips show just the game's window, so notifications and windows on top of it stay out, and tabbing out keeps the game in the clip. Games in a window, and everything outside games, record the whole screen as before. Needs an NVIDIA graphics card."
+              help="While a game fills your screen, clips show just the game's window, so notifications and windows on top of it stay out, and if you alt-tab, the clip keeps showing the game. Games in a window, and everything outside games, record the whole screen as before. Needs an NVIDIA graphics card."
               checked={s.recordGameOnly ?? false}
               onChange={(v) => set({ recordGameOnly: v })}
             />
             <Switch
-              label="Hide my screen when I tab out"
+              label="Hide my screen when I alt-tab"
               help={'While a fullscreen game is open but you\'re in something else on the recorded screen, clips, recordings and live streams show an "Alt-tabbed" picture instead, until you go back or close the game. The length and sound stay the same. With Record only the game on, the game stays in the clip instead, unless you minimize it. Needs an NVIDIA graphics card.'}
               checked={s.hideWhenAway ?? false}
               onChange={(v) => set({ hideWhenAway: v })}

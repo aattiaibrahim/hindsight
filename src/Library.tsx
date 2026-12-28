@@ -864,8 +864,8 @@ function LibraryView({
     keepSpot.current();
     setFolder(f);
   };
-  // Gallery / Folders / List, the sort, and filters (view and sort remembered for every list).
-  const [viewMode, setViewModeState] = useState<ViewMode>(() => remembered<ViewMode>("viewMode", "gallery") === "folders" ? "folders" : "gallery");
+  // Gallery / Folders / List, the sort, and filters (the sort is remembered; the view starts as Gallery every time).
+  const [viewMode, setViewModeState] = useState<ViewMode>("gallery");
   useEffect(() => {
     logUi(`navigation: ${mode} view rendered: ${viewMode}`);
   }, [mode, viewMode]);
@@ -874,7 +874,6 @@ function LibraryView({
   const [showFilters, setShowFilters] = useState(false);
   const setViewMode = (v: ViewMode) => {
     logUi(`navigation: ${mode} view clicked: ${v}`);
-    remember("viewMode", v);
     setViewModeState(v);
     // A game opened from Folders belongs to that view: Gallery or List shows every clip again.
     if (v === "folders" || viewMode === "folders") setFolder("All");

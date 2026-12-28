@@ -116,6 +116,7 @@ export function GamePicker({
       </button>
       {chips.map((g) => (
         <button key={g.key} className={`chip game-chip ${gameKey(folder) === g.key ? "on" : ""}`} onClick={() => setFolder(g.name)} title={`${g.count} clip${g.count === 1 ? "" : "s"}`}>
+          <GameIcon name={g.name} size={16} />
           {g.name}
         </button>
       ))}

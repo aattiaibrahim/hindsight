@@ -272,7 +272,7 @@ export function StatsPage({ clips, onOpen }: { clips: ClipFile[] | null; onOpen:
               </span>
             </div>
             <div className="stats-days">
-              {days.map((d) => (
+              {days.map((d, i) => (
                 <div key={d.day} title={`${dayName(d.day)}: ${d.won} ${up.toLowerCase()}, ${d.lost} ${down.toLowerCase()}`} role="img" aria-label={`${dayName(d.day)}: ${d.won} ${up.toLowerCase()}, ${d.lost} ${down.toLowerCase()}`}>
                   <span className="up">
                     <i className="won" style={{ height: `${(100 * d.won) / top}%` }} />
@@ -280,7 +280,11 @@ export function StatsPage({ clips, onOpen }: { clips: ClipFile[] | null; onOpen:
                   <span className="down">
                     <i className="lost" style={{ height: `${(100 * d.lost) / top}%` }} />
                   </span>
-                  <small className="muted">{new Date(d.day).getDate()}</small>
+                  <small className="muted">{new Date(d.day).toLocaleDateString(undefined, { weekday: "short" })}</small>
+                  <small className="muted">
+                    {/* The month where it starts: there's no room for it under all 21. */}
+                    {new Date(d.day).toLocaleDateString(undefined, { month: i === 0 || new Date(d.day).getDate() === 1 ? "short" : undefined, day: "numeric" })}
+                  </small>
                 </div>
               ))}
             </div>

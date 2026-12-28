@@ -1064,6 +1064,10 @@ details.sb-details > * + * { margin-top: 12px; }
   background: var(--float); border: 1px solid var(--float-line); box-shadow: var(--elev-3); display: flex; flex-direction: column; gap: 10px; z-index: 40;
 }
 .shell.side-names .sb-pop { left: 200px; }
+/* Opens like the notifications panel, and the replay arrow turns back once. */
+.sb-pop { animation: notif-in 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
+.sb-item[aria-expanded="true"] > .lucide-history { animation: replay-back 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes replay-back { to { transform: rotate(-360deg); } }
 .dot.on { box-shadow: none; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1401,6 +1405,12 @@ details.sb-details > * + * { margin-top: 12px; }
 
 /* Cleanup */
 .clean-list { display: flex; flex-direction: column; gap: 6px; }
+.clean-sizes { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; font-size: 13px; }
+.cleanup-page .clean-sizes h2 { margin: 0; }
+.clean-sizes .chips { gap: 4px 18px; }
+.clean-sizes .chip { height: 28px; padding: 0; background: none; color: var(--muted); }
+.clean-sizes .chip:hover, .clean-sizes .chip.on { background: none; color: var(--text); }
+.clean-sizes .chip.on { font-weight: 600; }
 .clean-row {
   display: grid; grid-template-columns: 128px minmax(0, 1fr) auto auto; gap: 14px; align-items: center;
   padding: 8px 12px 8px 8px; border-radius: var(--r-md, 12px); border: 1px solid var(--border-soft); background: var(--surface);

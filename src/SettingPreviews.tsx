@@ -113,7 +113,7 @@ export function ScreenPreview({ cursor, gameOnly, hideAway }: { cursor: boolean;
               {hideAway ? <span className="pv-away"><Icon name="eyeOff" size={18} />Alt-tabbed</span> : <span className="pv-window"><i /><i /><i /></span>}
             </span>
           )}
-          <figcaption>{gameOnly ? "Tabbed out: still the game" : hideAway ? "Tabbed out: your screen is hidden" : "Tabbed out: whatever is on your screen"}</figcaption>
+          <figcaption>{`If you alt-tab to something else: ${gameOnly ? "clips still show only the game" : hideAway ? "clips hide your screen" : "clips show whatever is on your screen"}`}</figcaption>
         </figure>
       </div>
     </Preview>

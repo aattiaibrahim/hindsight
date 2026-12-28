@@ -13,7 +13,9 @@ import { useThumb } from "./hooks";
 import { Icon } from "./icons";
 import { ProgressBar, useCountProgress, useEditProgress } from "./Progress";
 
-const LIMIT = 40;
+const PAGE = 40;
+/** Sizes to look for, in MB, biggest first; 0 is every clip. */
+const SIZES = [500, 250, 100, 50, 0];
 const NONE: string[][] = [];
 
 function when(ms: number) {
@@ -576,7 +578,7 @@ function CheckStatus({ s }: { s: ChecksState }) {
 }
 
 /**
- * Cleanup: the biggest clips, so you can free up space. Delete (Recycle Bin), Shrink
+ * Cleanup: the big clips (over 500 MB, or a smaller size you pick), so you can free up space. Delete (Recycle Bin), Shrink
  * (re-encode smaller, original to the Recycle Bin) or Keep (hidden from here, listed under
  * Kept, from where it can be sent back).
  */
@@ -613,11 +615,11 @@ export function Cleanup({
   const kept = settings.cleanupKept ?? {};
   const all = clips ?? [];
   const total = all.reduce((n, c) => n + c.size, 0);
-  const biggest = useMemo(
-    () => [...(clips ?? [])].filter((c) => kept[c.path] !== c.size).sort((a, b) => b.size - a.size).slice(0, LIMIT),
-    [clips, kept],
-  );
-  const shown = biggest.reduce((n, c) => n + c.size, 0);
+  const [over, setOver] = useState(SIZES[0]);
+  const [most, setMost] = useState(PAGE);
+  const sized = useMemo(() => (clips ?? []).filter((c) => kept[c.path] !== c.size).sort((a, b) => b.size - a.size), [clips, kept]);
+  const big = sized.filter((c) => c.size > over * 1024 ** 2);
+  const biggest = big.slice(0, most);
   const here = all.filter((c) => c.location !== "nas").reduce((n, c) => n + c.size, 0);
   // Undo works on the list as it is by then, not as it was when the toast came up.
   const now = useRef(settings);
@@ -676,9 +678,6 @@ export function Cleanup({
       <p className="muted" style={{ margin: 0, maxWidth: 760, lineHeight: 1.5 }}>
         Your clips use <strong>{fmtSize(total)}</strong>
         {here !== total && <> ({fmtSize(here)} on this PC)</>}.{" "}
-        {biggest.length
-          ? `These ${biggest.length} biggest ones take ${fmtSize(shown)}. `
-          : "Nothing left to look at: every big clip has been kept or cleaned up. "}
         Delete sends a clip to the Recycle Bin (never for clips that are only on the NAS), Shrink re-encodes it to about 40%
         of the size after asking, Remove from this PC frees a clip that's safely on the NAS, and Keep hides it from Cleanup for good
         (it's under Kept clips at the bottom, where you can send it back). Nothing is deleted if it couldn't really go to the Recycle Bin.
@@ -704,7 +703,29 @@ export function Cleanup({
         onToast={onToast}
         onChanged={onChanged}
       />
-      {biggest.length > 0 && <h2 style={{ marginBottom: 0 }}>Biggest clips</h2>}
+      {sized.length > 0 && (
+        <div className="clean-sizes">
+          <h2>Big clips</h2>
+          <div className="chips" role="group" aria-label="Show clips over this size">
+            {SIZES.map((mb) => (
+              <button
+                key={mb}
+                className={`chip ${over === mb ? "on" : ""}`}
+                aria-pressed={over === mb}
+                onClick={() => {
+                  setOver(mb);
+                  setMost(PAGE);
+                }}
+              >
+                {mb ? `Over ${mb} MB` : "Any size"}
+              </button>
+            ))}
+          </div>
+          <span className="muted" role="status">
+            {big.length ? `${big.length} clip${big.length === 1 ? "" : "s"} · ${fmtSize(big.reduce((n, c) => n + c.size, 0))}` : `No clips over ${over} MB. Pick a smaller size to see more.`}
+          </span>
+        </div>
+      )}
       <div className="clean-list">
         {biggest.map((c) => (
           <Row
@@ -731,6 +752,11 @@ export function Cleanup({
           />
         ))}
       </div>
+      {big.length > most && (
+        <button className="btn small" style={{ alignSelf: "center" }} onClick={() => setMost(most + PAGE)}>
+          Show {Math.min(PAGE, big.length - most)} more
+        </button>
+      )}
       <KeptSection clips={clips} settings={settings} update={update} onOpen={onOpen} onToast={onToast} />
     </div>
   );
