@@ -27,10 +27,10 @@ function Logo({ t }: { t: number }) {
   ];
   return (
     <svg width="120" height="120" viewBox="0 0 1024 1024" aria-hidden="true">
-      <rect x="32" y="32" width="960" height="960" rx="224" fill="#4d8dff" />
+      <rect x="32" y="32" width="960" height="960" rx="224" fill="#1f57e6" />
       {streaks.map(([d, o, x, y, w]) => {
         const k = ease(clamp(t, d, d + 0.45));
-        return <rect key={y} x={x + w * (1 - k)} y={y} width={w * k} height="46" rx="23" fill="#06122b" opacity={o * k} />;
+        return <rect key={y} x={x + w * (1 - k)} y={y} width={w * k} height="46" rx="23" fill="#050c20" opacity={o * k} />;
       })}
       <g transform="translate(512 512) skewX(-12) translate(-512 -512)">
         <rect x="356" y={236 + 60 * (1 - b1)} width="132" height="552" rx="30" fill="#fff" opacity={b1} />
@@ -39,8 +39,8 @@ function Logo({ t }: { t: number }) {
           transform={`translate(${rw === 0 ? 40 : 40 * (1 - back(rw))} 0)`}
           opacity={Math.min(1, rw * 1.7)}
           d="M 676 430 L 676 594 L 590 512 Z M 592 430 L 592 594 L 506 512 Z"
-          fill="#06122b"
-          stroke="#06122b"
+          fill="#050c20"
+          stroke="#050c20"
           strokeWidth="22"
           strokeLinejoin="round"
         />

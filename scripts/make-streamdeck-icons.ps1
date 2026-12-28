@@ -10,7 +10,7 @@ $out = Join-Path $root "streamdeck\com.rewind.clipper.sdPlugin\imgs"
 New-Item -ItemType Directory -Force $out | Out-Null
 
 # The app's colours (src/App.css): page, raised button, its edge, accent, record red.
-$page = '#0d1017'; $raised = '#212938'; $edge = '#2f394c'; $accent = '#4d8dff'; $rec = '#ff5c5c'
+$page = '#0d1017'; $raised = '#212938'; $edge = '#2f394c'; $accent = '#1f57e6'; $rec = '#ff5c5c'
 
 function Brush($hex, $alpha = 255) {
     $c = [Windows.Media.ColorConverter]::ConvertFromString($hex); $c.A = $alpha
@@ -61,13 +61,13 @@ function Key($name, [scriptblock]$draw) {
     Render "$name@2x" 144 $page $draw
 }
 
-Key "key-save" { param($dc) Tile $dc $accent; Glyph $dc 'history' 72 58 56 (Brush '#04102a') 2.2 }
+Key "key-save" { param($dc) Tile $dc $accent; Glyph $dc 'history' 72 58 56 (Brush '#ffffff') 2.2 }
 Key "key-record" { param($dc) Tile $dc $raised $edge; Dot $dc (Brush $rec) 22 }
 Key "key-record-on" { param($dc)
     Tile $dc '#4a1a1a' $rec
     Dot $dc $null 30 (New-Object Windows.Media.Pen (Brush $rec 110), 6)
     Dot $dc (Brush $rec) 22 }
-Key "key-buffer-on" { param($dc) Tile $dc $raised $edge; Glyph $dc 'history' 72 58 54 (Brush $accent) 2.2 }
+Key "key-buffer-on" { param($dc) Tile $dc $raised $edge; Glyph $dc 'history' 72 58 54 (Brush '#6a93ff') 2.2 }
 Key "key-buffer-off" { param($dc) Tile $dc $raised $edge; Glyph $dc 'pause' 72 58 48 (Brush '#8a8a8a') 2.2 }
 Key "key-quality" { param($dc) Tile $dc $raised $edge; Glyph $dc 'monitorcog' 72 58 54 (Brush '#ffffff') 2 }
 
