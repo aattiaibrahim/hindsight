@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.297",
+    title: "A performance test that runs by itself",
+    tag: "improved",
+    date: "2026-12-28T03:59:29Z",
+    notes: "The performance test can now run by itself: get the free program FurMark, turn on \"Run it by itself\" in Performance, and Hindsight measures OBS and NVIDIA Instant Replay for you and puts them back afterwards. Windows now asks once before a test, because it doesn't let Hindsight measure your frame rate without a Yes. Before this, the test could finish with no frame rates at all. OBS now starts recording in every round. The Ready panel's spacing is even, and a tip shows where Save clip moved.",
+  },
+  {
     version: "0.1.296",
     title: "A cleaner side menu, and matches you can open",
     tag: "improved",
