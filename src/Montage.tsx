@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 import { api, ClipFile, errText, fmtDb, fmtTime, Waveform, mediaSrc } from "./api";
 import { dbToGain, mediaCors, setLevel } from "./boost";
 import { useMediaReady } from "./hooks";
-import { Bookmark, Eye, Magnet, Pause, Play, Plus, SkipBack, SkipForward, Volume2 } from "lucide-react";
+import { ChevronLeft, Magnet, Pause, Play, Plus, SkipBack, SkipForward } from "lucide-react";
 import { fitToBeats, loudestStart, onBeat, snapTrim, steady, timelineBeats } from "./beatGrid";
 import type { Mark, Tempo } from "./beatGrid";
 import { BeatReview } from "./BeatReview";
@@ -67,6 +67,18 @@ const PER_CLIP: [number, string][] = [
   [20, "20 s"],
   [30, "30 s"],
   [0, "Whole clip"],
+];
+
+const SOURCES: [Source, string, string][] = [
+  ["random", "Random", "A shuffle of your library"],
+  ["range", "Pick dates", "Between two dates, in order"],
+  ["edited", "Trimmed", "Ones you've trimmed or kept whole"],
+  ["unedited", "Untrimmed", "The ones waiting in To trim"],
+];
+const TAKES: [Take, string][] = [
+  ["end", "The end (where replays put the action)"],
+  ["middle", "The middle"],
+  ["start", "The start"],
 ];
 
 /** Names that say a clip came out of an edit. */
@@ -222,18 +234,15 @@ function MakeForMe({ clips, games, onCreate }: { clips: ClipFile[]; games: strin
       />
       <div className="mfm-grid">
         <span className="mfm-label">Game</span>
-        <div className="chips">
+        <Select className="select game-select" aria-label="Game" value={game} onChange={(e) => setGame(e.target.value)}>
           {games.map((g) => (
-            <button key={g} className={`chip game-chip ${game === g ? "on" : ""}`} onClick={() => setGame(g)}>
-              {g !== "All" && <GameIcon name={g} size={16} />}
-              {g}
-            </button>
+            <option key={g} value={g}>{g === "All" ? "All games" : g}</option>
           ))}
-        </div>
+        </Select>
         <span className="mfm-label">When</span>
         <div className="chips">
           {([["today", "Today"], ["week", "This week"], ["month", "This month"], ["range", "Pick dates"]] as const).map(([v, l]) => (
-            <button key={v} className={`chip ${when === v ? "on" : ""}`} onClick={() => setWhen(v)}>{l}</button>
+            <button key={v} className={`chip ${when === v ? "on" : ""}`} aria-pressed={when === v} onClick={() => setWhen(v)}>{l}</button>
           ))}
           {when === "range" && (
             <span className="row" style={{ gap: 8 }}>
@@ -246,7 +255,7 @@ function MakeForMe({ clips, games, onCreate }: { clips: ClipFile[]; games: strin
         <span className="mfm-label">Length</span>
         <div className="chips">
           {([[30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"]] as const).map(([s, l]) => (
-            <button key={s} className={`chip ${length === s ? "on" : ""}`} onClick={() => setLength(s)}>{l}</button>
+            <button key={s} className={`chip ${length === s ? "on" : ""}`} aria-pressed={length === s} onClick={() => setLength(s)}>{l}</button>
           ))}
         </div>
         <span className="mfm-label">Song</span>
@@ -259,13 +268,13 @@ function MakeForMe({ clips, games, onCreate }: { clips: ClipFile[]; games: strin
             <span className="mfm-label">Cuts</span>
             <div className="chips">
               {([["bar", "On the beat, every bar"], ["2bar", "Slower, every 2 bars"], ["off", "Not to the music"]] as const).map(([v, l]) => (
-                <button key={v} className={`chip ${cuts === v ? "on" : ""}`} onClick={() => setCuts(v)}>{l}</button>
+                <button key={v} className={`chip ${cuts === v ? "on" : ""}`} aria-pressed={cuts === v} onClick={() => setCuts(v)}>{l}</button>
               ))}
             </div>
             <span className="mfm-label">Song starts</span>
             <div className="chips">
               {([["begin", "From the beginning"], ["loud", "At the loudest part"]] as const).map(([v, l]) => (
-                <button key={v} className={`chip ${songStart === v ? "on" : ""}`} onClick={() => setSongStart(v)}>{l}</button>
+                <button key={v} className={`chip ${songStart === v ? "on" : ""}`} aria-pressed={songStart === v} onClick={() => setSongStart(v)}>{l}</button>
               ))}
             </div>
           </>
@@ -391,82 +400,64 @@ function Setup({ clips, untrimmed, onCreate }: { clips: ClipFile[]; untrimmed: C
     <div className="montage-setup">
       <MakeForMe clips={clips} games={games} onCreate={onCreate} />
       <div className="setup-or"><span>or build one yourself</span></div>
-      <div className="setup-q">
-        <h3>How long should it be?</h3>
+      <div className="mfm-grid">
+        <span className="mfm-label">Length</span>
         <div className="chips">
           {LENGTHS.map(([s, l]) => (
-            <button key={s} className={`chip ${length === s ? "on" : ""}`} onClick={() => setLength(s)}>
+            <button key={s} className={`chip ${length === s ? "on" : ""}`} aria-pressed={length === s} onClick={() => setLength(s)}>
               {l}
             </button>
           ))}
         </div>
-      </div>
-      <div className="setup-q">
-        <h3>Which clips?</h3>
-        <div className="setup-cards">
-          {(
-            [
-              ["random", "Random clips", "A shuffle of your library"],
-              ["range", "From a time frame", "Between two dates, in order"],
-              ["edited", "Trimmed clips", "Ones you've trimmed or kept whole"],
-              ["unedited", "Untrimmed clips", "The ones waiting in To trim"],
-            ] as [Source, string, string][]
-          ).map(([v, t, d]) => (
-            <button key={v} className={`setup-card ${source === v ? "on" : ""}`} onClick={() => setSource(v)}>
-              <strong>{t}</strong>
-              <small>{d}</small>
-            </button>
-          ))}
-        </div>
-        {source === "range" && (
-          <div className="row" style={{ gap: 8 }}>
-            <input type="date" className="text-input date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
-            <span className="muted">to</span>
-            <input type="date" className="text-input date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
-          </div>
-        )}
-      </div>
-      <div className="setup-q">
-        <h3>Game</h3>
+        <span className="mfm-label">Clips</span>
         <div className="chips">
-          {games.map((g) => (
-            <button key={g} className={`chip game-chip ${game === g ? "on" : ""}`} onClick={() => setGame(g)}>
-              {g !== "All" && <GameIcon name={g} size={16} />}
-              {g}
+          {SOURCES.map(([v, t, d]) => (
+            <button key={v} className={`chip ${source === v ? "on" : ""}`} aria-pressed={source === v} title={d} onClick={() => setSource(v)}>
+              {t}
             </button>
           ))}
+          {source === "range" ? (
+            <span className="row" style={{ gap: 8 }}>
+              <input type="date" className="text-input date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
+              <span className="muted">to</span>
+              <input type="date" className="text-input date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
+            </span>
+          ) : (
+            <small className="muted">{SOURCES.find(([v]) => v === source)?.[2]}</small>
+          )}
         </div>
-      </div>
-      <div className="setup-q">
-        <h3>How much of each clip?</h3>
+        <span className="mfm-label">Game</span>
+        <Select className="select game-select" aria-label="Game" value={game} onChange={(e) => setGame(e.target.value)}>
+          {games.map((g) => (
+            <option key={g} value={g}>{g === "All" ? "All games" : g}</option>
+          ))}
+        </Select>
+        <span className="mfm-label">Each clip</span>
         <div className="chips">
           {PER_CLIP.map(([s, l]) => (
-            <button key={s} className={`chip ${perClip === s ? "on" : ""}`} onClick={() => setPerClip(s)}>
+            <button key={s} className={`chip ${perClip === s ? "on" : ""}`} aria-pressed={perClip === s} onClick={() => setPerClip(s)}>
               {l}
             </button>
           ))}
         </div>
         {perClip > 0 && (
-          <div className="seg" role="group" aria-label="Which part">
-            {(
-              [
-                ["end", "The end (where replays put the action)"],
-                ["middle", "The middle"],
-                ["start", "The start"],
-              ] as [Take, string][]
-            ).map(([v, l]) => (
-              <button key={v} className={take === v ? "on" : ""} onClick={() => setTake(v)}>
-                {l}
-              </button>
-            ))}
-          </div>
+          <>
+            <span className="mfm-label">Part</span>
+            <div className="chips">
+              {TAKES.map(([v, l]) => (
+                <button key={v} className={`chip ${take === v ? "on" : ""}`} aria-pressed={take === v} onClick={() => setTake(v)}>
+                  {l}
+                </button>
+              ))}
+            </div>
+          </>
         )}
       </div>
       <div className="row" style={{ justifyContent: "flex-end", gap: 12 }}>
         <span className="muted">
           {pool.length} clip{pool.length === 1 ? "" : "s"} to choose from. You can change everything afterwards.
         </span>
-        <button className="btn primary" disabled={busy || pool.length === 0} onClick={create}>
+        <button className="btn" disabled={busy || pool.length === 0} onClick={create}>
           {busy ? "Picking clips…" : "Create montage"}
         </button>
       </div>
@@ -474,11 +465,10 @@ function Setup({ clips, untrimmed, onCreate }: { clips: ClipFile[]; untrimmed: C
   );
 }
 
-/** One kind of highlight to look for, as a tickable card. */
-function LookOpt({ icon, title, sub, on, set }: { icon: ReactNode; title: string; sub: string; on: boolean; set: (v: boolean) => void }) {
+/** One kind of highlight to look for, as a tickable row. */
+function LookOpt({ title, sub, on, set }: { title: string; sub: string; on: boolean; set: (v: boolean) => void }) {
   return (
     <label className={`look-opt ${on ? "on" : ""}`}>
-      <span className="look-icon" aria-hidden="true">{icon}</span>
       <span className="look-text">
         <b>{title}</b>
         <small>{sub}</small>
@@ -567,7 +557,6 @@ function Editor({
   pieces,
   setPieces,
   clips,
-  onBack,
   onOpen,
   initialSong,
   beatPlan,
@@ -577,7 +566,6 @@ function Editor({
   pieces: Piece[];
   setPieces: (p: Piece[]) => void;
   clips: ClipFile[];
-  onBack: () => void;
   onOpen: (path: string) => void;
   initialSong?: string | null;
   beatPlan?: BeatPlan | null;
@@ -1156,11 +1144,11 @@ function Editor({
           <div className="label">Find highlights <span className="beta-tag">BETA</span></div>
           <small className="muted">Look through the clips in this montage for the big moments. Runs on your PC.</small>
           <div className="look-opts">
-            <LookOpt icon={<Volume2 size={17} />} title="Sound" sub="Gunfire bursts, explosions, you or your friends getting loud" on={look.sound} set={(v) => setLook((l) => ({ ...l, sound: v }))} />
-            <LookOpt icon={<Bookmark size={17} />} title="Your saves" sub={markKey ? `The moment you pressed the save key, or ${markKey} to mark one mid-game` : "The moment you pressed the save key"} on={look.saves} set={(v) => setLook((l) => ({ ...l, saves: v }))} />
-            <LookOpt icon={<Eye size={17} />} title="Read the screen" sub={visionReady ? "Kill banners like ELIMINATED or ACE. Slower, and never while you play" : "Kill banners like ELIMINATED or ACE. Slower, needs a 3.3 GB download"} on={look.screen} set={(v) => setLook((l) => ({ ...l, screen: v }))} />
+            <LookOpt title="Sound" sub="Gunfire bursts, explosions, you or your friends getting loud" on={look.sound} set={(v) => setLook((l) => ({ ...l, sound: v }))} />
+            <LookOpt title="Your saves" sub={markKey ? `The moment you pressed the save key, or ${markKey} to mark one mid-game` : "The moment you pressed the save key"} on={look.saves} set={(v) => setLook((l) => ({ ...l, saves: v }))} />
+            <LookOpt title="Read the screen" sub={visionReady ? "Kill banners like ELIMINATED or ACE. Slower, and never while you play" : "Kill banners like ELIMINATED or ACE. Slower, needs a 3.3 GB download"} on={look.screen} set={(v) => setLook((l) => ({ ...l, screen: v }))} />
           </div>
-          <div className="row"><button className="btn small primary" disabled={momentBusy !== null || highlightBusy || !pieces.length || !(look.sound || look.saves || look.screen)} onClick={() => void findAll()}>{look.screen && !visionReady ? "Set up screen reading" : "Find highlights"}</button>
+          <div className="row"><button className="btn small" disabled={momentBusy !== null || highlightBusy || !pieces.length || !(look.sound || look.saves || look.screen)} onClick={() => void findAll()}>{look.screen && !visionReady ? "Set up screen reading" : "Find highlights"}</button>
           {(highlightBusy || momentBusy !== null) && <button className="btn small" onClick={() => void stopFinding()}>Stop</button>}</div>
           {momentBusy !== null && <small className="muted" role="status">{momentBusy}</small>}
           {highlightBusy && <AiProgress value={progress} />}
@@ -1319,9 +1307,6 @@ function Editor({
 
       <div className="me-timeline">
         <div className="row me-tl-bar">
-          <button className="btn small" onClick={onBack} title="Leave this montage (you can save it as a draft)">
-            New montage…
-          </button>
           <div className="me-pick-wrap">
             <button className="btn small" onClick={() => setPicking((v) => !v)} aria-expanded={picking}>
               <Plus size={14} aria-hidden="true" /> Add clips
@@ -1528,8 +1513,8 @@ export function MontageView({ clips, untrimmed, onOpen }: { clips: ClipFile[] | 
     <div className="page montage-page">
       <div className="toolbar">
         {pieces && (
-          <button className="btn back" onClick={() => setLeaving(true)} title="Back to the montage setup">
-            ← Back
+          <button className="btn back" onClick={() => setLeaving(true)} aria-label="Back to the montage setup" title="Leave this montage (you can save it as a draft)">
+            <ChevronLeft size={18} strokeWidth={2} aria-hidden="true" />
           </button>
         )}
         <h1 style={{ flex: 1 }}>
@@ -1538,7 +1523,7 @@ export function MontageView({ clips, untrimmed, onOpen }: { clips: ClipFile[] | 
         </h1>
       </div>
       {!clips ? null : pieces ? (
-        <Editor pieces={pieces} setPieces={setPieces} clips={clips} onBack={() => setLeaving(true)} onOpen={onOpen} initialSong={startSong} beatPlan={startPlan} onPlanUsed={() => setStartPlan(null)} startStyle={startStyle} />
+        <Editor pieces={pieces} setPieces={setPieces} clips={clips} onOpen={onOpen} initialSong={startSong} beatPlan={startPlan} onPlanUsed={() => setStartPlan(null)} startStyle={startStyle} />
       ) : (
         <>
           {draft && (

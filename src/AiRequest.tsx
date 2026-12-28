@@ -99,7 +99,7 @@ export function AiRequest({ games, hasSong, songDb, clipDb, busy: busyElsewhere,
             onChange={(e) => { setText(e.target.value); setPlan(null); }}
             placeholder={placeholder ?? "For example: best Valorant clips from this week, one minute, cut on the beat, best moment last"} />
           <div className="row">
-            <button className="btn small primary" disabled={!ready?.ai || busy !== null || busyElsewhere || !text.trim()} onClick={() => void run("think")}>{busy === "think" ? "Thinking…" : "Make a plan"}</button>
+            <button className="btn small" disabled={!ready?.ai || busy !== null || busyElsewhere || !text.trim()} onClick={() => void run("think")}>{busy === "think" ? "Thinking…" : "Make a plan"}</button>
             {busy === "think" && <button className="btn small" onClick={stop}>Stop</button>}
           </div>
         </>
