@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.302",
+    title: "The map on your Discord status",
+    tag: "new",
+    date: "2026-12-28T19:35:42Z",
+    notes: "Your Discord status now shows the map you're on: its picture takes the corner in Valorant, Rainbow Six Siege and Counter-Strike 2 matches, and pointing at it shows the score. Siege's map is named on the card too, from the end of round one. If your song's cover is showing, that keeps the corner.",
+  },
+  {
     version: "0.1.301",
     title: "Trim handles that stay blue",
     tag: "improved",
