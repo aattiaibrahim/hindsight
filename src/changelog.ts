@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.303",
+    title: "A new look in deep blue",
+    tag: "new",
+    date: "2026-12-28T19:49:59Z",
+    notes: "Hindsight has its own color now: a deeper blue on navy-black, used for the main buttons, the page you're on and the trim handles. The logo is a blue tile with a white H, in the app, the taskbar, the installer and on the Stream Deck keys. If you picked another theme or accent color, it stays as it was.",
+  },
+  {
     version: "0.1.302",
     title: "The map on your Discord status",
     tag: "new",
