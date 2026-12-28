@@ -163,12 +163,16 @@
 /* Night (the default), Ink and Ember: one flat background, with panels only a shade
    lighter and no outlines, and an accent of their own. */
 :root[data-theme="night"] {
-  --frame: #131314; --bg: #131314; --panel: #1c1c1e; --raised: #29292c; --line: #242427; --line-2: #37373b;
-  --stage: #0d0d0e; --card: #1c1c1e; --border: #29292c; --border-soft: #27272a; --track: #3b3b40; --scroll: #3b3b40;
-  --float: #212124; --float-line: #333337; --stripe-a: #1c1c1e; --stripe-b: #17171a;
-  --text: #f3f3f4; --text-2: #d6d6d9; --muted: #a2a2a8; --dim: #7d7d84;
+  --frame: #0d1017; --bg: #0d1017; --panel: #151a24; --raised: #212938; --line: #1b212d; --line-2: #2f394c;
+  --stage: #080a0f; --card: #151a24; --border: #212938; --border-soft: #1f2634; --track: #343f54; --scroll: #343f54;
+  --float: #1a202c; --float-line: #2c3648; --stripe-a: #151a24; --stripe-b: #11151e;
+  --text: #f1f4f9; --text-2: #d2d8e2; --muted: #9ea7b5; --dim: #7a8494; --pill-on: #3a465e;
 }
-:root[data-theme="night"][data-accent="theme"] { --accent: #6cb8ff; --on-accent: #04192b; }
+/* Hindsight's own look: its blue is also the main button and the open page's icon. */
+:root[data-theme="night"][data-accent="theme"] {
+  --accent: #4d8dff; --on-accent: #04102a; --primary: var(--accent); --on-primary: var(--on-accent); --primary-hover: #6ea2ff;
+}
+:root[data-theme="night"][data-accent="theme"] .nav .nav-item.on svg { color: var(--accent); }
 :root[data-theme="ink"] {
   --frame: #0d1218; --bg: #0d1218; --panel: #151c25; --raised: #212b37; --line: #1b242f; --line-2: #2f3b4a;
   --stage: #080c10; --card: #151c25; --border: #212b37; --border-soft: #1f2833; --track: #334152; --scroll: #334152;
@@ -2749,7 +2753,7 @@ h2 + .page-row::before { display: none; }
 .tip-anchor.block { display: block; }
 .tip {
   position: absolute; z-index: 30; width: 270px; display: flex; flex-direction: column; gap: 10px; padding: 12px;
-  border-radius: 12px; background: #1b1b1b; border: 1px solid var(--accent); color: #e8e8e8; font-size: 13px; line-height: 1.45; text-align: left;
+  border-radius: 12px; background: var(--float); border: 1px solid var(--accent); color: #e8e8e8; font-size: 13px; line-height: 1.45; text-align: left;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
 }
 .tip-main { display: flex; gap: 10px; align-items: flex-start; }
@@ -2757,7 +2761,7 @@ h2 + .page-row::before { display: none; }
 .tip-title { font-size: 13px; font-weight: 600; color: #fff; margin-bottom: 2px; }
 .tip-body { color: #bdbdbd; }
 .tip kbd { display: inline-block; padding: 0 5px; border: 1px solid #555; border-bottom-width: 2px; border-radius: 4px; font: 600 11px var(--font-mono, monospace); color: #fff; }
-.tip::after { content: ""; position: absolute; width: 10px; height: 10px; background: #1b1b1b; border: 1px solid var(--accent); transform: rotate(45deg); }
+.tip::after { content: ""; position: absolute; width: 10px; height: 10px; background: var(--float); border: 1px solid var(--accent); transform: rotate(45deg); }
 .tip-below { top: calc(100% + 12px); right: 0; }
 .tip-below::after { top: -6px; right: 34px; border-right: 0; border-bottom: 0; }
 .tip-below-left { top: calc(100% + 12px); left: 0; }

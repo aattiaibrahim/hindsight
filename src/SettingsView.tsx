@@ -167,7 +167,7 @@ export function ReplayLength({ value, onPick }: { value: number; onPick: (sec: n
 
 // Preview colours for each theme card (bg, panel, line), and a theme's own accent.
 const THEMES: { id: Theme; label: string; c: [string, string, string]; accent?: string }[] = [
-  { id: "night", label: "Night", c: ["#131314", "#1c1c1e", "#37373b"], accent: "#6cb8ff" },
+  { id: "night", label: "Night", c: ["#0d1017", "#151a24", "#2f394c"], accent: "#4d8dff" },
   { id: "ink", label: "Ink", c: ["#0d1218", "#151c25", "#2f3b4a"], accent: "#5fd0c5" },
   { id: "ember", label: "Ember", c: ["#151210", "#1f1b18", "#3f3731"], accent: "#ffac5e" },
   { id: "tinted", label: "Tinted", c: ["#000000", "#1a1d21", "#2a2e33"] },
@@ -398,15 +398,15 @@ function OwnAccent({ accent, onPick }: { accent: string; onPick: (hex: Accent) =
     <div className="setting sub">
       <span>
         Your own colour
-        <small className={bad ? "err-text" : ""}>{bad ? "Six letters or numbers, like #6cb8ff." : "Pick one, or type its hex code."}</small>
+        <small className={bad ? "err-text" : ""}>{bad ? "Six letters or numbers, like #4d8dff." : "Pick one, or type its hex code."}</small>
       </span>
       <div className="own-accent">
-        <input type="color" className={`swatch${own ? " on" : ""}`} aria-label="Pick your own accent colour" value={parseHex(text) ?? own ?? "#6cb8ff"} onChange={(e) => pick(e.target.value)} />
+        <input type="color" className={`swatch${own ? " on" : ""}`} aria-label="Pick your own accent colour" value={parseHex(text) ?? own ?? "#4d8dff"} onChange={(e) => pick(e.target.value)} />
         <input
           className="text-input"
           aria-label="Accent colour's hex code"
           aria-invalid={bad}
-          placeholder="#6cb8ff"
+          placeholder="#4d8dff"
           maxLength={9}
           spellCheck={false}
           value={text}

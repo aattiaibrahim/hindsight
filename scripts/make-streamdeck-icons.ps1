@@ -1,5 +1,5 @@
 # Draws the Stream Deck plugin's key images and icons, in the app's own look:
-# each key is one of Hindsight's buttons (Save clip is the white one, the rest
+# each key is one of Hindsight's buttons (Save clip is the blue one, the rest
 # are dark), with the app's icons (Lucide) and colours.
 #   powershell -ExecutionPolicy Bypass -File scripts\make-streamdeck-icons.ps1
 # Uses WPF (needs a single-threaded apartment, the default for Windows PowerShell).
@@ -10,7 +10,7 @@ $out = Join-Path $root "streamdeck\com.rewind.clipper.sdPlugin\imgs"
 New-Item -ItemType Directory -Force $out | Out-Null
 
 # The app's colours (src/App.css): page, raised button, its edge, accent, record red.
-$page = '#181818'; $raised = '#2a2a2a'; $edge = '#3a3a3a'; $accent = '#4cc2ff'; $rec = '#ff5c5c'
+$page = '#0d1017'; $raised = '#212938'; $edge = '#2f394c'; $accent = '#4d8dff'; $rec = '#ff5c5c'
 
 function Brush($hex, $alpha = 255) {
     $c = [Windows.Media.ColorConverter]::ConvertFromString($hex); $c.A = $alpha
@@ -61,7 +61,7 @@ function Key($name, [scriptblock]$draw) {
     Render "$name@2x" 144 $page $draw
 }
 
-Key "key-save" { param($dc) Tile $dc '#ffffff'; Glyph $dc 'history' 72 58 56 (Brush '#111111') 2.2 }
+Key "key-save" { param($dc) Tile $dc $accent; Glyph $dc 'history' 72 58 56 (Brush '#04102a') 2.2 }
 Key "key-record" { param($dc) Tile $dc $raised $edge; Dot $dc (Brush $rec) 22 }
 Key "key-record-on" { param($dc)
     Tile $dc '#4a1a1a' $rec
