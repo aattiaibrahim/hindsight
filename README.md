@@ -96,7 +96,7 @@
   - Clips save to this PC first, so saving stays instant and works offline. They then copy in the background to a network folder in the same `<Game>\` layout. Each copy is read back from the NAS and checked byte for byte (SHA-256) against the original before it counts.
   - Several PCs can share one NAS: a name that's taken gets " (2)" (or tick "Add this PC's name" in Settings), and clips from other PCs show up in the library.
   - Copying waits until your game is closed (in front or tabbed out of) and stops between files if one starts, so it never costs frames. **Sync while you play** keeps it going instead.
-  - The status bar shows it while there's something to copy or a problem; click it (or Ready, once all is copied) for when it last synced, which game it's waiting for, Sync now, Stop and the recent activity.
+  - The side menu shows it, above Settings, while there's something to copy or a problem; click it (or Ready, once all is copied) for when it last synced, which game it's waiting for, Sync now, Stop and the recent activity.
   - A copy goes to a hidden file first and counts only once it's checked, so a crash, a restart, an update or a pulled cable never costs a clip: that clip is copied again, and leftovers are cleaned up at start. Updates wait until a copy is done.
   - Optionally, the local copy goes to the Recycle Bin once its NAS copy is checked identical.
   - Progress shows in the sidebar and in Settings: clips and GB left, percent, speed and time left.
@@ -115,7 +115,7 @@
 - **Overlapping clips** (Cleanup): a short clip inside a longer one, or two that share footage, found by their sound and picture and never during a game. Remove the shorter one, join the two, or cut the repeat; nothing is removed without asking.
 - **Move into Hindsight**: tidies a linked folder into Hindsight's layout (`<Game>\<Game> <date time>`), merging game names across spellings.
   - Same-drive moves are instant renames. Other drives copy, read the copy back and compare it byte for byte, and only then remove the original.
-  - It runs in the background with progress and Stop in the status bar, and waits while you play or a clip is saved.
+  - It runs in the background with progress and Stop in the side menu, and waits while you play or a clip is saved.
   - Every move is logged as it happens, so **Undo** puts everything back, even after a crash.
 - **Share** (Share on a clip, or the Share box in Studio; set up under Settings → Connections):
   - Uploads the clip and copies a link. The clip is first turned into an H.264 MP4 that plays inside Discord for everyone, no Nitro needed.
