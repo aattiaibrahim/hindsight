@@ -33,6 +33,7 @@ mod hotkey_check;
 mod duplicates;
 mod trim_match;
 mod lookalike;
+mod map_pictures;
 mod camera;
 mod cfa;
 mod segment;

@@ -486,6 +486,8 @@ pub struct Live {
     kd: HashMap<PathBuf, Option<(u32, u32)>>,
     /// The last round's file, what it came to, and how long that shows.
     last: Option<(PathBuf, Option<String>, i64)>,
+    /// The map of the last round read (None: one this doesn't know).
+    pub map: Option<String>,
 }
 
 impl Live {
@@ -504,6 +506,7 @@ impl Live {
             return self.last.as_ref().filter(|(f, _, shows)| f != file || now_ms - written <= *shows).and_then(|(_, line, _)| line.clone());
         }
         let h = read_header(file);
+        self.map = h.as_ref().map(|h| map_name(&h.map)).filter(|m| !m.is_empty()).map(Into::into);
         let result = h.as_ref().and_then(result);
         let shows = if result.is_some() { RESULT_MS } else { BEFORE_MS };
         let line = h.and_then(|h| {
@@ -703,7 +706,7 @@ mod tests {
         assert_eq!(live.line(at + BEFORE_MS + 1), None);
         // The round that decides it: the result, for a while.
         let mut won = header();
-        for (k, v) in [("roundspermatch", "2"), ("roundspermatchovertime", "0")] {
+        for (k, v) in [("roundspermatch", "2"), ("roundspermatchovertime", "0"), ("worldid", "407193663917")] {
             let mut pair = Vec::new();
             s(&mut pair, k);
             s(&mut pair, v);
@@ -713,6 +716,7 @@ mod tests {
         fs::write(m.join("R02.rec"), won).unwrap();
         let at = mtime_ms(&m.join("R02.rec")).unwrap();
         assert_eq!(live.line(at + 5000).as_deref(), Some("Won 2–1"));
+        assert_eq!(live.map.as_deref(), Some("Clubhouse"));
         assert_eq!(live.line(at + RESULT_MS).as_deref(), Some("Won 2–1"));
         assert_eq!(live.line(at + RESULT_MS + 1), None);
         // Hindsight started after that: not shown late.

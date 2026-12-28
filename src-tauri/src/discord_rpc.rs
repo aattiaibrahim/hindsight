@@ -246,6 +246,18 @@ pub fn activity(shown: &Shown) -> Option<Value> {
         Some((url, name)) => json!({ "large_image": url, "large_text": name, "small_image": BADGE, "small_text": "Hindsight", "small_url": SITE }),
         None => json!({ "large_image": LOGO, "large_text": "Hindsight", "large_url": SITE }),
     };
+    // In a match, the map takes the corner, with the score when pointed at.
+    if let Shown::Game { game, live: Some(live), .. } = shown
+        // CS2's modes without a score have the map as the result.
+        && let Some(url) = crate::map_pictures::of(game, live.map.as_ref().unwrap_or(&live.result))
+    {
+        let score = live.map.as_ref().map_or(live.result.clone(), |map| format!("{map} · {}", live.result));
+        assets["small_image"] = json!(url);
+        assets["small_text"] = json!(fit(&score));
+        if let Some(o) = assets.as_object_mut() {
+            o.remove("small_url");
+        }
+    }
     // The song's cover takes the corner, when there is one.
     if let Shown::Game { song: Some((song, Some(cover))), .. } = shown {
         assets["small_image"] = json!(cover.url);
@@ -451,7 +463,7 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
                     });
                     let live = match g.to_lowercase() {
                         _ if !matches() => None,
-                        n if n.contains("rainbow six") => siege.line(now_ms()).map(|result| Playing { result, ..Default::default() }),
+                        n if n.contains("rainbow six") => siege.line(now_ms()).map(|result| Playing { result, map: siege.map.clone(), ..Default::default() }),
                         n if n.contains("valorant") => valorant.line(),
                         n if n.contains("counter-strike 2") || n == "cs2" => crate::cs2_live::line(),
                         _ => None,
@@ -664,7 +676,18 @@ mod tests {
         // The map is on the picture too, for when a song has its line.
         let pictured = Shown::Game { game: "VALORANT".into(), since: 7, clips: 3, icon: Some(logo.into()), clip: None, song: Some((song.clone(), None)), live: Some(Playing { map: Some("Ascent".into()), ..Default::default() }) };
         assert_eq!(activity(&pictured).unwrap()["assets"]["large_text"], "VALORANT · Ascent");
-        // Siege says neither mode nor map: the game alone, and the clips.
+        // The map's picture in the corner, with the score; a song's cover goes before it.
+        let corner = |song, live| {
+            let a = activity(&Shown::Game { game: "VALORANT".into(), since: 7, clips: 3, icon: Some(logo.into()), clip: None, song, live: Some(live) }).unwrap()["assets"].clone();
+            (a["small_image"].as_str().unwrap().to_string(), a["small_text"].as_str().unwrap().to_string(), a.get("small_url").is_some())
+        };
+        let on = |map: Option<&str>, result: &str| Playing { map: map.map(Into::into), result: result.into(), ..Default::default() };
+        let ascent = crate::map_pictures::of("VALORANT", "Ascent").unwrap();
+        assert_eq!(corner(None, on(Some("Ascent"), "Winning 3–2")), (ascent.clone(), "Ascent · Winning 3–2".into(), false));
+        assert_eq!(corner(None, on(None, "Ascent")), (ascent, "Ascent".into(), false), "no score: the map alone");
+        assert_eq!(corner(None, on(Some("Brand New"), "Winning 3–2")), (BADGE.into(), "Hindsight".into(), true), "no picture: as before");
+        assert_eq!(corner(Some((song.clone(), Some(cover.clone()))), on(Some("Ascent"), "Winning 3–2")), (cover.url.clone(), "A Song · Someone".into(), false));
+        // Siege without a map this knows: the game alone, and the clips.
         let siege = activity(&Shown::Game { game: "Rainbow Six Siege".into(), since: 7, clips: 3, icon: None, clip: None, song: None, live: Some(Playing { result: "Winning 3–2 · K/D 1.5".into(), ..Default::default() }) }).unwrap();
         assert_eq!((siege["name"].as_str(), siege["details"].as_str(), siege["state"].as_str()), (Some("Rainbow Six Siege"), Some("Winning 3–2 · K/D 1.5"), Some("3 clips saved this session")));
         assert!(!playing(None).same(&game(3, None)), "a new round is sent");

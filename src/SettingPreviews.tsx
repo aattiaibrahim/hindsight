@@ -1,5 +1,5 @@
 import { CSSProperties, ReactNode, useEffect, useState } from "react";
-import { MousePointer2, Music } from "lucide-react";
+import { Map as MapIcon, MousePointer2, Music } from "lucide-react";
 import { fmtReplayLength, Monitor, monitorLabel, Settings } from "./api";
 import { GameIcon } from "./GameIcon";
 import { Icon, IconName } from "./icons";
@@ -240,7 +240,7 @@ export function LeadPreview({ lead }: { lead: number }) {
 /** Example matches, worded as discord_rpc.rs's `Playing`, `score` and `kd` have them. */
 const MATCH: Record<string, { mode?: string; result: string; map?: string }> = {
   valorant: { mode: "Swiftplay", result: "Winning 3–2", map: "Ascent" },
-  rainbowsixsiege: { result: "Winning 3–2 · K/D 1.5" },
+  rainbowsixsiege: { result: "Winning 3–2 · K/D 1.5", map: "Clubhouse" },
   counterstrike2: { mode: "Competitive", result: "Winning 3–2 · K/D 1.5", map: "Mirage" },
 };
 const plain = (game: string) => game.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -265,7 +265,7 @@ export function DiscordCard({ s, lastGame }: { s: Settings; lastGame?: string })
       ],
       time: songs ? "1:24" : "42:10",
       picture: <GameIcon name={game} size={64} />,
-      corner: cover ? art : badge,
+      corner: cover ? art : match?.map ? <MapIcon size={11} /> : badge,
       buttons: [s.discordClip === "favorite" ? "Watch my favorite clip" : s.discordClip === "newest" ? "Watch my last clip" : "", "Get Hindsight"].filter(Boolean),
     };
   } else if (!playing && songs) {
