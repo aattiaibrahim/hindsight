@@ -36,6 +36,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.298",
+    title: "Gallery first, game logos, and big clips in Cleanup",
+    tag: "improved",
+    date: "2026-12-28T09:17:56Z",
+    notes: "Clips, To trim and Damaged now always open in Gallery when you start Hindsight. Game logos are back next to the game names above your clips. Cleanup lists clips over 500 MB, and you can pick a smaller size to see more. In Stats, the wins and losses chart shows the weekday and date under each bar. The setting for hiding your screen now says \"alt-tab\" in plain words, with a clearer caption. Clicking Ready now has an animation.",
+  },
+  {
     version: "0.1.297",
     title: "A calmer look, and a performance test that runs by itself",
     tag: "improved",
