@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.299",
+    title: "A calmer Cleanup, To trim, Damaged and Notifications",
+    tag: "improved",
+    date: "2026-12-28T10:52:34Z",
+    notes: "Cleanup, To trim, Damaged and Notifications now have the same calmer look as the other pages: no boxes, plain icons, and fewer colored buttons. The long explanations on Cleanup and To trim are shorter. When you review duplicates one by one, the clip's name is a link again instead of a grey bar.",
+  },
+  {
     version: "0.1.298",
     title: "Gallery first, game logos, and big clips in Cleanup",
     tag: "improved",
