@@ -245,7 +245,7 @@ fn fix(app: App) -> &'static str {
         App::Rewind => "",
         App::Obs => "In OBS, open Settings, Output, Replay Buffer and turn it on, then run the test again.",
         App::Nvidia => "In the NVIDIA App, open Settings and turn on the NVIDIA overlay, then run the test again.",
-        App::Medal | App::Ascent => "Turn on recording in it, then run the test again.",
+        App::Medal | App::Ascent => "It only records games it recognizes, and FurMark usually isn't one. Measure it in a real game instead.",
     }
 }
 
@@ -265,6 +265,10 @@ struct Ctx {
     log: Option<FrameLog>,
     /// Running by itself: a recorder that needs help is left out instead of asking.
     alone: bool,
+    /// FurMark, while running by itself. Closes when the test ends.
+    scene: Option<Scene>,
+    /// Instant Replay was on before the test (it only shows with FurMark in front).
+    nvidia_on: bool,
     secs: u32,
     t0: Option<Instant>,
     total: usize,
@@ -372,6 +376,14 @@ impl Ctx {
         Ok(Run { round, app, at_secs, frames: w.frames, apps: w.apps, excluded })
     }
 
+    /// Instant Replay only records the game in front: behind another window it looks off when it's on.
+    fn nvidia_needs_front(&self) {
+        if self.alone && foreground_pid() != Some(self.game) {
+            control::focus(self.game);
+            thread::sleep(Duration::from_secs(3));
+        }
+    }
+
     /// Start a recorder. Ok(false) if it never started encoding.
     fn turn_on(&self, app: App, round: u32, rounds: u32) -> Result<bool, String> {
         let r = if rounds > 1 { format!("Round {round} of {rounds}. ") } else { String::new() };
@@ -403,6 +415,7 @@ impl Ctx {
                 self.wait_encoding(App::Obs, true, 90)
             }
             App::Nvidia => {
+                self.nvidia_needs_front();
                 if measure::encoder_use(App::Nvidia) > ENCODING {
                     return Ok(true);
                 }
@@ -413,6 +426,8 @@ impl Ctx {
                     return Ok(true);
                 }
                 if self.alone {
+                    // Back to how it was, if the press did something Hindsight can't see.
+                    control::press(&keys);
                     return Ok(false);
                 }
                 // The shortcut didn't take (NVIDIA overlay off, or it ignores simulated keys).
@@ -463,6 +478,7 @@ impl Ctx {
                 self.wait_encoding(App::Obs, false, 60)
             }
             App::Nvidia => {
+                self.nvidia_needs_front();
                 if measure::encoder_use(App::Nvidia) <= ENCODING {
                     return Ok(true);
                 }
@@ -512,6 +528,11 @@ pub(crate) fn close_obs() -> bool {
     if obs_running() {
         let _ = Command::new("taskkill").args(["/F", "/IM", "obs64.exe"]).creation_flags(0x0800_0000).output();
         thread::sleep(Duration::from_secs(1));
+        if !obs_running() {
+            if let Some(d) = std::env::var_os("APPDATA") {
+                forget_forced_close(&PathBuf::from(d).join("obs-studio").join(".sentinel"));
+            }
+        }
     }
     !obs_running()
 }
@@ -519,6 +540,15 @@ pub(crate) fn close_obs() -> bool {
 /// Start OBS minimized with its replay buffer running (the user's own OBS
 /// settings). Returns false if Windows refuses because OBS is set to "Run as
 /// administrator" (error 740): then the user starts it themselves.
+/// OBS leaves a "run_…" file behind when it's ended by force, and its next start would ask about
+/// Safe Mode instead of recording. The newest is the run just ended; older ones are real crashes.
+fn forget_forced_close(dir: &Path) {
+    let Ok(files) = std::fs::read_dir(dir) else { return };
+    let runs = files.flatten().filter(|f| f.file_name().to_string_lossy().starts_with("run_"));
+    if let Some(f) = runs.max_by_key(|f| f.metadata().and_then(|m| m.modified()).ok()) {
+        let _ = std::fs::remove_file(f.path());
+    }
+}
 pub(crate) fn launch_obs() -> bool {
     launch_obs_with(true)
 }
@@ -628,6 +658,8 @@ fn run(app: &AppHandle, opts: &Options) -> Report {
         game: 0,
         log: None,
         alone: opts.furmark.is_some(),
+        scene: None,
+        nvidia_on: false,
         secs,
         t0: None,
         total: 1 + rounds as usize * compare.len(),
@@ -643,6 +675,13 @@ fn run(app: &AppHandle, opts: &Options) -> Report {
             let _ = close_obs();
         }
     }
+    if ctx.scene.is_some() && (ctx.nvidia_on || compare.contains(&App::Nvidia)) {
+        ctx.nvidia_needs_front();
+        if (measure::encoder_use(App::Nvidia) > ENCODING) != ctx.nvidia_on {
+            control::press(&control::nvidia_shortcut());
+        }
+    }
+    ctx.scene = None;
     report.minutes = began.elapsed().as_secs_f64() / 60.0;
     report.baseline = stats::baseline(&report.runs);
     report.results = compare.iter().map(|&a| stats::compare(&report.runs, a)).collect();
@@ -683,24 +722,22 @@ fn run_rounds(ctx: &mut Ctx, report: &mut Report, compare: &[App], rounds: u32, 
     // 1. Windows' question comes first, while they're still looking at Hindsight.
     ctx.progress("Windows asks if Hindsight may measure your frame rate. Choose Yes.", true);
     ctx.log = Some(FrameLog::start(&presentmon(&ctx.app))?);
-    let _scene = match furmark {
+    match furmark {
         Some(exe) => {
             ctx.progress("Opening FurMark…", false);
             let scene = open_furmark(exe)?;
             ctx.game = scene.0.id();
             report.game = "FurMark".into();
             control::focus(ctx.game);
-            Some(scene)
+            ctx.scene = Some(scene);
         }
-        None => {
-            find_game(ctx, report)?;
-            None
-        }
-    };
+        None => find_game(ctx, report)?,
+    }
     // 2. Nothing may be recording at the start.
     ctx.step = "Getting ready".into();
     ctx.progress("Stopping recorders…", false);
     for (app, v) in measure::encoder_use_all() {
+        ctx.nvidia_on |= app == App::Nvidia && v > ENCODING;
         if v > ENCODING && !ctx.turn_off(app)? {
             return Err(format!("{} was still recording, so there's no clean baseline.", name(app)));
         }
@@ -751,6 +788,20 @@ fn run_rounds(ctx: &mut Ctx, report: &mut Report, compare: &[App], rounds: u32, 
 mod tests {
     use super::*;
 
+    #[test]
+    fn obs_forgets_only_the_run_just_ended() {
+        let dir = std::env::temp_dir().join(format!("hs-sentinel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in ["run_crash", "run_ours", "other"] {
+            std::fs::write(dir.join(f), "").unwrap();
+            thread::sleep(Duration::from_millis(30));
+        }
+        forget_forced_close(&dir);
+        let left = ["run_crash", "run_ours", "other"].map(|f| dir.join(f).exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(left, [true, false, true]);
+    }
+
     /// The hands-free run's own pieces, for real: Windows asks once, FurMark opens, its frames
     /// are counted with nothing, OBS and Instant Replay recording, and everything closes again.
     /// FURMARK=path\to\furmark.exe cargo test bench_live_alone -- --ignored --nocapture
@@ -762,6 +813,10 @@ mod tests {
         let pm = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/presentmon/PresentMon.exe"));
         let log = FrameLog::start(pm).unwrap();
         let _awake = Awake::new();
+        let medal = control::running(App::Medal);
+        if medal {
+            println!("Medal closed: {}", control::close(App::Medal));
+        }
         let scene = open_furmark(&exe).unwrap();
         let game = scene.0.id();
         control::focus(game);
@@ -790,6 +845,8 @@ mod tests {
             run("OBS");
             println!("OBS closed: {}", close_obs());
         }
+        control::focus(game);
+        thread::sleep(Duration::from_secs(3));
         let was = measure::encoder_use(App::Nvidia) > ENCODING;
         control::press(&control::nvidia_shortcut());
         on_by(App::Nvidia, !was);
@@ -799,7 +856,18 @@ mod tests {
             control::press(&control::nvidia_shortcut());
             on_by(App::Nvidia, was);
         }
+        if medal {
+            control::open(App::Medal, game);
+            on_by(App::Medal, true);
+            control::focus(game);
+            thread::sleep(Duration::from_secs(4));
+            run("Medal");
+            println!("Medal closed: {}", control::close(App::Medal));
+        }
         drop(scene);
+        if medal {
+            control::open(App::Medal, 0);
+        }
         assert!(!alive(game), "FurMark closed");
         assert!(counted.get(), "every run counted frames");
         let csv = log.path().to_path_buf();
