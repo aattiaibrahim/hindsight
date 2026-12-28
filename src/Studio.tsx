@@ -2337,7 +2337,7 @@ export function Studio({
           </div>
           </div>
           <div
-            className={`timeline ${wholeRange ? "whole" : ""} ${razor ? "razor" : ""} ${parts.length > 1 ? "has-parts" : ""} ${fights.length ? "has-marks" : ""}`}
+            className={`timeline ${razor ? "razor" : ""} ${parts.length > 1 ? "has-parts" : ""} ${fights.length ? "has-marks" : ""}`}
             ref={bar}
             onPointerDown={drag("seek")}
             onPointerMove={(e) => {

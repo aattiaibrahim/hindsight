@@ -946,9 +946,6 @@ body.razor-on, body.razor-on * { cursor: url("data:image/svg+xml,%3Csvg xmlns='h
 .tl-handle.in .tl-time { left: 0; }
 .tl-handle.out .tl-time { right: 0; }
 .timeline:hover .tl-handle .tl-time, .tl-handle:active .tl-time { opacity: 1; }
-/* Nothing trimmed off yet: grey, so the colored frame means "this is what you keep". */
-.timeline.whole > .tl-range { border: 1px solid var(--line-2); background: none; }
-.timeline.whole > .tl-range > .tl-handle { background: var(--track); }
 /* Above the trim handles (and outlined), so it never hides under them. */
 .tl-head { border-radius: 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); }
 /* Settings › Look › Custom theme. */
