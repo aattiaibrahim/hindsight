@@ -91,7 +91,7 @@ export function Overlaps({
         </div>
         {inside.length > 0 && (
           <div className="row dupe-actions">
-            <button className="btn primary" disabled={!!busy} onClick={() => remove(inside)}>
+            <button className="btn" disabled={!!busy} onClick={() => remove(inside)}>
               Remove {inside.length} shorter clip{inside.length === 1 ? "" : "s"}
             </button>
           </div>

@@ -15,7 +15,7 @@ function FeatureCard({ f }: { f: Feature }) {
   const I = FEATURE_ICONS[f.icon] ?? Tag;
   return (
     <div className="feat-card">
-      <span className="feat-ic" style={{ background: f.color }} aria-hidden="true">
+      <span className="feat-ic" aria-hidden="true">
         <I size={16} strokeWidth={2} />
       </span>
       <b>{f.title}</b>

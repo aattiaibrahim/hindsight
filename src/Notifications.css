@@ -1,40 +1,39 @@
 /* What's new: a card per new feature, the full notes folded under them. */
 .feat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin: 8px 0 4px; }
-.feat-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; border-radius: 8px; background: var(--raised); }
+.feat-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 4px 12px 12px 0; }
 .feat-card b { font-size: 13px; color: var(--text); }
 .feat-text { font-size: 12px; line-height: 1.5; color: var(--text-2); flex: 1; }
 .feat-card .btn { margin-top: 2px; }
-.feat-ic { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: #fff; }
+.feat-ic { display: inline-flex; color: var(--muted); }
 .feat-more { margin-top: 6px; font-size: 13px; color: var(--text-2); }
 .feat-more summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 
 /* The activity feed: what Hindsight did lately, a heading per day; what needs you on top. */
-.needs-you { display: flex; flex-direction: column; gap: 6px; }
+.needs-you { display: flex; flex-direction: column; }
+.feed-day + .notif-row { border-top: 0; }
 .feed { display: flex; flex-direction: column; gap: 14px; }
 .feed section { display: flex; flex-direction: column; }
-.feed-day { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 4px 2px; }
+.feed-day { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 4px; }
 .feed-day-btn { margin-left: auto; font: inherit; font-weight: 500; color: var(--muted); background: none; border: 0; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
 .feed-day-btn:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
 .feed-row {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px;
-  width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; text-align: left;
+  width: 100%; padding: 8px 0; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; text-align: left;
 }
 .feed-row.link { cursor: pointer; }
-.feed-row.link:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.feed-row.link:hover .feed-title { text-decoration: underline; text-underline-offset: 3px; }
 .feed-thumb { width: 64px; height: 36px; border-radius: 6px; overflow: hidden; display: grid; place-items: center; color: var(--dim); background: color-mix(in srgb, var(--text) 7%, transparent); }
 .feed-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .feed-icon { width: 64px; height: 36px; display: grid; place-items: center; }
-.feed-icon > * { width: 32px; height: 32px; padding: 8px; border-radius: 8px; box-sizing: border-box; }
-.feed-icon.nas-ok > *, .feed-icon.nas-info > * { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.feed-icon.nas-bad > * { color: #f0a35e; background: color-mix(in srgb, #f0a35e 14%, transparent); }
-.feed-icon.update > * { color: #4fd18b; background: color-mix(in srgb, #4fd18b 14%, transparent); }
+.feed-icon { color: var(--muted); }
+.feed-icon.nas-bad { color: #f0a35e; }
 .feed-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .feed-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feed-text small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.feed-new { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.feed-new { font-size: 11px; font-weight: 600; color: var(--accent-ink); }
 .feed-row:not(:has(.feed-new)) { grid-template-columns: auto minmax(0, 1fr) auto; }
 .feed-when { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.feed-older { align-self: flex-start; margin-left: 10px; }
+.feed-older { align-self: flex-start; }
 /* What's new, opened from the card or an update's line: a way back. */
 .notif-back { all: unset; cursor: pointer; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--text-2); }
 .notif-back:hover { background: var(--panel); color: var(--text); }
@@ -43,12 +42,12 @@
 /* An update you haven't read: one card over the feed. */
 .news-card {
   all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 12px; width: 100%;
-  margin: 4px 0 14px; padding: 12px 14px; border-radius: 12px;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 20%, var(--panel)), var(--panel));
+  padding: 4px 0;
 }
-.news-card:hover { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 28%, var(--panel)), var(--panel)); }
+.news-card:hover strong { text-decoration: underline; text-underline-offset: 3px; }
 .news-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.news-card-icon { width: 30px; height: 30px; flex: none; border-radius: 8px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent, #fff); }
+.news-card-icon { width: 64px; flex: none; display: grid; place-items: center; color: var(--accent-ink); }
+.news-card.quiet .news-card-icon { color: var(--muted); }
 .news-card-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .news-card-text strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .news-card-text small { font-size: 12px; color: var(--text-2); }
@@ -58,7 +57,7 @@
 .feed-notes:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 
 /* What's new: the newest things to try, what's on the list, then every version. */
-.wn-sec { margin: 4px 0 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.wn-sec { margin: 4px 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .wn-try { margin-bottom: 10px; }
 /* One centered column, so a wide window doesn't push each date far from its title. */
 .wn-page > .notif-top, .wn-page > .wn-list { width: 100%; max-width: 860px; margin-left: auto; margin-right: auto; }
@@ -66,7 +65,7 @@
 .wn-try-grid .feat-card .btn { align-self: flex-start; }
 .feat-go { display: inline-flex; align-items: center; gap: 6px; }
 .feat-go small { color: var(--muted); font-size: 11px; }
-.wn-next { margin: 0 0 18px; padding: 9px 12px; border-radius: 8px; background: var(--raised); font-size: 13px; color: var(--text-2, var(--text)); }
+.wn-next { margin: 0 0 18px; font-size: 13px; color: var(--text-2, var(--text)); }
 .wn-next span { color: var(--muted); }
 .wn-items { list-style: none; padding-left: 0; }
 .wn-items li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
@@ -76,4 +75,3 @@
 .wn-items .didnt-hold svg { color: var(--bad, #ff6b63); }
 .wn-items .didnt-hold s { text-decoration-color: var(--bad, #ff6b63); }
 .wn-later { font-size: 12px; color: #ffb36b; }
-.news-card.quiet { background: var(--raised); }

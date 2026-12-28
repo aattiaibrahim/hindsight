@@ -97,7 +97,7 @@ function Row({
           </button>
         )}
         <button
-          className="btn small danger"
+          className="btn small danger-text"
           disabled={!!busy || nasOnly}
           onClick={run("Deleting…", onDelete)}
           title={nasOnly ? "It's only on the NAS: use Cleanup in the NAS app (it has a 30-day trash)" : "Move it to the Recycle Bin"}
@@ -321,7 +321,7 @@ function Duplicates({
             Review one by one
           </button>
         )}
-        <button className="btn primary" disabled={!gone.length} onClick={removeAll}>
+        <button className="btn" disabled={!gone.length} onClick={removeAll}>
           Remove {gone.length} cop{gone.length === 1 ? "y" : "ies"}
         </button>
       </div>
@@ -350,7 +350,7 @@ function Duplicates({
               <button className="btn small" onClick={() => keepAll(d)}>
                 {keepAllLabel(d)}
               </button>
-              <button className="btn small primary" onClick={next}>
+              <button className="btn small" onClick={next}>
                 Keep {copyLabel(byPath.get(chosen) ?? d.clips[0], d)}
               </button>
               <button className="btn small" onClick={() => setReview(null)}>
@@ -470,7 +470,7 @@ function AlreadyTrimmed({
             {open ? "Hide list" : "See the list"}
           </button>
           <button
-            className="btn primary"
+            className="btn"
             onClick={async () => {
               if (await onDelete(list.map((p) => p.original.path))) onChanged();
             }}
@@ -527,7 +527,7 @@ function GameSorting({ list, onReview }: { list: GameSuggestion[]; onReview: () 
           <p className="muted">Found from what's on screen in unsorted clips. Nothing moves until you check them and press Move, and a move can be undone.</p>
         </div>
         <div className="row dupe-actions">
-          <button className="btn primary" onClick={onReview}>
+          <button className="btn" onClick={onReview}>
             Review
           </button>
         </div>
@@ -678,9 +678,7 @@ export function Cleanup({
       <p className="muted" style={{ margin: 0, maxWidth: 760, lineHeight: 1.5 }}>
         Your clips use <strong>{fmtSize(total)}</strong>
         {here !== total && <> ({fmtSize(here)} on this PC)</>}.{" "}
-        Delete sends a clip to the Recycle Bin (never for clips that are only on the NAS), Shrink re-encodes it to about 40%
-        of the size after asking, Remove from this PC frees a clip that's safely on the NAS, and Keep hides it from Cleanup for good
-        (it's under Kept clips at the bottom, where you can send it back). Nothing is deleted if it couldn't really go to the Recycle Bin.
+        Deleted clips go to the Recycle Bin. Clips you keep move to Kept clips at the bottom.
       </p>
       {checks && <CheckStatus s={checks} />}
       {onSortReview && <GameSorting list={sortList} onReview={onSortReview} />}

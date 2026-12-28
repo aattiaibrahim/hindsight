@@ -18,10 +18,9 @@ export type ChangelogEntry = {
    *  says which version really fixed it. Without these, the notes show as they are. */
   items?: { text: string; reallyFixedIn?: string }[];
 };
-/** A new feature's card: an icon on a coloured tile, its name, one line, and where "Try it" goes. */
+/** A new feature's card: an icon, its name, one line, and where "Try it" goes. */
 export type Feature = {
   icon: "tag" | "kept" | "trim" | "live" | "intro" | "keys" | "tracks" | "music" | "screen" | "sound" | "stream";
-  color: string;
   title: string;
   text: string;
   /** A page to open (App's view) … */
@@ -404,9 +403,9 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "MP3s in the Studio, apps on their own tracks, and HDR screens",
     tag: "new",
     features: [
-      { icon: "tracks", color: "#7b61ff", title: "Apps on their own tracks", text: "While you play, the game, your music and your browser each get a track you can turn up or down.", setting: { place: "sound", label: "Split apps onto their own tracks", where: "Settings › Sound" }, button: "Show me" },
-      { icon: "music", color: "#2f86e6", title: "MP3s in the Studio", text: "Trim, cut and fade an MP3: Open any video, then Edit in Studio from its menu.", go: "clips", button: "Open Clips" },
-      { icon: "screen", color: "#e08e1a", title: "HDR screens", text: "Clips look like your screen instead of washed out. Nothing to turn on: it works when Windows HDR is on." },
+      { icon: "tracks", title: "Apps on their own tracks", text: "While you play, the game, your music and your browser each get a track you can turn up or down.", setting: { place: "sound", label: "Split apps onto their own tracks", where: "Settings › Sound" }, button: "Show me" },
+      { icon: "music", title: "MP3s in the Studio", text: "Trim, cut and fade an MP3: Open any video, then Edit in Studio from its menu.", go: "clips", button: "Open Clips" },
+      { icon: "screen", title: "HDR screens", text: "Clips look like your screen instead of washed out. Nothing to turn on: it works when Windows HDR is on." },
     ],
     items: [
       { text: "MP3s open in the Studio: trim, cut, volume and fades." },
@@ -429,8 +428,8 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "Your own save sound, Kick streamers, MP3s, and a smoother library",
     tag: "new",
     features: [
-      { icon: "sound", color: "#e24b4a", title: "Your own save sound", text: "Pick a sound for saved clips, or upload up to 2 seconds of your own.", setting: { place: "recording", label: "Play a sound when a clip is saved", where: "Settings › Recording" }, button: "Show me" },
-      { icon: "stream", color: "#53fc18", title: "Kick streamers", text: "Players streaming on Kick get a button to their broadcast at that moment.", setting: { place: "streamers", label: "Check Kick too", where: "Settings › Connections › Streamers" }, button: "Show me" },
+      { icon: "sound", title: "Your own save sound", text: "Pick a sound for saved clips, or upload up to 2 seconds of your own.", setting: { place: "recording", label: "Play a sound when a clip is saved", where: "Settings › Recording" }, button: "Show me" },
+      { icon: "stream", title: "Kick streamers", text: "Players streaming on Kick get a button to their broadcast at that moment.", setting: { place: "streamers", label: "Check Kick too", where: "Settings › Connections › Streamers" }, button: "Show me" },
     ],
     date: "2026-12-15T15:25:04Z",
     notes: "New save sound, Warp blink, and you can upload your own: pick any sound or video file and choose up to 2 seconds of it, like a soundboard (Settings, Recording, more options). Clicking Play quickly now plays every time. Streamers: players streaming the same game on Kick show too, with a button to that moment. Open any video now opens MP3s. Library: a blue edge runs around a clip from where your mouse comes in, an easier game picker with an All games grid, a clearer New game window, and On this day can come back after Hide for today. To trim and Damaged explain what they can and can't tell, and Heal is now Cut out the damage. The first clip you open shows that renaming it doesn't change its file name. Auto clip cards no longer flash all over when you come back to them.",
@@ -941,7 +940,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "0.1.168",
     date: "2026-12-03T07:54:14Z",
     features: [
-      { icon: "keys", color: "#2f86e6", title: "Shortcut keys in Studio", text: "Each editing button shows its key, and Ctrl+S saves your trim." },
+      { icon: "keys", title: "Shortcut keys in Studio", text: "Each editing button shows its key, and Ctrl+S saves your trim." },
     ],
     notes: "What's new now shows new features as cards, each with a short description and a button that takes you there. Studio's buttons show their keyboard shortcuts (Crop C, Split S, Cut Del, Start I, End O, Tags G), and Ctrl+S saves a trim.",
   },
@@ -949,8 +948,8 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "0.1.167",
     date: "2026-12-03T07:50:00Z",
     features: [
-      { icon: "live", color: "#9146ff", title: "Go live", text: "Stream to Twitch, YouTube or Kick from the same capture, while clips keep working.", go: "live", button: "Set it up" },
-      { icon: "intro", color: "#4cc2ff", title: "Start-up animation", text: "A short intro when Hindsight opens its window (not from the tray)." },
+      { icon: "live", title: "Go live", text: "Stream to Twitch, YouTube or Kick from the same capture, while clips keep working.", go: "live", button: "Set it up" },
+      { icon: "intro", title: "Start-up animation", text: "A short intro when Hindsight opens its window (not from the tray)." },
     ],
     notes: "Live streaming: stream to Twitch, YouTube, Kick or any RTMP server from the new Live page, the status bar or Alt+F8. It uses the same screen capture as the replay buffer, with a second encode on your graphics card, so clips and recordings keep working while you're live. Set it up once (platform, stream key kept encrypted on this PC, quality, bitrate, encoder) and test the connection first; the Live page shows bitrate, dropped frames and connection health, and a dropped connection reconnects on its own. Nothing is injected into games, so it's safe with Vanguard and other anti-cheats. Needs the default capture engine and an NVIDIA card. Also new: a short start-up animation when Hindsight opens its window.",
   },
@@ -958,9 +957,9 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "0.1.166",
     date: "2026-12-03T07:06:36Z",
     features: [
-      { icon: "tag", color: "#e24b4a", title: "Tags", text: "Tag clips like Aim or Funny moments, each with a colour, and show only those.", go: "clips", button: "Try it" },
-      { icon: "kept", color: "#6b7a90", title: "Kept", text: "Every clip you kept whole or kept in Cleanup, in one place.", go: "cleanup", button: "Open Cleanup" },
-      { icon: "trim", color: "#e08e1a", title: "Smarter To trim", text: "Finds untrimmed saves from other recorders, like 85-second ones.", go: "totrim", button: "See To trim" },
+      { icon: "tag", title: "Tags", text: "Tag clips like Aim or Funny moments, each with a colour, and show only those.", go: "clips", button: "Try it" },
+      { icon: "kept", title: "Kept", text: "Every clip you kept whole or kept in Cleanup, in one place.", go: "cleanup", button: "Open Cleanup" },
+      { icon: "trim", title: "Smarter To trim", text: "Finds untrimmed saves from other recorders, like 85-second ones.", go: "totrim", button: "See To trim" },
     ],
     notes: "Tags: tag clips (Aim, Good shot, Funny moments…) with a colour each, from a clip's tag button, several selected clips, or Studio (G). Tagged clips show coloured dots, and the tag chips over each list show only those clips. New Kept page (under Notifications): every clip you kept whole or kept in Cleanup, with a way to send it back. Running the cleanup check no longer brings kept clips back.",
   },
