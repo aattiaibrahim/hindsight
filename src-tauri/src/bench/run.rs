@@ -10,7 +10,7 @@
 
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::thread;
@@ -18,10 +18,10 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId, SM_CXSCREEN, SM_CYSCREEN};
 
 use super::control;
-use super::measure::{self, App};
+use super::measure::{self, App, FrameLog};
 use super::recorders::{self, RecorderSettings};
 use super::stats::{self, Baseline, Comparison, Run};
 
@@ -38,6 +38,8 @@ const SETTLE_OFF_SECS: u64 = 5;
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
+/// Running by itself: nobody is there to hear the voice.
+static QUIET: AtomicBool = AtomicBool::new(false);
 static LAST: Mutex<Option<Report>> = Mutex::new(None);
 
 fn default_rounds() -> u32 {
@@ -54,6 +56,10 @@ pub struct Options {
     /// How many times each recorder is measured.
     #[serde(default = "default_rounds")]
     pub rounds: u32,
+    /// FurMark's furmark.exe: Hindsight opens and closes it, and the test needs nobody.
+    /// None = whatever game the player switches to.
+    #[serde(default)]
+    pub furmark: Option<PathBuf>,
 }
 
 #[derive(Serialize, Clone)]
@@ -146,6 +152,9 @@ fn presentmon(app: &AppHandle) -> PathBuf {
 
 /// Say something out loud (Windows' built-in voice), without waiting.
 fn say(text: &str) {
+    if QUIET.load(Ordering::Relaxed) {
+        return;
+    }
     let script = format!(
         "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Speak('{}')",
         text.replace('\'', "''")
@@ -168,8 +177,76 @@ fn foreground_pid() -> Option<u32> {
     }
 }
 
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn SetThreadExecutionState(flags: u32) -> u32;
+}
+
+/// Keep the screen and PC on until dropped: nobody touches the mouse during a test.
+struct Awake;
+impl Awake {
+    fn new() -> Self {
+        // ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+        unsafe { SetThreadExecutionState(0x8000_0003) };
+        Self
+    }
+}
+impl Drop for Awake {
+    fn drop(&mut self) {
+        unsafe { SetThreadExecutionState(0x8000_0000) };
+    }
+}
+
+/// FurMark, closed again when the test ends.
+struct Scene(Child);
+impl Drop for Scene {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn is_furmark(exe: &Path) -> bool {
+    exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case("furmark.exe")) && exe.is_file()
+}
+
+/// Open FurMark over the whole main screen, uncapped, and wait for its window.
+fn open_furmark(exe: &Path) -> Result<Scene, String> {
+    let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    let child = Command::new(exe)
+        .args(["--demo", "furmark-gl", "--fullscreen", "--width", &w.to_string(), "--height", &h.to_string()])
+        // It closes itself after two hours, longer than any test, in case nothing else does.
+        .args(["--vsync", "0", "--no-osi", "--no-score-box", "--no-gpumon", "--max-time", "7200"])
+        .current_dir(exe.parent().unwrap_or(Path::new(".")))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(0x0800_0000)
+        .spawn()
+        .map_err(|e| format!("FurMark didn't open: {e}"))?;
+    crate::ffmpeg::adopt(&child);
+    let scene = Scene(child);
+    let until = Instant::now() + Duration::from_secs(20);
+    while control::windows_of(&[scene.0.id()]).is_empty() {
+        if Instant::now() > until || !alive(scene.0.id()) {
+            return Err("FurMark didn't open its window.".into());
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+    Ok(scene)
+}
+
 fn alive(pid: u32) -> bool {
     measure::exe_of(pid).is_some()
+}
+
+/// What usually keeps a recorder from starting by itself.
+fn fix(app: App) -> &'static str {
+    match app {
+        App::Rewind => "",
+        App::Obs => "In OBS, open Settings, Output, Replay Buffer and turn it on, then run the test again.",
+        App::Nvidia => "In the NVIDIA App, open Settings and turn on the NVIDIA overlay, then run the test again.",
+        App::Medal | App::Ascent => "Turn on recording in it, then run the test again.",
+    }
 }
 
 /// A different order each round (xorshift seeded from the clock).
@@ -185,8 +262,9 @@ fn shuffle(v: &mut [App], seed: &mut u64) {
 struct Ctx {
     app: AppHandle,
     game: u32,
-    pm: PathBuf,
-    scratch: PathBuf,
+    log: Option<FrameLog>,
+    /// Running by itself: a recorder that needs help is left out instead of asking.
+    alone: bool,
     secs: u32,
     t0: Option<Instant>,
     total: usize,
@@ -235,8 +313,12 @@ impl Ctx {
         if foreground_pid() == Some(self.game) {
             return Ok(true);
         }
-        say("Switch back to your game.");
-        self.progress("Switch back to your game.", true);
+        if self.alone {
+            control::focus(self.game);
+        } else {
+            say("Switch back to your game.");
+            self.progress("Switch back to your game.", true);
+        }
         let until = Instant::now() + Duration::from_secs(30);
         while Instant::now() < until {
             self.check()?;
@@ -268,7 +350,7 @@ impl Ctx {
         let t0 = *self.t0.get_or_insert_with(Instant::now);
         let at_secs = t0.elapsed().as_secs_f64();
         let (game, mut ticks, mut away) = (self.game, 0u32, 0u32);
-        let w = measure::measure_with(self.secs, Some(game), &self.pm, &self.scratch, || {
+        let w = measure::measure_with(self.secs, self.log.as_ref().map(|log| (game, log)), || {
             ticks += 1;
             if foreground_pid() != Some(game) {
                 away += 1;
@@ -304,8 +386,16 @@ impl Ctx {
                     return Ok(true);
                 }
                 self.progress("Starting OBS with its replay buffer…", false);
+                if self.alone && obs_running() {
+                    close_obs();
+                }
                 if !obs_running() && launch_obs() && self.wait_encoding(App::Obs, true, 30)? {
                     return Ok(true);
+                }
+                if self.alone {
+                    // Idle, it would still weigh on the other recorders' runs.
+                    close_obs();
+                    return Ok(false);
                 }
                 // OBS runs as administrator, or was open without its replay buffer.
                 say(&format!("{r}Start OBS and turn on its replay buffer now."));
@@ -321,6 +411,9 @@ impl Ctx {
                 control::press(&keys);
                 if self.wait_encoding(App::Nvidia, true, 12)? {
                     return Ok(true);
+                }
+                if self.alone {
+                    return Ok(false);
                 }
                 // The shortcut didn't take (NVIDIA overlay off, or it ignores simulated keys).
                 let k = control::shortcut_name(&keys);
@@ -343,6 +436,10 @@ impl Ctx {
                     return Ok(true);
                 }
                 control::focus(self.game);
+                if self.alone {
+                    control::close(app);
+                    return Ok(false);
+                }
                 say(&format!("{r}{n} isn't recording. Turn on recording in {n} now."));
                 self.progress(&format!("{n} isn't recording. Open it and turn recording on."), true);
                 self.wait_encoding(app, true, 60)
@@ -449,11 +546,16 @@ fn obs_running() -> bool {
 }
 
 pub fn start(app: AppHandle, opts: Options) -> Result<(), String> {
+    if opts.furmark.as_deref().is_some_and(|f| !is_furmark(f)) {
+        return Err("Choose FurMark's furmark.exe first.".into());
+    }
     if RUNNING.swap(true, Ordering::Relaxed) {
         return Err("A performance test is already running.".into());
     }
     CANCEL.store(false, Ordering::Relaxed);
+    QUIET.store(opts.furmark.is_some(), Ordering::Relaxed);
     thread::spawn(move || {
+        let _awake = Awake::new();
         let restore_buffer = crate::settings_of(&app).buffer_enabled;
         let nvidia_was_on = measure::encoder_use(App::Nvidia) > ENCODING;
         let was_open = [App::Medal, App::Ascent].map(|a| (a, control::running(a)));
@@ -524,15 +626,15 @@ fn run(app: &AppHandle, opts: &Options) -> Report {
     let mut ctx = Ctx {
         app: app.clone(),
         game: 0,
-        pm: presentmon(app),
-        scratch: std::env::temp_dir(),
+        log: None,
+        alone: opts.furmark.is_some(),
         secs,
         t0: None,
         total: 1 + rounds as usize * compare.len(),
         done: 0,
-        step: "Switch to your game".into(),
+        step: if opts.furmark.is_some() { "Getting ready".into() } else { "Switch to your game".into() },
     };
-    if let Err(e) = run_rounds(&mut ctx, &mut report, &compare, rounds) {
+    if let Err(e) = run_rounds(&mut ctx, &mut report, &compare, rounds, opts.furmark.as_deref()) {
         if e != "Test cancelled." {
             say(&e);
         }
@@ -545,6 +647,9 @@ fn run(app: &AppHandle, opts: &Options) -> Report {
     report.baseline = stats::baseline(&report.runs);
     report.results = compare.iter().map(|&a| stats::compare(&report.runs, a)).collect();
     report.warnings = stats::warnings(&report.baseline, &report.results);
+    if opts.furmark.is_some() {
+        report.warnings.push("Measured in FurMark, which keeps the graphics card fully busy and hardly uses the processor. A real game can lose more or less.".into());
+    }
     report.warnings.extend(recorders::mismatches(&report.settings));
     let left_out = report.runs.iter().filter(|r| r.excluded.is_some()).count();
     if left_out > 0 {
@@ -553,8 +658,8 @@ fn run(app: &AppHandle, opts: &Options) -> Report {
     report
 }
 
-fn run_rounds(ctx: &mut Ctx, report: &mut Report, compare: &[App], rounds: u32) -> Result<(), String> {
-    // 1. Find the game: whatever is in front after a countdown.
+/// The game is whatever is in front after a countdown.
+fn find_game(ctx: &mut Ctx, report: &mut Report) -> Result<(), String> {
     say("Switch to your game now. The performance test starts in ten seconds.");
     for i in (1..=10).rev() {
         if CANCEL.load(Ordering::Relaxed) {
@@ -571,7 +676,27 @@ fn run_rounds(ctx: &mut Ctx, report: &mut Report, compare: &[App], rounds: u32) 
     }
     report.game = exe.trim_end_matches(".exe").to_string();
     ctx.game = game;
+    Ok(())
+}
 
+fn run_rounds(ctx: &mut Ctx, report: &mut Report, compare: &[App], rounds: u32, furmark: Option<&Path>) -> Result<(), String> {
+    // 1. Windows' question comes first, while they're still looking at Hindsight.
+    ctx.progress("Windows asks if Hindsight may measure your frame rate. Choose Yes.", true);
+    ctx.log = Some(FrameLog::start(&presentmon(&ctx.app))?);
+    let _scene = match furmark {
+        Some(exe) => {
+            ctx.progress("Opening FurMark…", false);
+            let scene = open_furmark(exe)?;
+            ctx.game = scene.0.id();
+            report.game = "FurMark".into();
+            control::focus(ctx.game);
+            Some(scene)
+        }
+        None => {
+            find_game(ctx, report)?;
+            None
+        }
+    };
     // 2. Nothing may be recording at the start.
     ctx.step = "Getting ready".into();
     ctx.progress("Stopping recorders…", false);
@@ -599,7 +724,7 @@ fn run_rounds(ctx: &mut Ctx, report: &mut Report, compare: &[App], rounds: u32) 
         for app in order {
             ctx.step = format!("Round {round} of {rounds}: {}", name(app));
             if !ctx.turn_on(app, round, rounds)? {
-                let reason = format!("{} didn't start recording, so it was left out.", name(app));
+                let reason = format!("{} didn't start recording, so it was left out. {}", name(app), if ctx.alone { fix(app) } else { "" }).trim_end().to_string();
                 say(&reason);
                 report.skipped.push(Skip { app, reason });
                 active.retain(|a| *a != app);
@@ -625,6 +750,68 @@ fn run_rounds(ctx: &mut Ctx, report: &mut Report, compare: &[App], rounds: u32) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The hands-free run's own pieces, for real: Windows asks once, FurMark opens, its frames
+    /// are counted with nothing, OBS and Instant Replay recording, and everything closes again.
+    /// FURMARK=path\to\furmark.exe cargo test bench_live_alone -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn bench_live_alone() {
+        let exe = PathBuf::from(std::env::var("FURMARK").expect("FURMARK=path to furmark.exe"));
+        assert!(is_furmark(&exe));
+        let pm = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/presentmon/PresentMon.exe"));
+        let log = FrameLog::start(pm).unwrap();
+        let _awake = Awake::new();
+        let scene = open_furmark(&exe).unwrap();
+        let game = scene.0.id();
+        control::focus(game);
+        thread::sleep(Duration::from_secs(8));
+        let counted = std::cell::Cell::new(true);
+        let run = |what: &str| {
+            let (mut ticks, mut away) = (0, 0);
+            let w = measure::measure_with(6, Some((game, &log)), || {
+                ticks += 1;
+                away += (foreground_pid() != Some(game)) as u32;
+            });
+            let on: Vec<_> = w.apps.iter().filter(|(_, u)| u.encoder_percent > ENCODING).map(|(a, u)| (name(*a), u.encoder_percent.round())).collect();
+            println!("{what}: {:?}, away {away} of {ticks}, encoding {on:?}", w.frames);
+            counted.set(counted.get() && w.frames.is_some());
+        };
+        let on_by = |app: App, on: bool| {
+            let until = Instant::now() + Duration::from_secs(25);
+            while (measure::encoder_use(app) > ENCODING) != on && Instant::now() < until {}
+            println!("{} encoding: {}", name(app), measure::encoder_use(app) > ENCODING);
+        };
+        run("as it is now");
+        if !obs_running() && launch_obs() {
+            on_by(App::Obs, true);
+            control::focus(game);
+            thread::sleep(Duration::from_secs(4));
+            run("OBS");
+            println!("OBS closed: {}", close_obs());
+        }
+        let was = measure::encoder_use(App::Nvidia) > ENCODING;
+        control::press(&control::nvidia_shortcut());
+        on_by(App::Nvidia, !was);
+        thread::sleep(Duration::from_secs(4));
+        run(if was { "Instant Replay off" } else { "Instant Replay on" });
+        if (measure::encoder_use(App::Nvidia) > ENCODING) != was {
+            control::press(&control::nvidia_shortcut());
+            on_by(App::Nvidia, was);
+        }
+        drop(scene);
+        assert!(!alive(game), "FurMark closed");
+        assert!(counted.get(), "every run counted frames");
+        let csv = log.path().to_path_buf();
+        drop(log);
+        assert!(!csv.exists(), "the frame log is cleaned up");
+    }
+
+    #[test]
+    fn only_furmark_itself_is_opened() {
+        assert!(!is_furmark(Path::new(r"C:\Windows\System32\cmd.exe")));
+        assert!(!is_furmark(Path::new(r"C:\nowhere\furmark.exe")));
+    }
 
     #[test]
     fn shuffle_keeps_every_recorder_and_varies_the_order() {

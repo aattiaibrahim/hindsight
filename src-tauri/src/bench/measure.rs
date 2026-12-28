@@ -3,9 +3,8 @@
 //! processes (via Windows' own counters).
 
 use std::collections::HashMap;
-use std::os::windows::process::CommandExt;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -254,18 +253,18 @@ fn cores() -> f64 {
     std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) as f64
 }
 
-/// Measure for `secs`: the game's frames (if `game_pid`) and every app's use.
+/// Measure for `secs`: the game's frames (if `game`) and every app's use.
 #[cfg(test)]
-pub fn measure(secs: u32, game_pid: Option<u32>, presentmon: &Path, scratch: &Path) -> Window {
-    measure_with(secs, game_pid, presentmon, scratch, || {})
+pub fn measure(secs: u32, game: Option<(u32, &FrameLog)>) -> Window {
+    measure_with(secs, game, || {})
 }
 
 /// Like `measure`, calling `tick` about every 250 ms while it runs.
-pub fn measure_with(secs: u32, game_pid: Option<u32>, presentmon: &Path, scratch: &Path, mut tick: impl FnMut()) -> Window {
+pub fn measure_with(secs: u32, game: Option<(u32, &FrameLog)>, mut tick: impl FnMut()) -> Window {
     let pids = app_pids();
     let cpu0: HashMap<u32, f64> = pids.values().flatten().filter_map(|&p| cpu_and_ram(p).map(|(c, _)| (p, c))).collect();
     let gpu = GpuEngines::start();
-    let pm = game_pid.and_then(|pid| start_presentmon(presentmon, pid, secs, scratch));
+    let from = game.map_or(0, |(_, log)| log.len());
     let t0 = Instant::now();
     let until = t0 + Duration::from_secs(secs as u64);
     while Instant::now() < until {
@@ -297,36 +296,99 @@ pub fn measure_with(secs: u32, game_pid: Option<u32>, presentmon: &Path, scratch
         }
         apps.insert(*app, u);
     }
-    let frames = pm.and_then(|(child, csv)| finish_presentmon(child, &csv, game_pid.unwrap()));
+    let frames = game.and_then(|(pid, log)| log.frames(from, pid));
     Window { seconds: elapsed, frames, apps }
 }
 
-fn start_presentmon(exe: &Path, pid: u32, secs: u32, scratch: &Path) -> Option<(Child, PathBuf)> {
-    let csv = scratch.join(format!("frames-{pid}-{}.csv", chrono::Local::now().format("%H%M%S%f")));
-    let child = Command::new(exe)
-        .args(["--process_id", &pid.to_string(), "--timed", &secs.to_string(), "--terminate_after_timed"])
-        .args(["--no_console_stats", "--stop_existing_session", "--session_name", "RewindBench", "--output_file"])
-        .arg(&csv)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(0x0800_0000) // no console window
-        .spawn()
-        .ok()?;
-    Some((child, csv))
+/// Every frame shown on the PC, written to a file by PresentMon until this is dropped.
+/// Windows only lets administrators see other programs' frames, so it asks once, here.
+pub struct FrameLog {
+    csv: PathBuf,
+    stop: PathBuf,
 }
 
-fn finish_presentmon(mut child: Child, csv: &Path, pid: u32) -> Option<Frames> {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < deadline {
-        if let Ok(Some(_)) = child.try_wait() {
-            break;
+impl FrameLog {
+    pub fn start(presentmon: &Path) -> Result<Self, String> {
+        use windows::Win32::Foundation::ERROR_CANCELLED;
+        let name = format!("hindsight-frames-{}-{}", std::process::id(), chrono::Local::now().format("%H%M%S%3f"));
+        let log = Self { csv: std::env::temp_dir().join(format!("{name}.csv")), stop: std::env::temp_dir().join(format!("{name}.stop")) };
+        let process = crate::cfa::run_as_admin(&log_script(presentmon, &log.csv, &log.stop, std::process::id())).map_err(|e| {
+            if e.code() == ERROR_CANCELLED.to_hresult() {
+                "You chose No, and Windows needs a Yes before Hindsight can measure your frame rate.".to_string()
+            } else {
+                format!("Windows didn't let Hindsight ask to measure your frame rate: {}", e.message())
+            }
+        })?;
+        unsafe {
+            let _ = CloseHandle(process);
         }
-        std::thread::sleep(Duration::from_millis(100));
+        let until = Instant::now() + Duration::from_secs(15);
+        while log.len() == 0 {
+            if Instant::now() > until {
+                return Err("Hindsight couldn't measure frame rates: the frame counter didn't start.".into());
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        Ok(log)
     }
-    let _ = child.kill();
-    let text = std::fs::read_to_string(csv).ok()?;
-    let _ = std::fs::remove_file(csv);
-    frames_from_csv(&text, pid)
+
+    #[cfg(test)]
+    pub fn path(&self) -> &Path {
+        &self.csv
+    }
+
+    /// How much is written so far. Asked of the open file: a folder's own number lags behind.
+    fn len(&self) -> u64 {
+        std::fs::File::open(&self.csv).and_then(|mut f| f.seek(SeekFrom::End(0))).unwrap_or(0)
+    }
+
+    /// The game's frames written since `from`. They're written a moment late; every run has
+    /// settled for seconds before it starts, so that moment changes nothing.
+    fn frames(&self, from: u64, pid: u32) -> Option<Frames> {
+        frames_from_csv(&since(std::fs::File::open(&self.csv).ok()?, from).ok()?, pid)
+    }
+}
+
+impl Drop for FrameLog {
+    fn drop(&mut self) {
+        let _ = std::fs::write(&self.stop, "");
+        let until = Instant::now() + Duration::from_secs(8);
+        while std::fs::remove_file(&self.csv).is_err() && self.csv.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        let _ = std::fs::remove_file(&self.stop);
+    }
+}
+
+/// Runs PresentMon until the stop file appears or Hindsight is gone. cmd writes the file:
+/// one PresentMon opens itself can't be read until it closes.
+fn log_script(presentmon: &Path, csv: &Path, stop: &Path, hindsight: u32) -> String {
+    let q = |p: &Path| p.to_string_lossy().replace('\'', "''");
+    let (pm, csv, stop) = (q(presentmon), q(csv), q(stop));
+    format!(
+        "$p=Start-Process -PassThru -WindowStyle Hidden -FilePath $env:ComSpec -ArgumentList '/d /s /c \"\"{pm}\" --no_console_stats --stop_existing_session --session_name RewindBench --output_stdout > \"{csv}\"\"'; \
+         while(-not $p.HasExited -and -not (Test-Path -LiteralPath '{stop}') -and (Get-Process -Id {hindsight} -ErrorAction SilentlyContinue)){{ Start-Sleep -Milliseconds 500 }}; \
+         & '{pm}' --terminate_existing_session --session_name RewindBench"
+    )
+}
+
+/// The header and the whole lines written after byte `from`. PresentMon writes UTF-16.
+fn since(mut file: impl Read + Seek, from: u64) -> std::io::Result<String> {
+    let text = |b: &[u8]| String::from_utf16_lossy(&b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>());
+    let mut first = Vec::new();
+    file.by_ref().take(8192).read_to_end(&mut first)?;
+    let head = first.chunks_exact(2).position(|c| c == [b'\n', 0]).map_or(first.len(), |i| i * 2 + 2);
+    // Even, or every letter would be cut in half.
+    let from = (from & !1).max(head as u64);
+    // A long test writes a big file: only this run's part is read.
+    file.seek(SeekFrom::Start(from))?;
+    let mut rest = Vec::new();
+    file.read_to_end(&mut rest)?;
+    let rest = text(&rest);
+    // A run can start mid-line, and the last line may still be being written.
+    let start = if from == head as u64 { 0 } else { rest.find('\n').map_or(rest.len(), |i| i + 1) };
+    let end = rest.rfind('\n').map_or(start, |i| i + 1).max(start);
+    Ok(format!("{}{}", text(&first[..head]), &rest[start..end]))
 }
 
 /// Frame stats from PresentMon's CSV (`MsBetweenPresents` of the game's rows).
@@ -408,6 +470,16 @@ mod tests {
     }
 
     #[test]
+    fn a_run_reads_only_its_own_whole_lines() {
+        let file: Vec<u8> = "\u{feff}h1,h2\r\na,1\r\nb,2\r\nc,3\r\nd,".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let since = |from| since(std::io::Cursor::new(&file), from).unwrap().replace('\u{feff}', "");
+        assert_eq!(since(0), "h1,h2\r\na,1\r\nb,2\r\nc,3\r\n");
+        // Byte 29 is inside "b,2": that line belongs to the time before the run.
+        assert_eq!(since(29), "h1,h2\r\nc,3\r\n");
+        assert_eq!(since(500), "h1,h2\r\n");
+    }
+
+    #[test]
     fn reads_gpu_busy_and_vsync_columns() {
         let mut csv = String::from("Application,ProcessID,SyncInterval,PresentMode,MsBetweenPresents,MsCPUBusy,MsGPUBusy\n");
         for _ in 0..20 {
@@ -430,16 +502,16 @@ mod tests {
         if crate::ffmpeg::skip_media_tests() {
             return;
         }
-        let pm = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/presentmon/PresentMon.exe"));
+        let log = FrameLog::start(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/presentmon/PresentMon.exe"))).unwrap();
         let mut game = std::process::Command::new(crate::ffmpeg::exe("ffplay"))
             .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=60", "-window_title", "Hindsight test game"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .spawn()
             .expect("ffplay");
         std::thread::sleep(Duration::from_secs(3));
         let pid = game.id();
-        let w = measure(8, Some(pid), &pm, &std::env::temp_dir());
+        let w = measure(8, Some((pid, &log)));
         let f = w.frames.clone().expect("frames from PresentMon");
         println!("stand-in game: {} frames, avg {:.1} fps, 1% low {:.1} fps", f.frames, f.avg_fps, f.low1_fps);
         assert!((50.0..=70.0).contains(&f.avg_fps), "{}", f.avg_fps);
@@ -461,7 +533,7 @@ mod tests {
             println!("OBS encoding detected after {:?} ({enc:.1}% encoder)", t.elapsed());
             assert!(enc > 0.3, "OBS never started encoding");
             std::thread::sleep(Duration::from_secs(5));
-            let w = measure(8, Some(pid), &pm, &std::env::temp_dir());
+            let w = measure(8, Some((pid, &log)));
             let o = &w.apps[&App::Obs];
             println!(
                 "with OBS: avg {:.1} fps; OBS CPU {:.2}% of whole CPU, RAM {:.0} MB, GPU 3D {:.1}%, encoder {:.1}%",
@@ -479,7 +551,7 @@ mod tests {
     #[test]
     #[ignore]
     fn measure_live() {
-        let w = measure(5, None, Path::new("PresentMon.exe"), &std::env::temp_dir());
+        let w = measure(5, None);
         for (app, u) in &w.apps {
             println!(
                 "{app:?}: CPU {:.2}% of whole CPU, RAM {:.0} MB, GPU 3D {:.2}%, encoder {:.2}%",

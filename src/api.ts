@@ -950,8 +950,9 @@ export const api = {
     return sharpCache.get(k)!;
   },
   sharpNow: (path: string, key = "") => sharpReady.get(path + key) ?? null,
-  startBench: (compare: BenchApp[], seconds: number, rounds: number) =>
-    invoke<void>("start_bench", { options: { compare, seconds, rounds } }),
+  /** `furmark`: its furmark.exe, to run the whole test by itself; null = in the game they switch to. */
+  startBench: (compare: BenchApp[], seconds: number, rounds: number, furmark: string | null) =>
+    invoke<void>("start_bench", { options: { compare, seconds, rounds, furmark } }),
   cancelBench: () => invoke<void>("cancel_bench"),
   benchState: () => invoke<[boolean, BenchReport | null, BenchApp[]]>("bench_state"),
   previewAudio: (path: string) => invoke<PreviewAudio>("preview_audio", { path }),

@@ -432,7 +432,8 @@ mod tests {
         if crate::ffmpeg::skip_media_tests() {
             return;
         }
-        let pm = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/presentmon/PresentMon.exe"));
+        let pm = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/presentmon/PresentMon.exe"));
+        let log = super::super::measure::FrameLog::start(pm).unwrap();
         let mut game = std::process::Command::new(crate::ffmpeg::exe("ffplay"))
             .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=60"])
             .stdout(Stdio::null())
@@ -445,7 +446,7 @@ mod tests {
         let mut runs = Vec::new();
         for i in 0..5 {
             let at = t0.elapsed().as_secs_f64();
-            let w = super::super::measure::measure(5, Some(game.id()), &pm, &std::env::temp_dir());
+            let w = super::super::measure::measure(5, Some((game.id(), &log)));
             let f = w.frames.clone().expect("frames");
             println!("run {}: {:.2} fps, 1% low {:.1}, GPU busy {:?} ms, sync {:?}, mode {:?}", i + 1, f.avg_fps, f.low1_fps, f.gpu_busy_ms, f.sync_interval, f.present_mode);
             runs.push(Run { round: 1, app: None, at_secs: at, frames: w.frames, apps: w.apps, excluded: None });

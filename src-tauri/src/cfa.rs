@@ -149,17 +149,14 @@ fn encode_command(script: &str) -> String {
     out
 }
 
-/// Ask Windows (the admin prompt) to allow Hindsight and ffmpeg. Returns the paths
-/// allowed, for the settings to remember.
+/// Run a PowerShell script as administrator, hidden: Windows asks first. The process, to
+/// wait on and close, or ERROR_CANCELLED when they chose No.
 #[cfg(windows)]
-pub fn allow() -> Result<Vec<String>, String> {
-    use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0};
-    use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+pub(crate) fn run_as_admin(script: &str) -> windows::core::Result<windows::Win32::Foundation::HANDLE> {
     use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
     use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
     use windows::core::{HSTRING, PCWSTR};
-    let programs = programs();
-    let params = HSTRING::from(format!("-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {}", encode_command(&allow_script(&programs))));
+    let params = HSTRING::from(format!("-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {}", encode_command(script)));
     let (verb, file) = (HSTRING::from("runas"), HSTRING::from("powershell.exe"));
     let mut info = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -170,21 +167,32 @@ pub fn allow() -> Result<Vec<String>, String> {
         nShow: SW_HIDE.0,
         ..Default::default()
     };
-    if let Err(e) = unsafe { ShellExecuteExW(&mut info) } {
-        return Err(if e.code() == ERROR_CANCELLED.to_hresult() {
-            "You chose No, so Windows still blocks Hindsight from saving in this folder.".into()
+    unsafe { ShellExecuteExW(&mut info) }?;
+    Ok(info.hProcess)
+}
+
+/// Ask Windows (the admin prompt) to allow Hindsight and ffmpeg. Returns the paths
+/// allowed, for the settings to remember.
+#[cfg(windows)]
+pub fn allow() -> Result<Vec<String>, String> {
+    use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    let programs = programs();
+    let process = run_as_admin(&allow_script(&programs)).map_err(|e| {
+        if e.code() == ERROR_CANCELLED.to_hresult() {
+            "You chose No, so Windows still blocks Hindsight from saving in this folder.".to_string()
         } else {
             format!("Windows didn't let Hindsight ask: {}", e.message())
-        });
-    }
-    if info.hProcess.is_invalid() {
+        }
+    })?;
+    if process.is_invalid() {
         return Err("Windows didn't start the change.".into());
     }
     let code = unsafe {
-        let waited = WaitForSingleObject(info.hProcess, 120_000);
+        let waited = WaitForSingleObject(process, 120_000);
         let mut code = 1u32;
-        let got = GetExitCodeProcess(info.hProcess, &mut code).is_ok();
-        let _ = CloseHandle(info.hProcess);
+        let got = GetExitCodeProcess(process, &mut code).is_ok();
+        let _ = CloseHandle(process);
         if waited != WAIT_OBJECT_0 || !got { u32::MAX } else { code }
     };
     match code {

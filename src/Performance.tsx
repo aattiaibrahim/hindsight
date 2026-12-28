@@ -1,5 +1,6 @@
 import { Select } from "./Select";
 import { listen } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useState } from "react";
 import { api, BenchApp, BenchProgress, BenchReport, Comparison, RecorderSettings, Stat, Verdict, errText } from "./api";
@@ -121,6 +122,8 @@ export function Performance() {
   const [found, setFound] = useState<BenchApp[] | null>(null);
   const [seconds, setSeconds] = useState(20);
   const [rounds, setRounds] = useState(3);
+  const [alone, setAlone] = useState(false);
+  const [furmark, setFurmark] = useState(() => localStorage.getItem("furmark"));
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<BenchProgress | null>(null);
   const [report, setReport] = useState<BenchReport | null>(null);
@@ -151,12 +154,25 @@ export function Performance() {
   const start = async () => {
     setErr(null);
     try {
-      await api.startBench(compare, seconds, rounds);
+      await api.startBench(compare, seconds, rounds, alone ? furmark : null);
       setRunning(true);
       setReport(null);
     } catch (e) {
       setErr(errText(e));
     }
+  };
+
+  const pickFurmark = async () => {
+    const f = await open({ multiple: false, filters: [{ name: "furmark.exe", extensions: ["exe"] }] }).catch(() => null);
+    if (typeof f !== "string") return false;
+    if (!/[\\/]furmark\.exe$/i.test(f)) {
+      setErr("That isn't FurMark. Choose furmark.exe in the folder you unzipped.");
+      return false;
+    }
+    setErr(null);
+    localStorage.setItem("furmark", f);
+    setFurmark(f);
+    return true;
   };
 
   // Each recorder run and the baseline after it, plus switching time (opening the others takes longer).
@@ -197,6 +213,29 @@ export function Performance() {
           ))}
           <label className="setting">
             <span>
+              Run it by itself
+              <small>
+                Uses FurMark, a free graphics card test, instead of a game, so you don't have to do anything.
+                {alone && furmark && (
+                  <>
+                    {" "}
+                    <button type="button" className="link" title={furmark} onClick={() => void pickFurmark()}>Choose another furmark.exe</button>
+                  </>
+                )}
+              </small>
+            </span>
+            <input
+              type="checkbox"
+              className="switch"
+              checked={alone}
+              onChange={async (e) => {
+                const on = e.target.checked;
+                setAlone(on && (!!furmark || (await pickFurmark())));
+              }}
+            />
+          </label>
+          <label className="setting">
+            <span>
               Rounds
               <small>How many times each recorder is measured. 3 or more gives a confidence range worth trusting.</small>
             </span>
@@ -218,19 +257,29 @@ export function Performance() {
             </Select>
           </label>
           <h2 style={{ marginTop: 16 }}>How to run it</h2>
+          {alone ? (
+          <ol className="muted bench-tips">
+            <li>Close your games, then press <b>Start test</b> and choose <b>Yes</b> when Windows asks.</li>
+            <li>
+              Leave the PC alone for about {minutes} min. FurMark fills the screen, and your graphics card gets hot and loud.
+            </li>
+            <li>A recorder that doesn't start by itself is left out. FurMark closes when the test is done.</li>
+          </ol>
+          ) : (
           <ol className="muted bench-tips">
             <li>
               Open your game and stand somewhere quiet that looks the same every time: a training range, an empty map, or the
               game's built-in benchmark.
             </li>
             <li>Turn off V-Sync and any FPS cap in the game, or the cost gets hidden.</li>
-            <li>Press <b>Start test</b>, then switch to the game within 10 seconds.</li>
+            <li>Press <b>Start test</b>, choose <b>Yes</b> when Windows asks, then switch to the game within 10 seconds.</li>
             <li>
               Leave the game in front until a voice says the test is finished (about {minutes} min). You don't have to play:
               standing still gives fairer numbers. If something needs you, the voice tells you.
             </li>
             <li>Come back here for the results.</li>
           </ol>
+          )}
           <div className="row" style={{ paddingTop: 12, gap: 12, flexWrap: "wrap" }}>
             <button className="btn primary" onClick={start}>
               Start test
@@ -247,7 +296,7 @@ export function Performance() {
         <section className="group" style={{ maxWidth: 760 }}>
           <h2>{progress?.step ?? "Starting…"}</h2>
           <p style={{ margin: "4px 0 12px", fontSize: 14, color: progress?.waitingForUser ? "var(--accent-ink)" : "var(--text-2)" }}>
-            {progress?.detail ?? "Switch to your game."}
+            {progress?.detail ?? "Choose Yes when Windows asks."}
           </p>
           <div className="meter" aria-hidden="true">
             <div style={{ width: `${progress ? (progress.done / Math.max(1, progress.total)) * 100 : 0}%` }} />

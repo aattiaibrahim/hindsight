@@ -150,7 +150,7 @@ pub fn close(app: App) -> bool {
 }
 
 /// Visible top-level windows of a process.
-fn windows_of(pids: &[u32]) -> Vec<HWND> {
+pub(super) fn windows_of(pids: &[u32]) -> Vec<HWND> {
     struct Find<'a> {
         pids: &'a [u32],
         out: Vec<HWND>,
