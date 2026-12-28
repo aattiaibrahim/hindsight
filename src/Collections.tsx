@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Layers, Plus, X } from "lucide-react";
+import { ChevronLeft, Layers, Plus, X } from "lucide-react";
 import { ClipFile, Collection, Settings } from "./api";
 import { HoverPreview } from "./ClipPreview";
 import { before, dealOut, stackUp } from "./collectionDeal";
@@ -101,8 +101,8 @@ export function CollectionsPage({
     return (
       <div className="page coll-page" ref={page} onScroll={keepTop}>
         <div className="toolbar">
-          <button className="btn small" onClick={() => go(null)}>
-            ← Collections
+          <button className="btn back" onClick={() => go(null)} aria-label="Back to Collections" title="Back to Collections">
+            <ChevronLeft size={18} strokeWidth={2} aria-hidden="true" />
           </button>
           <h1 className="coll-title">
             <input
@@ -124,8 +124,7 @@ export function CollectionsPage({
             {inIt.length} clip{inIt.length === 1 ? "" : "s"}
           </span>
           <button
-            className="btn small danger-text"
-            style={{ marginLeft: "auto" }}
+            className="btn small danger-text coll-delete"
             onClick={() => {
               const before = list;
               save(list.filter((c) => c.id !== open.id));
@@ -179,25 +178,11 @@ export function CollectionsPage({
       <div className="toolbar">
         <h1>Collections</h1>
       </div>
-      <div className="coll-intro">
-        <p>
-          A collection is a list of clips you pick, like <b>Best aces</b> or <b>Funny moments</b>. Clips can come from any game.
-        </p>
-        <ul>
-          <li>
-            <b>Nothing is copied or moved.</b> Your clips stay where they are, so collections take up no extra space.
-          </li>
-          <li>
-            <b>One clip can be in many collections.</b> Taking a clip out of a collection doesn't delete it.
-          </li>
-          <li>
-            <b>To add clips:</b> in Clips, select them and press <b>Add to collection…</b>, or use a clip's ⋮ menu.
-          </li>
-          <li>
-            <b>Deleting a clip</b> (in Clips) takes it out of every collection it's in. You'll be told first.
-          </li>
-        </ul>
-      </div>
+      <p className="coll-intro muted">
+        Lists of clips you pick, from any game. Nothing is copied or moved, a clip can be in several, and taking one out doesn't delete it.
+        <br />
+        To add clips: in Clips, select them and press <b>Add to collection…</b>, or use a clip's ⋮ menu.
+      </p>
       <div className="coll-tiles">
         {list.map((c) => {
           const inIt = clipsOf(c, byKey);

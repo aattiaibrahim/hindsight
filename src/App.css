@@ -3147,8 +3147,8 @@ h2 + .page-row::before { display: none; }
 .coll-page .toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .coll-hint { margin: 18px 0 0; font-size: 13px; }
 .coll-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; margin-top: 14px; }
-.coll-tile { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 3px; padding: 10px; border-radius: 12px; background: var(--panel); transition: background var(--fast); }
-.coll-tile:hover { background: color-mix(in srgb, var(--text) 7%, var(--panel)); }
+.coll-tile { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 3px; min-width: 0; border-radius: 8px; }
+.coll-tile:hover .coll-pic.p2 { filter: brightness(1.12); }
 .coll-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .coll-tile b { font-size: 13px; font-weight: 600; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .coll-cover { position: relative; display: block; aspect-ratio: 16 / 9; margin: 8px 8px 0 0; }
@@ -3157,11 +3157,13 @@ h2 + .page-row::before { display: none; }
 .coll-pic.p0 { transform: translate(8px, -8px); opacity: 0.55; }
 .coll-pic.p1 { transform: translate(4px, -4px); opacity: 0.8; }
 .coll-empty-icon { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: var(--text-2); }
-.coll-new { align-items: center; justify-content: center; min-height: 150px; border: 1.5px dashed var(--border); background: transparent; color: var(--text-2); font-weight: 600; gap: 8px; }
+/* The same shape and place as a cover. */
+.coll-new { align-self: start; justify-self: stretch; align-items: center; justify-content: center; aspect-ratio: 16 / 9; margin: 8px 8px 0 0; background: var(--panel); color: var(--text-2); font-size: 13px; gap: 8px; }
+.coll-new:hover { color: var(--text); }
 .coll-new.naming { cursor: default; padding: 16px; }
 .coll-new.naming .text-input { width: 100%; }
 .coll-title { margin: 0; flex: 0 1 auto; }
-.coll-name { all: unset; font: inherit; min-width: 120px; max-width: 40vw; border-radius: 6px; padding: 0 4px; }
+.coll-name { all: unset; font: inherit; field-sizing: content; min-width: 60px; max-width: 40vw; border-radius: 6px; padding: 0 4px; }
 .coll-name:hover, .coll-name:focus { background: var(--panel); }
 .coll-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; margin-top: 14px; }
 .coll-clip { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -3179,10 +3181,11 @@ h2 + .page-row::before { display: none; }
 .coll-pick span { flex: 1; font-weight: 600; }
 .coll-pick:disabled { cursor: default; opacity: 0.55; }
 .warn-text { color: #f0a35a; }
-.coll-intro { margin-top: 8px; max-width: 640px; font-size: 13px; color: var(--text-2); background: var(--panel); border-radius: 12px; padding: 12px 16px; }
-.coll-intro p { margin: 0 0 6px; }
-.coll-intro ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
-.coll-intro b { color: var(--text); font-weight: 600; }
+.coll-intro { margin: 6px 0 0; font-size: 13px; line-height: 1.5; }
+.coll-intro b { color: var(--text-2); font-weight: 600; }
+.coll-delete { margin-left: auto; background: none; }
+/* Taking a clip out shows on the clip you're pointing at. */
+.coll-clip:not(:hover, :focus-within) .notif-x { opacity: 0; }
 
 /* Streamers settings: a setup list with a ✓ (done) or dashed circle (to do) per step. */
 .setting > .setup-row { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; min-width: 0; }
