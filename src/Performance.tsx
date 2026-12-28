@@ -183,7 +183,7 @@ export function Performance() {
   );
 
   return (
-    <div className="page">
+    <div className="page perf-page">
       <h1>Performance test</h1>
       <p className="muted" style={{ margin: 0, maxWidth: 760, lineHeight: 1.6 }}>
         Shows how much each recorder slows your game. Hindsight measures your frame rate with nothing recording, then with each
@@ -364,7 +364,7 @@ function Results({
             {copied ? "Copied" : "Copy results"}
           </button>
           <button
-            className="btn small primary"
+            className="btn small"
             onClick={onShare}
             title="Copies the results and opens the benchmark form on GitHub, where you paste them and add screenshots"
           >

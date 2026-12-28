@@ -421,7 +421,6 @@ export function StreamSetupDialog({
 
 function SwitchRow({
   icon,
-  color,
   label,
   sub,
   checked,
@@ -429,7 +428,6 @@ function SwitchRow({
   onChange,
 }: {
   icon: IconName;
-  color: string;
   label: string;
   sub: string;
   checked: boolean;
@@ -438,9 +436,7 @@ function SwitchRow({
 }) {
   return (
     <label className={`live-toggle ${checked ? "on" : ""}`}>
-      <span className="nav-tile" style={{ "--tile": color } as React.CSSProperties} aria-hidden="true">
-        <Icon name={icon} size={16} />
-      </span>
+      <Icon name={icon} size={16} />
       <span className="live-toggle-text">
         {label}
         <small>{sub}</small>
@@ -477,10 +473,10 @@ function Preview({ stream, settings, update, sourceKey }: {
         {on ? (
           <span className={`live-badge ${state === "live" ? "" : "wait"}`}>
             <span className="live-dot" aria-hidden="true" />
-            {state === "live" ? "LIVE" : state === "connecting" ? "CONNECTING" : "RECONNECTING"}
+            {state === "live" ? "Live" : state === "connecting" ? "Connecting" : "Reconnecting"}
           </span>
         ) : (
-          <span className="live-badge off">OFFLINE</span>
+          <span className="live-badge off">Offline</span>
         )}
         {on && <span className="live-timer mono">{fmtClock(stream!.seconds)}</span>}
       </div>
@@ -575,14 +571,14 @@ export function LivePage({
       <div className="live-grid">
         <section className="live-left">
           <div className="row live-source">
-            <label htmlFor="live-capture-source">Capture source</label>
-            <select id="live-capture-source" className="text-input" value={sourceKey} disabled={on || !!status?.recording || sourceBusy}
+            <span>Capture source</span>
+            <Select aria-label="Capture source" value={sourceKey} disabled={on || !!status?.recording || sourceBusy}
               onChange={(e) => void chooseSource(e.target.value)}>
               <option value="">Screen</option>
               {source && !windows.some(({ id }) => id.handle === source.handle && id.pid === source.pid)
                 && <option value={sourceKey}>Previously selected window</option>}
               {windows.map(({ id, title }) => <option key={id.handle} value={`${id.handle}:${id.pid}`}>{title}</option>)}
-            </select>
+            </Select>
             <button className="btn small" onClick={() => void refreshWindows()}>Refresh windows</button>
           </div>
           <small className="muted">Recordings, streams and replays use this source. Changing it clears the replay buffer. Audio follows your existing settings.</small>
@@ -637,7 +633,6 @@ export function LivePage({
           <div className="live-toggles">
             <SwitchRow
               icon="live"
-              color="#f2542d"
               label="Stream"
               sub={on ? `On ${platformLabel(stream!.platform)}` : s.streamReady ? `To ${platformLabel(s.streamPlatform)}` : "Not set up yet"}
               checked={on}
@@ -646,7 +641,6 @@ export function LivePage({
             />
             <SwitchRow
               icon="record"
-              color="#d9534f"
               label="Record"
               sub={status?.recording ? `Recording · ${fmtClock(status.recordingSeconds)}` : s.recordHotkey && s.recordingEnabled ? `A full recording · ${s.recordHotkey}` : "A full recording to your clips"}
               checked={!!status?.recording}
@@ -654,7 +648,6 @@ export function LivePage({
             />
             <SwitchRow
               icon="replay"
-              color="#2f86e6"
               label="Replay buffer"
               sub={s.bufferEnabled ? `Save the last ${fmtReplayLength(s.bufferSeconds)} · ${s.hotkey || "no hotkey"}` : "Paused"}
               checked={s.bufferEnabled}
@@ -662,7 +655,6 @@ export function LivePage({
             />
             <SwitchRow
               icon="camera"
-              color="#a356cc"
               label="Camera"
               sub={s.cameraEnabled ? s.cameraName || "On the stream, clips and recordings" : "Off"}
               checked={s.cameraEnabled}
@@ -670,7 +662,6 @@ export function LivePage({
             />
             <SwitchRow
               icon="mic"
-              color="#e08e1a"
               label="Microphone"
               sub={s.micEnabled && (stream?.mic ?? true) ? "In the stream" : "Muted on stream"}
               checked={s.micEnabled && (stream?.mic ?? true)}

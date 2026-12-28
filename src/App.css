@@ -617,21 +617,22 @@ input.slider::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-ra
 table.bench { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.bench th { text-align: left; font-size: 11px; font-weight: 600; letter-spacing: 0.5px; color: var(--dim); padding: 8px 10px; border-bottom: 1px solid var(--line-2); white-space: nowrap; }
 table.bench td { padding: 10px; border-bottom: 1px solid var(--border-soft); white-space: nowrap; }
-table.bench tr.ours td { background: color-mix(in srgb, var(--accent) 7%, transparent); }
-table.bench tr.ours td:first-child { color: var(--accent-ink); font-weight: 600; }
+table.bench tr.ours td:first-child { font-weight: 600; }
 table.bench tr.left-out td { color: var(--dim); }
 table.bench td.wrap { white-space: normal; min-width: 180px; font-size: 12px; }
 table.bench td.verdict { white-space: normal; min-width: 140px; font-size: 12px; }
 .page table.bench th, .page table.bench td { padding-left: 8px; padding-right: 8px; }
-table.bench td.verdict.good { color: var(--accent-ink); }
+table.bench td.verdict.good { color: var(--text); }
 table.bench td.verdict.bad { color: var(--danger); }
 table.bench td.verdict.dim { color: var(--muted); }
+/* No boxes, like Settings and Stats. */
+.perf-page .group { background: none; border: 0; border-radius: 0; padding: 0; margin-top: 12px; }
 .bench-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
-.bench-summary > div { background: var(--raised); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.bench-summary > div { display: flex; flex-direction: column; gap: 2px; }
 .bench-summary span { font-size: 11px; color: var(--dim); letter-spacing: 0.3px; }
 .bench-summary strong { font-family: var(--display); font-size: 18px; font-weight: 600; color: var(--text); }
 .bench-summary small { font-size: 11px; color: var(--muted); }
-.bench-warnings { margin: 14px 0 0; padding: 10px 12px 10px 28px; border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); background: color-mix(in srgb, var(--danger) 7%, transparent); border-radius: 8px; font-size: 13px; line-height: 1.55; color: var(--text-2); }
+.bench-warnings { margin: 14px 0 0; padding: 0 0 0 18px; font-size: 13px; line-height: 1.55; color: var(--text-2); }
 .bench-warnings li + li { margin-top: 6px; }
 .bench-h3 { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 22px 0 4px; }
 .bench-more { margin-top: 14px; }
