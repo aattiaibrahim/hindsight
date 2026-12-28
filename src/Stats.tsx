@@ -53,7 +53,7 @@ type Total = ReturnType<typeof totals>;
 function Best({ title, list, icons, bar, cols }: { title: string; list: ReturnType<typeof best>; icons?: Record<string, string>; bar: (t: Total) => number; cols: [string, (t: Total) => string][] }) {
   if (!list.length) return null;
   return (
-    <section className="stats-card">
+    <section>
       <table className="stats-best">
         <thead>
           <tr>
@@ -257,14 +257,14 @@ export function StatsPage({ clips, onOpen }: { clips: ClipFile[] | null; onOpen:
                   ...(game === "valorant" ? [["Combat score", String(all.acs), "average per round"]] : []),
                 ]
             ).map(([name, value, sub]) => (
-              <div key={name} className="stats-card">
+              <div key={name}>
                 <span className="muted">{name}</span>
                 <b>{value}</b>
                 <span className="muted">{sub}</span>
               </div>
             ))}
           </div>
-          {!league && <section className="stats-card">
+          {!league && <section>
             <div className="stats-head">
               <span>{tft ? "Top 4 and bottom 4 by day" : "Wins and losses by day"}</span>
               <span className="muted stats-key">
