@@ -732,7 +732,6 @@ export function SettingsView({
       </div>
       {!searching && (
         <div className="settings-tabs" role="tablist" aria-label="Settings sections">
-          <SlidingPill glideFar />
           {TABS.map(([id, label]) => {
             // Inside a page, its tab stays lit: that's where you are.
             const on = place === id || page?.in === id;
@@ -746,12 +745,9 @@ export function SettingsView({
       )}
       {page && !searching && (
         <div className="settings-crumb">
-          <button className="btn small settings-back" onClick={() => go(page.in)}>
-            <Icon name="back" size={15} />
-            {TABS.find(([id]) => id === page.in)?.[1]}
-          </button>
           <span className="settings-path" aria-label="You are here">
             <button className="settings-path-up" onClick={() => go(page.in)}>
+              <Icon name="back" size={15} />
               {TABS.find(([id]) => id === page.in)?.[1]}
             </button>
             <span aria-hidden="true">›</span>
