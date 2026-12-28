@@ -1051,7 +1051,7 @@ button.sb-item:hover { color: var(--text); background: color-mix(in srgb, var(--
 .sb-row small { display: block; font-size: 12px; }
 .sb-details { border-top: 1px solid var(--float-line); padding-top: 10px; font-size: 12.5px; }
 .sb-details summary { cursor: pointer; }
-.sb-details[open] summary { margin-bottom: 10px; }
+details.sb-details > * + * { margin-top: 12px; }
 .sb-item .nas-badge { filter: none; color: var(--muted); --nas-bg: var(--frame); }
 .sb-pop {
   position: fixed; left: 76px; bottom: 8px; width: 300px; padding: 14px; border-radius: var(--radius);
@@ -2799,6 +2799,11 @@ h2 + .page-row::before { display: none; }
 .tip-left::after { right: -6px; top: 22px; border-left: 0; border-bottom: 0; }
 /* Over a clip's picture (ContinuesTip): only the tip takes clicks, and it goes under the page's bar. */
 .continues-tip { position: absolute; z-index: 5; pointer-events: none; }
+/* Fixed beside Ready: the side menu scrolls, and would cut it off. */
+.ready-tip { anchor-name: --ready; }
+.ready-tip > .tip { position: fixed; position-anchor: --ready; left: calc(anchor(right) + 14px); top: auto; bottom: calc(anchor(center) - 27px); }
+.ready-tip > .tip::after { top: auto; bottom: 22px; }
+.ready-tip > .tip-ring { inset: 0; }
 .continues-tip > .tip { pointer-events: auto; }
 .continues-tip > .tip-ring { border-radius: 11px; }
 .tip-ok:hover { filter: brightness(1.1); }

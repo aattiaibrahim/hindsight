@@ -5,10 +5,11 @@ import { isOn, LiveStrip } from "./Live";
 import { audioLine, folderLine, RecordButton, statusLine } from "./BufferCard";
 import { useNasState } from "./NasProgress";
 import { SyncPanel, SyncStatus } from "./SyncStatus";
-import { bufferWord, nasWord } from "./barStatus";
+import { bufferWord } from "./barStatus";
 import { MoveStatusItem } from "./MoveStatus";
 import { JobStatusItem } from "./JobStatus";
 import { Icon } from "./icons";
+import { Tip } from "./Tip";
 
 /**
  * The bottom of the side menu: "Ready", above Settings. It opens a panel with the replay
@@ -31,6 +32,8 @@ export function SideStatus({
   buffer,
   onBuffer,
   onToast,
+  tip = false,
+  onTipDone,
 }: {
   /** Live: the stream's status, its hotkey, and Go live (opens the setup the first time) */
   stream?: StreamStatus | null;
@@ -42,6 +45,9 @@ export function SideStatus({
   /** The replay buffer on or off (turning it off asks first) */
   onBuffer: (on: boolean) => void;
   buffer: boolean | null;
+  /** The one-time tip that Save clip is in here, until it's been read or the panel opened */
+  tip?: boolean;
+  onTipDone?: () => void;
   onToast?: (text: string, err?: boolean) => void;
   /** Open a clip in Studio (a trim running there, from its status) */
   onOpenClip?: (path: string) => void;
@@ -65,6 +71,10 @@ export function SideStatus({
   const bufferOn = on && !!buffer;
   const word = bufferWord(status && buffer !== null ? { ...status, enabled: buffer } : status);
   const live = isOn(stream);
+  const toggle = () => {
+    setOpen((o) => !o);
+    if (tip) onTipDone?.();
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -107,15 +117,22 @@ export function SideStatus({
       <div className="sb-buffer" ref={wrap}>
         {/* Opens the panel, where Stop is: one stray click here mustn't end a recording. */}
         {status?.recording && (
-          <button className="sb-item" onClick={() => setOpen((o) => !o)} title={`Recording ${fmtDuration(status.recordingSeconds)}: click for Stop`}>
+          <button className="sb-item" onClick={toggle} title={`Recording ${fmtDuration(status.recordingSeconds)}: click for Stop`}>
             <span className="sb-rec"><span className="rec-dot on" aria-hidden="true" /></span>
             <span className="sb-text">Recording {fmtDuration(status.recordingSeconds)}</span>
           </button>
         )}
-        <button className={`sb-item ${word.look}`} onClick={() => setOpen((o) => !o)} aria-expanded={open} title={`${word.text}: replay buffer, recording, camera and details`}>
-          {word.look === "off" ? <Pause size={16} strokeWidth={1.75} aria-hidden="true" /> : <Icon name={word.look === "err" ? "warn" : "replay"} size={16} />}
-          <span className="sb-text">{word.text}</span>
-        </button>
+        <div className="tip-anchor block ready-tip">
+          <button className={`sb-item ${word.look}`} onClick={toggle} aria-expanded={open} title={`${word.text}: replay buffer, recording, camera and details`}>
+            {word.look === "off" ? <Pause size={16} strokeWidth={1.75} aria-hidden="true" /> : <Icon name={word.look === "err" ? "warn" : "replay"} size={16} />}
+            <span className="sb-text">{word.text}</span>
+          </button>
+          {tip && !open && (
+            <Tip place="right" title="Save clip moved here" pulses={6} onDone={() => onTipDone?.()}>
+              Click here to save a clip, record, or turn the replay buffer and camera on or off. These used to be along the bottom.
+            </Tip>
+          )}
+        </div>
         {open && (
           <div className="sb-pop sync-pop" role="dialog" aria-label="Replay buffer">
             {status?.lastError && !on && status.enabled && <div className="err-text">{status.lastError}</div>}
@@ -176,7 +193,7 @@ export function SideStatus({
             </div>
             {nas?.enabled && (
               <details className="sb-details">
-                <summary>{nasWord(nas) ?? "NAS up to date"}</summary>
+                <summary>NAS sync</summary>
                 <SyncPanel nas={nas} onSyncWhilePlaying={onSyncWhilePlaying} />
               </details>
             )}

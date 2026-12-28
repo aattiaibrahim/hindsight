@@ -1128,6 +1128,8 @@ export default function App() {
             onCamera={(on) => update({ cameraEnabled: on }).catch((e) => toast(errText(e), true))}
             onToast={(t, err) => toast(t, !!err)}
             onOpenClip={openInStudio}
+            tip={!!settings && !settings.setupGuide && view !== "studio" && !settings.tipsSeen?.includes("ready")}
+            onTipDone={() => update({ tipsSeen: [...new Set([...(settings?.tipsSeen ?? []), "ready"])] }).catch(() => {})}
             buffer={settings?.bufferEnabled ?? null}
             onBuffer={(on) => update({ bufferEnabled: on }).catch((e) => toast(errText(e), true))}
             customArea={!!settings?.captureArea}
