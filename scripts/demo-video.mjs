@@ -1,14 +1,17 @@
 // Records the website's demo: library → open a clip → set start and end → Save trim.
 // Start the dev mock first (`npx vite --port 1430`), then:
-//   node scripts/demo-video.mjs <framesDir> [baseUrl]
+//   node scripts/demo-video.mjs <framesDir> [baseUrl] [assetsDir]
+// assetsDir: sample.mp4 (what the clip plays; cover any player names), thumb.jpg (a frame of it)
+// and icon.jpg (its game's logo), so the card, the clip and the video are the same game.
 // Frames are JPEGs at about 15 fps, 1400x822 CSS px at 1x. Make the video with ffmpeg, e.g.
 //   ffmpeg -framerate 15 -i <framesDir>/f%04d.jpg -c:v h264_nvenc -pix_fmt yuv420p -movflags +faststart docs/img/demo.mp4
 import { spawn } from "node:child_process";
-import { writeFileSync, mkdirSync, rmSync, existsSync, readdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const out = process.argv[2];
 const base = process.argv[3] ?? "http://localhost:1430/";
+const assets = process.argv[4];
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 // Chrome or Edge, else Playwright's headless Chromium, or the CHROME environment variable.
@@ -44,6 +47,7 @@ ws.addEventListener("message", (e) => {
   const m = JSON.parse(e.data);
   // Accept any dialog, or the page stops answering.
   if (m.method === "Page.javascriptDialogOpening") ws.send(JSON.stringify({ id: ++id, method: "Page.handleJavaScriptDialog", params: { accept: true } }));
+  if (m.method === "Fetch.requestPaused") serve(m.params);
   if (m.id && waiting.has(m.id)) {
     waiting.get(m.id)(m);
     waiting.delete(m.id);
@@ -51,15 +55,48 @@ ws.addEventListener("message", (e) => {
 });
 const send = (method, params = {}) => new Promise((r) => { const n = ++id; waiting.set(n, r); ws.send(JSON.stringify({ id: n, method, params })); });
 const js = async (e) => (await send("Runtime.evaluate", { expression: e, awaitPromise: true, returnByValue: true })).result?.result?.value;
+// The clip's own video, picture and logo, from assetsDir (in parts, so the player can seek).
+function serve({ requestId, request }) {
+  const name = /sample/.test(request.url) ? "sample.mp4" : /demo-thumb/.test(request.url) ? "thumb.jpg" : "icon.jpg";
+  const file = readFileSync(join(assets, name));
+  const [, a, b] = /bytes=(\d+)-(\d*)/.exec(request.headers.Range ?? request.headers.range ?? "") ?? [];
+  const from = Number(a ?? 0), to = b ? Math.min(Number(b), file.length - 1) : file.length - 1;
+  void send("Fetch.fulfillRequest", {
+    requestId, responseCode: a === undefined ? 200 : 206, body: file.subarray(from, to + 1).toString("base64"),
+    responseHeaders: [["Content-Type", name.endsWith("mp4") ? "video/mp4" : "image/jpeg"], ["Accept-Ranges", "bytes"], ...(a === undefined ? [] : [["Content-Range", `bytes ${from}-${to}/${file.length}`]])].map(([name, value]) => ({ name, value })),
+  });
+}
 await send("Page.enable");
+if (assets) {
+  await send("Fetch.enable", { patterns: ["*preview-sample.mp4*", "*demo-thumb.jpg*", "*demo-icon.jpg*"].map((urlPattern) => ({ urlPattern })) });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+    const iv = setInterval(() => {
+      const t = window.__TAURI_INTERNALS__;
+      if (!t?.invoke) return;
+      clearInterval(iv);
+      const real = t.invoke.bind(t);
+      t.invoke = async (cmd, a, o) => {
+        if (/^thumbnail/.test(cmd) && /Squad wipe/.test(a.path)) return "/demo-thumb.jpg";
+        if (cmd === "game_icon" && a.name === "Apex Legends") return "/demo-icon.jpg";
+        const r = await real(cmd, a, o);
+        if (cmd === "list_clips") for (const c of r) if (c.name === "Mirage AWP flick") Object.assign(c, { name: "Squad wipe", folder: "Apex Legends", path: c.path.replace("Counter-Strike 2", "Apex Legends").replace("Mirage AWP flick", "Squad wipe") });
+        return r;
+      };
+    }, 1);
+  })()` });
+}
 await send("Emulation.setDeviceMetricsOverride", { width: 1400, height: 822, deviceScaleFactor: 1, mobile: false });
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+// Evening, whatever the time is here, so the sample clips are all from today.
+const ahead = 20 - new Date().getUTCHours();
+await send("Emulation.setTimezoneOverride", { timezoneId: `Etc/GMT${ahead > 0 ? "-" : "+"}${Math.abs(ahead > 14 ? ahead - 24 : ahead)}` });
 await send("Page.navigate", { url: base + "?mp4" });
 await sleep(3500);
 // Open a clip once off camera and go through Studio's first-run tips (they come one after
 // another, some only after a trim point is set), so they don't cover the demo. The test app
 // keeps "seen" only until the page reloads, so it goes back to Clips without reloading.
 const gotIt = `(() => { const b=[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Got it"); b && b.click(); return !!b })()`;
+for (let i = 0; i < 4; i++) { await js(gotIt); await sleep(500); } // the side menu's tips
 await js(`document.querySelector(".lib .card")?.click()`);
 for (let i = 0; i < 4; i++) {
   await sleep(1000);
@@ -72,10 +109,10 @@ for (let i = 0; i < 6; i++) {
 }
 await js(`document.querySelector('.trim-points [aria-label="Reset trim"]')?.click()`);
 await sleep(300);
-await js(`[...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Clips" && !b.closest("nav, .nav"))?.click()`);
+await js(`[...document.querySelectorAll(".nav-item")].find((b) => /Clips/.test(b.textContent + b.getAttribute("aria-label")))?.click()`);
 await sleep(1500);
-// The first day's heading just under the sticky toolbar, so whole rows of clips show.
-await js(`(() => { const p = document.querySelector(".lib-page"); const h = [...document.querySelectorAll(".lib-page *")].find(e => e.children.length <= 1 && /^Today/.test(e.textContent.trim())); if (!p || !h) return false; p.scrollTop = 0; p.scrollTop = h.getBoundingClientRect().top - 206; return true })()`);
+// Only what a new visitor needs to see: no counts and no NAS warning.
+await js(`setInterval(() => { document.querySelectorAll(".nav-item .badge, .nav-badge, .nav-count, .nav-counts, .nav-dot").forEach((b) => (b.style.display = "none")); [...document.querySelectorAll(".studio *")].filter((e) => !e.children.length && e.textContent.trim() === "Not on the NAS yet").forEach((e) => ((e.closest("button") ?? e.parentElement).style.visibility = "hidden")); [...document.querySelectorAll(".nav-status .sb-item")].filter((e) => /waiting for/.test(e.textContent)).forEach((e) => (e.style.display = "none")); }, 30)`);
 await sleep(800);
 
 // A visible pointer, since headless Chrome draws none.
@@ -129,7 +166,9 @@ await sleep(1100);
 await point(save);
 await sleep(800);
 await js(`${save}?.click()`);
-await sleep(2600);
+// Until it says Saved, and a moment more.
+for (let i = 0; i < 80 && !(await js(`/^Saved/.test([...document.querySelectorAll("button")].map((b) => b.textContent.trim()).find((t) => /^Sav/.test(t)) ?? "")`)); i++) await sleep(100);
+await sleep(1600);
 recording = false;
 await capture;
 console.log("frames", n);
