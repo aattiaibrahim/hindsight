@@ -193,8 +193,8 @@ const howLabel = (p: StreamerHit) =>
   p.how === "linked" ? "Linked by you" : p.how === "same" ? "Same name" : p.how === "stripped" ? (/ttv|twitch/i.test(p.name) ? "Name without TTV" : "Same name, Twitch spelling") : p.how === "possible" ? "Possible" : "Likely";
 const howTitle: Record<StreamerHit["how"], string> = {
   linked: "You linked this player to this channel.",
-  same: "Their game name is this channel.",
-  stripped: "Their game name is this channel's, once \"TTV\" or characters the site doesn't allow are taken out.",
+  same: "Their game name is this channel, and it streams this game.",
+  stripped: "Their game name is this channel's, once \"TTV\" or characters the site doesn't allow are taken out, and it streams this game.",
   likely: "A channel with a similar name that was streaming this game at this moment. A good guess, not certain.",
   possible: "A channel whose name starts or ends with theirs, streaming this game at this moment. Could be them, could be someone else: check before trusting it.",
 };
@@ -706,7 +706,7 @@ export function StreamersPanel({
         <div className="match-moments">
           <div className="label">In this clip</div>
           {f.moments.map((m, i) => (
-            <button key={i} className={m.kill ? "kill" : "death"} onClick={() => onSeek(m.at)} title="Watch it (from two seconds before)">
+            <button key={i} className={m.kill ? "kill" : "death"} onClick={() => onSeek(m.at)} title="Watch it (from three seconds before)">
               <i aria-hidden="true" />
               <span>{m.kill ? `Killed ${m.name || "someone"}` : m.name ? `Killed by ${m.name}` : "Died"}{m.agent ? <span className="muted"> · {m.agent}</span> : null}</span>
               <span className="mono">{fmt(m.at)}</span>

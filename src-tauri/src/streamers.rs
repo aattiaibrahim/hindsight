@@ -138,9 +138,13 @@ pub struct Vod {
     pub id: String,
     pub created_ms: i64,
     pub duration_s: i64,
-    /// What it was streaming (Kick's past broadcasts say; Twitch's don't)
+    /// What it was streaming (Kick's past broadcasts say; for Twitch's, what the channel was
+    /// playing or last played when Hindsight asked)
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub category: String,
+    /// Its title (Twitch's), which often names the game
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
     /// The language it was streamed in (Twitch says), if known
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub lang: String,
@@ -611,6 +615,16 @@ fn plays(category: &str, game: &str) -> bool {
     }
 }
 
+/// A broadcast's title names this game.
+fn titled(title: &str, game: &str) -> bool {
+    let t = norm(title);
+    match game {
+        "siege" => t.contains("rainbowsix") || t.contains("siege"),
+        "league" => t.contains("leagueoflegends"),
+        _ => t.contains("valorant"),
+    }
+}
+
 /// A player's channels to check, most sure first: your link (alone: it's them), the same
 /// name, its variants, then similar channels found by search. Minus the ones you said
 /// weren't them.
@@ -711,7 +725,7 @@ pub fn parse_vods(body: &Value) -> Vec<Vod> {
         .map(|a| {
             a.iter()
                 .filter_map(|v| {
-                    Some(Vod { id: s(v, &["id"]), created_ms: ms_of(&s(v, &["created_at"]))?, duration_s: duration_s(&s(v, &["duration"]))?, category: String::new(), lang: s(v, &["language"]) })
+                    Some(Vod { id: s(v, &["id"]), created_ms: ms_of(&s(v, &["created_at"]))?, duration_s: duration_s(&s(v, &["duration"]))?, category: String::new(), title: s(v, &["title"]), lang: s(v, &["language"]) })
                 })
                 .filter(|v| !v.id.is_empty())
                 .collect()
@@ -836,6 +850,11 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
             .filter_map(|(l, how)| {
                 let user = kn.users.get(&l).and_then(|(_, u)| u.clone())?;
                 let (v, o) = kn.vods.get(&user.id).and_then(|(_, v)| vod_at(v, at))?;
+                // The same name isn't enough: a channel with no sign of this game is someone
+                // else's (Likely and Possible ones were found streaming it).
+                if matches!(how, How::Same | How::Stripped) && !(plays(&v.category, game) || titled(&v.title, game)) {
+                    return None;
+                }
                 // A guess (not your link or their exact name) streaming in a language nobody on
                 // your server speaks is someone else: an EU streamer isn't in an NA match.
                 let region = if m.region.is_empty() { kn.region } else { m.region.as_str() };
@@ -1409,18 +1428,36 @@ fn check_twitch_only(c: &mut Cache, m: &Match, me: &str, secrets: &Path, start_m
     }
     let logins = names(c);
     let recent = m.started_ms > now_ms() - 2 * 24 * 3600 * 1000;
+    let mut due: Vec<String> = Vec::new();
     for l in &logins {
         let Some((_, Some(u))) = c.users.get(l).cloned() else { continue };
         let have = c.vods.get(&u.id);
         let covered = have.is_some_and(|(_, v)| vod_at(v, start_ms).is_some());
         let fresh = have.is_some_and(|(t, _)| !recent || *t > now_ms() - VOD_TTL_MS || *t > m.started_ms + m.length_ms + 6 * 3600 * 1000);
-        // Saved before broadcasts kept their language: ask once more, so a guess can be checked.
-        let no_lang = have.is_some_and(|(_, v)| !v.is_empty() && v.iter().all(|x| x.lang.is_empty()));
-        if (covered || fresh) && !no_lang {
+        // Saved before broadcasts kept their language and title: ask once more, so they can be checked.
+        let old = have.is_some_and(|(_, v)| !v.is_empty() && (v.iter().all(|x| x.lang.is_empty()) || v.iter().all(|x| x.title.is_empty())));
+        if (covered || fresh) && !old {
             continue;
         }
-        let body = helix(secrets, &format!("videos?user_id={}&type=archive&first=20", u.id))?;
-        c.vods.insert(u.id.clone(), (now_ms(), parse_vods(&body)));
+        due.push(u.id);
+    }
+    // Twitch's past broadcasts don't say the game, so ask what each channel plays or last played.
+    let mut playing: BTreeMap<String, String> = BTreeMap::new();
+    for chunk in due.chunks(100) {
+        let q = chunk.iter().map(|id| format!("broadcaster_id={id}")).collect::<Vec<_>>().join("&");
+        let body = helix(secrets, &format!("channels?{q}"))?;
+        playing.extend(body["data"].as_array().into_iter().flatten().map(|ch| (s(ch, &["broadcaster_id"]), s(ch, &["game_name"]))));
+    }
+    for id in due {
+        let body = helix(secrets, &format!("videos?user_id={id}&type=archive&first=100"))?;
+        let mut vods = parse_vods(&body);
+        let before = c.vods.get(&id).map(|(_, v)| v.as_slice()).unwrap_or_default();
+        for v in &mut vods {
+            // Once seen playing this game, a broadcast stays so whatever the channel plays next.
+            let was = before.iter().find(|b| b.id == v.id && plays(&b.category, game)).map(|b| b.category.clone());
+            v.category = was.or_else(|| playing.get(&id).cloned()).unwrap_or_default();
+        }
+        c.vods.insert(id, (now_ms(), vods));
     }
     Ok(())
 }
@@ -1637,7 +1674,7 @@ pub fn parse_kick_vods(body: &Value) -> Vec<Vod> {
                     let id = s(v, &["video", "uuid"]);
                     let duration_s = v["duration"].as_i64()? / 1000;
                     let category = v["categories"].as_array().and_then(|c| c.first()).map(|c| s(c, &["name"])).unwrap_or_default();
-                    (!id.is_empty() && duration_s > 0).then_some(Vod { id, created_ms: kick_ms(&s(v, &["start_time"]))?, duration_s, category, lang: String::new() })
+                    (!id.is_empty() && duration_s > 0).then_some(Vod { id, created_ms: kick_ms(&s(v, &["start_time"]))?, duration_s, category, title: String::new(), lang: String::new() })
                 })
                 .collect()
         })
@@ -2254,8 +2291,8 @@ mod tests {
         users.insert("kyedae".to_string(), (0, Some(TwitchUser { id: "8".into(), login: "kyedae".into(), display: "Kyedae".into(), lang: String::new() })));
         let mut vods = BTreeMap::new();
         // tarik's broadcast started an hour before the match; kyedae saved nothing that day.
-        vods.insert("9".to_string(), (0, vec![Vod { id: "v9".into(), created_ms: start - 3_600_000, duration_s: 4 * 3600, category: String::new(), lang: String::new() }]));
-        vods.insert("8".to_string(), (0, vec![Vod { id: "v8".into(), created_ms: start - 30 * 3_600_000, duration_s: 3600, category: String::new(), lang: String::new() }]));
+        vods.insert("9".to_string(), (0, vec![Vod { id: "v9".into(), created_ms: start - 3_600_000, duration_s: 4 * 3600, category: "VALORANT".into(), title: String::new(), lang: String::new() }]));
+        vods.insert("8".to_string(), (0, vec![Vod { id: "v8".into(), created_ms: start - 30 * 3_600_000, duration_s: 3600, category: "VALORANT".into(), title: String::new(), lang: String::new() }]));
         let f = found(&m[0], "me here#na1", a, b, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default(), region: "" });
         assert_eq!(f.streamers.len(), 1, "{f:?}");
         let t = &f.streamers[0];
@@ -2268,6 +2305,27 @@ mod tests {
         // A clip with no kill between you: their broadcast at the clip's start.
         let f = found(&m[0], "me here#na1", start + 100_000, start + 130_000, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &Links::default(), region: "" });
         assert_eq!((f.streamers[0].kill_at, f.streamers[0].vod.as_deref()), (None, Some("https://www.twitch.tv/videos/v9?t=1h1m40s")));
+    }
+
+    #[test]
+    fn the_same_name_on_twitch_counts_only_with_a_sign_of_the_game() {
+        let m = sample_matches();
+        let start = m[0].started_ms;
+        let hits = |category: &str, title: &str, linked: bool| {
+            let users = BTreeMap::from([("tarik".to_string(), (0, Some(TwitchUser { id: "9".into(), login: "tarik".into(), display: "tarik".into(), lang: String::new() })))]);
+            let vods = BTreeMap::from([("9".to_string(), (0, vec![Vod { id: "v9".into(), created_ms: start - 600_000, duration_s: 7200, category: category.into(), title: title.into(), lang: "en".into() }]))]);
+            let mut links = Links::default();
+            if linked {
+                let p = m[0].players.iter().find(|p| p.name.eq_ignore_ascii_case("tarik")).unwrap();
+                links.links.insert(player_key("valorant", p), "tarik".into());
+            }
+            found(&m[0], "me here#na1", start + 590_000, start + 620_000, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &links, region: "na" }).streamers.len()
+        };
+        assert_eq!(hits("ASMR", "sleepy ear to ear whispers", false), 0, "someone else with that name");
+        assert_eq!(hits("", "", false), 0, "nothing known: not shown");
+        assert_eq!(hits("VALORANT", "chill", false), 1);
+        assert_eq!(hits("Just Chatting", "VALORANT ranked, then chatting", false), 1, "the title says it");
+        assert_eq!(hits("ASMR", "", true), 1, "you linked them yourself");
     }
 
     #[test]
@@ -2297,7 +2355,7 @@ mod tests {
             let mut users = BTreeMap::new();
             users.insert("kick:tarik".to_string(), (0, Some(TwitchUser { id: "kick:tarik".into(), login: "tarik".into(), display: "Tarik".into(), lang: String::new() })));
             let mut vods = BTreeMap::new();
-            vods.insert("kick:tarik".to_string(), (0, vec![Vod { id: "u1".into(), created_ms: start - 600_000, duration_s: 7200, category: category.into(), lang: String::new() }]));
+            vods.insert("kick:tarik".to_string(), (0, vec![Vod { id: "u1".into(), created_ms: start - 600_000, duration_s: 7200, category: category.into(), title: String::new(), lang: String::new() }]));
             (users, vods)
         };
         let (users, vods) = kick("VALORANT");
@@ -2373,7 +2431,7 @@ mod tests {
         users.insert("hiddenguy".to_string(), user("4", "hiddenguy"));
         let mut vods = BTreeMap::new();
         for id in ["1", "2", "3"] {
-            vods.insert(id.to_string(), (0, vec![Vod { id: format!("v{id}"), created_ms: t - 600_000, duration_s: 7200, category: String::new(), lang: String::new() }]));
+            vods.insert(id.to_string(), (0, vec![Vod { id: format!("v{id}"), created_ms: t - 600_000, duration_s: 7200, category: "Tom Clancy's Rainbow Six Siege X".into(), title: String::new(), lang: String::new() }]));
         }
         // hiddenguy's channel exists but saved nothing then: not them.
         vods.insert("4".to_string(), (0, vec![]));
@@ -2433,8 +2491,9 @@ mod tests {
         let who = Who { name, tag, region: s(&settings, &["riotRegion"]), key: crate::secrets::get(&secrets, "henrik_key").expect("key") };
         let got = henrik_matches(&who.key, &who.region, &who.name, &who.tag, 0).unwrap();
         println!("{} matches; newest {:?}", got.len(), got.first().map(|m| (&m.map, m.started_ms, m.length_ms, m.players.len(), m.kills.len())));
-        let m = &got[0];
-        let r = for_clip(&std::env::temp_dir(), &secrets, &who, m.started_ms + 60_000, m.started_ms + 90_000, true).unwrap();
-        println!("{r:?}");
+        for m in got.iter().take(3) {
+            let r = for_clip(&std::env::temp_dir(), &secrets, &who, m.started_ms + 60_000, m.started_ms + 90_000, true).unwrap().unwrap();
+            println!("{} {:?}", r.map, r.streamers);
+        }
     }
 }

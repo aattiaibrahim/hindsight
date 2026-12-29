@@ -103,6 +103,8 @@ function SpeakerIcon({ level }: { level: number }) {
 }
 /** Below this width the side panel moves under the video. */
 const NARROW_AT = 1180;
+/** A click on a kill or death plays from this many seconds before it. */
+const KILL_LEAD = 3;
 type SideTab = "details" | "audio" | "share" | "save";
 const SIDE_TABS: [SideTab, string][] = [
   ["save", "Save as"],
@@ -1660,12 +1662,11 @@ export function Studio({
   const kills = killsFor && killsFor.path === path ? [...killsFor.kills].sort((x, y) => x - y).filter((k) => !duration || k <= duration) : [];
   // From the clip's match: your deaths, and your kills when the clip has none of its own.
   const matchPins = matchMoments && matchMoments.path === path ? matchMoments.list.filter((m) => m.at <= duration && !(m.kill && kills.length)) : [];
-  // From a second before: you see it happen.
   // The timeline's icons: the clip's own kills, else its match's, and your deaths. `from` is where a click plays from.
   const marks = duration > 0
     ? [
-        ...kills.map((at, i) => ({ at, says: `Kill ${i + 1}`, death: false, from: at - 1 })),
-        ...matchPins.map((m) => ({ at: m.at, says: m.kill ? `Killed ${m.name || "someone"}` : m.name ? `Killed by ${m.name}` : "Died", death: !m.kill, from: m.at - 2 })),
+        ...kills.map((at, i) => ({ at, says: `Kill ${i + 1}`, death: false, from: at - KILL_LEAD })),
+        ...matchPins.map((m) => ({ at: m.at, says: m.kill ? `Killed ${m.name || "someone"}` : m.name ? `Killed by ${m.name}` : "Died", death: !m.kill, from: m.at - KILL_LEAD })),
       ].sort((x, y) => x.at - y.at)
     : [];
   const fights = fightsOf(marks, duration);
@@ -2661,7 +2662,7 @@ export function Studio({
             </div>
           )}
           <div className={group("details")}>
-          <StreamersPanel clip={clips?.find((c) => c.path === path)} duration={duration} settings={settings} strip={matchStrip} onMoments={setMatchMoments} onSeek={(t) => seek(Math.max(0, t - 2))} />
+          <StreamersPanel clip={clips?.find((c) => c.path === path)} duration={duration} settings={settings} strip={matchStrip} onMoments={setMatchMoments} onSeek={(t) => seek(Math.max(0, t - KILL_LEAD))} />
           <div className="label">File</div>
           <div className="facts">
             <span>Video</span>

@@ -372,6 +372,9 @@ pub fn send_checked(
     if host == Host::Catbox && sent.as_ref().is_err_and(|e| e.contains("didn't send back a link")) {
         crate::log!("[upload] Catbox sent back no link; trying once more");
         sent = send(host, file, cfg, ep, report());
+    } else if let Some(e) = sent.as_ref().err().filter(|e| e.contains(DROPPED)) {
+        crate::log!("[upload] {e}; trying once more");
+        sent = send(host, file, cfg, ep, report());
     }
     let sent = sent.and_then(|url| check_link_waiting(host, &url, bytes, wait).map(|_| url));
     let why = match (&sent, host) {
@@ -387,6 +390,35 @@ pub fn send_checked(
         }
         None => (host, sent, None),
     }
+}
+
+/// The connection broke before the whole file was sent (so nothing was posted).
+const DROPPED: &str = "the connection dropped while sending";
+
+/// What went wrong, without the address: a webhook's is a secret, and this goes in the log.
+fn reason(e: reqwest::Error) -> String {
+    let e = e.without_url();
+    let mut out = e.to_string();
+    let mut why = std::error::Error::source(&e);
+    while let Some(w) = why {
+        out += &format!(": {w}");
+        why = w.source();
+    }
+    out
+}
+
+/// `text` with the secret part of any Discord webhook address taken out.
+pub fn hide_webhooks(text: &str) -> String {
+    const AT: &str = "/api/webhooks/";
+    let mut parts = text.split(AT);
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for p in parts {
+        let end = p.find(|c: char| !(c.is_ascii_alphanumeric() || "/_-".contains(c))).unwrap_or(p.len());
+        out += AT;
+        out += if end > 0 { "<hidden>" } else { "" };
+        out += &p[end..];
+    }
+    out
 }
 
 /// Upload `file` and return the link to share.
@@ -411,7 +443,7 @@ pub fn send(host: Host, file: &Path, cfg: &Config, ep: &Endpoints, report: Box<d
             c.post(&ep.streamable).basic_auth(&cfg.streamable_email, Some(pw)).multipart(Form::new().part("file", part)).send()
         }
     }
-    .map_err(|e| format!("{} upload failed: couldn't connect ({e})", host.label()))?;
+    .map_err(|e| format!("{} upload failed: {} ({})", host.label(), if e.is_body() { DROPPED } else { "couldn't connect" }, reason(e)))?;
     let status = res.status();
     let body = res.text().unwrap_or_default();
     if !status.is_success() {
@@ -511,7 +543,7 @@ pub fn check_webhook(url: &str) -> Result<WebhookInfo, String> {
     if !valid_webhook(url) {
         return Err("That isn't a Discord webhook address. It starts with https://discord.com/api/webhooks/".into());
     }
-    let r = client()?.get(url).send().map_err(|e| format!("Couldn't reach Discord ({e})."))?;
+    let r = client()?.get(url).send().map_err(|e| format!("Couldn't reach Discord ({}).", reason(e)))?;
     let status = r.status();
     let body = r.text().unwrap_or_default();
     if status.as_u16() == 404 || status.as_u16() == 401 {
@@ -935,6 +967,40 @@ Max 200MB");
         assert_eq!(discord_link_expiry(u), Some(0x6912a3b0 * 1000));
         assert_eq!(discord_link_expiry("https://files.catbox.moe/a.mp4"), None);
         assert!(check_webhook("https://example.com/hook").is_err());
+    }
+
+    #[test]
+    fn a_dropped_upload_is_sent_again_and_never_shows_the_webhook() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.local_addr().unwrap());
+        let file = std::env::temp_dir().join(format!("hs-dropped-{}.mp4", std::process::id()));
+        std::fs::write(&file, vec![7u8; 30_000_000]).unwrap();
+        let cfg = Config { discord_webhook: Some(format!("{url}/api/webhooks/1/secrettoken")), ..Default::default() };
+        // Every try is cut off after its first bytes.
+        let tries = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = tries.clone();
+        std::thread::spawn(move || {
+            for s in server.incoming() {
+                let mut s = s.unwrap();
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = s.read(&mut [0u8; 4096]);
+                let _ = s.flush();
+            }
+        });
+        let (_, sent, _) = send_checked(Host::Discord, &file, &cfg, &Endpoints::default(), false, Duration::ZERO, || Box::new(|_, _| {}));
+        let _ = std::fs::remove_file(&file);
+        let e = sent.unwrap_err();
+        assert!(e.contains(DROPPED), "{e}");
+        assert!(!e.contains("secrettoken"), "{e}");
+        assert_eq!(tries.load(std::sync::atomic::Ordering::SeqCst), 2, "sent once more, then given up");
+    }
+
+    #[test]
+    fn webhook_addresses_are_hidden_in_reports() {
+        assert_eq!(hide_webhooks("a (https://discord.com/api/webhooks/12/ab-C_d?wait=true)) b"), "a (https://discord.com/api/webhooks/<hidden>?wait=true)) b");
+        assert_eq!(hide_webhooks("starts with /api/webhooks/ only"), "starts with /api/webhooks/ only");
+        assert_eq!(hide_webhooks("nothing here"), "nothing here");
     }
 
     #[test]

@@ -3867,7 +3867,8 @@ async fn run_diagnostics(app: AppHandle, clip: Option<String>) -> Result<String,
             ("Health check", serde_json::to_string(&health::progress()).unwrap_or_default()),
             ("Folders", diag_folders(&s)),
         ];
-        let mut text = diag::report(&version, &extra, clip.as_deref());
+        // Older logs can hold the webhook's address, from uploads that failed.
+        let mut text = upload::hide_webhooks(&diag::report(&version, &extra, clip.as_deref()));
         if !s.nas_dir.is_empty() {
             // The settings JSON spells it with doubled backslashes.
             text = text.replace(&s.nas_dir, "<NAS>").replace(&s.nas_dir.replace('\\', "\\\\"), "<NAS>");
