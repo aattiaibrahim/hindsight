@@ -69,7 +69,7 @@
 - **Auto clips** (Settings → Recording → Auto clips, off by default): League of Legends, Counter-Strike 2, Rainbow Six Siege and Fortnite kills, from every kill to only the biggest, and Teamfight Tactics wins, your 3-star units, and knockouts in fights you win once 3 or fewer players are left. TFT doesn't say who caused a knockout, so some may be someone else's. They wait on the Auto clips page; ones you don't keep go to the Recycle Bin after 7 days (you can change that).
 - **Clips that don't repeat**: saving again soon after a clip only keeps what's new, and within 10 seconds the last clip gets longer instead. Can be turned off.
 - **Record only the game** (NVIDIA, off by default): keeps notifications and other windows out of your clips while a game fills the screen.
-- **Hide my screen when I alt-tab** (NVIDIA, off by default): clips show an "Alt-tabbed" picture while you're out of a fullscreen game, with the length and sound kept.
+- **Hide my screen when I alt-tab** (NVIDIA, off by default): clips freeze on the game's last picture while you're out of a fullscreen game, with the length and sound kept.
 - **Tray icon shows a red dot** while capturing, like OBS.
 - **Save clip hotkey** (default `Alt+F10`). Clips from a detected game go to `Videos\Hindsight\<Game>\`; everything else goes to `Videos\Hindsight\Desktop\`.
 - **Full recording** (default `Alt+F9`, or the Record buttons). It reuses the same capture, so there's no second encoder. A crash mid-recording is recovered on the next start, and recording stops by itself if the disk drops below 1.5 GB free.
