@@ -90,18 +90,18 @@ function Row({
         ) : (
           <button
             className="btn small"
-            disabled={!!busy || nasOnly}
+            disabled={!!busy}
             onClick={() => setAsk("shrink")}
-            title={nasOnly ? "It's only on the NAS: use Cleanup in the NAS app" : "Re-encode it smaller (lower quality); asks first"}
+            title="Re-encode it smaller (lower quality); asks first"
           >
             Shrink
           </button>
         )}
         <button
           className="btn small danger-text"
-          disabled={!!busy || nasOnly}
+          disabled={!!busy}
           onClick={run("Deleting…", onDelete)}
-          title={nasOnly ? "It's only on the NAS: use Cleanup in the NAS app (it has a 30-day trash)" : "Move it to the Recycle Bin"}
+          title={nasOnly ? "Move it to the NAS app's Trash (kept 30 days)" : "Move it to the Recycle Bin"}
         >
           Delete
         </button>
@@ -118,7 +118,11 @@ function Row({
         >
           <ul className="modal-list wrap">
             <li>It's re-encoded to about 40% of its size ({fmtSize(clip.size * 0.4)}), so it will look a little worse. This can't be undone on the new file.</li>
-            <li>The original goes to the Recycle Bin, so you can still get it back from there.</li>
+            {nasOnly ? (
+              <li>The original goes to the NAS app's Trash for 30 days, so you can still get it back. The NAS gets its space back once it's gone from there.</li>
+            ) : (
+              <li>The original goes to the Recycle Bin, so you can still get it back from there.</li>
+            )}
           </ul>
         </ConfirmDialog>
       )}
@@ -580,7 +584,7 @@ function CheckStatus({ s }: { s: ChecksState }) {
 
 /**
  * Cleanup: the big clips (over 500 MB, or a smaller size you pick), so you can free up space. Delete (Recycle Bin), Shrink
- * (re-encode smaller, original to the Recycle Bin) or Keep (hidden from here, listed under
+ * (re-encode smaller) or Keep (hidden from here, listed under
  * Kept, from where it can be sent back).
  */
 export function Cleanup({
