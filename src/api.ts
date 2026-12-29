@@ -221,6 +221,9 @@ export type Settings = {
   autoMin?: "kill" | "double" | "triple" | "ace";
   /** Seconds kept before the first kill */
   autoLead?: number;
+  /** League deaths too, each its own clip, with this many seconds before it */
+  autoDeaths?: boolean;
+  autoDeathLead?: number;
   /** Days until one you didn't keep is deleted (0 = never) */
   autoDays?: number;
   autoSound?: boolean;
@@ -237,6 +240,8 @@ export type Settings = {
   micDevice: string;
   /** Mic volume while recording, dB (-20..+20). */
   micGainDb: number;
+  /** Background noise in the mic of new clips: kept, some of it or most of it removed */
+  micClean?: "off" | "some" | "most";
   theme: Theme;
   accent: Accent;
   /** Settings › Look › Custom theme: your own CSS over the look, and whether it's on */
@@ -956,6 +961,8 @@ export const api = {
   cancelBench: () => invoke<void>("cancel_bench"),
   benchState: () => invoke<[boolean, BenchReport | null, BenchApp[]]>("bench_state"),
   previewAudio: (path: string) => invoke<PreviewAudio>("preview_audio", { path }),
+  /** A track without its background noise, to play in Studio, and its waveform. */
+  cleanTrack: (path: string, track: number) => invoke<{ path: string; wave: Waveform }>("clean_track", { path, track }),
   remuxMp4: (path: string, replace: boolean) => invoke<string>("remux_mp4", { path, replace }),
   trim: (path: string, start: number, end: number, exact: boolean, replace = false, audio?: TrackEdit[], crop?: CropRect) =>
     invoke<string>("trim_clip", { path, start, end, exact, replace, audio: audio ?? null, crop: crop ?? null }),
@@ -1230,6 +1237,8 @@ export interface AutoClip {
   seconds: number;
   /** Where each kill is, seconds from the start */
   kills: number[];
+  /** Your death instead of a kill, seconds from the start */
+  death?: number | null;
 }
 
 // Rounded, not cut down: a save starts on the nearest keyframe, so a 2-minute clip
@@ -1250,7 +1259,7 @@ export type Waveform = { step: number; levels: number[] };
 /** A part of a clip hidden behind a plain screen with `text`, `start` to `end` in seconds. `quiet`: its sound too. */
 export type Hide = { start: number; end: number; text: string; quiet: boolean };
 
-export type TrackEdit = { gainDb: number; mutes: [number, number][] };
+export type TrackEdit = { gainDb: number; mutes: [number, number][]; /** background noise taken out */ clean?: boolean };
 
 export function fmtDb(db: number) {
   return db === 0 ? "0 dB" : `${db > 0 ? "+" : ""}${db.toFixed(1).replace(/\.0$/, "")} dB`;

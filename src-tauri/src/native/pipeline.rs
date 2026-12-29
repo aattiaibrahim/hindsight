@@ -830,17 +830,17 @@ pub fn recover_saves(clips_dir: &Path) -> Vec<String> {
 /// If ffmpeg fails or takes longer than `limit`, try once more with
 /// lossless FLAC audio, so a clip is never lost to an audio-encoder problem.
 fn mux(video: &Path, format: &str, fps: u32, tracks: &[(PathBuf, TrackMeta)], out: &Path, limit: Duration) -> Result<(), String> {
-    match mux_with(video, format, fps, tracks, out, limit, "aac") {
+    match mux_with(video, format, fps, tracks, out, limit, "aac", crate::audio::mic_clean()) {
         Ok(()) => Ok(()),
         Err(e) if !tracks.is_empty() => {
             crate::log!("[rewind] clip audio as AAC failed ({e}); saving with FLAC audio instead");
-            mux_with(video, format, fps, tracks, out, limit, "flac")
+            mux_with(video, format, fps, tracks, out, limit, "flac", None)
         }
         Err(e) => Err(e),
     }
 }
 
-fn mux_with(video: &Path, format: &str, fps: u32, tracks: &[(PathBuf, TrackMeta)], out: &Path, limit: Duration, acodec: &str) -> Result<(), String> {
+fn mux_with(video: &Path, format: &str, fps: u32, tracks: &[(PathBuf, TrackMeta)], out: &Path, limit: Duration, acodec: &str, clean: Option<&str>) -> Result<(), String> {
     let mut a = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-r", &fps.to_string(), "-f", format, "-i"]);
     a.push(video.into());
     for (p, t) in tracks {
@@ -854,16 +854,26 @@ fn mux_with(video: &Path, format: &str, fps: u32, tracks: &[(PathBuf, TrackMeta)
     // Hindsight itself leaves this track out and uses the separate ones
     // (library::mix_copy finds it by its name), so nothing plays twice.
     let mixed = tracks.len() >= 2;
+    // The mic without its background noise, for its own track and for the mix.
+    let mic = clean.and_then(|f| Some((tracks.iter().position(|(_, t)| t.title == "Microphone")? + 1, f)));
+    let mut graph = mic.map(|(i, f)| if mixed { format!("[{i}:a]{f},asplit[mic][micmix];") } else { format!("[{i}:a]{f}[mic]") }).unwrap_or_default();
+    let is_mic = |i: usize| mic.is_some_and(|(m, _)| m == i);
     if mixed {
-        let ins: String = (1..=tracks.len()).map(|i| format!("[{i}:a]aresample=48000,aformat=channel_layouts=stereo[m{i}];")).collect();
+        let src = |i: usize| if is_mic(i) { "[micmix]".to_string() } else { format!("[{i}:a]") };
+        let ins: String = (1..=tracks.len()).map(|i| format!("{}aresample=48000,aformat=channel_layouts=stereo[m{i}];", src(i))).collect();
         let refs: String = (1..=tracks.len()).map(|i| format!("[m{i}]")).collect();
-        a.extend(ffmpeg::args(&["-filter_complex", &format!("{ins}{refs}amix=inputs={}:duration=longest:normalize=0[mix]", tracks.len())]));
+        graph.push_str(&format!("{ins}{refs}amix=inputs={}:duration=longest:normalize=0[mix]", tracks.len()));
+    }
+    if !graph.is_empty() {
+        a.extend(ffmpeg::args(&["-filter_complex", &graph]));
+    }
+    if mixed {
         a.extend(ffmpeg::args(&["-map", "[mix]", "-b:a:0", "192k", "-metadata:s:a:0", &format!("title={}", crate::library::MIX_TITLE)]));
     }
     let first = usize::from(mixed);
     for (i, (_, t)) in tracks.iter().enumerate() {
         let o = i + first;
-        a.extend(ffmpeg::args(&["-map", &format!("{}:a", i + 1)]));
+        a.extend(ffmpeg::args(&["-map", &if is_mic(i + 1) { "[mic]".to_string() } else { format!("{}:a", i + 1) }]));
         a.push(format!("-b:a:{o}").into());
         a.push(t.bitrate.clone().into());
         a.push(format!("-metadata:s:a:{o}").into());
@@ -1026,6 +1036,57 @@ mod tests {
         assert!(loudness(o, 0, 3.3, 3.9) > -20.0, "and the rest still has sound");
         let _ = fs::remove_dir_all(&d);
     }
+    /// Background noise goes from the mic's own track and from All audio, the voice keeps its
+    /// level and its place, and the other tracks aren't touched.
+    #[test]
+    fn mic_noise_is_removed_as_a_clip_is_saved() {
+        ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("rewind-micclean-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let mut a = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=60", "-t", "4", "-c:v", "h264_nvenc", "-bf", "0", "-f", "h264"]);
+        a.push(d.join("video.raw").into());
+        ffmpeg::run("ffmpeg", &a).unwrap();
+        // Hiss at about -55 dB all through, and a voice-like tone from 1 s to 2 s.
+        let raw = |name: &str, src: &str| {
+            let mut a = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", src, "-t", "4", "-ar", "48000", "-ac", "1", "-f", "f32le"]);
+            a.push(d.join(name).into());
+            ffmpeg::run("ffmpeg", &a).unwrap();
+        };
+        raw("mic.raw", "aevalsrc='0.003*(random(0)*2-1)+0.2*sin(2*PI*300*t)*between(t,1,2)':s=48000");
+        raw("desktop.raw", "anullsrc=r=48000:cl=mono");
+        let t = |title: &str| TrackMeta { title: title.into(), bitrate: "128k".into(), rate: 48000, channels: 1 };
+        let both = vec![(d.join("desktop.raw"), t("Desktop audio")), (d.join("mic.raw"), t("Microphone"))];
+        let alone = vec![(d.join("mic.raw"), t("Microphone"))];
+        let save = |name: &str, tracks: &[(PathBuf, TrackMeta)], clean: Option<&str>| {
+            let out = d.join(name);
+            mux_with(&d.join("video.raw"), "h264", 60, tracks, &out, Duration::from_secs(60), "aac", clean).unwrap();
+            out
+        };
+        let was = save("was.mkv", &both, None);
+        for (strong, less) in [(false, 8.0), (true, 15.0)] {
+            let now = save("now.mkv", &both, Some(crate::audio_edit::clean_filter(strong)));
+            assert_eq!(crate::library::track_titles(&now.to_string_lossy()), ["All audio", "Desktop audio", "Microphone"]);
+            for track in [0, 2] {
+                let (a, b) = (loudness(&was, track, 2.6, 3.8), loudness(&now, track, 2.6, 3.8));
+                assert!(b < a - less, "track {track}, strong {strong}: noise {a} -> {b} dB");
+                let (a, b) = (loudness(&was, track, 1.2, 1.9), loudness(&now, track, 1.2, 1.9));
+                assert!((a - b).abs() < 1.5, "track {track}: voice {a} -> {b} dB");
+            }
+            // In time: the voice starts at 1 s and is over at 2 s, to 10 ms.
+            assert!(loudness(&now, 2, 1.01, 1.03) > -30.0 && loudness(&now, 2, 0.95, 0.985) < -35.0, "starts on time");
+            assert!(loudness(&now, 2, 1.97, 1.99) > -30.0, "ends on time");
+            let len = |p: &Path| crate::library::probe(&p.to_string_lossy()).unwrap().duration;
+            assert!((len(&was) - len(&now)).abs() < 0.03, "as long as before");
+        }
+        let one = save("one.mkv", &alone, Some(crate::audio_edit::clean_filter(true)));
+        assert_eq!(crate::library::track_titles(&one.to_string_lossy()), ["Microphone"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
     /// A save cut off after its raw files were written (Hindsight closed or
     /// crashed) is finished on the next start, and its folder removed.
     #[test]

@@ -113,20 +113,21 @@ export function installDevMock() {
     ["Double kill · Jinx", 0.03, 27, [10, 16]],
     ["Ace · Jinx", 0.04, 24, [10]],
     ["Pentakill · Ahri", 6.4, 51, [10, 15, 20, 26, 40]],
-  ] as [string, number, number, number[]][]) : []).map(([title, ago, seconds, kills], i) => ({
+    ["Killed by Yasuo · Jinx", 0.05, 24, [], 20],
+  ] as [string, number, number, number[], number?][]) : []).map(([title, ago, seconds, kills, death], i) => ({
     path: `C:\\Users\\you\\Videos\\Hindsight\\.hindsight-auto\\League of Legends auto ${i + 1}.mkv`,
-    title, folder: "League of Legends", savedMs: now - ago * day, modified: now - ago * day, size: seconds * 1_700_000, seconds, kills,
+    title, folder: "League of Legends", savedMs: now - ago * day, modified: now - ago * day, size: seconds * 1_700_000, seconds, kills, death,
   }));
   const autoBin: typeof autos = [];
   const mockLinks: Record<string, string> = {};
   const mockDismissed = new Set<string>();
   const settings = {
-    autoClips: withAutos, autoMin: "double", autoLead: 10, autoDays: 7, autoSound: false,
+    autoClips: withAutos, autoMin: "double", autoLead: 10, autoDeaths: withAutos, autoDeathLead: 20, autoDays: 7, autoSound: false,
     clipsDir: "C:\\Users\\you\\Videos\\Hindsight", encoder: "auto", quality: 24, fps: 60, bufferSeconds: 120,
     setupGuide: new URLSearchParams(location.search).has("guide"), bufferInRam: true, captureEngine: "native", monitorMode: "primary", fixedMonitor: "", fixedMonitorId: "", drawCursor: true, captureArea: new URLSearchParams(location.search).has("area") ? { x: 0, y: 0, w: 1, h: 0.952 } : null, hotkey: "Alt+F10",
     recordHotkey: "Alt+F9", recordingEnabled: true, bufferEnabled: true, launchOnStartup: false, autoUpdate: true, startMinimized: true,
     saveAsMp4: false, recordAsMp4: false, replaceOriginalOnEdit: true, detailedLog: true, cameraEnabled: false, cameraId: "", cameraName: "", cameraX: 0.76, cameraY: 0.71, cameraSize: 0.22, cameraMirror: false, cameraBorder: false, cameraFill: false, cameraBackground: "off", externalFiles: [], desktopAudio: true, discordTrack: true,
-    micEnabled: true, micMono: true, micDevice: "", micGainDb: 0, theme: "night", accent: "theme", customCss: "", customCssOn: false, keepWhole: [], spoilers: new URLSearchParams(location.search).has("spoiler") ? clips.slice(0, 2).map((c) => (c.path.split(/[\\/]/).pop() ?? "").toLowerCase()) : [], reduceMotion: false, sidebar: "names",
+    micEnabled: true, micMono: true, micDevice: "", micGainDb: 0, micClean: new URLSearchParams(location.search).get("noise") ?? "off", theme: "night", accent: "theme", customCss: "", customCssOn: false, keepWhole: [], spoilers: new URLSearchParams(location.search).has("spoiler") ? clips.slice(0, 2).map((c) => (c.path.split(/[\\/]/).pop() ?? "").toLowerCase()) : [], reduceMotion: false, sidebar: "names",
     saveSound: true, saveSoundKind: "rise", noRepeatClips: true, fileNameTemplate: "{game} {date} {time}", fileNamePc: false, nasDir: "\\\\nas\\clips", nasLibraryId: "mock", nasServer: "", nasRemoveLocal: false, nasSyncWhileGaming: false, linkedFolders: [] as string[], benchmarkMode: false, uploadHost: "catbox", litterboxTime: "72h", autoUpload: false, postLinkToDiscord: false, catboxShrink: true, catboxFallback: false, clipSize: "medium", streamableEmail: "", discordWebhookName: "", confirmUploads: true, healthCheck: true, prepareThumbnails: true, gameDetect: true, detectDismissed: [] as string[], notGameFolders: [] as string[],
     folderNames: {} as Record<string, string>, similarDismissed: [] as string[], cleanupKept: {} as Record<string, number>, dupesKept: [] as string[][], // ?tags: a few tags on the first clips (for screenshots).
     tags: (new URLSearchParams(location.search).has("tags") ? [{ id: "aim", name: "Aim", color: "#e24b4a" }, { id: "funny", name: "Funny moments", color: "#ef9f27" }, { id: "clutch", name: "Clutch", color: "#7f77dd" }] : []) as { id: string; name: string; color: string }[],
@@ -1068,6 +1069,7 @@ let mockAiEpoch = 0;
       if (medal) return [{ step: 0.05, levels: game.map((g, i) => Math.min(255, g + mic[i])) }, { step: 0.05, levels: game }, { step: 0.05, levels: mic }];
       return [{ step: 0.05, levels: game }, { step: 0.05, levels: mic }];
     },
+    clean_track: () => new Promise((done) => setTimeout(() => done({ path: "C:\\Users\\you\\preview\\mic-clean.m4a", wave: { step: 0.05, levels: Array.from({ length: 900 }, (_, i) => ([2, 10, 18, 27, 35].some((s) => i / 20 >= s && i / 20 < s + 4) ? 120 + Math.random() * 100 : 2)) } }), 400)),
     preview_audio: () =>
       medal
         ? {

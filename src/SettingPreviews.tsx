@@ -121,6 +121,24 @@ export function ScreenPreview({ cursor, gameOnly, hideAway }: { cursor: boolean;
   );
 }
 
+/** Your mic before and after its background noise is removed. */
+export function NoisePreview({ level }: { level: "off" | "some" | "most" }) {
+  if (level === "off") return null;
+  const bars = (quiet: number, noisy: boolean) =>
+    Array.from({ length: 32 }, (_, i) => {
+      const voice = (i > 4 && i < 12) || (i > 18 && i < 27);
+      return <u key={i} className={noisy && !voice ? "noise" : undefined} style={{ height: voice ? pct(0.4 + ((i * 37) % 11) / 18) : pct(quiet) }} />;
+    });
+  return (
+    <Preview>
+      <div className="pv-tracks pv-noise">
+        <div><span><b>Before</b> noise between your words</span><i>{bars(0.3, true)}</i></div>
+        <div><span><b>After</b> {level === "most" ? "just your voice" : "much quieter between them"}</span><i>{bars(level === "most" ? 0.06 : 0.14, false)}</i></div>
+      </div>
+    </Preview>
+  );
+}
+
 /** The tracks a clip saved in a game gets, and what's on each. */
 export function TracksPreview({ s }: { s: Settings }) {
   const tracks: [string, string][] = [];

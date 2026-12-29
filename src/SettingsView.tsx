@@ -22,7 +22,7 @@ import { AutoClipsSettings } from "./AutoClips";
 import { FileNamePc, FileNameSetting } from "./FileNameSetting";
 import { SettingLabel } from "./SettingLabel";
 import { parseHex } from "./accent";
-import { FpsPreview, MonitorsPreview, MotionPreview, PlayingPreview, RepeatPreview, ScreenPreview, SidebarPreview, StudioPreview, TracksPreview } from "./SettingPreviews";
+import { FpsPreview, MonitorsPreview, MotionPreview, NoisePreview, PlayingPreview, RepeatPreview, ScreenPreview, SidebarPreview, StudioPreview, TracksPreview } from "./SettingPreviews";
 import { SaveSoundPicker } from "./SoundCutter";
 import { isPage, lastPlace, onSettingsGoTo, PageId, PAGES, Place, rememberPlace, TABS } from "./settingsPages";
 import { StreamSetup } from "./Live";
@@ -1064,6 +1064,25 @@ export function SettingsView({
               </div>
             </>
           )}
+          {s.micEnabled && (
+            <>
+              <div className="setting">
+                <span>
+                  <SettingLabel help="Takes fan noise, hiss and most keyboard clicks out from between your words, in new clips and recordings. It can't be put back into them later. Your game and Discord aren't touched. If quiet words get cut with Remove most, turn Mic volume up or pick Remove some. For clips you already have, use Remove noise on the microphone track in Studio.">
+                    Background noise
+                  </SettingLabel>
+                </span>
+                <div className="seg" role="radiogroup" aria-label="Background noise">
+                  {([["off", "Keep"], ["some", "Remove some"], ["most", "Remove most"]] as const).map(([v, text]) => (
+                    <button key={v} role="radio" aria-checked={(s.micClean ?? "off") === v} className={(s.micClean ?? "off") === v ? "on" : ""} onClick={() => set({ micClean: v })}>
+                      {text}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <NoisePreview level={s.micClean ?? "off"} />
+            </>
+          )}
           <TracksPreview s={s} />
           <MoreOptions id="sound" searching={searching}>
             {s.desktopAudio && (
@@ -1176,7 +1195,8 @@ export function SettingsView({
             {row("share", s.uploadHost === "discord" ? "Discord" : hostLabel(s.uploadHost))}
             {row("discord", s.discordPresence || s.discordListening ? "Status on" : "Status off")}
             {row("stream", s.liveEnabled ? "On" : "Off")}
-            {row("streamers", s.streamers ? "On" : "Off")}
+            {row("stats", s.streamers ? "On" : "Off")}
+            {row("streamers", !s.streamers ? "Off" : "Twitch, Kick")}
             {row("deck", "")}
           </section>
         )}
@@ -1200,7 +1220,7 @@ export function SettingsView({
             </>
           )}
         </section>
-        <StreamerSettings s={s} set={set} Toggle={Toggle} hidden={!shown("streamers")} onError={onError} />
+        <StreamerSettings s={s} set={set} Toggle={Toggle} hidden={{ stats: !shown("stats"), streamers: !shown("streamers") }} onError={onError} />
         <section className="group" hidden={!shown("deck")}>
           <h2>Stream Deck &amp; other tools</h2>
           <div className="setting">

@@ -1192,7 +1192,8 @@ fn supervise(
         // place or size (or the camera opening, which gives its shape) starts it afresh.
         // The native engine follows such changes live.
         let sig = format!("{sig}|{window:?}");
-        let sig = if use_native { sig } else { format!("{sig}|{:?}", compat_camera(&s)) };
+        // Its mic is cleaned as it's recorded too (the native engine does it as a clip is saved).
+        let sig = if use_native { sig } else { format!("{sig}|{:?}|{}", compat_camera(&s), s.mic_clean) };
 
         // Native engine (default): run it and skip the FFmpeg engine entirely.
         let native_tick = if use_native || window.is_some() {
@@ -1609,6 +1610,9 @@ fn spawn(s: &Settings, m: &monitors::Monitor, generation: &Gen) -> Result<Spawne
             .arg(bitrate)
             .arg(format!("-metadata:s:a:{i}"))
             .arg(format!("title={title}"));
+        if *title == "Microphone" && s.mic_clean != "off" {
+            cmd.arg(format!("-filter:a:{i}")).arg(crate::audio_edit::clean_filter(s.mic_clean == "most"));
+        }
     }
     if !caps.is_empty() {
         cmd.args(["-c:a", "aac", "-ar", "48000"]).args(crate::ffmpeg::AAC_SAFE);

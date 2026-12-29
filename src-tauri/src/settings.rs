@@ -69,6 +69,8 @@ pub struct Settings {
     /// Microphone volume while recording, in dB (-20..+20, 0 = as Windows gives it).
     #[serde(default)]
     pub mic_gain_db: f64,
+    /// Background noise in the mic of new clips: "off" (kept) | "some" | "most" (removed)
+    pub mic_clean: String,
     /// Look of the app: "night" (the default) | "ink" | "ember" | "tinted" | "midnight" | "graphite" | "oled" (an old "light" becomes "midnight")
     pub theme: String,
     /// Night has been the default since 0.1.227. Not in older settings files: there, the
@@ -274,6 +276,9 @@ pub struct Settings {
     pub auto_min: String,
     /// Seconds kept before the first kill: 5, 10 or 20
     pub auto_lead: u32,
+    /// Your League deaths too, each its own clip, with this many seconds before it: 10, 20 or 30
+    pub auto_deaths: bool,
+    pub auto_death_lead: u32,
     /// Days until one you didn't keep goes to the Recycle Bin: 3, 7, 30, or 0 = never
     pub auto_days: u32,
     /// Play the save sound for them too
@@ -374,6 +379,7 @@ impl Default for Settings {
             mic_mono: true,
             mic_device: String::new(),
             mic_gain_db: 0.0,
+            mic_clean: "off".into(),
             theme: "night".into(),
             night_default: true,
             accent: "theme".into(),
@@ -458,6 +464,8 @@ impl Default for Settings {
             auto_clips: false,
             auto_min: "double".into(),
             auto_lead: 10,
+            auto_deaths: false,
+            auto_death_lead: 20,
             auto_days: 7,
             auto_sound: false,
             stream_platform: "twitch".into(),
@@ -547,6 +555,12 @@ impl Settings {
         self.stream_bitrate = self.stream_bitrate.clamp(1000, 50_000);
         if !["kill", "double", "triple", "ace"].contains(&self.auto_min.as_str()) {
             self.auto_min = d.auto_min.clone();
+        }
+        if !["off", "some", "most"].contains(&self.mic_clean.as_str()) {
+            self.mic_clean = d.mic_clean.clone();
+        }
+        if ![10, 20, 30].contains(&self.auto_death_lead) {
+            self.auto_death_lead = d.auto_death_lead;
         }
         if ![5, 10, 20].contains(&self.auto_lead) {
             self.auto_lead = d.auto_lead;

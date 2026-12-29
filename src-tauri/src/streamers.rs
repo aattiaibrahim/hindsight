@@ -954,8 +954,8 @@ fn henrik_list(key: &str, path: &[&str], start: usize) -> Result<Vec<Match>, Str
     let body: Value = r.json().unwrap_or(Value::Null);
     match status.as_u16() {
         200 => Ok(parse_matches(&body)),
-        401 | 403 => Err("HenrikDev didn't accept the API key. Check it in Settings → Connections → Streamers.".into()),
-        404 => Err("HenrikDev doesn't know that Riot ID. Check it (and the region) in Settings → Connections → Streamers.".into()),
+        401 | 403 => Err("HenrikDev didn't accept the API key. Check it in Settings → Connections → Match stats.".into()),
+        404 => Err("HenrikDev doesn't know that Riot ID. Check it (and the region) in Settings → Connections → Match stats.".into()),
         429 => Err("HenrikDev says too many lookups for now. Try again in a minute.".into()),
         c => Err(format!("HenrikDev answered {c}: {}", s(&body, &["errors", "0", "message"]))),
     }
@@ -1002,14 +1002,14 @@ fn refresh_token(secrets: &Path, t: &Tokens) -> Result<Tokens, String> {
         None => {
             // Signed out on Twitch's side (or the sign-in expired): ask again.
             let _ = crate::secrets::set(secrets, "twitch_tokens", "");
-            Err("Twitch sign-in expired. Sign in again in Settings → Connections → Streamers.".into())
+            Err("Twitch sign-in expired. Sign in again in Settings → Connections → Streamers in my matches.".into())
         }
     }
 }
 
 /// GET a Twitch API address, refreshing the sign-in once if it has run out.
 fn helix(secrets: &Path, path: &str) -> Result<Value, String> {
-    let mut t = tokens(secrets).ok_or("Sign in to Twitch in Settings → Connections → Streamers.")?;
+    let mut t = tokens(secrets).ok_or("Sign in to Twitch in Settings → Connections → Streamers in my matches.")?;
     if t.expires_ms < now_ms() {
         t = refresh_token(secrets, &t)?;
     }
@@ -1029,7 +1029,7 @@ fn helix(secrets: &Path, path: &str) -> Result<Value, String> {
         }
         return r.json().map_err(|e| e.to_string());
     }
-    Err("Twitch sign-in expired. Sign in again in Settings → Connections → Streamers.".into())
+    Err("Twitch sign-in expired. Sign in again in Settings → Connections → Streamers in my matches.".into())
 }
 
 // ---------- Twitch sign-in (device code: a code you enter on twitch.tv) ----------
@@ -1349,7 +1349,7 @@ fn fill(c: &mut Cache, who: &Who, secrets: &Path, start_ms: i64, end_ms: i64, he
     // Its server, else the region in Settings.
     let region = account.as_ref().map(|(_, r)| r.clone()).filter(|r| !r.is_empty()).unwrap_or_else(|| who.region.clone());
     if account.is_none() && who.name.is_empty() {
-        return Err("Hindsight couldn't tell which Valorant account played this clip (Valorant's logs only go back about ten games). Add your Riot ID in Settings → Connections → Streamers for older clips.".into());
+        return Err("Hindsight couldn't tell which Valorant account played this clip (Valorant's logs only go back about ten games). Add your Riot ID in Settings → Connections → Match stats for older clips.".into());
     }
     let newest = c.matches.iter().map(|m| m.started_ms + m.length_ms).max().unwrap_or(0);
     if henrik && match_of(&c.matches, start_ms, end_ms).is_none() && (end_ms > newest || c.fetched_ms < now_ms() - 60_000) {

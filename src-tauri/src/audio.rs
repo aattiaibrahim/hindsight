@@ -27,6 +27,21 @@ pub fn set_mic_gain_db(db: f64) {
     MIC_GAIN.store(g.to_bits(), Ordering::Relaxed);
 }
 
+/// Background noise in the mic of new clips: 0 kept, 1 some removed, 2 most removed.
+static MIC_CLEAN: AtomicU32 = AtomicU32::new(0);
+
+pub fn set_mic_clean(level: &str) {
+    MIC_CLEAN.store(match level { "some" => 1, "most" => 2, _ => 0 }, Ordering::Relaxed);
+}
+
+/// The filter new clips' mic track goes through, if any.
+pub fn mic_clean() -> Option<&'static str> {
+    match MIC_CLEAN.load(Ordering::Relaxed) {
+        0 => None,
+        n => Some(crate::audio_edit::clean_filter(n == 2)),
+    }
+}
+
 fn mic_gain() -> f32 {
     f32::from_bits(MIC_GAIN.load(Ordering::Relaxed))
 }

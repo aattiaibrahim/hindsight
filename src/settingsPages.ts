@@ -20,6 +20,7 @@ export const PAGES = {
   share: { title: "Share links", in: "connections" },
   discord: { title: "Discord", in: "connections" },
   stream: { title: "Live streaming", in: "connections" },
+  stats: { title: "Match stats", in: "connections" },
   streamers: { title: "Streamers in my matches", in: "connections" },
   deck: { title: "Stream Deck", in: "connections" },
   about: { title: "Help and about", in: "app" },

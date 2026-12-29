@@ -346,14 +346,20 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
 /// clip hotkey, but quiet: no toast, no upload, and not copied to the NAS until it's kept.
 /// False: nothing to save, the last clip already has it.
 fn save_moment(app: &AppHandle, game: &str, title: String, from: i64, kills: &[i64]) -> Result<bool, String> {
+    save_auto(app, game, title, from, kills, false)
+}
+
+/// `death`: `kills` is the one time you died.
+fn save_auto(app: &AppHandle, game: &str, title: String, from: i64, kills: &[i64], death: bool) -> Result<bool, String> {
     let s = settings_of(app);
+    let lead = if death { s.auto_death_lead } else { s.auto_lead };
     let root = PathBuf::from(&s.clips_dir).join(autoclip::DIR);
     let folder = merged_name(&s, game.into());
     let out = free_name(&s, &root, &clip_stem(&s, &folder, false));
     let now = chrono::Utc::now().timestamp_millis();
     let asked = Instant::now();
     let engine = &app.state::<AppState>().engine;
-    let want = autoclip::seconds(from, now, s.auto_lead, s.buffer_seconds);
+    let want = autoclip::seconds(from, now, lead, s.buffer_seconds);
     // Don't repeat the last clip: an auto clip only keeps what's new since it. Auto clips
     // are never made longer (their kills and title are noted when saved).
     // A last clip that began after the last kill doesn't have it.
@@ -395,6 +401,7 @@ fn save_moment(app: &AppHandle, game: &str, title: String, from: i64, kills: &[i
         seconds: library::probe(&out.to_string_lossy()).map(|p| p.duration).unwrap_or(0.0),
         // Kills before the clip's start are in the clip before it.
         from_end: kills.iter().map(|k| (end_ms.unwrap_or(now) - k) as f64 / 1000.0).filter(|f| *f <= secs as f64 + 1.0).map(|f| f - cut).collect(),
+        death,
     };
     crate::log!("[rewind] auto clip: {} ({:.0} s)", entry.title, entry.seconds);
     if let Err(e) = autoclip::add(&data_file(app, "")?, &root, entry) {
@@ -471,9 +478,27 @@ fn follow_league(app: &AppHandle) {
         {
             let from = m.kills.first().copied().unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
             match save_moment(app, "League of Legends", m.title(), from, &m.kills) {
-                Ok(made) => saved += u32::from(made),
+                Ok(made) => {
+                    saved += u32::from(made);
+                    w.deaths_saved();
+                }
                 Err(e) => {
                     crate::log!("[rewind] couldn't save an auto clip ({}): {e}", m.title());
+                    if !told {
+                        told = true;
+                        let _ = app.emit("clip-error", format!("An auto clip couldn't be saved: {e}"));
+                    }
+                }
+            }
+        }
+        if let Some((at, title)) = w.due_death(chrono::Utc::now().timestamp_millis())
+            && auto
+            && on(|s| s.auto_deaths)
+        {
+            match save_auto(app, "League of Legends", title.clone(), at, &[at], true) {
+                Ok(made) => saved += u32::from(made),
+                Err(e) => {
+                    crate::log!("[rewind] couldn't save an auto clip ({title}): {e}");
                     if !told {
                         told = true;
                         let _ = app.emit("clip-error", format!("An auto clip couldn't be saved: {e}"));
@@ -1152,6 +1177,7 @@ fn set_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     let mut settings = settings.sanitized();
     apply_log(&app, &settings);
     audio::set_mic_gain_db(settings.mic_gain_db);
+    audio::set_mic_clean(&settings.mic_clean);
     native::window::set_game_only(settings.record_game_only);
     native::away::set_on(settings.hide_when_away);
     let st = app.state::<AppState>();
@@ -2459,12 +2485,12 @@ fn secrets_set(app: AppHandle) -> Result<SecretsSet, String> {
 fn streamer_who(app: &AppHandle) -> Result<streamers::Who, String> {
     let s = settings_of(app);
     if !s.streamers {
-        return Err("Streamers is off (Settings → Connections).".into());
+        return Err("Match stats are off (Settings → Connections).".into());
     }
     // Optional: Valorant's own logs say which account played (and where); the Riot ID is for
     // clips older than those logs.
     let (name, tag) = streamers::split_riot_id(&s.riot_id).unwrap_or_default();
-    let key = secrets::get(&data_file(app, "secrets.json")?, "henrik_key").ok_or("Add your HenrikDev API key in Settings → Connections → Streamers.")?;
+    let key = secrets::get(&data_file(app, "secrets.json")?, "henrik_key").ok_or("Add your HenrikDev API key in Settings → Connections → Match stats.")?;
     Ok(streamers::Who { name, tag, region: s.riot_region, key })
 }
 
@@ -2488,7 +2514,7 @@ async fn streamers_lookup(app: AppHandle, start_ms: i64, end_ms: i64, network: b
     streamers::set_kick(settings_of(&app).kick_streamers);
     if league == Some(true) {
         if !settings_of(&app).streamers {
-            return Err("Streamers is off (Settings → Connections).".into());
+            return Err("Match stats are off (Settings → Connections).".into());
         }
         let dir = data_file(&app, "")?;
         let secrets_file = data_file(&app, "secrets.json")?;
@@ -2496,7 +2522,7 @@ async fn streamers_lookup(app: AppHandle, start_ms: i64, end_ms: i64, network: b
     }
     if siege == Some(true) {
         if !settings_of(&app).streamers {
-            return Err("Streamers is off (Settings → Connections).".into());
+            return Err("Match stats are off (Settings → Connections).".into());
         }
         let dir = data_file(&app, "")?;
         let secrets_file = data_file(&app, "secrets.json")?;
@@ -3018,6 +3044,23 @@ async fn preview_audio(app: AppHandle, path: String) -> Result<PreviewAudio, Str
     blocking(move || {
         let mix = library::mix_copy(&library::track_titles(&path));
         Ok(PreviewAudio { first_title: library::first_track_title(&path), extra: library::preview_tracks(&path, &cache)?, mix })
+    })
+    .await
+}
+
+/// A track without its background noise, to hear and see in Studio before saving.
+#[derive(serde::Serialize)]
+struct CleanTrack {
+    path: String,
+    wave: audio_edit::Waveform,
+}
+
+#[tauri::command]
+async fn clean_track(app: AppHandle, path: String, track: u32) -> Result<CleanTrack, String> {
+    let cache = app.state::<AppState>().thumbs_dir.with_file_name("preview");
+    blocking(move || {
+        let file = library::clean_track(&path, track, &cache)?.to_string_lossy().into_owned();
+        Ok(CleanTrack { wave: audio_edit::decode(&file, 0)?, path: file })
     })
     .await
 }
@@ -5024,6 +5067,7 @@ pub fn run() {
             apply_log(&handle, &s);
             pin_monitor(&mut s, None);
             audio::set_mic_gain_db(s.mic_gain_db);
+            audio::set_mic_clean(&s.mic_clean);
             native::window::set_game_only(s.record_game_only);
             native::away::set_on(s.hide_when_away);
             if s.clips_dir.is_empty() {
@@ -5432,6 +5476,7 @@ get_settings,
             thumbnail,
             thumbnail_sharp,
             preview_audio,
+            clean_track,
             remux_mp4,
             trim_clip,
             cut_clip,

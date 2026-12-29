@@ -105,6 +105,8 @@ function SpeakerIcon({ level }: { level: number }) {
 const NARROW_AT = 1180;
 /** A click on a kill or death plays from this many seconds before it. */
 const KILL_LEAD = 3;
+/** Where a track's copy without background noise is kept among the players. */
+const cleanKey = (track: number) => -1 - track;
 type SideTab = "details" | "audio" | "share" | "save";
 const SIDE_TABS: [SideTab, string][] = [
   ["save", "Save as"],
@@ -607,6 +609,29 @@ export function Studio({
   const [audioEditingOpen, setAudioEditingOpen] = useState(!!settings?.showAudioControls);
   useEffect(() => setAudioEditingOpen(!!settings?.showAudioControls), [path]);
   const [waves, setWaves] = useState<Waveform[] | null>(null);
+  // Tracks without their background noise, made when first asked for. They play next to
+  // the originals (one of the two muted), so switching between them is instant.
+  const [cleaned, setCleaned] = useState<Record<number, { path: string; wave: Waveform }>>({});
+  const cleaning = useRef(new Set<string>());
+  useEffect(() => {
+    setCleaned({});
+    cleaning.current.clear();
+  }, [path]);
+  useEffect(() => {
+    if (!path) return;
+    audioEdits.forEach((e, i) => {
+      if (!e.clean || cleaned[i] || cleaning.current.has(`${path}#${i}`)) return;
+      cleaning.current.add(`${path}#${i}`);
+      api
+        .cleanTrack(path, i)
+        .then((c) => cleaning.current.delete(`${path}#${i}`) && setCleaned((all) => ({ ...all, [i]: c })))
+        .catch((err) => {
+          if (!cleaning.current.delete(`${path}#${i}`)) return;
+          setAudioEdits((all) => all.map((x, k) => (k === i ? { ...x, clean: false } : x)));
+          setResult({ text: `Couldn't remove the noise: ${errText(err)}`, err: true });
+        });
+    });
+  }, [path, audioEdits, cleaned]);
   const audioEdited = hasAudioEdits(audioEdits);
   const editsForSave = audioEdited ? audioEdits : undefined;
   const [audioOnly, setAudioOnly] = useState("all");
@@ -625,7 +650,11 @@ export function Studio({
     }
     tracks?.extra.forEach((t) => {
       const a = extraAudio.current.get(t.index);
-      if (a) setLevel(a, volume * tv(t.title) * gain(t.index), allMuted || !!trackMuted[t.title] || isMutedAt(audioEdits[t.index], now));
+      const quiet = allMuted || !!trackMuted[t.title] || isMutedAt(audioEdits[t.index], now);
+      const c = audioEdits[t.index]?.clean ? extraAudio.current.get(cleanKey(t.index)) : undefined;
+      if (a) setLevel(a, volume * tv(t.title) * gain(t.index), quiet || !!c);
+      const other = c ?? extraAudio.current.get(cleanKey(t.index));
+      if (other) setLevel(other, volume * tv(t.title) * gain(t.index), quiet || !c);
     });
   };
   useEffect(() => applyVolumes.current());
@@ -1667,6 +1696,7 @@ export function Studio({
   const marks = duration > 0
     ? [
         ...kills.map((at, i) => ({ at, says: `Kill ${i + 1}`, death: false, from: at - KILL_LEAD })),
+        ...(auto?.death != null && !matchPins.some((m) => !m.kill) ? [{ at: auto.death, says: "Your death", death: true, from: auto.death - KILL_LEAD }] : []),
         ...matchPins.map((m) => ({ at: m.at, says: m.kill ? `Killed ${m.name || "someone"}` : m.name ? `Killed by ${m.name}` : "Died", death: !m.kill, from: m.at - KILL_LEAD })),
       ].sort((x, y) => x.at - y.at)
     : [];
@@ -2639,6 +2669,8 @@ export function Studio({
             {audioEditingOpen && <AudioLanes
               titles={trackTitles}
               waves={waves}
+              cleaned={Object.fromEntries(Object.entries(cleaned).map(([i, c]) => [i, c.wave]))}
+              canClean={(title, i) => i > 0 && !!tracks?.extra.some((t) => t.index === i) && /\bmic/i.test(title)}
               edits={audioEdits}
               setEdits={setAudioEdits}
               duration={duration}
@@ -2854,7 +2886,7 @@ export function Studio({
                   Only changes what you hear here. To change the saved file, use the track's Volume under the timeline.
                 </span>
               </div>
-              {tracks.extra.map((t) => (
+              {[...tracks.extra, ...Object.entries(cleaned).map(([i, c]) => ({ index: cleanKey(+i), path: c.path }))].map((t) => (
                 <audio
                   key={`${t.path}#${reload}`}
                   ref={(el) => {

@@ -204,7 +204,7 @@ const howTitle: Record<StreamerHit["how"], string> = {
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Settings; set: (p: Partial<Settings>) => void; Toggle: Toggle; hidden?: boolean; onError: (m: string) => void }) {
+export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Settings; set: (p: Partial<Settings>) => void; Toggle: Toggle; hidden: { stats: boolean; streamers: boolean }; onError: (m: string) => void }) {
   const [have, setHave] = useState({ henrikKey: false, twitch: false });
   const [key, setKey] = useState("");
   const [code, setCode] = useState<{ code: string; url: string } | null>(null);
@@ -220,8 +220,8 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
       .catch(() => setSiege({ folder: null, matches: 0 }));
   }, []);
   useEffect(() => {
-    if (!hidden) lookForSiege();
-  }, [hidden, lookForSiege]);
+    if (!hidden.stats) lookForSiege();
+  }, [hidden.stats, lookForSiege]);
   // Players you linked to a channel from a clip's "In this match".
   const [links, setLinks] = useState<Record<string, string>>({});
   const loadLinks = useCallback(() => {
@@ -231,8 +231,8 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
       .catch(() => {});
   }, []);
   useEffect(() => {
-    if (!hidden) loadLinks();
-  }, [hidden, loadLinks]);
+    if (!hidden.streamers) loadLinks();
+  }, [hidden.streamers, loadLinks]);
   const unlink = (player: string) => {
     api
       .streamerLink(player, "")
@@ -279,18 +279,118 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
   };
   return (
     <>
-    <section className="group" hidden={hidden}>
-      <h2>Streamers in my matches</h2>
+    <section className="group" hidden={hidden.stats}>
+      <h2>Match stats</h2>
       <label className="setting">
         <span>
-          <SettingLabel help={<>Valorant, Rainbow Six Siege and League of Legends.
-            A clip shows everyone in its match by team, and which of them were streaming, with a link to their broadcast at that moment. It looks
-            after you close the game (or in Valorant's menus), never while you play. Names hidden with Valorant's streamer mode stay hidden.</>}>Find streamers in your matches</SettingLabel>
-          <small>See which players were streaming, and jump to their stream at that moment.</small>
+          <SettingLabel help={<>Valorant, Rainbow Six Siege and League of Legends. It looks after you close the game (or in Valorant's menus), never while
+            you play. Names hidden with Valorant's streamer mode stay hidden. The players' names are also looked up on Twitch and Kick if you use those, under Streamers in my matches.</>}>Show match stats with my clips</SettingLabel>
+          <small>The score and both teams next to a clip, and the Stats page with every match.</small>
         </span>
-        <Toggle label="Find streamers in your matches" checked={!!s.streamers} onChange={(v) => set({ streamers: v })} />
+        <Toggle label="Show match stats with my clips" checked={!!s.streamers} onChange={(v) => set({ streamers: v })} />
       </label>
-      <h3 className="streamer-game">Set up once</h3>
+      <div className="setting stack-setting" data-off={!s.streamers || undefined}>
+        <span className="setup-row">
+          <SetupMark done={have.henrikKey} />
+          <span>
+            <SettingLabel help="Your Valorant matches come from HenrikDev's free Valorant API (unofficial, not made by Riot). The key is stored encrypted on this PC.">
+              Valorant
+            </SettingLabel>
+            <small>
+              {have.henrikKey ? (
+                "HenrikDev key saved. Your account and region are found automatically, alts too"
+              ) : (
+                <>
+                  Needs a free HenrikDev key. Join HenrikDev's Discord, open the dashboard, choose <b>API Keys</b> and <b>Generate New Key</b>.
+                </>
+              )}
+            </small>
+          </span>
+        </span>
+        {have.henrikKey ? (
+          <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
+            <button className="btn small" onClick={() => saveKey("")}>
+              Remove
+            </button>
+          </div>
+        ) : (
+          <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+            <input className="text-input" type="password" style={{ flex: 1 }} placeholder="HDEV-…" value={key} onChange={(e) => setKey(e.target.value)} aria-label="HenrikDev API key" />
+            <button className="btn small" disabled={!key.trim()} onClick={() => saveKey(key)}>
+              Save
+            </button>
+            <button className="btn small" onClick={() => openUrl("https://api.henrikdev.xyz/dashboard/").catch(() => {})}>
+              Get a key
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="setting" data-off={!s.streamers || undefined}>
+        <span className="setup-row">
+          <SetupMark done={!!siege && siege.matches > 0} />
+          <span>
+            <SettingLabel help={<>Only the player list at the start of each replay is read, on this PC: nothing is sent anywhere. Siege keeps your recent replays, so older clips show no streamers.</>}>
+              Rainbow Six Siege
+            </SettingLabel>
+            <small>
+              {siege === null
+                ? "Looking for Siege's replays…"
+                : siege.matches > 0
+                  ? "Automatic, from Siege's match replays"
+                  : "Turn on Match Replay in Siege (Options → Gameplay), then play a match"}
+            </small>
+          </span>
+        </span>
+        {siege && siege.matches === 0 && (
+          <button className="btn small" onClick={lookForSiege}>
+            Check again
+          </button>
+        )}
+      </div>
+      <div className="setting" data-off={!s.streamers || undefined}>
+        <span className="setup-row">
+          <SetupMark done />
+          <span>
+            League of Legends
+            <small>Automatic, while you play with Hindsight open</small>
+          </span>
+        </span>
+      </div>
+      <div className="setting" data-off={!s.streamers || undefined}>
+        <span>
+          <SettingLabel help={<>So a player's name in a League clip opens their op.gg page.</>}>League region</SettingLabel>
+        </span>
+        <Select className="select" value={s.leagueRegion ?? ""} onChange={(e) => set({ leagueRegion: e.target.value })} aria-label="League region">
+          <option value="">Not set</option>
+          {LEAGUE_REGIONS.map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </Select>
+      </div>
+      <label className="setting">
+        <span>
+          <SettingLabel help={<>Finding your matches sends your Steam ID to deadlock-api.com. It's run by fans, not by Valve, and may not have every match.
+            Hindsight only asks when you open a Deadlock clip, never while you play.</>}>Look up my Deadlock matches</SettingLabel>
+          <small>Shows the result, heroes and souls next to a Deadlock clip. Sends your Steam ID to deadlock-api.com.</small>
+        </span>
+        <Toggle label="Look up my Deadlock matches" checked={!!s.deadlockMatches} onChange={(v) => set({ deadlockMatches: v })} />
+      </label>
+    </section>
+    <section className="group" hidden={hidden.streamers}>
+      <h2>Streamers in my matches</h2>
+      <div className="setting">
+        <span>
+          <SettingLabel help={<>In a clip's match, players who were streaming get a link to their broadcast at that moment.</>}>Find streamers in your matches</SettingLabel>
+          <small>{s.streamers ? "See which players were streaming, and jump to their stream at that moment." : "Works with Match stats, which is off."}</small>
+        </span>
+        {!s.streamers && (
+          <button className="btn small" onClick={() => set({ streamers: true })}>
+            Turn on Match stats
+          </button>
+        )}
+      </div>
       <div className="setting" data-off={!s.streamers || undefined}>
         <span className="setup-row">
           <SetupMark done={have.twitch} />
@@ -350,99 +450,6 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
         </span>
         <Toggle label="Check Kick too" checked={s.kickStreamers !== false} onChange={(v) => set({ kickStreamers: v })} />
       </label>
-      <div className="setting stack-setting" data-off={!s.streamers || undefined}>
-        <span className="setup-row">
-          <SetupMark done={have.henrikKey} />
-          <span>
-            <SettingLabel help="Your Valorant matches come from HenrikDev's free Valorant API (unofficial, not made by Riot). The key is stored encrypted on this PC.">
-              HenrikDev key <span className="setup-chip">Valorant only</span>
-            </SettingLabel>
-            <small>
-              {have.henrikKey ? (
-                "Key saved"
-              ) : (
-                <>
-                  Free. Join HenrikDev's Discord, open the dashboard, choose <b>API Keys</b> and <b>Generate New Key</b>.
-                </>
-              )}
-            </small>
-          </span>
-        </span>
-        {have.henrikKey ? (
-          <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
-            <button className="btn small" onClick={() => saveKey("")}>
-              Remove
-            </button>
-          </div>
-        ) : (
-          <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
-            <input className="text-input" type="password" style={{ flex: 1 }} placeholder="HDEV-…" value={key} onChange={(e) => setKey(e.target.value)} aria-label="HenrikDev API key" />
-            <button className="btn small" disabled={!key.trim()} onClick={() => saveKey(key)}>
-              Save
-            </button>
-            <button className="btn small" onClick={() => openUrl("https://api.henrikdev.xyz/dashboard/").catch(() => {})}>
-              Get a key
-            </button>
-          </div>
-        )}
-      </div>
-      <h3 className="streamer-game">Games</h3>
-      <div className="setting" data-off={!s.streamers || undefined}>
-        <span className="setup-row">
-          <SetupMark done={have.henrikKey} />
-          <span>
-            Valorant
-            <small>{have.henrikKey ? "Your account and region are found automatically from Valorant, alts too" : "Needs the HenrikDev key above"}</small>
-          </span>
-        </span>
-      </div>
-      <div className="setting" data-off={!s.streamers || undefined}>
-        <span className="setup-row">
-          <SetupMark done={!!siege && siege.matches > 0} />
-          <span>
-            <SettingLabel help={<>Only the player list at the start of each replay is read, on this PC: nothing is sent anywhere. Siege keeps your recent replays, so older clips show no streamers.</>}>
-              Rainbow Six Siege
-            </SettingLabel>
-            <small>
-              {siege === null
-                ? "Looking for Siege's replays…"
-                : siege.matches > 0
-                  ? "Automatic, from Siege's match replays"
-                  : "Turn on Match Replay in Siege (Options → Gameplay), then play a match"}
-            </small>
-          </span>
-        </span>
-        {siege && siege.matches === 0 && (
-          <button className="btn small" onClick={lookForSiege}>
-            Check again
-          </button>
-        )}
-      </div>
-      <div className="setting" data-off={!s.streamers || undefined}>
-        <span className="setup-row">
-          <SetupMark done />
-          <span>
-            League of Legends
-            <small>Automatic, while you play with Hindsight open</small>
-          </span>
-        </span>
-      </div>
-      <details className="streamer-more">
-        <summary>More options</summary>
-        <div className="setting" data-off={!s.streamers || undefined}>
-          <span>
-            <SettingLabel help={<>So a player's name in a League clip opens their op.gg page.</>}>League region</SettingLabel>
-          </span>
-          <Select className="select" value={s.leagueRegion ?? ""} onChange={(e) => set({ leagueRegion: e.target.value })} aria-label="League region">
-            <option value="">Not set</option>
-            {LEAGUE_REGIONS.map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </details>
       <h3 className="streamer-game">Linked players{Object.keys(links).length ? ` (${Object.keys(links).length})` : ""}</h3>
       {Object.keys(links).length === 0 ? (
         <p className="muted" style={{ margin: 0, fontSize: 12 }}>
@@ -466,17 +473,6 @@ export function StreamerSettings({ s, set, Toggle, hidden, onError }: { s: Setti
           })}
         </div>
       )}
-    </section>
-    <section className="group" hidden={hidden}>
-      <h2>Deadlock matches</h2>
-      <label className="setting">
-        <span>
-          <SettingLabel help={<>Finding your matches sends your Steam ID to deadlock-api.com. It's run by fans, not by Valve, and may not have every match.
-            Hindsight only asks when you open a Deadlock clip, never while you play.</>}>Look up my Deadlock matches</SettingLabel>
-          <small>Shows the result, heroes and souls next to a Deadlock clip. Sends your Steam ID to deadlock-api.com.</small>
-        </span>
-        <Toggle label="Look up my Deadlock matches" checked={!!s.deadlockMatches} onChange={(v) => set({ deadlockMatches: v })} />
-      </label>
     </section>
     </>
   );
@@ -888,13 +884,13 @@ export function StreamersPanel({
           {deadlock ? (
             <small className="muted">From deadlock-api.com, which isn't made by Valve.</small>
           ) : f.twitchNeeded ? (
-            <small className="muted">Sign in to Twitch in Settings → Connections → Streamers to see who was streaming.</small>
+            <small className="muted">Sign in to Twitch in Settings → Connections → Streamers in my matches to see who was streaming.</small>
           ) : (
             <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
               <small className="muted" style={{ flex: 1 }}>
                 {streaming ? `${streaming} streaming.` : unlikely ? "" : "Nobody was found streaming."}
                 {unlikely > 0 && ` ${unlikely}${streaming ? " more" : ""} with a low likelihood.`}
-                {league && !leagueRegion ? " Set your League region in Settings → Connections → Streamers to open players' op.gg pages." : ` Click a name for their stats on ${site}.`}
+                {league && !leagueRegion ? " Set your League region in Settings → Connections → Match stats to open players' op.gg pages." : ` Click a name for their stats on ${site}.`}
                 {state.busy ? " Checking…" : ""}
               </small>
               {f.unfound.length > 0 && !linking && (

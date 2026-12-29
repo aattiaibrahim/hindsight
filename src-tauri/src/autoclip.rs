@@ -13,7 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -33,6 +33,8 @@ const CHAIN_MS: i64 = 10_000;
 const WAIT_MS: i64 = 11_000;
 /// Kills older than this when first seen (Hindsight started mid-match) are only history.
 const FRESH_MS: i64 = 20_000;
+/// A death's clip goes on this long after it.
+const DEATH_WAIT_MS: i64 = 4_000;
 /// The furthest back a multikill's own kills are looked for (the fifth has 30 s).
 const STREAK_MS: i64 = 60_000;
 
@@ -43,6 +45,14 @@ pub struct Me {
     names: HashSet<String>,
     team: String,
     champion: String,
+    /// Everyone's champion, by every way an event may name them.
+    champions: HashMap<String, String>,
+}
+
+fn names_of(p: &Value) -> HashSet<String> {
+    let (name, tag) = crate::league_live::riot_id(p);
+    let t = |k: &str| p[k].as_str().unwrap_or("").trim().to_string();
+    [name.clone(), format!("{name}#{tag}"), t("summonerName"), t("riotId")].into_iter().map(|n| n.to_lowercase()).filter(|n| !n.is_empty()).collect()
 }
 
 impl Me {
@@ -52,15 +62,27 @@ impl Me {
         if key.is_empty() {
             return None;
         }
-        body["allPlayers"].as_array()?.iter().find_map(|p| {
+        let all = body["allPlayers"].as_array()?;
+        let champions = all.iter().flat_map(|p| names_of(p).into_iter().map(|n| (n, p["championName"].as_str().unwrap_or("").trim().to_string()))).collect();
+        all.iter().find_map(|p| {
             let (name, tag) = crate::league_live::riot_id(p);
             if name.is_empty() || crate::streamers::key_of(&name, &tag) != key {
                 return None;
             }
             let t = |k: &str| p[k].as_str().unwrap_or("").trim().to_string();
-            let names = [name.clone(), format!("{name}#{tag}"), t("summonerName"), t("riotId")].into_iter().map(|n| n.to_lowercase()).filter(|n| !n.is_empty()).collect();
-            Some(Me { names, team: t("team"), champion: t("championName") })
+            Some(Me { names: names_of(p), team: t("team"), champion: t("championName"), champions: HashMap::clone(&champions) })
         })
+    }
+
+    /// "Killed by Yasuo · Jinx": a champion, a tower, or whatever else it was.
+    fn death_title(&self, killer: &Value) -> String {
+        let k = killer.as_str().unwrap_or("").trim().to_lowercase();
+        let what = match self.champions.get(&k) {
+            Some(c) if !c.is_empty() && !self.names.contains(&k) => format!("Killed by {c}"),
+            _ if k.starts_with("turret") => "Killed by a tower".into(),
+            _ => "Died".into(),
+        };
+        if self.champion.is_empty() { what } else { format!("{what} · {}", self.champion) }
     }
 
     fn is(&self, v: &Value) -> bool {
@@ -134,6 +156,8 @@ pub struct Watcher {
     seen: HashSet<(u64, u64)>,
     kills: Vec<i64>,
     run: Option<Moment>,
+    /// Your deaths not handed out yet: when, and what to call the clip.
+    deaths: Vec<(i64, String)>,
 }
 
 fn event_key(e: &Value) -> Option<(u64, u64)> {
@@ -177,6 +201,7 @@ impl Watcher {
                     run.last = run.last.max(at);
                     run.streak = run.streak.max(chain(&run.kills));
                 }
+                "ChampionKill" if fresh && me.is(&e["VictimName"]) => self.deaths.push((at, me.death_title(&e["KillerName"]))),
                 "Multikill" if fresh && me.is(&e["KillerName"]) => {
                     let n = e["KillStreak"].as_u64().unwrap_or(0).min(5) as u32;
                     if let Some(run) = &mut self.run {
@@ -203,9 +228,21 @@ impl Watcher {
         }
     }
 
-    /// Kills seen, still waiting for another to follow?
+    /// Kills or a death seen, still waiting for what follows?
     pub fn pending(&self) -> bool {
-        self.run.is_some()
+        self.run.is_some() || !self.deaths.is_empty()
+    }
+
+    /// A death whose clip can be saved by `now_ms` (handed out once). Not while a fight's
+    /// kills are waiting: their clip has the death in it, if it's one you save.
+    pub fn due_death(&mut self, now_ms: i64) -> Option<(i64, String)> {
+        let ready = self.run.is_none() && self.deaths.first().is_some_and(|(at, _)| now_ms - at >= DEATH_WAIT_MS);
+        ready.then(|| self.deaths.remove(0))
+    }
+
+    /// The fight's clip was saved: the deaths until now are in it.
+    pub fn deaths_saved(&mut self) {
+        self.deaths.clear();
     }
 
     /// The moment that's over by `now_ms`, if any (handed out once).
@@ -240,6 +277,8 @@ pub struct Entry {
     pub seconds: f64,
     /// Each kill, in seconds before the clip's end
     pub from_end: Vec<f64>,
+    /// That's your death, not a kill
+    pub death: bool,
 }
 
 /// One clip for the Auto clips page.
@@ -255,6 +294,8 @@ pub struct AutoClip {
     pub seconds: f64,
     /// Where each kill is, in seconds from the start
     pub kills: Vec<f64>,
+    /// Your death instead of a kill, in seconds from the start
+    pub death: Option<f64>,
 }
 
 fn read_json<T: serde::de::DeserializeOwned + Default>(p: &Path) -> T {
@@ -321,6 +362,8 @@ pub fn list(roots: &[PathBuf]) -> Vec<AutoClip> {
                 saved_ms: modified,
                 ..Default::default()
             });
+            let mut at: Vec<f64> = e.from_end.iter().map(|k| e.seconds - k).filter(|k| *k >= 0.0).collect();
+            let death = if e.death { at.pop() } else { None };
             out.push(AutoClip {
                 path: p.to_string_lossy().into_owned(),
                 title: e.title,
@@ -329,7 +372,8 @@ pub fn list(roots: &[PathBuf]) -> Vec<AutoClip> {
                 modified,
                 size: meta.len(),
                 seconds: e.seconds,
-                kills: e.from_end.iter().map(|k| e.seconds - k).filter(|k| *k >= 0.0).collect(),
+                kills: at,
+                death,
             });
         }
     }
@@ -438,6 +482,36 @@ mod tests {
             out.extend(w.due(s * 1000).map(|m| (s, m)));
         }
         out
+    }
+
+    fn died(id: u64, at: f64, by: &str) -> Value {
+        json!({ "EventID": id, "EventName": "ChampionKill", "EventTime": at, "KillerName": by, "VictimName": "Me#NA1", "Assisters": [] })
+    }
+
+    /// Each death once, a few seconds after it, named after what killed you; one that comes
+    /// with your kills waits for them, and is dropped only when their clip is saved.
+    #[test]
+    fn deaths_are_handed_out_once_the_fight_is_over() {
+        let all = [died(1, 10.0, "Foe"), died(2, 40.0, "Turret_T2_C_05_A"), kill(3, 60.0, "Me"), died(4, 62.0, "Foe#X"), died(5, 100.0, "SRU_Baron"), died(6, 130.0, "Friend"), kill(7, 131.0, "Foe")];
+        for saved in [true, false] {
+            let mut w = watcher();
+            let mut out = Vec::new();
+            for s in 0..=140i64 {
+                let so_far: Vec<Value> = all.iter().filter(|e| e["EventTime"].as_f64().unwrap() <= s as f64).cloned().collect();
+                w.tick(s as f64);
+                w.feed(&json!({ "Events": so_far }), s as f64, s * 1000);
+                if w.due(s * 1000).is_some() && saved {
+                    w.deaths_saved();
+                }
+                out.extend(w.due_death(s * 1000).map(|(at, t)| (s, at, t)));
+            }
+            let mut want = vec![(14, 10_000, "Killed by Zed · Jinx"), (44, 40_000, "Killed by a tower · Jinx"), (71, 62_000, "Killed by Zed · Jinx"), (104, 100_000, "Died · Jinx"), (134, 130_000, "Killed by Ahri · Jinx")];
+            if saved {
+                want.remove(2);
+            }
+            assert_eq!(out.iter().map(|(s, at, t)| (*s, *at, t.as_str())).collect::<Vec<_>>(), want, "fight saved: {saved}");
+            assert!(!w.pending());
+        }
     }
 
     #[test]
@@ -584,7 +658,7 @@ mod tests {
         }
         let day = 86_400_000;
         let now = 100 * day;
-        let entry = |file: &str, at: i64| Entry { file: file.into(), title: "Triple kill · Jinx".into(), folder: "League of Legends".into(), saved_ms: at, seconds: 40.0, from_end: vec![30.0, 11.0, 55.0] };
+        let entry = |file: &str, at: i64| Entry { file: file.into(), title: "Triple kill · Jinx".into(), folder: "League of Legends".into(), saved_ms: at, seconds: 40.0, from_end: vec![30.0, 11.0, 55.0], ..Default::default() };
         fs::write(old_root.join("a.mkv"), b"old one").unwrap();
         add(&data, &old_root, entry("a.mkv", now - 8 * day)).unwrap();
         fs::write(root.join("b.mkv"), b"new one").unwrap();

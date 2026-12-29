@@ -1,6 +1,6 @@
 import { GameIcon } from "./GameIcon";
 import { listen } from "@tauri-apps/api/event";
-import { Swords } from "lucide-react";
+import { Skull, Swords } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { slide, snapshot } from "./activity";
@@ -160,6 +160,12 @@ export function AutoClipsPage({
                     {c.kills.length === 1 ? "1 kill" : `${c.kills.length} kills`}
                   </span>
                 )}
+                {c.death != null && (
+                  <span className="auto-kills-count death">
+                    <Skull size={12} strokeWidth={2} aria-hidden="true" />
+                    Death
+                  </span>
+                )}
                 {/* Each kill, numbered, and the fight between the first and last: as on Studio's timeline. */}
                 {c.seconds > 0 && (
                   <span className="auto-bar" aria-hidden="true">
@@ -171,6 +177,11 @@ export function AutoClipsPage({
                         <em>{i + 1}</em>
                       </i>
                     ))}
+                    {c.death != null && (
+                      <i style={{ left: at(c.death, c.seconds) }}>
+                        <em><Skull size={12} strokeWidth={2} aria-hidden="true" /></em>
+                      </i>
+                    )}
                   </span>
                 )}
               </div>
@@ -247,6 +258,19 @@ export function AutoClipsSettings({ s, set, hidden }: { s: Settings; set: (p: Pa
             <Choice label="Before the first kill" value={s.autoLead ?? 10} options={[[5, "5 s"], [10, "10 s"], [20, "20 s"]]} onPick={(autoLead) => set({ autoLead })} />
           </div>
           <LeadPreview lead={s.autoLead ?? 10} />
+          <label className="setting">
+            <span>
+              <SettingLabel help={<>Named after who killed you, and ending 4 seconds after it. A death in a fight whose kills are saved is already in that clip, so it doesn't get another.</>}>Save my deaths too</SettingLabel>
+              <small>League of Legends only. Each one is its own short clip, so you can see what went wrong.</small>
+            </span>
+            <input type="checkbox" className="switch" aria-label="Save my deaths too" checked={!!s.autoDeaths} onChange={(e) => set({ autoDeaths: e.target.checked })} />
+          </label>
+          {s.autoDeaths && (
+            <div className="setting">
+              <span>Before each death</span>
+              <Choice label="Before each death" value={s.autoDeathLead ?? 20} options={[[10, "10 s"], [20, "20 s"], [30, "30 s"]]} onPick={(autoDeathLead) => set({ autoDeathLead })} />
+            </div>
+          )}
           <div className="setting">
             <span>
               <SettingLabel help={<>They go to the Recycle Bin. Until you keep one, it isn't copied to your NAS.</>}>Delete if not kept</SettingLabel>

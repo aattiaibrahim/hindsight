@@ -263,8 +263,8 @@ export function SetupGuide({
       <>
         {toggle("Show what you're playing on Discord", "Your Discord status shows the game, the song you're listening to and Hindsight", !!s.discordPresence, (v) => update({ discordPresence: v, discordListening: v }))}
         {toggle(
-          "Find streamers in your matches",
-          "See which players were streaming. Needs a Twitch sign-in in Settings → Connections",
+          "Show match stats with your clips",
+          "The score, both teams, and a Stats page. Valorant also needs a free key, in Settings → Connections → Match stats",
           !!s.streamers,
           (v) => update({ streamers: v }),
         )}

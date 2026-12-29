@@ -392,12 +392,7 @@ pub fn preview_tracks(path: &str, cache: &Path) -> Result<Vec<PreviewTrack>, Str
     args.push(path.into());
     let json: Value = serde_json::from_str(&ffmpeg::run("ffprobe", &args)?).map_err(|e| e.to_string())?;
     let streams = json["streams"].as_array().cloned().unwrap_or_default();
-    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
-    let mut h = DefaultHasher::new();
-    path.hash(&mut h);
-    meta.len().hash(&mut h);
-    meta.modified().ok().hash(&mut h);
-    let key = format!("{:016x}", h.finish());
+    let key = preview_key(path)?;
     fs::create_dir_all(cache).map_err(|e| e.to_string())?;
 
     let mut out = Vec::new();
@@ -426,6 +421,34 @@ pub fn preview_tracks(path: &str, cache: &Path) -> Result<Vec<PreviewTrack>, Str
         out.push(PreviewTrack { index: i as u32, title, path: file.to_string_lossy().into_owned() });
     }
     Ok(out)
+}
+
+/// Names a clip's preview files: another file, or a changed one, gets its own.
+fn preview_key(path: &str) -> Result<String, String> {
+    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+    let mut h = DefaultHasher::new();
+    path.hash(&mut h);
+    meta.len().hash(&mut h);
+    meta.modified().ok().hash(&mut h);
+    Ok(format!("{:016x}", h.finish()))
+}
+
+/// One track without its background noise, for Studio to play: what a save would give it.
+pub fn clean_track(path: &str, track: u32, cache: &Path) -> Result<PathBuf, String> {
+    let key = preview_key(path)?;
+    fs::create_dir_all(cache).map_err(|e| e.to_string())?;
+    let file = cache.join(format!("{key}_a{track}_clean.m4a"));
+    if !file.exists() {
+        let tmp = cache.join(format!("{key}_a{track}_clean.part.m4a"));
+        let mut a = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-i"]);
+        a.push(path.into());
+        a.extend(ffmpeg::args(&["-map", &format!("0:a:{track}"), "-vn", "-af", crate::audio_edit::clean_filter(true), "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"]));
+        a.push(tmp.clone().into());
+        ffmpeg::run("ffmpeg", &a)?;
+        flush_to_disk(&tmp)?;
+        fs::rename(&tmp, &file).map_err(|e| e.to_string())?;
+    }
+    Ok(file)
 }
 
 /// The first audio track's title (what plays inside the video element).
@@ -3170,7 +3193,7 @@ mod tests {
         ffmpeg::run("ffmpeg", &a).unwrap();
         let p = song.to_string_lossy().into_owned();
         let before = fs::metadata(&song).unwrap().len();
-        let muted = AudioEdit(vec![crate::audio_edit::TrackEdit { gain_db: -6.0, mutes: vec![[1.0, 1.5]] }]);
+        let muted = AudioEdit(vec![crate::audio_edit::TrackEdit { gain_db: -6.0, mutes: vec![[1.0, 1.5]], ..Default::default() }]);
         let trim = edit_mp3(&p, &[(1.0, 3.0)], &muted, " (trim)").unwrap();
         assert!(trim.ends_with("song (trim).mp3"), "{trim}");
         let len = probe(&trim).unwrap().duration;
@@ -4038,8 +4061,8 @@ mod tests {
         let src = sample(&d, "a.mkv");
         // Mute the mic (track 2) from 2.0 to 3.0 s of the original, boost the game track.
         let edit = AudioEdit(vec![
-            TrackEdit { gain_db: 6.0, mutes: vec![] },
-            TrackEdit { gain_db: 0.0, mutes: vec![[2.0, 3.0]] },
+            TrackEdit { gain_db: 6.0, ..Default::default() },
+            TrackEdit { mutes: vec![[2.0, 3.0]], ..Default::default() },
         ]);
         for exact in [true, false] {
             let out = trim(&src, 1.0, 5.0, exact, &edit).unwrap();
@@ -4278,7 +4301,7 @@ mod live_audio_save {
         let p = super::probe(&path).unwrap();
         println!("source: {:.2} s, {} audio tracks, codec {}", p.duration, p.audio_tracks, p.codec);
         let mut edit = crate::audio_edit::AudioEdit::default();
-        edit.0 = vec![crate::audio_edit::TrackEdit { gain_db: 0.0, mutes: vec![[5.0, 10.0]] }];
+        edit.0 = vec![crate::audio_edit::TrackEdit { mutes: vec![[5.0, 10.0]], ..Default::default() }];
         let t = std::time::Instant::now();
         let out = super::trim(&path, 0.0, p.duration, true, &edit);
         println!("took {:?}: {:?}", t.elapsed(), out);

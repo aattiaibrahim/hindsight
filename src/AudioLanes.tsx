@@ -6,7 +6,7 @@ import { Slider } from "./Slider";
 export const NO_EDIT: TrackEdit = { gainDb: 0, mutes: [] };
 
 export function hasAudioEdits(edits: TrackEdit[]) {
-  return edits.some((e) => Math.abs(e.gainDb) >= 0.05 || e.mutes.length > 0);
+  return edits.some((e) => Math.abs(e.gainDb) >= 0.05 || e.mutes.length > 0 || !!e.clean);
 }
 
 /** Is `t` inside one of the muted stretches? */
@@ -69,6 +69,9 @@ function Wave({ wave, duration, color }: { wave: Waveform | undefined; duration:
 type Props = {
   titles: string[];
   waves: Waveform[] | null;
+  /** Waveforms of the tracks whose noise was removed, by track */
+  cleaned: Record<number, Waveform>;
+  canClean: (title: string, track: number) => boolean;
   edits: TrackEdit[];
   setEdits: (e: TrackEdit[]) => void;
   duration: number;
@@ -84,7 +87,7 @@ type Props = {
  * to mute a stretch, click a muted stretch's × to bring it back, and a volume
  * (dB) control for the saved file.
  */
-export function AudioLanes({ titles, waves, edits, setEdits, duration, time, range, onSeek, hidden = null }: Props) {
+export function AudioLanes({ titles, waves, cleaned, canClean, edits, setEdits, duration, time, range, onSeek, hidden = null }: Props) {
   const [draft, setDraft] = useState<{ track: number; a: number; b: number } | null>(null);
   if (!duration || titles.length === 0) return null;
   const pct = (t: number) => `${Math.min(100, Math.max(0, (t / duration) * 100))}%`;
@@ -148,6 +151,17 @@ export function AudioLanes({ titles, waves, edits, setEdits, duration, time, ran
                   Clear {e.mutes.length} cut{e.mutes.length === 1 ? "" : "s"}
                 </button>
               )}
+              {canClean(title, i) && (
+                <button
+                  className={`btn small lane-btn clean ${e.clean ? "on" : ""}`}
+                  aria-pressed={!!e.clean}
+                  disabled={e.clean && !cleaned[i]}
+                  title={e.clean ? "Put the noise back, to compare" : "Take fan noise, hiss and most keyboard clicks out from between words"}
+                  onClick={() => change(i, { ...e, clean: !e.clean })}
+                >
+                  {!e.clean ? "Remove noise" : cleaned[i] ? "Noise removed" : "Removing…"}
+                </button>
+              )}
               <span style={{ flex: 1 }} />
               <span className="lane-gain">
                 <span className="muted">Volume</span>
@@ -167,7 +181,7 @@ export function AudioLanes({ titles, waves, edits, setEdits, duration, time, ran
             </div>
             <div className="lane-track" onPointerDown={down(i)} title="Drag across the waveform to mute that part">
               {waves ? (
-                <Wave wave={waves[i]} duration={duration} color={`var(--lane-${i % 3})`} />
+                <Wave wave={(e.clean && cleaned[i]) || waves[i]} duration={duration} color={`var(--lane-${i % 3})`} />
               ) : (
                 <span className="lane-loading muted">Reading audio…</span>
               )}
