@@ -2094,7 +2094,84 @@ pub fn cut_joined(path: &str, pieces: &[(f64, f64)], audio: &AudioEdit, crop: Op
 /// Were these two recorded with the same settings, so they can play as one clip?
 pub fn can_join(first: &str, second: &str) -> bool {
     let (Ok(a), Ok(b)) = (cut_info(first), cut_info(second)) else { return false };
-    a.sig == b.sig && a.fps == b.fps && a.audio == b.audio && ext_of(Path::new(first)) == ext_of(Path::new(second)) && track_titles(first) == track_titles(second)
+    a.audio == b.audio && same_picture(&a, &b) && ext_of(Path::new(first)) == ext_of(Path::new(second)) && track_titles(first) == track_titles(second)
+}
+
+fn same_picture(a: &CutInfo, b: &CutInfo) -> bool {
+    a.codec == b.codec && a.sig == b.sig && a.fps == b.fps
+}
+
+/// Like `can_join`, but a sound track only one of them has is fine (an app of its own that
+/// wasn't open in the other): it's silent there. Tracks are told apart by name.
+pub fn can_combine(first: &str, second: &str) -> bool {
+    let (Ok(a), Ok(b)) = (cut_info(first), cut_info(second)) else { return false };
+    let (x, y) = (track_titles(first), track_titles(second));
+    let named = |t: &[String]| t.iter().enumerate().all(|(i, n)| !n.is_empty() && !t[..i].contains(n));
+    same_picture(&a, &b) && ext_of(Path::new(first)) == ext_of(Path::new(second)) && (x == y && a.audio == b.audio || named(&x) && named(&y))
+}
+
+/// Each sound track's name and channels.
+fn named_tracks(path: &str) -> Vec<(String, i64)> {
+    let mut args = ffmpeg::args(&["-v", "error", "-select_streams", "a", "-show_entries", "stream=channels", "-of", "csv=p=0"]);
+    args.push(path.into());
+    let channels = ffmpeg::run("ffprobe", &args).unwrap_or_default();
+    track_titles(path).into_iter().zip(channels.lines().map(|l| l.trim().parse().unwrap_or(2))).collect()
+}
+
+/// `part` with exactly these sound tracks, in this order: the ones it lacks are silent.
+/// Its picture and own sound are copied. Written over it.
+fn fill_tracks(part: &str, tracks: &[(String, i64)]) -> Result<(), String> {
+    let own = track_titles(part);
+    let len = probe(part)?.duration;
+    let tmp = part_of(Path::new(part));
+    let mut args = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-i"]);
+    args.push(part.into());
+    let mut maps = ffmpeg::args(&["-map", "0:v:0"]);
+    let mut silent = 0;
+    for (i, (name, channels)) in tracks.iter().enumerate() {
+        let (from, codec) = match own.iter().position(|t| t == name) {
+            Some(n) => (format!("0:a:{n}"), "copy"),
+            None => {
+                silent += 1;
+                let layout = if *channels == 1 { "mono" } else { "stereo" };
+                args.extend(ffmpeg::args(&["-f", "lavfi", "-i", &format!("anullsrc=r=48000:cl={layout}")]));
+                (format!("{silent}:a:0"), "aac")
+            }
+        };
+        maps.extend(ffmpeg::args(&["-map", &from, &format!("-c:a:{i}"), codec, &format!("-metadata:s:a:{i}"), &format!("title={name}")]));
+    }
+    args.extend(maps);
+    args.extend(ffmpeg::args(&["-c:v", "copy", "-t", &format!("{len:.3}")]));
+    args.push(tmp.clone().into());
+    ffmpeg::run("ffmpeg", &args).and_then(|_| fs::rename(&tmp, part).map_err(|e| e.to_string())).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
+}
+
+/// Every picture as stored in the file: when it shows (seconds) and its checksum.
+fn stored_frames(path: &str) -> Result<Vec<(f64, String)>, String> {
+    let mut args = ffmpeg::args(&["-v", "error", "-copyts", "-i"]);
+    args.push(path.into());
+    args.extend(ffmpeg::args(&["-map", "0:v:0", "-c", "copy", "-copyts", "-f", "framehash", "-hash", "md5", "-"]));
+    let text = ffmpeg::run("ffmpeg", &args)?;
+    let tb = text.lines().find_map(|l| l.strip_prefix("#tb 0:")?.trim().split_once('/')).and_then(|(n, d)| Some(n.parse::<f64>().ok()? / d.parse::<f64>().ok()?)).ok_or("no time base")?;
+    Ok(text
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| {
+            let mut c = l.split(',').map(str::trim);
+            Some((c.nth(2)?.parse::<f64>().ok()? * tb, c.next_back()?.to_string()))
+        })
+        .collect())
+}
+
+/// Where `second` starts in `first` (seconds), when `first` ends with the very same pictures
+/// `second` begins with: two saves of one replay buffer.
+fn starts_inside(first: &[(f64, String)], second: &[(f64, String)]) -> Option<f64> {
+    let at = first.iter().position(|f| second.first().is_some_and(|s| s.1 == f.1))?;
+    let tail = &first[at..];
+    let same = tail.len() >= 2 && tail.len() < second.len() && tail.iter().zip(second).all(|(a, b)| a.1 == b.1);
+    (same && at > 0).then_some(tail[0].0)
 }
 
 /// Two clips that share footage as one: all of `first`, then `second` from where it ends.
@@ -2108,21 +2185,79 @@ pub fn join_overlap(first: &str, second: &str, lead: f64) -> Result<String, Stri
     if lead < 0.0 || from <= 0.0 || b - from < 0.5 {
         return Err("These two clips don't follow each other.".into());
     }
+    join_pieces(&[(first, 0.0, a), (second, from, b)], first)
+}
+
+/// Pieces of different clips (path, from, to) as one, saved as "… (joined)" next to `named`.
+fn join_pieces(pieces: &[(&str, f64, f64)], named: &str) -> Result<String, String> {
     let mut parts: Vec<String> = Vec::new();
     let joined = (|| {
-        let none = AudioEdit::default();
-        parts.push(cut_piece(first, 0.0, a, &none, None, &[])?);
-        parts.push(cut_piece(second, from, b, &none, None, &[])?);
-        if !can_join(&parts[0], &parts[1]) {
-            return Err("The two parts came out different, so they can't be joined. You can cut the repeat instead.".into());
+        for &(path, from, to) in pieces {
+            parts.push(cut_piece(path, from, to, &AudioEdit::default(), None, &[])?);
         }
-        let out = unique(Path::new(first), " (joined)", &ext_of(Path::new(&parts[0])));
-        join_files(&parts, &out, lead + b)
+        let mut tracks: Vec<(String, i64)> = Vec::new();
+        let own: Vec<_> = parts.iter().map(|p| named_tracks(p)).collect();
+        if own.iter().any(|t| *t != own[0]) {
+            for t in own.iter().flatten() {
+                if !tracks.iter().any(|x| x.0 == t.0) {
+                    tracks.push(t.clone());
+                }
+            }
+            for (p, _) in parts.iter().zip(&own).filter(|(_, t)| **t != tracks) {
+                fill_tracks(p, &tracks)?;
+            }
+        }
+        if parts[1..].iter().any(|p| !can_join(&parts[0], p)) {
+            return Err("The parts came out different, so they can't be joined.".into());
+        }
+        let out = unique(Path::new(named), " (joined)", &ext_of(Path::new(&parts[0])));
+        join_files(&parts, &out, pieces.iter().map(|(_, a, b)| b - a).sum())
     })();
     for p in &parts {
         let _ = fs::remove_file(p);
     }
     joined
+}
+
+/// Whole clips one after another as one new clip, saved as "… (joined)" next to `named`.
+/// What two of them both show (a clip saved soon after another starts a little before that one
+/// ended) is in it once. It keeps the kills the clips are marked with, when all of them are.
+pub fn join_clips(paths: &[String], named: &str) -> Result<String, String> {
+    use crate::autoclip::{kills_tag, parse_kills, KILLS_TAG};
+    if paths.len() < 2 {
+        return Err("Pick at least two clips to combine.".into());
+    }
+    if let Some(odd) = paths[1..].iter().find(|p| !can_combine(&paths[0], p)) {
+        let name = Path::new(odd).file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        return Err(format!("“{name}” was recorded with different settings, so it can't be combined with the others."));
+    }
+    // Only reading: the bar is for the cutting and joining after it.
+    let quiet = ffmpeg::stage(0.0, 0.0);
+    let frames: Vec<_> = paths.iter().map(|p| stored_frames(p).unwrap_or_default()).collect();
+    drop(quiet);
+    let (mut pieces, mut kills, mut at, mut marked) = (Vec::new(), Vec::new(), 0.0, true);
+    for (i, p) in paths.iter().enumerate() {
+        let info = probe(p)?;
+        // The earlier one's end is cut, not the later one's start: that starts on a whole
+        // picture, so nothing is re-encoded. Half a frame early, to land between two.
+        let to = match frames.get(i + 1).and_then(|next| starts_inside(&frames[i], next)) {
+            Some(t) if t > 0.5 => t - 0.5 / info.fps.max(1.0),
+            _ => info.duration,
+        };
+        let own = parse_kills(&format_tag(p, KILLS_TAG), info.duration);
+        marked &= !own.is_empty();
+        kills.extend(own.iter().filter(|k| **k <= to).map(|k| k + at));
+        pieces.push((p.as_str(), 0.0, to));
+        at += to;
+    }
+    let made = join_pieces(&pieces, named)?;
+    if marked {
+        let tag = kills_tag(probe(&made)?.duration, &kills);
+        if let Err(e) = set_format_tags(Path::new(&made), &[(KILLS_TAG, &tag)]) {
+            crate::log!("[rewind] the combined clip's kills weren't kept: {e}");
+        }
+    }
+    Ok(made)
 }
 
 /// Like `cut_joined`, but each join is a speed ramp (ramp.rs) instead of a hard cut:
@@ -3304,6 +3439,67 @@ mod tests {
         assert!(ffmpeg::cmd("ffmpeg").args(&a).output().unwrap().stderr.is_empty(), "plays through the join");
         // One inside the other isn't joined.
         assert!(join_overlap(&src, &second, len - 2.5).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Joins every clip in HINDSIGHT_JOIN (a folder of copies), by name.
+    #[test]
+    #[ignore]
+    fn join_real_clips() {
+        crate::ffmpeg::init(None);
+        let mut list: Vec<String> = fs::read_dir(std::env::var("HINDSIGHT_JOIN").unwrap()).unwrap().map(|f| f.unwrap().path().to_string_lossy().into_owned()).collect();
+        list.sort();
+        let at = std::time::Instant::now();
+        let made = join_clips(&list, &list[list.len() - 1]).unwrap();
+        let sum: f64 = list.iter().map(|p| probe(p).unwrap().duration).sum();
+        println!("{made}: {:.2} s of {sum:.2}, took {:.1} s", probe(&made).unwrap().duration, at.elapsed().as_secs_f64());
+    }
+
+    #[test]
+    fn whole_clips_combine_in_the_order_given() {
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        let d = tmp("combine");
+        let src = rewind_like(&d, "whole.mkv", "h264_nvenc");
+        let len = probe(&src).unwrap().duration;
+        let none = AudioEdit::default();
+        let one = trim(&src, 0.0, len / 2.0, true, &none).unwrap();
+        let two = trim(&src, len / 2.0, len, true, &none).unwrap();
+        for (p, k) in [(&one, 0.5), (&two, 1.0)] {
+            let l = probe(p).unwrap().duration;
+            set_format_tags(Path::new(p), &[(crate::autoclip::KILLS_TAG, &crate::autoclip::kills_tag(l, &[k]))]).unwrap();
+        }
+        let list = [one.clone(), two.clone(), one.clone()];
+        let made = join_clips(&list, &two).unwrap();
+        let p = probe(&made).unwrap();
+        assert!((p.duration - len * 1.5).abs() < 0.2, "{} of {}", p.duration, len * 1.5);
+        assert_eq!((p.audio_tracks, track_titles(&made)), (2, track_titles(&src)));
+        assert!(made.starts_with(two.trim_end_matches(".mkv")) && made.contains(" (joined)"), "{made}");
+        // Every clip's kills, moved to where that clip now starts.
+        let kills = crate::autoclip::parse_kills(&format_tag(&made, crate::autoclip::KILLS_TAG), p.duration);
+        let want = [0.5, len / 2.0 + 1.0, len + 0.5];
+        assert!(kills.len() == 3 && kills.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.15), "{kills:?} {want:?}");
+        let mut a = ffmpeg::args(&["-v", "error", "-i"]);
+        a.push(made.into());
+        a.extend(ffmpeg::args(&["-f", "null", "-"]));
+        assert!(ffmpeg::cmd("ffmpeg").args(&a).output().unwrap().stderr.is_empty(), "plays through the joins");
+        assert!(Path::new(&one).exists() && Path::new(&two).exists());
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 4, "no pieces left behind");
+        // Two saves of one buffer, the second from 0.6 s before the first ends, with an app's
+        // own sound track only there: every picture once, and the track silent before it.
+        let first = trim(&src, 0.0, 3.6, true, &none).unwrap();
+        let second = trim(&src, 3.017, len, true, &none).unwrap();
+        fill_tracks(&second, &[("Desktop audio".into(), 1), ("Microphone".into(), 1), ("Brave".into(), 2)]).unwrap();
+        assert!(!can_join(&first, &second) && can_combine(&first, &second));
+        let made = join_clips(&[first, second], &one).unwrap();
+        assert_eq!(track_titles(&made), ["Desktop audio", "Microphone", "Brave"]);
+        assert_eq!(stored_frames(&made).unwrap().len(), stored_frames(&src).unwrap().len());
+        assert!(frame_hashes(&made, 0, 400) == frame_hashes(&src, 0, 400), "every picture, once, untouched");
+        let other = rewind_like(&d, "other.mkv", "hevc_nvenc");
+        assert!(join_clips(&[one.clone(), other], &one).unwrap_err().contains("different settings"));
+        assert!(join_clips(&[one.clone()], &one).is_err());
         let _ = fs::remove_dir_all(&d);
     }
 

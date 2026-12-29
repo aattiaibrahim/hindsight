@@ -554,7 +554,7 @@ export type RiotRegion = "na" | "eu" | "ap" | "kr" | "br" | "latam";
 /** A streamer in a clip's match (streamers.rs). */
 /** How a player was matched to a channel: your link, the same name, the name without "TTV"
  *  (and Twitch's spelling), or a similar channel streaming that game then. */
-export type StreamerHow = "linked" | "same" | "stripped" | "likely" | "possible";
+export type StreamerHow = "linked" | "same" | "stripped" | "likely" | "possible" | "unlikely";
 /** Another channel that could be the same player, to pick from */
 export type StreamerAlt = { login: string; display: string; how: StreamerHow; vod: string };
 export type StreamerHit = { name: string; agent: string; ally: boolean; login: string; display: string; vod: string | null; killAt: number | null; youKilled: boolean; how: StreamerHow; player: string; platform?: "twitch" | "kick"; others?: StreamerAlt[] };
@@ -1051,6 +1051,10 @@ export const api = {
   replayMatch: (clip: string, replay: string) => invoke<ReplayMatch | null>("replay_match", { clip, replay }),
   /** The replay's picture with the clip's sound, moved `later` seconds: a new clip, or a copy to play first. */
   /** Two clips that share footage as one new clip; both originals stay. */
+  /** Whole clips as one new clip, in this order; named and dated like `dated`. The originals stay. */
+  combineClips: (paths: string[], dated: string) => invoke<string>("combine_clips", { paths, dated }),
+  /** Which can't be combined with the first one (recorded with other settings) */
+  cantCombine: (paths: string[]) => invoke<string[]>("cant_combine", { paths }),
   joinOverlap: (first: string, second: string, lead: number) => invoke<string>("join_overlap", { first, second, lead }),
   replayCombine: (clip: string, replay: string, at: ReplayMatch, later: number, preview: boolean) => invoke<string>("replay_combine", { clip, replay, at, later, preview }),
   /** Check which originals were cut into one of their candidates (reads them; "game" / "busy": try later). */

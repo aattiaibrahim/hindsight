@@ -70,7 +70,7 @@ const isDeadlock = (c: ClipFile | undefined | null) => c?.folder.toLowerCase() =
 /** The lobby by team: yours first (you, then streamers, then the rest), or one list when
  *  you aren't in it (a replay recorded by someone else) or there are no teams (Deathmatch). */
 export function lobbyGroups(f: StreamersFound): [string, LobbyPlayer[], "ally" | "enemy" | "all"][] {
-  const live = new Set(f.streamers.map((s) => s.player));
+  const live = new Set(f.streamers.filter((s) => s.how !== "unlikely").map((s) => s.player));
   const order = (xs: LobbyPlayer[]) => [...xs].sort((a, b) => Number(b.me) - Number(a.me) || Number(live.has(b.player)) - Number(live.has(a.player)));
   if (!f.lobby.some((l) => l.me) || !f.lobby.some((l) => l.ally)) return f.lobby.length ? [["Players", order(f.lobby), "all"]] : [];
   return (
@@ -190,13 +190,16 @@ function CopyName({ id }: { id: string }) {
 
 /** How sure a match is, in words. */
 const howLabel = (p: StreamerHit) =>
-  p.how === "linked" ? "Linked by you" : p.how === "same" ? "Same name" : p.how === "stripped" ? (/ttv|twitch/i.test(p.name) ? "Name without TTV" : "Same name, Twitch spelling") : p.how === "possible" ? "Possible" : "Likely";
+  p.how === "linked" ? "Linked by you" : p.how === "same" ? "Same name" : p.how === "stripped" ? (/ttv|twitch/i.test(p.name) ? "Name without TTV" : "Same name, Twitch spelling") : p.how === "possible" ? "Possible" : p.how === "unlikely" ? "Low likelihood" : "Likely";
+/** Not sure it's them: a hollow mark, and "Not them" to turn it down. */
+const isGuess = (p: StreamerHit) => p.how === "likely" || p.how === "possible" || p.how === "unlikely";
 const howTitle: Record<StreamerHit["how"], string> = {
   linked: "You linked this player to this channel.",
   same: "Their game name is this channel, and it streams this game.",
   stripped: "Their game name is this channel's, once \"TTV\" or characters the site doesn't allow are taken out, and it streams this game.",
   likely: "A channel with a similar name that was streaming this game at this moment. A good guess, not certain.",
   possible: "A channel whose name starts or ends with theirs, streaming this game at this moment. Could be them, could be someone else: check before trusting it.",
+  unlikely: "Their game name is this channel, but nothing says it was streaming this game. It's them only if they forgot to change the category; most likely it's someone else.",
 };
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -635,6 +638,8 @@ export function StreamersPanel({
   }, [clipPath, moments, onMoments]);
   if (!on) return null;
   const f = state.found;
+  const unlikely = f?.streamers.filter((s) => s.how === "unlikely").length ?? 0;
+  const streaming = (f?.streamers.length ?? 0) - unlikely;
   const me = f?.lobby.find((l) => l.me);
   const mine = me ? me.kda ?? me.kd : null;
   const result = f?.won != null ? (f.won ? "Won" : "Lost") : f?.score ? (f.score[0] > f.score[1] ? "Won" : f.score[0] < f.score[1] ? "Lost" : "Draw") : null;
@@ -786,8 +791,8 @@ export function StreamersPanel({
                         {!l.me && !!l.name.trim() && (siege || !!l.tag.trim()) && <CopyName id={siege ? l.name.trim() : `${l.name.trim()}#${l.tag.trim()}`} />}
                         {p && (
                           <button
-                            className={`streamer-mark ${p.platform === "kick" ? "kick" : "twitch"}${p.how === "likely" || p.how === "possible" ? " guess" : ""}`}
-                            aria-label={`${p.display} on ${p.platform === "kick" ? "Kick" : "Twitch"}${p.how === "likely" || p.how === "possible" ? ` (${howLabel(p).toLowerCase()})` : ""}`}
+                            className={`streamer-mark ${p.platform === "kick" ? "kick" : "twitch"}${isGuess(p) ? " guess" : ""}${p.how === "unlikely" ? " weak" : ""}`}
+                            aria-label={`${p.display} on ${p.platform === "kick" ? "Kick" : "Twitch"}${isGuess(p) ? ` (${howLabel(p).toLowerCase()})` : ""}`}
                             aria-expanded={menu?.player === p.player}
                             title={`${p.platform === "kick" ? "kick.com" : "twitch.tv"}/${p.login} · ${howLabel(p)}`}
                             onClick={(e) => {
@@ -800,7 +805,7 @@ export function StreamersPanel({
                         )}
                         {p && menu?.player === p.player && createPortal(
                           <div className="streamer-menu" role="menu" style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 190) }}>
-                            <b>{p.display} is on {p.platform === "kick" ? "Kick" : "Twitch"}</b>
+                            <b>{p.how === "unlikely" ? "Might be" : ""} {p.display} {p.how === "unlikely" ? "" : "is "}on {p.platform === "kick" ? "Kick" : "Twitch"}</b>
                             <small className="muted">
                               {p.platform === "kick" ? "kick.com" : "twitch.tv"}/{p.login}{" "}
                               <span className={`how-tag ${p.how}`} title={howTitle[p.how]}>{howLabel(p)}</span>
@@ -818,7 +823,7 @@ export function StreamersPanel({
                                 {p.others.length} other channel{p.others.length === 1 ? "" : "s"} could be them…
                               </button>
                             )}
-                            {(p.how === "likely" || p.how === "possible") && (
+                            {isGuess(p) && (
                               <button role="menuitem" onClick={() => { setMenu(null); notThem(p); }}>
                                 Not them
                               </button>
@@ -859,7 +864,7 @@ export function StreamersPanel({
                               <button className="lobby-pick-name" onClick={() => o.vod && openUrl(o.vod).catch(() => {})} title={`Watch twitch.tv/${o.login} at this moment`}>
                                 {o.display || o.login}
                               </button>
-                              <span className={`how-tag ${o.how}`}>{o.how === "possible" ? "Possible" : o.how === "stripped" ? "Spelling" : "Likely"}</span>
+                              <span className={`how-tag ${o.how}`}>{o.how === "unlikely" ? "Low likelihood" : o.how === "possible" ? "Possible" : o.how === "stripped" ? "Spelling" : "Likely"}</span>
                               <button className="lobby-vod" onClick={() => pick(p.player, o.login)} title={`Link ${p.name} to twitch.tv/${o.login}, for every clip`}>
                                 It's them
                               </button>
@@ -879,7 +884,8 @@ export function StreamersPanel({
           ) : (
             <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
               <small className="muted" style={{ flex: 1 }}>
-                {f.streamers.length ? `${f.streamers.length} streaming.` : "Nobody was found streaming."}
+                {streaming ? `${streaming} streaming.` : unlikely ? "" : "Nobody was found streaming."}
+                {unlikely > 0 && ` ${unlikely}${streaming ? " more" : ""} with a low likelihood.`}
                 {league && !leagueRegion ? " Set your League region in Settings → Connections → Streamers to open players' op.gg pages." : ` Click a name for their stats on ${site}.`}
                 {state.busy ? " Checking…" : ""}
               </small>

@@ -1,3 +1,4 @@
+import { GameIcon } from "./GameIcon";
 import { useMemo, useRef, useState } from "react";
 import { ClipFile, fmtSize, Settings } from "./api";
 import { clipTail as tail } from "./dupes";
@@ -19,6 +20,7 @@ function KeptRow({ clip, why, onOpen, action, onAction }: { clip: ClipFile; why:
       <div className="clean-main">
         <div className="card-title">{titleOf(clip.path) || clip.name}</div>
         <div className="card-meta">
+          <GameIcon name={clip.folder} size={14} />
           {why} · {clip.folder} · {when(clip.modified)}
           {clip.location === "nas" && " · on the NAS"}
         </div>

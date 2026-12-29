@@ -22,6 +22,7 @@ export function installDevMock() {
     ["Rainbow Six Siege", "Scoped clutch", 0.4, 22],
     ["League of Legends", "Baron steal", 0.45, 35],
     ["Marvel Rivals", "Team-up ult", 1.1, 75],
+    ["Marvel Rivals", "Portal play", 1.101, 60],
     ["Hunt Showdown", "Bayou extract", 1.2, 40],
     ["Payday The Heist", "Clean heist", 2.2, 18],
     ["Deadlock", "Late team fight", 2.4, 30],
@@ -228,8 +229,8 @@ export function installDevMock() {
       if (demo === "montage" || demo === "stats" || demo === "collections") send("show-view", demo);
       if (demo === "live") send("show-view", "live");
     }, 900);
-  }  const emit = (event: string) =>
-    (listeners.get(event) ?? []).forEach((id) => callbacks.get(id)?.({ event, id: 0, payload: null }));
+  }  const emit = (event: string, payload: unknown = null) =>
+    (listeners.get(event) ?? []).forEach((id) => callbacks.get(id)?.({ event, id: 0, payload }));
   const mockOverlap = clips.slice(0, 6).map((c) => c.path);
   const mockFrozen = new URLSearchParams(location.search).get("frozen");
   // mockSave() in the console: a clip saved with the hotkey.
@@ -385,6 +386,20 @@ let mockAiEpoch = 0;
       await new Promise((r) => setTimeout(r, 700));
       if (mockFrozen === "waiting") throw "waiting";
       return String(a.replay).includes(" new ") ? { offset: 4.31, from: 2, to: 43 } : null;
+    },
+    // ?oddclip: the VALORANT ones were recorded with other settings.
+    cant_combine: (a) => (location.search.includes("oddclip") ? (a.paths as string[]).slice(1).filter((p) => p.includes("VALORANT")) : []),
+    combine_clips: async (a) => {
+      for (const pct of [20, 55, 90]) {
+        await new Promise((r) => setTimeout(r, 500));
+        emit("edit-progress", { path: a.dated, pct });
+      }
+      const made = { ...clips.find((c) => c.path === a.dated)! };
+      made.path = made.path.replace(/\.(\w+)$/, " (joined).$1");
+      made.name += " (joined)";
+      clips = [made, ...clips];
+      setTimeout(() => emit("clips-changed"));
+      return made.path;
     },
     join_overlap: async (a) => {
       await new Promise((r) => setTimeout(r, 900));
@@ -570,7 +585,7 @@ let mockAiEpoch = 0;
     safe_start: () => false,
     read_theme: () => ":root { --accent: #ff4d8d; }",
     export_theme: () => null,
-    clip_continues: () => ({ "mirage awp flick.mkv": "1v3 clutch.mkv" }),
+    clip_continues: () => ({ "mirage awp flick.mkv": "1v3 clutch.mkv", "team-up ult.mkv": "portal play.mkv" }),
     copy_text: () => null,
     set_secret: (a) => { secrets[a.name as string] = !!a.value; return null; },
     check_sharing: () => [["catbox", [{ host: "catbox.moe", state: "ok" }, { host: "files.catbox.moe", state: "blocked" }]], ["litterbox", [{ host: "litter.catbox.moe", state: "ok" }]], ["discord", [{ host: "discord.com", state: "ok" }]], ["streamable", [{ host: "streamable.com", state: "ok" }]]],
@@ -706,7 +721,7 @@ let mockAiEpoch = 0;
         ],
         streamers: [
           { name: "tarik", agent: "Jett", ally: false, login: "tarik", display: "tarik", vod: "https://www.twitch.tv/videos/1?t=1h10m14s", killAt: 14, youKilled: true, how: "same", player: "valorant:tarik#na1" },
-          { name: "kyedae", agent: "Sage", ally: true, login: "kyedae", display: "Kyedae", vod: "https://www.twitch.tv/videos/2?t=0h40m0s", killAt: null, youKilled: false, how: "same", player: "valorant:kyedae#na1" },
+          { name: "kyedae", agent: "Sage", ally: true, login: "kyedae", display: "Kyedae", vod: "https://www.twitch.tv/videos/2?t=0h40m0s", killAt: null, youKilled: false, how: location.search.includes("unlikely") ? "unlikely" : "same", player: "valorant:kyedae#na1" },
           { name: "snowy", agent: "Clove", ally: false, login: "snowyone0", display: "snowyone0", vod: "https://www.twitch.tv/videos/4?t=0h20m0s", killAt: null, youKilled: false, how: "possible", player: "valorant:snowy#eu1", others: [{ login: "snowy_gg", display: "snowy_gg", how: "possible", vod: "https://www.twitch.tv/videos/5?t=0h21m0s" }, { login: "snowyking", display: "SnowyKing", how: "possible", vod: "https://www.twitch.tv/videos/6?t=0h22m0s" }] },
         ].map((s) => (mockLinks[s.player] ? { ...s, login: mockLinks[s.player], display: mockLinks[s.player], how: "linked", others: [] } : s)).filter((s) => !mockDismissed.has(`${s.player}|${s.login}`)),
       };

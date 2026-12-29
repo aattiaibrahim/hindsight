@@ -95,9 +95,34 @@ pub fn note(dir: &Path, clip: &Path, prev: &Path) -> Result<(), String> {
             m.remove(&k);
         }
     }
-    m.insert(key(clip), prev.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+    m.insert(key(clip), name(prev));
+    store(dir, &m)
+}
+
+fn name(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// `from` were combined into `made`: a clip that continues one of them continues it now,
+/// and it continues what they did.
+pub fn joined(dir: &Path, from: &[PathBuf], made: &Path) -> Result<(), String> {
+    let mut m = load(dir);
+    let inside: Vec<String> = from.iter().map(|p| key(p)).collect();
+    let before = inside.iter().find_map(|k| m.get(k).filter(|prev| !inside.contains(&prev.to_lowercase())).cloned());
+    for (clip, prev) in m.iter_mut() {
+        if inside.contains(&prev.to_lowercase()) && !inside.contains(clip) {
+            *prev = name(made);
+        }
+    }
+    if let Some(prev) = before {
+        m.insert(key(made), prev);
+    }
+    store(dir, &m)
+}
+
+fn store(dir: &Path, m: &HashMap<String, String>) -> Result<(), String> {
     let tmp = dir.join(format!("{FILE}.tmp"));
-    fs::write(&tmp, serde_json::to_vec(&m).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    fs::write(&tmp, serde_json::to_vec(m).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     fs::rename(&tmp, dir.join(FILE)).map_err(|e| e.to_string())
 }
 
@@ -147,6 +172,12 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         note(&dir, Path::new("C:/c/Game/B.mkv"), Path::new("C:/c/Game/A clip.mkv")).unwrap();
         assert_eq!(load(&dir).get("b.mkv").map(String::as_str), Some("A clip.mkv"));
+        // B and C combined: D continues the new clip, which continues A.
+        note(&dir, Path::new("C:/c/C.mkv"), Path::new("C:/c/B.mkv")).unwrap();
+        note(&dir, Path::new("C:/c/D.mkv"), Path::new("C:/c/C.mkv")).unwrap();
+        joined(&dir, &[PathBuf::from("C:/c/B.mkv"), PathBuf::from("C:/c/C.mkv")], Path::new("C:/c/C (joined).mkv")).unwrap();
+        let m = load(&dir);
+        assert_eq!((m["d.mkv"].as_str(), m["c (joined).mkv"].as_str(), m["c.mkv"].as_str()), ("C (joined).mkv", "A clip.mkv", "B.mkv"));
         assert_eq!(joining_path(Path::new("C:/c/Game/A.mkv")), PathBuf::from("C:/c/Game/.joining-A.mkv"));
         let _ = fs::remove_dir_all(&dir);
     }

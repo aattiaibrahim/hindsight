@@ -358,7 +358,7 @@ const MONITOR_MODE_HINT: Record<Settings["monitorMode"], string> = {
 };
 
 /** One choice out of a few, side by side. */
-export function Seg<T extends string | number>({ label, value, options, onPick }: { label: string; value: T; options: readonly (readonly [T, string])[]; onPick: (v: T) => void }) {
+export function Seg<T extends string | number>({ label, value, options, onPick }: { label: string; value: T; options: readonly (readonly [T, React.ReactNode])[]; onPick: (v: T) => void }) {
   return (
     <div className="seg" role="radiogroup" aria-label={label}>
       <SlidingPill glideFar />

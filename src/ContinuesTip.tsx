@@ -25,7 +25,7 @@ export function ContinuesTip({ page, layout, active, onSettings }: { page: RefOb
     const find = () => {
       const view = sc.getBoundingClientRect();
       const from = list.getBoundingClientRect();
-      const cards = [...sc.querySelectorAll<HTMLElement>(".card .continues-tag")].map((t) => {
+      const cards = [...sc.querySelectorAll<HTMLElement>(".card .continues-tag, .card .combine-btn")].map((t) => {
         const el = t.closest<HTMLElement>(".card")!;
         return { path: el.dataset.path, r: el.querySelector(".thumb")!.getBoundingClientRect() };
       });

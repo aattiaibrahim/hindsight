@@ -1,3 +1,4 @@
+import { GameIcon } from "./GameIcon";
 import { Select } from "./Select";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, ClipFile, codecLabel, errText, fmtDuration, Settings } from "./api";
@@ -14,6 +15,7 @@ function MiniClip({ clip }: { clip: ClipFile }) {
       <div style={{ flex: 1, minWidth: 0 }}>
         <div className="card-title">{title}</div>
         <div className="card-meta">
+          <GameIcon name={clip.folder} size={14} />
           {own ? `${clip.folder} · ` : ""}
           {clipWhen(clip.modified)}
         </div>

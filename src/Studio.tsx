@@ -436,6 +436,7 @@ function PickerCard({ clip, onOpen }: { clip: ClipFile; onOpen: (p: string) => v
       </div>
       <div className="card-title">{clip.name}</div>
       <div className="card-meta">
+        <GameIcon name={clip.folder} size={14} />
         {clip.folder} · {when} · {fmtSize(clip.size)}
       </div>
     </button>

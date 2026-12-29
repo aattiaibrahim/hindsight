@@ -5,7 +5,6 @@ import { ClipPair } from "./ClipPair";
 import { KeptSection } from "./Kept";
 import { Overlaps } from "./Overlaps";
 import { overlapPairs } from "./overlapPairs";
-import { tagIdsOf, tagKey } from "./tags";
 import { api, ChecksState, ClipFile, errText, fmtSize, Settings, DupeSet, GameSuggestion, forDesktop } from "./api";
 import { GameIcon } from "./GameIcon";
 import { ConfirmDialog } from "./ConfirmUpdate";
@@ -65,6 +64,7 @@ function Row({
       <div className="clean-main">
         <div className="card-title">{clip.name}</div>
         <div className="card-meta">
+          <GameIcon name={clip.folder} size={14} />
           {clip.folder} · {when(clip.modified)}
           {clip.location === "linked" && ` · ${clip.source}`}
           {nasOnly && " · only on the NAS"}
@@ -590,6 +590,7 @@ export function Cleanup({
   onOpen,
   onDelete,
   onRemove,
+  onJoined,
   onToast,
   onChanged,
   sortList = [],
@@ -610,6 +611,8 @@ export function Cleanup({
   onDelete: (paths: string[]) => Promise<boolean>;
   /** Deletes without asking, with Undo */
   onRemove: (paths: string[]) => void;
+  /** Joined into one clip: it takes over their tags and title */
+  onJoined: (made: string, from: string[]) => void;
   onToast: (t: string, err?: boolean, sub?: string, action?: { label: string; run: () => void }) => void;
   onChanged: () => void;
 }) {
@@ -638,15 +641,6 @@ export function Cleanup({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [clips, settings.dupesKept, alreadyTrimmed, dupes],
   );
-  const joined = (made: string, from: string[]) => {
-    const s = now.current;
-    const tags = [...new Set(from.flatMap(tagIdsOf))];
-    const title = from.map((p) => s.clipTitles?.[tagKey(p)]).find(Boolean);
-    update({
-      ...(tags.length ? { clipTags: { ...s.clipTags, [tagKey(made)]: tags } } : {}),
-      ...(title ? { clipTitles: { ...s.clipTitles, [tagKey(made)]: title } } : {}),
-    });
-  };
   const checks = useChecks();
   const checking = asked(checks);
   // Where you'd scrolled to, put back when you come back (from Studio, say).
@@ -698,7 +692,7 @@ export function Cleanup({
         onDelete={onDelete}
         onRemove={onRemove}
         onKeepBoth={keepBoth}
-        onJoined={joined}
+        onJoined={onJoined}
         onToast={onToast}
         onChanged={onChanged}
       />

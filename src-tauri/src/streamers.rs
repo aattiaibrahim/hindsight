@@ -278,8 +278,9 @@ pub struct Unfound {
 }
 
 /// How a player was matched to a channel: linked by you, the same name, the name without
-/// "TTV" and the like, a channel with a similar name streaming that game then, or (weaker)
-/// one whose name only starts or ends with theirs.
+/// "TTV" and the like, a channel with a similar name streaming that game then, (weaker) one
+/// whose name only starts or ends with theirs, or (least) their name on a channel with no
+/// sign of the game: someone else's, or theirs with the wrong category set.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]
 pub enum How {
@@ -288,6 +289,7 @@ pub enum How {
     Stripped,
     Likely,
     Possible,
+    Unlikely,
 }
 
 /// Another channel that could be the same player (shown under "+N more" to pick from).
@@ -845,32 +847,37 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
         // The most sure channel that has a broadcast saved for this moment. One with the
         // name but nothing saved then is probably someone else.
         // Every channel that could be them and was streaming then, most sure first.
-        let live: Vec<(TwitchUser, String, How)> = candidates(game, p, kn)
+        let mut live: Vec<(TwitchUser, String, How)> = candidates(game, p, kn)
             .into_iter()
-            .filter_map(|(l, how)| {
+            .filter_map(|(l, mut how)| {
                 let user = kn.users.get(&l).and_then(|(_, u)| u.clone())?;
                 let (v, o) = kn.vods.get(&user.id).and_then(|(_, v)| vod_at(v, at))?;
-                // The same name isn't enough: a channel with no sign of this game is someone
-                // else's (Likely and Possible ones were found streaming it).
+                // The same name isn't enough: a channel with no sign of this game is probably
+                // someone else's (Likely and Possible ones were found streaming it).
                 if matches!(how, How::Same | How::Stripped) && !(plays(&v.category, game) || titled(&v.title, game)) {
-                    return None;
+                    how = How::Unlikely;
                 }
                 // A guess (not your link or their exact name) streaming in a language nobody on
                 // your server speaks is someone else: an EU streamer isn't in an NA match.
                 let region = if m.region.is_empty() { kn.region } else { m.region.as_str() };
-                if matches!(how, How::Likely | How::Stripped | How::Possible) && game == "valorant" && !(speaks(region, &v.lang) && speaks(region, &user.lang)) {
+                if matches!(how, How::Likely | How::Stripped | How::Possible | How::Unlikely) && game == "valorant" && !(speaks(region, &v.lang) && speaks(region, &user.lang)) {
                     return None;
                 }
                 Some((user, vod_link(&v.id, o), how))
             })
             .collect();
-        let guess = |h: How| matches!(h, How::Stripped | How::Likely | How::Possible);
+        live.sort_by_key(|(_, _, h)| *h == How::Unlikely);
+        let guess = |h: How| matches!(h, How::Stripped | How::Likely | How::Possible | How::Unlikely);
         // When the best is a guess, the other guesses are offered to pick from.
         let others: Vec<Alt> = match live.first() {
             Some((_, _, h)) if guess(*h) => live.iter().skip(1).filter(|(_, _, h)| guess(*h)).map(|(u, v, h)| Alt { login: u.login.clone(), display: u.display.clone(), how: *h, vod: v.clone() }).collect(),
             _ => Vec::new(),
         };
-        let hit = live.into_iter().next().map(|(u, v, h)| (u, v, h, "twitch")).or_else(|| kick_hit(game, p, kn, at));
+        let hit = live.into_iter().next().map(|(u, v, h)| (u, v, h, "twitch"));
+        let hit = match hit {
+            Some(h) if h.2 != How::Unlikely => Some(h),
+            weak => kick_hit(game, p, kn, at).or(weak),
+        };
         let Some((user, vod, how, platform)) = hit else {
             out.others += 1;
             if !p.name.trim().is_empty() {
@@ -895,6 +902,13 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
         });
     }
     out
+}
+
+impl Found {
+    /// The streamers named on the clip's card: not the long shots.
+    fn badge(&self) -> Vec<String> {
+        self.streamers.iter().filter(|s| s.how != How::Unlikely).map(|s| s.display.clone()).collect()
+    }
 }
 
 // ---------- the network ----------
@@ -1914,8 +1928,9 @@ pub fn siege_badges(dir: &Path, replays: &[crate::siege_replay::Saved], clips: &
         let got = rounds.entry(file.to_path_buf()).or_insert_with(|| crate::siege_replay::read_header(file).map(|r| crate::siege_replay::as_match(saved, &r)));
         let Some((m, me)) = got else { continue };
         let f = found(m, me, *start, *end, &known(&c, &links));
-        if !f.streamers.is_empty() {
-            out.insert(path.clone(), f.streamers.into_iter().map(|s| s.display).collect());
+        let names = f.badge();
+        if !names.is_empty() {
+            out.insert(path.clone(), names);
         }
     }
     out
@@ -1992,8 +2007,9 @@ pub fn league_badges(dir: &Path, clips: &[(String, i64, i64)]) -> BTreeMap<Strin
     for (path, start, end) in clips {
         let Some(g) = crate::league_live::game_for(&games, *start, *end) else { continue };
         let f = found(&g.m, &g.me, *start, *end, &known(&c, &links));
-        if !f.streamers.is_empty() {
-            out.insert(path.clone(), f.streamers.into_iter().map(|s| s.display).collect());
+        let names = f.badge();
+        if !names.is_empty() {
+            out.insert(path.clone(), names);
         }
     }
     out
@@ -2009,7 +2025,8 @@ pub fn badges(dir: &Path, who: &Who, clips: &[(String, i64, i64)]) -> BTreeMap<S
         .filter_map(|(path, start, end)| {
             let m = match_of(&c.matches, *start, *end)?;
             let f = found(m, &who.me_in(m), *start, *end, &known(&c, &links));
-            (!f.streamers.is_empty()).then(|| (path.clone(), f.streamers.into_iter().map(|s| s.display).collect()))
+            let names = f.badge();
+            (!names.is_empty()).then(|| (path.clone(), names))
         })
         .collect()
 }
@@ -2319,13 +2336,14 @@ mod tests {
                 let p = m[0].players.iter().find(|p| p.name.eq_ignore_ascii_case("tarik")).unwrap();
                 links.links.insert(player_key("valorant", p), "tarik".into());
             }
-            found(&m[0], "me here#na1", start + 590_000, start + 620_000, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &links, region: "na" }).streamers.len()
+            let f = found(&m[0], "me here#na1", start + 590_000, start + 620_000, &Known { users: &users, vods: &vods, searched: &BTreeMap::new(), links: &links, region: "na" });
+            (f.streamers[0].how, f.badge().len())
         };
-        assert_eq!(hits("ASMR", "sleepy ear to ear whispers", false), 0, "someone else with that name");
-        assert_eq!(hits("", "", false), 0, "nothing known: not shown");
-        assert_eq!(hits("VALORANT", "chill", false), 1);
-        assert_eq!(hits("Just Chatting", "VALORANT ranked, then chatting", false), 1, "the title says it");
-        assert_eq!(hits("ASMR", "", true), 1, "you linked them yourself");
+        assert_eq!(hits("ASMR", "sleepy ear to ear whispers", false), (How::Unlikely, 0), "shown as a long shot, with no badge on the clip");
+        assert_eq!(hits("", "", false), (How::Unlikely, 0), "nothing known");
+        assert_eq!(hits("VALORANT", "chill", false), (How::Same, 1));
+        assert_eq!(hits("Just Chatting", "VALORANT ranked, then chatting", false), (How::Same, 1), "the title says it");
+        assert_eq!(hits("ASMR", "", true), (How::Linked, 1), "you linked them yourself");
     }
 
     #[test]

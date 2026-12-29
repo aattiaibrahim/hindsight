@@ -1,3 +1,4 @@
+import { GameIcon } from "./GameIcon";
 import { useEffect, useMemo, useState } from "react";
 import type { ClipFile, NasState } from "./api";
 import { Activity, ActivityKind, FEED_DAYS, clipActivity, dayHeading, feed, mergeNasLog, nasActivity, noteVersion, updateActivity } from "./activityFeed";
@@ -344,14 +345,17 @@ function FeedThumb({ clip }: { clip: ClipFile }) {
 function FeedRow({ a, unread, onOpen, onNews }: { a: Activity; unread: boolean; onOpen: (path: string) => void; onNews: () => void }) {
   const icon = a.kind === "clips" ? <FeedThumb clip={a.clip!} /> : (
     <span className={`feed-icon ${a.kind}`} aria-hidden="true">
-      <Icon name={FEED_ICON[a.kind]} size={16} />
+      {a.game && a.kind !== "nas-bad" ? <GameIcon name={a.game} size={22} /> : <Icon name={FEED_ICON[a.kind]} size={16} />}
     </span>
   );
   const text = (
     <>
       {icon}
       <span className="feed-text">
-        <span className="feed-title">{a.title}</span>
+        <span className="feed-title">
+          {a.kind === "clips" && <GameIcon name={a.game!} size={16} />}
+          {a.title}
+        </span>
         {a.detail && <small>{a.detail}</small>}
       </span>
       {unread && <span className="feed-new">New</span>}
@@ -425,7 +429,7 @@ export function NotificationsPage({
       const e = CHANGELOG.find((x) => x.version === v);
       return e ? entryTitle(e) : undefined;
     };
-    return feed(clipActivity(clips ?? [], now), nasActivity(log.nasLog), updateActivity(log.versions, titleOf));
+    return feed(clipActivity(clips ?? [], now), nasActivity(log.nasLog, [...new Set((clips ?? []).map((c) => c.folder))]), updateActivity(log.versions, titleOf));
   }, [clips, log, now]);
   const lines = group === "whatsnew" ? [] : all;
   const [count, setCount] = useState(FEED_PAGE);

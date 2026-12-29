@@ -3081,7 +3081,6 @@ h2 + .page-row::before { display: none; }
 
 /* Auto clips: kills saved by themselves, waiting to be kept. */
 .auto-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.auto-head h1 { margin-right: auto; }
 .auto-lead { margin: -10px 0 0; font-size: 13px; }
 .auto-card { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
 .auto-thumb { position: relative; aspect-ratio: 16 / 9; border-radius: var(--r-md, 8px); overflow: hidden; background: var(--raised); }
@@ -3460,3 +3459,39 @@ button.file-chip:focus-visible, .file-chip-x:focus-visible { outline: 2px solid 
 .studio #studio-audio-editing[inert] {
   opacity: 0.45;
 }
+
+/* Combining clips: the button on a clip that carries on from another, its tip, and the dialog. */
+.combine-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 6px;
+  background: var(--primary); color: var(--on-accent); font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+.combine-btn:hover { background: var(--primary-hover); }
+.combine-btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.card[data-partner] .thumb { box-shadow: 0 0 0 2px var(--accent); }
+.combine-tip {
+  position: fixed; z-index: 70; max-width: 324px; display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; pointer-events: none;
+  background: var(--float); border: 1px solid var(--float-line); border-radius: 8px; box-shadow: var(--elev-3); font-size: 13px; animation: fade-in 0.12s ease-out;
+}
+.combine-tip b { font-weight: 600; overflow-wrap: anywhere; }
+.combine-tip span { color: var(--muted); font-size: 12px; }
+.modal:has(.combine-strip) { max-width: 560px; }
+.combine-how { margin-top: -6px !important; }
+.combine-strip { display: flex; gap: 2px; height: 74px; border-radius: 8px; overflow: auto hidden; }
+.combine-piece {
+  position: relative; flex: 1 0 0; min-width: 96px; padding: 0; border: 0; overflow: hidden; background: var(--raised); color: #fff;
+  cursor: grab; touch-action: none; user-select: none;
+}
+.combine-piece img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.combine-piece::after { content: ""; position: absolute; inset: 40% 0 0; background: linear-gradient(transparent, rgba(0, 0, 0, 0.75)); }
+.combine-piece.held { cursor: grabbing; filter: brightness(1.2); }
+.combine-piece:focus-visible, .combine-piece.held { outline: 2px solid var(--accent); outline-offset: -2px; }
+.combine-name, .combine-len { position: absolute; bottom: 6px; z-index: 1; font-size: 12px; text-shadow: 0 1px 2px #000; }
+.combine-name { left: 8px; right: 46px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; text-align: left; }
+.combine-len { right: 8px; font-variant-numeric: tabular-nums; }
+
+/* A game's logo beside its name, in a clip's details. */
+.card-meta > .game-icon { margin-right: 5px; vertical-align: middle; position: relative; top: -1px; flex: none; }
+.auto-card .card-title > .game-icon, .feed-title > .game-icon { margin-right: 6px; vertical-align: middle; position: relative; top: -1px; }
+.streamer-mark.weak { opacity: 0.55; }
+.how-tag.unlikely { color: var(--muted); background: transparent; border: 1px dashed color-mix(in srgb, var(--text) 25%, transparent); padding: 0 6px; }
+.game-chip { vertical-align: middle; }

@@ -7,9 +7,9 @@ import type { UploadHost, UploadProgress } from "./api";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import { AutoClip, api, ClipFile, DOWNLOAD_PAGE, errText, forDesktop, GameSuggestion, logUi, studioUnsaved } from "./api";
-import { finished, leave, started, stay, useJobs } from "./activity";
+import { finished, leave, progress, started, stay, useJobs } from "./activity";
 import { wholeSaves } from "./trimRules";
-import { setTagActions, setTagState, tagKey } from "./tags";
+import { setTagActions, setTagState, tagIdsOf, tagKey } from "./tags";
 import { setTitleSaver, setTitleState } from "./titles";
 import { setDiscordClipSaver } from "./DiscordClip";
 import { TagMenu } from "./TagMenu";
@@ -452,6 +452,60 @@ export default function App() {
       return false;
     }
   };
+
+  const removeNow = useRef(removeClips);
+  removeNow.current = removeClips;
+
+  // Clips made into one: it takes over their tags, title, spoiler mark and places in collections.
+  const joined = useCallback(
+    (made: string, from: string[]) => {
+      const s = settingsNow.current;
+      if (!s) return;
+      const [key, keys] = [tagKey(made), from.map(tagKey)];
+      const tags = [...new Set(from.flatMap(tagIdsOf))];
+      const title = keys.map((k) => s.clipTitles?.[k]).find(Boolean);
+      const spoilers = s.spoilers ?? [];
+      const into = (clips: string[]) => {
+        const at = clips.findIndex((k) => keys.includes(k));
+        return at < 0 ? clips : [...clips.slice(0, at), key, ...clips.slice(at)];
+      };
+      return update({
+        ...(tags.length ? { clipTags: { ...s.clipTags, [key]: tags } } : {}),
+        ...(title ? { clipTitles: { ...s.clipTitles, [key]: title } } : {}),
+        ...(keys.some((k) => spoilers.includes(k)) ? { spoilers: [...new Set([...spoilers, key])] } : {}),
+        ...(s.collections?.length ? { collections: s.collections.map((c) => ({ ...c, clips: into(c.clips) })) } : {}),
+      });
+    },
+    [update],
+  );
+  const combineClips = useCallback(
+    async (paths: string[]) => {
+      // It takes the newest one's name and date (dates set when they were saved).
+      const list = clipsNow.current?.filter((c) => paths.includes(c.path)) ?? [];
+      if (list.length !== paths.length) return false;
+      const dated = list.reduce((a, b) => (b.modified > a.modified ? b : a)).path;
+      started(paths, "Combining");
+      const un = listen<{ path: string; pct: number }>("edit-progress", (e) => {
+        if (e.payload.path === dated) paths.forEach((p) => progress(p, e.payload.pct));
+      });
+      let made = "";
+      try {
+        made = await api.combineClips(paths, dated);
+        await joined(made, paths);
+      } catch (e) {
+        // Made, but what it takes over wasn't saved: the originals stay.
+        toast(made ? "Combined, but the originals were kept" : "Couldn't combine them", true, errText(e));
+        return false;
+      } finally {
+        finished(paths, made ? [made] : []);
+        void un.then((f) => f());
+        refresh();
+      }
+      toast(`Combined ${paths.length} clips into one`, false, made.split("\\").pop());
+      return removeNow.current(paths);
+    },
+    [joined, refresh, toast],
+  );
 
   const cancelDelete = useCallback(() => {
     setPendingDelete((p) => {
@@ -1235,6 +1289,7 @@ export default function App() {
             onKeepWhole={v === "totrim" ? askKeepWhole : undefined}
             onSpoiler={markSpoiler}
             onCollect={setCollecting}
+            onCombine={v === "damaged" ? undefined : combineClips}
             onMoveTo={v === "damaged" ? undefined : moveClipsTo}
             sortList={sortList}
             onSettings={() => setView("settings")}
@@ -1253,7 +1308,8 @@ export default function App() {
             update={update}
             onOpen={openInStudio}
             onDelete={requestDelete}
-            onRemove={(p) => void removeClips(p)}
+            onRemove={(p) => void removeNow.current(p)}
+            onJoined={(made, from) => void joined(made, from)?.catch((e) => toast(errText(e), true))}
             onToast={toast}
             onChanged={refresh}
             sortList={sortList}

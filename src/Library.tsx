@@ -28,14 +28,15 @@ import { useSmoothPct } from "./smoothPct";
 
 /** A thumbnail fades in once its picture has loaded (not before, which looked like a pop). */
 const fadeIn = (e: React.SyntheticEvent<HTMLImageElement>) => e.currentTarget.classList.add("in");
-import { AudioLines, Check, Layers, Minus, Pause, Play, Plus, Scissors, Twitch, Eye, EyeOff, FolderOpen, Share2, SlidersHorizontal, Tag as TagIcon, Trash2 } from "lucide-react";
+import { AudioLines, Check, Combine, Layers, Minus, Pause, Play, Plus, Scissors, Twitch, Eye, EyeOff, FolderOpen, Share2, SlidersHorizontal, Tag as TagIcon, Trash2 } from "lucide-react";
 import { menuPoint, openTagMenu, tagIdsOf, useTags } from "./tags";
 import { ClipName } from "./ClipName";
 import { CardMenu } from "./CardMenu";
 import { CardVideo } from "./CardVideo";
 import { titleOf, useTitles } from "./titles";
 import { blockRange } from "./blockRange";
-import { useContinues } from "./continues";
+import { CombineButton, CombineDialog } from "./Combine";
+import { useContinues, useFollows } from "./continues";
 import { ContinuesTip } from "./ContinuesTip";
 
 /** Where each list (all clips, damaged clips) was scrolled to, kept while you're in Studio (the page itself unmounts). */
@@ -157,6 +158,7 @@ function ClipRow({
       <div className="clip-row-main">
         <ClipName clip={clip} />
         <div className="card-meta">
+          <GameIcon name={clip.folder} size={14} />
           {clip.folder} · {time}
           {damage && (damage.state === "damaged" || damage.state === "unreadable") && <span className="src-tag bad with-icon"><Icon name="warn" size={12} />Damaged</span>}
           {damage?.state === "novideo" && <span className="src-tag" title="This file has sound but no picture">Sound only</span>}
@@ -216,6 +218,8 @@ function ClipCard({
   onKeepWhole,
   onSpoiler,
   onTags,
+  follows,
+  onCombine,
   onCollect,
   copying,
   view,
@@ -233,6 +237,10 @@ function ClipCard({
   onSpoiler?: (on: boolean) => void;
   /** Open the tag menu for it (and the rest of the selection) */
   onTags?: (at: { x: number; y: number }) => void;
+  /** The clip this one carries on from, if it's still here */
+  follows?: ClipFile;
+  /** Make one clip of the two */
+  onCombine?: () => void;
   /** Add it (and the rest of the selection) to a collection */
   onCollect?: () => void;
   /** Which list it's in (its NAS badge depends on it) */
@@ -483,8 +491,8 @@ function ClipCard({
         {/* Being trimmed (or compressed…) in Studio: what, and how far, over the picture. */}
         {job && (
           <>
-            <span className="card-job" title={`${job.label} in Studio`}>
-              <Icon name="totrim" size={12} />
+            <span className="card-job" title={job.label}>
+              {job.label === "Combining" ? <Combine size={12} strokeWidth={2} aria-hidden="true" /> : <Icon name="totrim" size={12} />}
               {job.label}
               {jobPct != null ? ` ${jobPct}%` : "…"}
             </span>
@@ -495,7 +503,9 @@ function ClipCard({
         )}
         {/* Status that matters at a glance stays visible; the rest is under the picture. */}
         <div className="card-tags">
-          {continues && (
+          {follows && onCombine && !spoiler.hidden ? (
+            <CombineButton clip={clip} prev={follows} onCombine={onCombine} />
+          ) : continues && (
             <span className="src-tag continues-tag" title={`Saved soon after "${continues}": this clip starts where that one ended`}>
               Continues {continues}
             </span>
@@ -536,6 +546,7 @@ function ClipCard({
       <div className="card-under">
         <div className="card-title">{title || clip.name}</div>
         <div className="card-meta" title={[clip.name, fmtSize(clip.size), info && `${codecLabel(info.codec)} ${containerLabel(clip.path)}`].filter(Boolean).join(" · ")}>
+          {clip.folder && <GameIcon name={clip.folder} size={14} />}
           {clip.folder && `${clip.folder} · `}
           {time}
           {showSize && ` · ${fmtSize(clip.size)}`}
@@ -739,7 +750,7 @@ function gameKey(folder: string) {
  * the window busy.
  */
 type CardProps = Parameters<typeof ClipCard>[0];
-const CARD_FNS = ["onClick", "onToggle", "onDelete", "onToast", "onShare", "onKeepWhole", "onSpoiler", "onTags"] as const;
+const CARD_FNS = ["onClick", "onToggle", "onDelete", "onToast", "onShare", "onKeepWhole", "onSpoiler", "onTags", "onCombine"] as const;
 /** Redraws only when something it shows changed. Its handlers are compared by being there
  *  or not: StableCard hands it ones that never change and call the newest. */
 const MemoCard = memo(ClipCard, (a, b) => {
@@ -785,6 +796,7 @@ function LibraryView({
   onKeepWhole,
   onSpoiler,
   onCollect,
+  onCombine,
   onMoveTo,
   sortList = [],
   onSortReview,
@@ -810,6 +822,8 @@ function LibraryView({
   onSpoiler?: (paths: string[], on: boolean) => void;
   /** Add clips to a collection (opens the picker) */
   onCollect?: (paths: string[]) => void;
+  /** Make one clip of these, in this order; true once made */
+  onCombine?: (paths: string[]) => Promise<boolean>;
   health?: Record<string, Health>;
   onShare?: (r: ShareRequest) => void;
   /** The clip last opened in Studio: scrolled back to and highlighted */
@@ -829,6 +843,8 @@ function LibraryView({
   const [settings, updateSettings] = useSettings();
   const size = clipSizeOf(settings?.clipSize);
   const CARD_MIN = size.min;
+  const followed = useFollows(clips);
+  const [combining, setCombining] = useState<ClipFile[] | null>(null);
   // Streamers found in each Valorant clip's match (Settings → Streamers).
   const streamerBadges = useStreamerBadges(clips, !!settings?.streamers);
   // MP3s saved from Studio: cards in the Clips page's grid, next to the clip they came from.
@@ -1715,6 +1731,8 @@ clips === null ? null : clips.length === 0 && trimMode ? (
                       onShare={() => onShare?.({ path: c.path, size: c.size })}
                       onKeepWhole={onKeepWhole ? () => { void onKeepWhole([c.path]); } : undefined}
                       onSpoiler={onSpoiler ? (on) => onSpoiler(selected.has(c.path) ? [...selected] : [c.path], on) : undefined}
+                      follows={followed.get(c.path)}
+                      onCombine={onCombine && followed.has(c.path) ? () => void onCombine([followed.get(c.path)!.path, c.path]) : undefined}
                       onTags={(at) => openTagMenu(selected.has(c.path) ? [...selected] : [c.path], at)}
                       onCollect={onCollect ? () => onCollect(selected.has(c.path) ? [...selected] : [c.path]) : undefined}
                     />
@@ -1728,7 +1746,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
       )
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [clips, trimMode, damagedMode, hotkey, atFolderRoot, gameFolders, groups.length, activeFilters, viewMode, shownGroups, blocks, layout, range, selected, selecting, health, nasOn, nas?.copying, uploads, links, onKeepWhole, onSpoiler, onDelete, onToast, onShare, onOpen, selectRange, toggle, sharp, size.id, streamerBadges, audioPaths, parentOf],
+    [clips, trimMode, damagedMode, hotkey, atFolderRoot, gameFolders, groups.length, activeFilters, viewMode, shownGroups, blocks, layout, range, selected, selecting, health, nasOn, nas?.copying, uploads, links, onKeepWhole, onSpoiler, onDelete, onToast, onShare, onOpen, selectRange, toggle, sharp, size.id, streamerBadges, audioPaths, parentOf, followed, onCombine],
   );
 
   return (
@@ -2033,6 +2051,11 @@ clips === null ? null : clips.length === 0 && trimMode ? (
               Move to…
             </button>
           )}
+          {onCombine && selected.size > 1 && (
+            <button className="btn small" onClick={() => setCombining(selectedClips)} title="Make one clip of the selected clips">
+              Combine
+            </button>
+          )}
           <button className="btn small" onClick={() => setPreviewing(true)} title="Look through the selected clips before deleting them">
             Preview
           </button>
@@ -2059,6 +2082,17 @@ clips === null ? null : clips.length === 0 && trimMode ? (
         <ContinuesTip page={scroller} layout={layout} active={active} onSettings={onSettings} />
       </div>
     </div>
+    {combining && onCombine && (
+      <CombineDialog
+        clips={combining}
+        onClose={() => setCombining(null)}
+        onCombine={(paths) => {
+          setCombining(null);
+          setSelected(new Set());
+          void onCombine(paths);
+        }}
+      />
+    )}
     <Timeline scroller={scroller} days={days} />
     </div>
   );

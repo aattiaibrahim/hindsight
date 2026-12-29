@@ -1,3 +1,4 @@
+import { GameIcon } from "./GameIcon";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, ClipFile, errText, MatchStat, StreamersFound } from "./api";
 import { HoverPreview } from "./ClipPreview";
@@ -230,7 +231,7 @@ export function StatsPage({ clips, onOpen }: { clips: ClipFile[] | null; onOpen:
     <div className="page stats-page" ref={page} onScroll={(e) => (memory.top = e.currentTarget.scrollTop)}>
       <div className="toolbar">
         <h1>Stats</h1>
-        <Seg label="Game" value={game} options={(Object.keys(GAMES) as Game[]).map((g) => [g, GAMES[g].name] as const)} onPick={pick} />
+        <Seg label="Game" value={game} options={(Object.keys(GAMES) as Game[]).map((g) => [g, <span key={g} className="game-chip"><GameIcon name={clips?.find(GAMES[g].mine)?.folder ?? GAMES[g].name} size={16} />{GAMES[g].name}</span>] as const)} onPick={pick} />
       </div>
       {err && <p className="err-text">{err}</p>}
       {rows && !rows.length && <p className="muted">No matches yet. {GAMES[game].empty}</p>}

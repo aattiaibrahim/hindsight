@@ -14,6 +14,8 @@ export type Activity = {
   /** Clips: the newest one (its picture, and what a click opens) and how many. */
   clip?: ClipFile;
   count?: number;
+  /** The game it's about, for its logo */
+  game?: string;
   /** Updates: the version. */
   version?: string;
 };
@@ -43,7 +45,7 @@ export function clipActivity(clips: ClipFile[], now = Date.now()): Activity[] {
       s.oldest = c.modified;
       continue;
     }
-    const item: Activity = { id: `clips:${c.path}`, at: c.modified, kind: "clips", title: "", clip: c, count: 1 };
+    const item: Activity = { id: `clips:${c.path}`, at: c.modified, kind: "clips", title: "", clip: c, count: 1, game: c.folder };
     open.set(c.folder, { item, oldest: c.modified });
     out.push(item);
   }
@@ -71,8 +73,11 @@ export function mergeNasLog(kept: NasEvent[], now: NasEvent[], at = Date.now()):
   return out.slice(0, 300);
 }
 
-export function nasActivity(log: NasEvent[]): Activity[] {
-  return log.map((e) => ({ id: `nas:${e.at}:${e.text}`, at: e.at, kind: e.kind === "ok" ? "nas-ok" : e.kind === "bad" ? "nas-bad" : "nas-info", title: e.text }));
+/** `games`: your clips' folders, to tell which game a line names ("Copied VALORANT 2026-….mkv"). */
+export function nasActivity(log: NasEvent[], games: string[] = []): Activity[] {
+  const longest = [...games].sort((a, b) => b.length - a.length);
+  const named = (text: string) => longest.find((g) => ` ${text} `.includes(` ${g} `));
+  return log.map((e) => ({ id: `nas:${e.at}:${e.text}`, at: e.at, kind: e.kind === "ok" ? "nas-ok" : e.kind === "bad" ? "nas-bad" : "nas-info", title: e.text, game: e.game ?? named(e.text) }));
 }
 
 /** When this install first ran each version (version -> ms); the newest one is added now. */

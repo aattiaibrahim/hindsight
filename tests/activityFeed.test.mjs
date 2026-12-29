@@ -56,3 +56,9 @@ test("day headings", () => {
   assert.equal(dayHeading(NOW - 24 * H, NOW), "Yesterday");
   assert.notEqual(dayHeading(NOW - 72 * H, NOW), "Yesterday");
 });
+
+test("a line that names one of your games gets its logo", () => {
+  const at = (text, game) => ({ at: NOW, kind: "ok", text, game });
+  const games = nasActivity([at("Copied League of Legends 12-29-2026 12-37-25 AM.mkv to the NAS"), at("Paused while you play VALORANT", "VALORANT"), at("Copied 3 clips to the NAS"), at("Freed up space: Overwatch 2 2026.mkv")], ["Overwatch", "League of Legends", "Overwatch 2"]).map((a) => a.game);
+  assert.deepEqual(games, ["League of Legends", "VALORANT", undefined, "Overwatch 2"]);
+});

@@ -1,3 +1,4 @@
+import { GameIcon } from "./GameIcon";
 import { listen } from "@tauri-apps/api/event";
 import { Swords } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -173,7 +174,8 @@ export function AutoClipsPage({
                   </span>
                 )}
               </div>
-              <div className="card-title" title={title}>
+              <div className="card-title" title={`${c.folder}: ${title}`}>
+                <GameIcon name={c.folder} size={16} />
                 {title}
               </div>
               <div className="card-meta">

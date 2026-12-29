@@ -3676,6 +3676,56 @@ async fn join_overlap(app: AppHandle, first: String, second: String, lead: f64) 
     Ok(made)
 }
 
+/// Whole clips as one new clip, in the order given. It's named and dated like `dated` (the
+/// newest of them). The originals stay.
+#[tauri::command]
+async fn combine_clips(app: AppHandle, paths: Vec<String>, dated: String) -> Result<String, String> {
+    let (a, p) = (app.clone(), paths.clone());
+    // When each was recorded, by when it ended and its length.
+    let (total, times) = blocking(move || {
+        let times: Vec<Option<(i64, i64)>> = p.iter().map(|p| recorded(&a, p)).collect();
+        Ok((p.iter().map(|p| duration_of(p)).sum::<Option<f64>>(), times.into_iter().collect::<Option<Vec<_>>>()))
+    })
+    .await?;
+    let from = paths.clone();
+    let named = dated.clone();
+    let made = edit(app.clone(), dated.clone(), false, total, move |_| library::join_clips(&paths, &named)).await?;
+    // Straight on from each other: the match's kills fit. Else no one time does.
+    let on = times.is_some_and(|t| back_to_back(&t)) && from.last() == Some(&dated);
+    let (a, m) = (app.clone(), made.clone());
+    blocking(move || {
+        let tail = if on { duration_of(&dated).and_then(|len| end_after(&a, &dated, len)) } else { None };
+        remember_end(&a, &m, tail);
+        if let Err(e) = data_file(&a, "").and_then(|dir| no_repeat::joined(&dir, &from.iter().map(PathBuf::from).collect::<Vec<_>>(), Path::new(&m))) {
+            log!("[rewind] couldn't note which clip the combined one continues: {e}");
+        }
+        Ok(())
+    })
+    .await?;
+    let _ = app.emit("clips-changed", ());
+    Ok(made)
+}
+
+/// From when to when a clip was recorded (Unix ms). None: it was cut inside, or can't be read.
+fn recorded(app: &AppHandle, path: &str) -> Option<(i64, i64)> {
+    let len = duration_of(path)?;
+    let cut = end_in(&clip_ends(app), path, len)?;
+    let saved = ended(app, path).or_else(|| Some(chrono::DateTime::<chrono::Utc>::from(library::dates_of(Path::new(path))?.0).timestamp_millis()))?;
+    let end = saved - (cut * 1000.0) as i64;
+    Some((end - (len * 1000.0) as i64, end))
+}
+
+/// Each starts where the one before it ended (a file's own date is a second or two off).
+fn back_to_back(times: &[(i64, i64)]) -> bool {
+    times.windows(2).all(|w| (w[1].0 - w[0].1).abs() <= 2500)
+}
+
+/// Which of these weren't recorded with the first one's settings, so can't be combined with it.
+#[tauri::command]
+async fn cant_combine(paths: Vec<String>) -> Result<Vec<String>, String> {
+    blocking(move || Ok(paths.iter().skip(1).filter(|p| !library::can_combine(&paths[0], p)).cloned().collect())).await
+}
+
 static MATCHING_TRIMS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Which To trim clips were already trimmed into one of their candidates (a shorter
@@ -4839,6 +4889,13 @@ mod tests {
     }
 
     #[test]
+    fn clips_that_carry_straight_on_are_back_to_back() {
+        assert!(super::back_to_back(&[(0, 130_000), (131_200, 168_000), (167_200, 200_000)]));
+        assert!(!super::back_to_back(&[(0, 130_000), (140_000, 168_000)]), "a gap");
+        assert!(!super::back_to_back(&[(131_000, 168_000), (0, 130_000)]), "the wrong way round");
+    }
+
+    #[test]
     fn marks_go_with_the_clip_that_covers_them() {
         use std::time::{Duration, Instant};
         let asked = Instant::now() + Duration::from_secs(200);
@@ -5420,6 +5477,8 @@ get_settings,
             replay_match,
             replay_combine,
             join_overlap,
+            combine_clips,
+            cant_combine,
             match_trims,
             system_accent,
             compress_clip,
