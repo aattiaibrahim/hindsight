@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- Flat: a navy tile and a forward-leaning white H whose crossbar is one blue rewind arrow. -->
-  <rect x="32" y="32" width="960" height="960" rx="224" fill="#0d1220"/>
-  <g transform="translate(512 512) skewX(-12) translate(-512 -512)">
-    <rect x="242" y="222" width="150" height="580" rx="30" fill="#ffffff"/>
-    <rect x="632" y="222" width="150" height="580" rx="30" fill="#ffffff"/>
-    <path d="M 596 408 L 596 616 L 430 512 Z" fill="#3f7bff" stroke="#3f7bff" stroke-width="24" stroke-linejoin="round"/>
+  <!-- Flat: a royal blue tile and a forward-leaning white H whose crossbar is one rewind arrow. -->
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="#1f57e6"/>
+  <g transform="translate(512 512) skewX(-12) translate(-512 -512)" fill="#ffffff">
+    <rect x="222" y="202" width="160" height="620" rx="30"/>
+    <rect x="662" y="202" width="160" height="620" rx="30"/>
+    <path d="M 632 372 L 632 652 L 418 512 Z" stroke="#ffffff" stroke-width="28" stroke-linejoin="round"/>
   </g>
 </svg>

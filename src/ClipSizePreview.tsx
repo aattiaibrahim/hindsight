@@ -1,3 +1,4 @@
+import { GameIcon } from "./GameIcon";
 import { CSSProperties, useLayoutEffect, useRef, useState } from "react";
 import { ClipFile, ClipSize, clipSizeOf, fmtSize } from "./api";
 import { useThumb } from "./hooks";
@@ -42,7 +43,7 @@ function Sample({ clip }: { clip?: ClipFile }) {
       <span className="size-pic">{src && <img src={src} alt="" draggable={false} />}</span>
       <span className="card-under">
         <span className="card-title">{clip ? titleOf(clip.path) || clip.name : "Clip"}</span>
-        <span className="card-meta">{clip ? `${clip.folder ? `${clip.folder} · ` : ""}${fmtSize(clip.size)}` : "Game"}</span>
+        <span className="card-meta">{clip?.folder && <GameIcon name={clip.folder} size={14} />}{clip ? `${clip.folder ? `${clip.folder} · ` : ""}${fmtSize(clip.size)}` : "Game"}</span>
       </span>
     </div>
   );

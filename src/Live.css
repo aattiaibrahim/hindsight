@@ -68,9 +68,9 @@
 
 /* Setup */
 .stream-setup { display: flex; flex-direction: column; }
-.stream-chips { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.stream-chips { display: flex; flex-wrap: wrap; gap: 6px 8px; }
 .stream-chip {
-  display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0;
+  display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 11px;
   border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer;
 }
 .stream-chip .chip-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--chip); }

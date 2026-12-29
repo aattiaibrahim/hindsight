@@ -1206,7 +1206,7 @@ export default function App() {
           rail of icons, each one's name showing on hover or keyboard focus. */}
       <nav className="nav" aria-label="Hindsight" ref={navRef}>
         <div className="brand" title={`Hindsight${upd?.current ? ` ${upd.current}` : ""} (beta)`}>
-          <img src={logo} alt="Hindsight" width={28} height={28} />
+          <img src={logo} alt="Hindsight" width={32} height={32} />
         </div>
         {nav.map(([id, label]) => (
           <Fragment key={id}>

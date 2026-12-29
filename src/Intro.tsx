@@ -21,17 +21,17 @@ function Logo({ t }: { t: number }) {
   const rw = clamp(t, 0.45, 0.95);
   return (
     <svg width="120" height="120" viewBox="0 0 1024 1024" aria-hidden="true">
-      <rect x="32" y="32" width="960" height="960" rx="224" fill="#0d1220" />
+      <rect x="32" y="32" width="960" height="960" rx="224" fill="#1f57e6" />
       <g transform="translate(512 512) skewX(-12) translate(-512 -512)">
-        <rect x="242" y={222 + 60 * (1 - b1)} width="150" height="580" rx="30" fill="#fff" opacity={b1} />
-        <rect x="632" y={222 + 60 * (1 - b2)} width="150" height="580" rx="30" fill="#fff" opacity={b2} />
+        <rect x="222" y={202 + 60 * (1 - b1)} width="160" height="620" rx="30" fill="#fff" opacity={b1} />
+        <rect x="662" y={202 + 60 * (1 - b2)} width="160" height="620" rx="30" fill="#fff" opacity={b2} />
         <path
           transform={`translate(${rw === 0 ? 40 : 40 * (1 - back(rw))} 0)`}
           opacity={Math.min(1, rw * 1.7)}
-          d="M 596 408 L 596 616 L 430 512 Z"
-          fill="#3f7bff"
-          stroke="#3f7bff"
-          strokeWidth="24"
+          d="M 632 372 L 632 652 L 418 512 Z"
+          fill="#fff"
+          stroke="#fff"
+          strokeWidth="28"
           strokeLinejoin="round"
         />
       </g>
