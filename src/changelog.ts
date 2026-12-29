@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.309",
+    title: "A cleaner mic, and your League deaths",
+    tag: "new",
+    date: "2026-12-29T23:10:27Z",
+    notes: "Hindsight can take background noise out of your mic: fans, hiss and most keyboard clicks. For new clips, choose Remove some or Remove most under Settings, Sound, Background noise. It is off until you choose. For clips you already have, open Sound in Studio and press Remove noise on the microphone track. Auto clips can save your League of Legends deaths too, each as a short clip named after who killed you. Turn on Save my deaths too in the Auto clips settings. Match stats has its own page in Settings, Connections: the HenrikDev key for Valorant, Siege, League and Deadlock are there now. Streamers in my matches keeps Twitch, Kick and linked players. The True black theme no longer draws a box around settings.",
+  },
+  {
     version: "0.1.308",
     title: "Pages that stay put",
     tag: "fixed",
