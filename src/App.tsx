@@ -1252,6 +1252,7 @@ export default function App() {
             </span>
             <span className="nav-label" role="tooltip">
               {label}
+              {id === "montage" && <span className="beta-tag">BETA</span>}
               {!!waiting[id]?.[0] && <small className="nav-counts">{waiting[id][1]}</small>}
             </span>
             {!!waiting[id]?.[0] && <span className="nav-badge" title={waiting[id][1]}>{waiting[id][0]}</span>}

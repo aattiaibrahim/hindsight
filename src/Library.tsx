@@ -889,6 +889,22 @@ function LibraryView({
   const [sort, setSortState] = useState<Sort>(() => remembered<Sort>("sort", "new"));
   const [filters, setFiltersState] = useState<Filters>(memory.filters ?? NO_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
+  const filterPanel = useRef<HTMLDivElement>(null);
+  /** The filters unfold from the bar, and fold back into it. */
+  const foldFilters = (open: boolean) => {
+    const el = filterPanel.current;
+    if (!el || !moving()) return null;
+    const gap = parseFloat(getComputedStyle(el.parentElement!).rowGap) || 0;
+    const shut = { height: "0px", paddingBlock: "0px", marginBottom: `${-gap}px`, opacity: 0, overflow: "hidden" };
+    const full = { height: `${el.offsetHeight}px`, overflow: "hidden" };
+    return el.animate(open ? [shut, full] : [full, shut], { duration: open ? 220 : 160, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)", fill: open ? "none" : "forwards" });
+  };
+  useLayoutEffect(() => void (showFilters && foldFilters(true)), [showFilters]);
+  const toggleFilters = () => {
+    const fold = showFilters ? foldFilters(false) : null;
+    if (fold) fold.onfinish = () => setShowFilters(false);
+    else setShowFilters((s) => !s);
+  };
   const setViewMode = (v: ViewMode) => {
     logUi(`navigation: ${mode} view clicked: ${v}`);
     setViewModeState(v);
@@ -1256,6 +1272,8 @@ function LibraryView({
     // Nothing to keep at the top, in Folders, or by size (no dates).
     if (!sc || !active || sc.scrollTop < 40 || viewMode === "folders" || sort === "big") return;
     const top = visibleTop();
+    // Still at the start of the list (On this day is above it): the page stays as it is.
+    if (daysTop.current && daysTop.current.getBoundingClientRect().top >= top - 8) return;
     let day = "";
     let at: HTMLElement | null = null;
     if (viewMode === "list") {
@@ -1790,7 +1808,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
           <option value="old">Oldest first</option>
           <option value="big">Biggest first</option>
         </Select>
-        <button className={`btn view-btn ${showFilters ? "on" : ""}`} onClick={() => setShowFilters((s) => !s)} aria-expanded={showFilters} aria-label="View and filters" title="View and filters">
+        <button className={`btn view-btn ${showFilters ? "on" : ""}`} onClick={toggleFilters} aria-expanded={showFilters} aria-label="View and filters" title="View and filters">
           <SlidersHorizontal size={16} aria-hidden="true" />
           {activeFilters > 0 && <span className="count">{activeFilters}</span>}
         </button>
@@ -1831,7 +1849,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
         />
       )}
       {showFilters && (
-        <div className="lib-filters">
+        <div className="lib-filters" ref={filterPanel}>
           <div className="fgroup">
             <span className="label">View</span>
             <div className="seg" role="group" aria-label="View">
@@ -1984,7 +2002,8 @@ clips === null ? null : clips.length === 0 && trimMode ? (
         </p>
       )}
       {trimMode && !!clips?.length && <TrimStatus clips={clips} />}
-      {mode === "clips" && viewMode === "gallery" && !selecting && !query && folder === "All" && activeFilters === 0 && clips && (
+      {/* It stays while a game is picked or clips are selected, or the page under it would jump up. */}
+      {mode === "clips" && viewMode === "gallery" && !query && activeFilters === 0 && clips && (
         <OnThisDay clips={clips} onOpenClip={onOpen} />
       )}
 

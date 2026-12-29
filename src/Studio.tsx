@@ -1671,6 +1671,8 @@ export function Studio({
       ].sort((x, y) => x.at - y.at)
     : [];
   const fights = fightsOf(marks, duration);
+  // The icons' row is kept while the match is looked up, and for a match without kills: no jump when they come.
+  const marksRow = fights.length > 0 || matchMoments?.path === path;
   // Nothing trimmed off: the timeline's frame stays grey, and there's nothing to reset.
   const wholeRange = a <= 0.05 && b >= duration - 0.05;
   const pct = (t: number) => (duration ? `${Math.min(100, Math.max(0, (t / duration) * 100))}%` : "0%");
@@ -2339,7 +2341,7 @@ export function Studio({
           </div>
           </div>
           <div
-            className={`timeline ${razor ? "razor" : ""} ${parts.length > 1 ? "has-parts" : ""} ${fights.length ? "has-marks" : ""}`}
+            className={`timeline ${razor ? "razor" : ""} ${parts.length > 1 ? "has-parts" : ""} ${marksRow ? "has-marks" : ""}`}
             ref={bar}
             onPointerDown={drag("seek")}
             onPointerMove={(e) => {

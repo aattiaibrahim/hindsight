@@ -1618,7 +1618,7 @@ p.small { font-size: 12px; margin: 0; }
 .beta-tag {
   display: inline-block; padding: 0 2px; font-size: 11px; font-weight: 500; text-transform: lowercase; color: var(--muted); vertical-align: middle; line-height: 15px;
 }
-.brand .beta-tag { margin-left: 6px; }
+.brand .beta-tag, .nav-label .beta-tag { margin-left: 6px; }
 .about-head { display: flex; gap: 14px; align-items: center; }
 .about-head h2 .beta-tag { font-size: 11px; margin-left: 4px; position: relative; top: -2px; }
 .about-text { margin: 4px 0 0; line-height: 1.55; max-width: 640px; color: var(--text-2); }
@@ -3315,6 +3315,9 @@ button.file-chip:focus-visible, .file-chip-x:focus-visible { outline: 2px solid 
 .match-moments .death i { background: var(--kill); }
 .match-moments .mono { font-size: 11px; color: var(--text-2); }
 .match-strip:empty { display: none; }
+/* Room for the rounds or the gold graph while they're looked up, so the video doesn't shrink when they come. */
+.match-room { height: 32px; }
+.match-room.gold { height: 70px; }
 .match-strip .siege-rounds { flex-wrap: nowrap; margin: 6px 0 0; }
 .match-strip .siege-round { flex: 1; min-width: 0; height: 26px; }
 .match-strip-head { display: flex; justify-content: space-between; font-size: 12px; margin: 6px 0 4px; }

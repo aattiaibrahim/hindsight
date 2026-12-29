@@ -503,8 +503,11 @@ export function StreamersPanel({
   const siege = isSiege(clip);
   const league = isLeague(clip);
   const deadlock = isDeadlock(clip);
-  const on = (deadlock ? !!settings?.deadlockMatches : !!settings?.streamers && (isValorant(clip) || siege || league)) && duration > 0;
+  const match = deadlock ? !!settings?.deadlockMatches : !!settings?.streamers && (isValorant(clip) || siege || league);
+  const on = match && duration > 0;
   const [state, setState] = useState<{ found?: StreamersFound | null; err?: string; busy?: boolean }>({});
+  /** The clip whose saved match has been checked: until then its room in the editor is kept. */
+  const [checked, setChecked] = useState("");
   const [again, setAgain] = useState(0);
   // The lobby's agent / operator icons (letters until they're here, or if they can't be had).
   const [icons, setIcons] = useState<Record<string, string>>({});
@@ -604,6 +607,7 @@ export function StreamersPanel({
     if (!on || !clip) return;
     let alive = true;
     // What's known first (no waiting), then a look-up for what isn't.
+    if (state.found) setChecked("");
     setState({ busy: true });
     (async () => {
       // A trim keeps the clip's date, so what it cut off the end is taken away here.
@@ -613,7 +617,8 @@ export function StreamersPanel({
       const look = (network: boolean) => (deadlock ? api.deadlockForClip(a, b, network) : api.streamersForClip(a, b, network, siege, league));
       const known = await look(false).catch(() => null);
       if (!alive) return;
-      if (known) setState({ found: placed(known), busy: true });
+      setChecked(clip.path);
+      setState(known ? { found: placed(known), busy: true } : { busy: true });
       const f = await look(true);
       if (alive) setState({ found: placed(f) });
     })().catch((e) => alive && setState((s) => ({ found: s.found, err: errText(e) })));
@@ -631,12 +636,14 @@ export function StreamersPanel({
     const t = setTimeout(() => setAgain((n) => n + 1), 30_000);
     return () => clearTimeout(t);
   }, [waiting, state.err]);
+  const looking = match && (!on || checked !== clip?.path);
   const moments = on ? state.found?.moments : undefined;
   const clipPath = clip?.path;
   useEffect(() => {
-    onMoments(clipPath && moments ? { path: clipPath, list: moments } : null);
-  }, [clipPath, moments, onMoments]);
-  if (!on) return null;
+    onMoments(clipPath && (moments || looking) ? { path: clipPath, list: moments ?? [] } : null);
+  }, [clipPath, moments, looking, onMoments]);
+  const room = looking && <div className={`match-room${league || deadlock ? " gold" : ""}`} />;
+  if (!on) return room && strip ? createPortal(room, strip) : null;
   const f = state.found;
   const unlikely = f?.streamers.filter((s) => s.how === "unlikely").length ?? 0;
   const streaming = (f?.streamers.length ?? 0) - unlikely;
@@ -671,6 +678,7 @@ export function StreamersPanel({
   );
   const under = (
     <>
+      {strip && room}
       {rounds}
       {f?.gold && f.gold.length > 1 && <GoldGraph gold={f.gold} duration={duration} souls={deadlock} />}
     </>
