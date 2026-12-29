@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.307",
+    title: "Clearer logo colors",
+    tag: "improved",
+    date: "2026-12-29T10:38:07Z",
+    notes: "The logo has new colors: a white H with a blue rewind arrow on a slate tile, so the arrow no longer blends into the H. It's the same in the app, on the taskbar, in the installer and on the Stream Deck plugin.",
+  },
+  {
     version: "0.1.306",
     title: "Combine clips, and a logo you can see",
     tag: "new",
