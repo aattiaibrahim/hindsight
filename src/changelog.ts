@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.306",
+    title: "Combine clips, and a logo you can see",
+    tag: "new",
+    date: "2026-12-29T10:28:16Z",
+    notes: "You can combine clips now. When a clip carries on from the one before, point at it and click Combine, or select several clips and put them in the order you want. Nothing loses quality, and footage saved twice is only kept once. The logo is easier to see: a white H and rewind arrow on a blue tile. The tab, game or filter you picked now has a blue border, and each game's logo is next to its name. A Twitch channel with a player's name that wasn't streaming your game now shows as Low likelihood. If a Discord upload drops, it tries once more, and clicking a kill starts the clip 3 seconds before it.",
+  },
+  {
     version: "0.1.305",
     title: "A new logo and a cleaner side menu",
     tag: "new",
