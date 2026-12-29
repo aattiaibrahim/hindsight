@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.308",
+    title: "Pages that stay put",
+    tag: "fixed",
+    date: "2026-12-29T11:09:30Z",
+    notes: "The page stays where it is when you pick a game or select clips. It used to jump up, because On this day disappeared. Opening a clip no longer makes the video shrink a moment later, when the match's rounds and kill icons come in. The Save trim button can be read while it saves: its text was white on white. Shrink and Delete in Cleanup now work on clips that are only on your NAS. The original goes to the NAS app's Trash for 30 days. The filters on Clips fold open and closed, and Montage has its beta tag in the side menu again.",
+  },
+  {
     version: "0.1.307",
     title: "Clearer logo colors",
     tag: "improved",
