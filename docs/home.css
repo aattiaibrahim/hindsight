@@ -4,7 +4,7 @@
 @font-face { font-family: "Geist Mono"; src: url("fonts/geist-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 :root {
   --bg: #0c0c0c; --rule: #262626; --text: #ededed; --text-2: #a3a3a3; --muted: #737373;
-  --accent: #4cc2ff; --good: #4fd18b; --red: #ff6b63;
+  --accent: #5b8dff; --good: #4fd18b; --red: #ff6b63;
   --mono: "Geist Mono", ui-monospace, Consolas, monospace;
   --head: "Archivo", "Geist", system-ui, sans-serif;
   color-scheme: dark;
@@ -92,7 +92,7 @@ h2 { font-family: var(--head); font-weight: 720; font-size: 34px; line-height: 1
 .bars .first { flex: 1; background: #2b2b2b; }
 .bars .both { width: 22%; background: #5a2a28; color: #ffd0cc; }
 .bars .second { width: 39%; background: #3a3a3a; }
-.bars .new { width: 39%; background: var(--accent); color: #04283a; font-weight: 600; }
+.bars .new { width: 39%; background: var(--accent); color: #0d1220; font-weight: 600; }
 
 /* Screenshot switcher */
 .picker { display: flex; flex-wrap: wrap; border: 1px solid var(--rule); border-radius: 6px; width: max-content; max-width: 100%; margin-top: 18px; overflow: hidden; }
