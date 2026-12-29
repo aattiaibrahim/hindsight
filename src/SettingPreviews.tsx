@@ -109,12 +109,12 @@ export function ScreenPreview({ cursor, gameOnly, hideAway }: { cursor: boolean;
           <figcaption>{`In your clip: the game${cursor ? ", your cursor" : ""}${gameOnly ? "" : ", and anything on top of it"}`}</figcaption>
         </figure>
         <figure>
-          {gameOnly ? <span className="pv-screen" /> : (
+          {gameOnly || hideAway ? <span className="pv-screen" /> : (
             <span className="pv-screen paused">
-              {hideAway ? <span className="pv-away"><Icon name="eyeOff" size={18} />Alt-tabbed</span> : <span className="pv-window"><i /><i /><i /></span>}
+              <span className="pv-window"><i /><i /><i /></span>
             </span>
           )}
-          <figcaption>{`If you alt-tab to something else: ${gameOnly ? "clips still show only the game" : hideAway ? "clips hide your screen" : "clips show whatever is on your screen"}`}</figcaption>
+          <figcaption>{`If you alt-tab to something else: ${gameOnly ? "clips still show only the game" : hideAway ? "clips freeze on the game's last picture" : "clips show whatever is on your screen"}`}</figcaption>
         </figure>
       </div>
     </Preview>

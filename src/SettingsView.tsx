@@ -961,7 +961,7 @@ export function SettingsView({
             />
             <Switch
               label="Hide my screen when I alt-tab"
-              help={'While a fullscreen game is open but you\'re in something else on the recorded screen, clips, recordings and live streams show an "Alt-tabbed" picture instead, until you go back or close the game. The length and sound stay the same. With Record only the game on, the game stays in the clip instead, unless you minimize it. Needs an NVIDIA graphics card.'}
+              help={'While a fullscreen game is open but you\'re in something else on the recorded screen, clips, recordings and live streams freeze on the game\'s last picture, until you go back or close the game. The length and sound stay the same. With Record only the game on, the game stays in the clip instead, unless you minimize it. Needs an NVIDIA graphics card.'}
               checked={s.hideWhenAway ?? false}
               onChange={(v) => set({ hideWhenAway: v })}
             />

@@ -27,7 +27,7 @@ pub struct Settings {
     pub draw_cursor: bool,
     /// The game's own window instead of the screen while a game fills it (needs NVIDIA).
     pub record_game_only: bool,
-    /// An "Alt-tabbed" picture in clips instead of the screen while tabbed out of a game (needs NVIDIA).
+    /// The game's last picture in clips instead of the screen while tabbed out of it (needs NVIDIA).
     pub hide_when_away: bool,
     /// Part of the screen to record, as fractions of the monitor; None = all of it.
     pub capture_area: Option<Area>,

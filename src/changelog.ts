@@ -39,7 +39,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "Pages that stay put",
     tag: "fixed",
     date: "2026-12-29T11:09:30Z",
-    notes: "The page stays where it is when you pick a game or select clips. It used to jump up, because On this day disappeared. Opening a clip no longer makes the video shrink a moment later, when the match's rounds and kill icons come in. The Save trim button can be read while it saves: its text was white on white. Shrink and Delete in Cleanup now work on clips that are only on your NAS. The original goes to the NAS app's Trash for 30 days. The filters on Clips fold open and closed, and Montage has its beta tag in the side menu again.",
+    notes: "The page stays where it is when you pick a game or select clips. It used to jump up, because On this day disappeared. Opening a clip no longer makes the video shrink a moment later, when the match's rounds and kill icons come in. The Save trim button can be read while it saves: its text was white on white. Shrink and Delete in Cleanup now work on clips that are only on your NAS. The original goes to the NAS app's Trash for 30 days. The filters on Clips fold open and closed, and Montage has its beta tag in the side menu again. With Hide my screen when I alt-tab on, clips now freeze on the game's last picture instead of showing the words Alt-tabbed. Hindsight's old logo is back too.",
   },
   {
     version: "0.1.307",

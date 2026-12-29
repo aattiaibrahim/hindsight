@@ -1,7 +1,7 @@
 //! Settings' "Hide my screen when I tab out": while a game is open but something else is
-//! showing on the recorded screen, clips get a plain "Alt-tabbed" picture instead of it.
-//! The clip keeps its length and its sound. One ready-made picture goes to the encoder in
-//! place of the screen's, so there's no extra work per frame.
+//! showing on the recorded screen, clips stay on the game's last picture instead of it (a plain
+//! "Alt-tabbed" one if there's none yet). The clip keeps its length and its sound. A copy of
+//! the game is kept a few times a second on the graphics card, nothing more per frame.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,6 +22,8 @@ static ON: AtomicBool = AtomicBool::new(false);
 static GAME: Mutex<Option<(WindowId, String)>> = Mutex::new(None);
 /// Kept this long after you're back: the screen can still show the desktop for a moment.
 const LINGER: Duration = Duration::from_millis(400);
+/// How often the game's picture is kept.
+const KEEP: Duration = Duration::from_millis(250);
 
 pub fn set_on(on: bool) {
     ON.store(on, Ordering::Relaxed);
@@ -41,25 +43,51 @@ pub fn set_game(game: Option<(WindowId, &str)>) {
     *GAME.lock().unwrap_or_else(|e| e.into_inner()) = game.map(|(id, screen)| (id, screen.to_string()));
 }
 
-/// Tabbed out, with something other than the game on the recorded screen?
-fn hidden(screen: &str) -> bool {
+/// What the recorded screen shows, with the game's process.
+#[derive(PartialEq, Debug)]
+enum Showing {
+    Game(u32),
+    /// Tabbed out: something other than the game
+    Away(u32),
+    /// No game, Windows is just switching, or you're in something on another screen
+    Other,
+}
+
+fn showing(screen: &str) -> Showing {
     let guard = GAME.lock().unwrap_or_else(|e| e.into_inner());
-    let Some((game, on)) = guard.as_ref() else { return false };
+    let Some((game, on)) = guard.as_ref() else { return Showing::Other };
     // Nothing in front: Windows is just switching.
-    let Some(front) = front() else { return false };
-    if front.pid == game.pid || on != screen {
-        return false;
+    let Some(front) = front() else { return Showing::Other };
+    if on != screen {
+        return Showing::Other;
+    }
+    if front.pid == game.pid {
+        return Showing::Game(game.pid);
     }
     let screen_of = |h: HWND| unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) };
     let open = game.belongs_to_process() && unsafe { IsWindowVisible(game.hwnd()) }.as_bool();
     // Typing on another screen while the game still shows on this one hides nothing.
-    open && (unsafe { IsIconic(game.hwnd()) }.as_bool() || screen_of(front.hwnd()) == screen_of(game.hwnd()))
+    if open && (unsafe { IsIconic(game.hwnd()) }.as_bool() || screen_of(front.hwnd()) == screen_of(game.hwnd())) {
+        Showing::Away(game.pid)
+    } else {
+        Showing::Other
+    }
+}
+
+/// The game's last two pictures. The older one is shown: the newest can already have
+/// what you tabbed to on it, as the screen can change just before Windows says so.
+struct Kept {
+    pid: u32,
+    at: Instant,
+    newest: ID3D11Texture2D,
+    older: Option<ID3D11Texture2D>,
 }
 
 #[derive(Default)]
 pub struct Cover {
     last: Option<Instant>,
     picture: Option<ID3D11Texture2D>,
+    kept: Option<Kept>,
     failed: bool,
 }
 
@@ -69,12 +97,21 @@ impl Cover {
         if !ON.load(Ordering::Relaxed) || self.failed {
             return None;
         }
-        if hidden(screen) {
+        let now = showing(screen);
+        if let Showing::Away(pid) = now {
             self.last = Some(Instant::now());
+            // Another game's picture is no use for this one.
+            self.kept.take_if(|k| k.pid != pid);
         }
-        if self.last?.elapsed() > LINGER {
+        if self.last.is_none_or(|t| t.elapsed() > LINGER) {
             self.last = None;
+            if let Showing::Game(pid) = now {
+                self.keep(g, src, pid);
+            }
             return None;
+        }
+        if let Some(older) = self.kept.as_ref().and_then(|k| k.older.clone()) {
+            return Some(older);
         }
         if self.picture.is_none() {
             match picture(g, src, area) {
@@ -86,6 +123,29 @@ impl Cover {
             }
         }
         self.picture.clone()
+    }
+
+    /// Keep the game's picture, if it's time. The two textures take turns, so none is made anew.
+    fn keep(&mut self, g: &Gpu, src: &ID3D11Texture2D, pid: u32) {
+        self.kept.take_if(|k| k.pid != pid);
+        if self.kept.as_ref().is_some_and(|k| k.at.elapsed() < KEEP) {
+            return;
+        }
+        let (spare, newest) = match self.kept.take() {
+            Some(k) => (k.older, Some(k.newest)),
+            None => (None, None),
+        };
+        let to = spare.or_else(|| {
+            let mut d = D3D11_TEXTURE2D_DESC::default();
+            unsafe { src.GetDesc(&mut d) };
+            g.texture(d.Width, d.Height, d.Format, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET).ok()
+        });
+        let Some(to) = to else { return };
+        {
+            let _turn = g.turn();
+            unsafe { g.context.CopyResource(&to, src) };
+        }
+        self.kept = Some(Kept { pid, at: Instant::now(), newest: to, older: newest });
     }
 }
 
@@ -179,10 +239,10 @@ mod tests {
     #[test]
     fn nothing_is_hidden_without_a_game() {
         set_game(None);
-        assert!(!hidden(r"\\.\DISPLAY1"));
+        assert_eq!(showing(r"\\.\DISPLAY1"), Showing::Other);
         // A game that has closed: its window is gone.
         set_game(Some((WindowId { handle: 1, pid: u32::MAX }, r"\\.\DISPLAY1")));
-        assert!(!hidden(r"\\.\DISPLAY1"));
+        assert_eq!(showing(r"\\.\DISPLAY1"), Showing::Other);
         set_game(None);
     }
 
@@ -196,14 +256,14 @@ mod tests {
         let mut seen = 0;
         for w in super::super::window::list().into_iter().filter(|w| w.id.pid != front.pid) {
             set_game(Some((w.id, screen)));
-            assert_eq!(hidden(screen), on(w.id.hwnd()) == on(front.hwnd()), "hidden only when both are on one screen");
-            assert!(!hidden("another screen"));
+            assert_eq!(matches!(showing(screen), Showing::Away(_)), on(w.id.hwnd()) == on(front.hwnd()), "hidden only when both are on one screen");
+            assert_eq!(showing("another screen"), Showing::Other);
             seen += 1;
         }
         assert!(seen > 0, "no other window open");
         println!("{seen} windows tried");
         set_game(Some((front, screen)));
-        assert!(!hidden(screen), "back in the game");
+        assert_eq!(showing(screen), Showing::Game(front.pid), "back in the game");
 
         let primary = crate::monitors::list().into_iter().find(|m| m.primary).unwrap().name;
         let (adapter, _, name) = super::super::gpu::find_output(&primary).unwrap();
@@ -225,6 +285,24 @@ mod tests {
         println!("a frame's check: {:?}", t.elapsed() / 1000);
         std::thread::sleep(LINGER + Duration::from_millis(50));
         assert!(c.draw(&g, &src, area, screen).is_none(), "the screen again");
+        // The game's own pictures: red, green, then what you tabbed to (blue). Red is shown.
+        let paint = |bgra: [u8; 4]| unsafe { g.context.UpdateSubresource(&src, 0, None, bgra.repeat(640 * 360).as_ptr().cast(), 640 * 4, 0) };
+        let mut c = Cover::default();
+        paint([0, 0, 255, 255]);
+        assert!(c.draw(&g, &src, area, screen).is_none());
+        std::thread::sleep(KEEP + Duration::from_millis(20));
+        paint([0, 255, 0, 255]);
+        let t = Instant::now();
+        assert!(c.draw(&g, &src, area, screen).is_none());
+        println!("kept in {:?}", t.elapsed());
+        paint([255, 0, 0, 255]);
+        c.last = Some(Instant::now());
+        let shown = c.draw(&g, &src, area, screen).expect("covered");
+        assert_eq!(g.read_bgra(&shown).unwrap().2[..4], [0, 0, 255, 255], "the game, not what you tabbed to");
+        // Another game: not the last one's picture.
+        c.kept.as_mut().unwrap().pid = u32::MAX;
+        c.last = None;
+        assert!(c.draw(&g, &src, area, screen).is_none() && c.kept.as_ref().unwrap().older.is_none());
         set_on(false);
         set_game(None);
     }

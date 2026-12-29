@@ -3374,7 +3374,6 @@ button.file-chip:focus-visible, .file-chip-x:focus-visible { outline: 2px solid 
 .pv-pair figure { margin: 0; width: 150px; display: flex; flex-direction: column; gap: 6px; }
 .pv-pair figcaption { font-size: 11px; color: var(--muted); }
 .pv-pair.wide figure { width: 224px; }
-.pv-away { display: grid; justify-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--text); }
 .pv-window { display: grid; gap: 6px; width: 70%; padding: 12px; border-radius: 6px; background: var(--bg); }
 .pv-window i { height: 6px; border-radius: 3px; background: var(--muted); }
 .pv-window i:last-child { width: 60%; }
