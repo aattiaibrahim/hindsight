@@ -671,6 +671,8 @@ pub fn report(version: &str, extra: &[(&str, String)], clip: Option<&str>) -> St
     let _ = writeln!(out, "{ctx}");
     // On, it can stop saves in Videos, Documents and Desktop ("cannot find the file specified").
     let _ = writeln!(out, "Controlled folder access (ransomware protection): {}", if crate::ffmpeg::controlled_folder_access() { "on" } else { "off" });
+    // On, it can stop ffmpeg's files, which aren't code-signed (error 0xc0e90002).
+    let _ = writeln!(out, "Smart App Control: {}", crate::ffmpeg::smart_app_control());
     #[cfg(windows)]
     {
         let _ = writeln!(out, "Yellow capture border: {}", crate::native::capture::border_report());

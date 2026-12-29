@@ -69,6 +69,44 @@ pub fn exe(name: &str) -> PathBuf {
     DIR.get().cloned().unwrap_or_default().join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
 }
 
+/// Windows' "blocked by a security policy" (STATUS_SYSTEM_INTEGRITY_POLICY_VIOLATION):
+/// Smart App Control or the like won't load ffmpeg or one of its DLLs.
+const BLOCKED_CODE: i32 = 0xC0E9_0002_u32 as i32;
+
+pub const BLOCKED: &str = "Windows is blocking Hindsight's video tool (ffmpeg), so Hindsight can't record or save clips. Smart App Control (or another security setting) stops files that aren't code-signed. In Windows Security, open App & browser control > Smart App Control settings to see if it's On. Hindsight checks again every minute.";
+
+/// Set while Windows blocks ffmpeg: when that was last seen.
+static BLOCKED_AT: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+
+/// Programs Hindsight starts end with an error code instead of a Windows "Bad Image"
+/// popup, which also kept a dead ffmpeg waiting for someone to press OK.
+#[cfg(windows)]
+pub fn no_error_popups() {
+    use windows::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SetErrorMode};
+    unsafe { SetErrorMode(SetErrorMode(SEM_FAILCRITICALERRORS) | SEM_FAILCRITICALERRORS) };
+}
+#[cfg(not(windows))]
+pub fn no_error_popups() {}
+
+/// Did Windows block this run? Remembered, so nothing blames the clips for it.
+pub fn note_blocked(status: &std::process::ExitStatus) -> bool {
+    let blocked = status.code() == Some(BLOCKED_CODE);
+    if blocked && BLOCKED_AT.lock().unwrap_or_else(|e| e.into_inner()).replace(Instant::now()).is_none() {
+        crate::diag::event("Windows is blocking ffmpeg (0xc0e90002, Smart App Control or another security policy)");
+    }
+    blocked
+}
+
+/// Is Windows blocking ffmpeg? Looks again once a minute, as the block can go away.
+pub fn blocked() -> bool {
+    let seen = *BLOCKED_AT.lock().unwrap_or_else(|e| e.into_inner());
+    match seen {
+        None => false,
+        Some(at) if at.elapsed() < Duration::from_secs(60) => true,
+        Some(_) => run_limited("ffmpeg", &["-version"], Some(Duration::from_secs(10))).is_err(),
+    }
+}
+
 /// A command with no console window, at below-normal CPU priority.
 /// Is Windows shutting down, restarting or signing out? A program started then can't
 /// load (Windows shows "ffmpeg.exe - Application Error (0xc0000142)"), so nothing new
@@ -314,7 +352,13 @@ pub fn run_limited<S: AsRef<std::ffi::OsStr>>(name: &str, args: &[S], limit: Opt
     let stdout = t_out.join().unwrap_or_default();
     let stderr = t_err.join().unwrap_or_default();
     if status.success() {
+        if BLOCKED_AT.lock().unwrap_or_else(|e| e.into_inner()).take().is_some() {
+            crate::diag::event("Windows lets ffmpeg run again");
+            crate::encoders::forget(); // its test encodes failed because of the block
+        }
         Ok(String::from_utf8_lossy(&stdout).into_owned())
+    } else if note_blocked(&status) {
+        Err(BLOCKED.into())
     } else {
         let err = String::from_utf8_lossy(&stderr);
         let tail: Vec<&str> = err.lines().rev().take(4).collect();
@@ -374,6 +418,36 @@ fn blocked_message(ffmpeg: &std::path::Path) -> String {
         "Windows blocked the save: Controlled folder access (ransomware protection) is on and stops Hindsight's video tool writing in this folder. In Windows Security, open Virus & threat protection > Manage ransomware protection > Allow an app through Controlled folder access, and add {} (or choose a clips folder outside Videos, Documents and Desktop in Settings).",
         ffmpeg.display()
     )
+}
+
+/// Smart App Control, for the diagnostics.
+#[cfg(windows)]
+pub fn smart_app_control() -> &'static str {
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows::core::w;
+    let (mut v, mut len) = (0u32, 4u32);
+    let ok = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!(r"SYSTEM\CurrentControlSet\Control\CI\Policy"),
+            w!("VerifiedAndReputablePolicyState"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&mut v as *mut u32).cast()),
+            Some(&mut len),
+        )
+        .is_ok()
+    };
+    match (ok, v) {
+        (true, 0) => "off",
+        (true, 1) => "on",
+        (true, 2) => "evaluation",
+        _ => "unknown",
+    }
+}
+#[cfg(not(windows))]
+pub fn smart_app_control() -> &'static str {
+    "not on this system"
 }
 
 /// Is Windows Security's Controlled folder access on? (1 blocks; 2 is audit only, which blocks nothing.)
@@ -544,6 +618,56 @@ mod tests {
         let o = cmd("ffmpeg").arg("-version").output_tied().expect("ffmpeg runs");
         assert!(o.status.success());
         assert!(String::from_utf8_lossy(&o.stdout).contains("ffmpeg version"));
+    }
+
+    /// A DLL Windows won't load ends ffmpeg with a code at once; with the popup it hung
+    /// until someone pressed OK (a friend's PC, 0.1.301).
+    #[cfg(windows)]
+    #[test]
+    fn a_dll_that_cannot_load_ends_ffmpeg_without_a_popup() {
+        init(None);
+        if skip_media_tests() {
+            return;
+        }
+        // Whatever started the tests may have set this already: start from Windows' default.
+        unsafe { windows::Win32::System::Diagnostics::Debug::SetErrorMode(Default::default()) };
+        no_error_popups();
+        let dir = std::env::temp_dir().join(format!("hindsight-bad-dll-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(exe("ffmpeg"), dir.join("ffmpeg.exe")).unwrap();
+        for f in std::fs::read_dir(exe("ffmpeg").parent().unwrap()).unwrap().flatten() {
+            if f.path().extension().is_some_and(|e| e == "dll") {
+                std::fs::write(dir.join(f.file_name()), b"not a dll").unwrap();
+            }
+        }
+        let mut child = Command::new(dir.join("ffmpeg.exe")).creation_flags(CREATE_NO_WINDOW).spawn().unwrap();
+        let started = Instant::now();
+        let mut ended = None;
+        while ended.is_none() && started.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(50));
+            ended = child.try_wait().unwrap();
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&dir);
+        let status = ended.expect("ffmpeg ended by itself");
+        assert_eq!(status.code(), Some(0xC000_012F_u32 as i32), "not a program file");
+        assert!(!note_blocked(&status), "damaged isn't blocked");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_block_is_remembered_until_ffmpeg_runs_again() {
+        use std::os::windows::process::ExitStatusExt;
+        init(None);
+        if skip_media_tests() {
+            return;
+        }
+        assert!(!note_blocked(&std::process::ExitStatus::from_raw(1)) && !blocked());
+        assert!(note_blocked(&std::process::ExitStatus::from_raw(0xC0E9_0002)) && blocked());
+        run("ffmpeg", &["-version"]).unwrap();
+        assert!(!blocked());
+        let _ = smart_app_control(); // on or off depends on the PC; it only has to answer
     }
 
     #[test]

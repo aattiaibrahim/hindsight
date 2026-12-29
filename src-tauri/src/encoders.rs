@@ -89,6 +89,11 @@ pub fn found() -> Found {
     f
 }
 
+/// Work the encoder out again next time.
+pub fn forget() {
+    *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 pub fn kind() -> Kind {
     found().kind
 }

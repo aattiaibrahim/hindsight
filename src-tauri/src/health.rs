@@ -67,6 +67,9 @@ fn decode_errors(path: &str, ss: f64, t: f64, gpu: bool) -> Result<usize, String
     a.push(path.into());
     a.extend(crate::ffmpeg::args(&["-map", "0:v:0", "-f", "null", "-"]));
     let out = crate::ffmpeg::cmd("ffmpeg").args(&a).output_tied().map_err(|e| e.to_string())?;
+    if crate::ffmpeg::note_blocked(&out.status) {
+        return Err(crate::ffmpeg::BLOCKED.into());
+    }
     let text = String::from_utf8_lossy(&out.stderr);
     if gpu && (text.contains("Failed setup") || text.contains("hwaccel initialisation returned error")) {
         return Err("gpu".into());
@@ -113,6 +116,8 @@ pub fn check(path: &str, keep_going: &dyn Fn() -> bool) -> Option<Health> {
         Ok(p) if p.duration > 0.0 && p.audio_tracks > 0 => {
             return Some(Health { size, modified, state: "novideo".into(), damaged: vec![], best: None, duration: p.duration, version: VERSION });
         }
+        // Windows wouldn't run the check: that says nothing about the clip.
+        Err(e) if e == crate::ffmpeg::BLOCKED => return None,
         _ => return Some(unreadable(0.0)),
     };
     let mut gpu = true;
@@ -384,7 +389,7 @@ pub fn start(
             let Some((_, all, done)) = listed.as_mut() else { continue };
             let damaged = done.values().filter(|h| is_bad(&h.state)).count();
             let todo: Vec<&String> = all.iter().filter(|p| !done.contains_key(*p) && !p.starts_with(r"\\") && !skipped.contains(&((*p).clone(), stamp(Path::new(p))))).collect();
-            let paused = busy();
+            let paused = busy() || crate::ffmpeg::blocked();
             let waiting = !background::heavy_allowed();
             let on_nas = all.iter().filter(|p| p.starts_with(r"\\")).count();
             let local = all.len() - on_nas;
@@ -420,7 +425,7 @@ pub fn start(
                 }
                 !stopped.get()
             });
-            if checked.is_none() && !stopped.get() {
+            if checked.is_none() && !stopped.get() && !crate::ffmpeg::blocked() {
                 skipped.insert((next.clone(), st));
             }
             if let Some(h) = checked {

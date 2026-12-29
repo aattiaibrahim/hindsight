@@ -57,6 +57,7 @@ fn retries(args: &[String]) -> u32 {
 
 /// First thing in `run`: note the start, wait before a retry, and catch a crash.
 pub fn begin() {
+    crate::ffmpeg::no_error_popups();
     let a = args();
     note(&format!("starting Hindsight {} (pid {}, {})", env!("CARGO_PKG_VERSION"), std::process::id(), if a.is_empty() { "no arguments".into() } else { a.join(" ") }));
     if retries(&a) > 0 {

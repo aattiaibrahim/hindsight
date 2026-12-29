@@ -1216,7 +1216,7 @@ fn supervise(
                     grabber_after_failure(r.wgc, r.started.elapsed(), &log);
                     let tail: Vec<String> = log.iter().rev().take(3).rev().cloned().collect();
                     let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
-                    st.last_error = Some(format!("ffmpeg stopped ({code}). {}", tail.join(" ")));
+                    st.last_error = Some(if ffmpeg::note_blocked(&code) { ffmpeg::BLOCKED.into() } else { format!("ffmpeg stopped ({code}). {}", tail.join(" ")) });
                     crate::diag::event(&format!("capture stopped: {}", st.last_error.as_deref().unwrap_or_default()));
                     st.restarts += 1;
                     drop(st);
@@ -1266,6 +1266,10 @@ fn supervise(
 
         if !use_native && window.is_none() && cur.is_none() && want && Instant::now() >= retry_at {
             match picked {
+                Some(_) if ffmpeg::blocked() => {
+                    status.lock().unwrap_or_else(|e| e.into_inner()).last_error = Some(ffmpeg::BLOCKED.into());
+                    retry_at = Instant::now() + Duration::from_secs(5);
+                }
                 Some(m) => {
                     gen_no += 1;
                     let mut generation = Gen {
