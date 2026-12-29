@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.304",
+    title: "A darker blue, and help when Windows blocks recording",
+    tag: "new",
+    date: "2026-12-29T02:17:38Z",
+    notes: "The new blue is darker: a royal blue on the main buttons, the trim handles, the logo and the icons. Also, Windows can block ffmpeg, the tool Hindsight records with, because it isn't code-signed (Smart App Control does this). Hindsight now tells you when that happens and where to look, instead of Windows showing the same error again and again. It checks again every minute, starts recording once Windows allows it, and no longer risks marking good clips as unreadable. Diagnostics now show whether Smart App Control is on.",
+  },
+  {
     version: "0.1.303",
     title: "A new look in deep blue",
     tag: "new",
