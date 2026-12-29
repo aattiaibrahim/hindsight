@@ -15,8 +15,8 @@ export function ContinuesTip({ page, layout, active, onSettings }: { page: RefOb
   const [at, setAt] = useState<{ left: number; top: number; width: number; height: number; place: "right" | "left" | "below-left" } | null>(null);
   /** The clip it's on */
   const shown = useRef<string | undefined>(undefined);
-  // One tip at a time: the side menu's comes first.
-  const wanted = active && !!settings && !!settings.tipsSeen?.includes("ready") && !settings.tipsSeen.includes("continues");
+  // One tip at a time: the side menu's come first.
+  const wanted = active && !!settings && !!settings.tipsSeen?.includes("look") && !settings.tipsSeen.includes("continues");
   useLayoutEffect(() => {
     const sc = page.current;
     const list = sc?.querySelector(".lib-view-content");

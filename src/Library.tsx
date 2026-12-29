@@ -23,6 +23,7 @@ import { NasBadge, nasStatus, useNasState } from "./NasProgress";
 import { SlidingPill } from "./SlidingPill";
 import { useStreamerBadges } from "./Streamers";
 import { Icon } from "./icons";
+import { LookTabs } from "./LookTabs";
 import { useSmoothPct } from "./smoothPct";
 
 /** A thumbnail fades in once its picture has loaded (not before, which looked like a pop). */
@@ -1752,6 +1753,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
     <div className={`page lib-page ${selecting ? "selecting" : ""}`} ref={scroller} onScroll={onScroll}>
       <div className="toolbar lib-bar" ref={bar}>
         {/* Room for the title before it shrinks: the controls beside it wrap to a second line instead. */}
+        {(trimMode || damagedMode) && folder === "All" ? <LookTabs id={trimMode ? "totrim" : "damaged"} /> : (
         <h1 className="lib-title" style={{ flex: folder !== "All" ? "1 1 380px" : "1 1 200px", display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
           {folder !== "All" && <GameIcon name={folder} size={26} />}
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -1760,6 +1762,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
           {folder !== "All" && <LogoButton game={folder} onToast={onToast} />}
           {folder !== "All" && <FolderScan place="title" folder={folder} sortList={sortList} onSortReview={onSortReview} onReviewList={onReviewList} onToast={onToast} />}
         </h1>
+        )}
         <label className="search">
           <Icon name="search" size={15} />
           <input placeholder="Search" aria-label="Search clips and games" value={query} onChange={(e) => setQuery(e.target.value)} />

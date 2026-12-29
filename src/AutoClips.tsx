@@ -9,6 +9,7 @@ import { HoverPreview } from "./ClipPreview";
 import { canFly, flyToClips, spotOf, stillOf } from "./flyToClips";
 import { Icon } from "./icons";
 import { SettingLabel } from "./SettingLabel";
+import { LookTabs } from "./LookTabs";
 import { LeadPreview } from "./SettingPreviews";
 import { useTitles } from "./titles";
 import { useContinues } from "./continues";
@@ -114,7 +115,7 @@ export function AutoClipsPage({
   return (
     <div className="page">
       <div className="auto-head">
-        <h1>Auto clips</h1>
+        <LookTabs id="auto" />
         {!!list?.length && (
           <>
             <button className="btn small" disabled={busy} onClick={() => void keep(list)}>

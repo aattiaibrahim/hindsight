@@ -11,6 +11,7 @@ import { GameIcon } from "./GameIcon";
 import { ConfirmDialog } from "./ConfirmUpdate";
 import { useThumb } from "./hooks";
 import { Icon } from "./icons";
+import { LookTabs } from "./LookTabs";
 import { ProgressBar, useCountProgress, useEditProgress } from "./Progress";
 
 const PAGE = 40;
@@ -665,7 +666,7 @@ export function Cleanup({
       }}
     >
       <div className="toolbar">
-        <h1 style={{ flex: 1 }}>Cleanup</h1>
+        <LookTabs id="cleanup" />
         <button
           className="btn primary"
           disabled={checking}

@@ -168,12 +168,11 @@
   --float: #1a202c; --float-line: #2c3648; --stripe-a: #151a24; --stripe-b: #11151e;
   --text: #f1f4f9; --text-2: #d2d8e2; --muted: #9ea7b5; --dim: #7a8494; --pill-on: #3a465e;
 }
-/* Hindsight's own look: its blue is also the main button and the open page's icon. */
+/* Hindsight's own look: its blue is also the main button. */
 :root[data-theme="night"][data-accent="theme"] {
   --accent: #1f57e6; --on-accent: #fff; --primary: var(--accent); --on-primary: var(--on-accent); --primary-hover: #3a6df0;
   --accent-ink: #6a93ff; /* small words: the blue itself is too dark to read on navy */
 }
-:root[data-theme="night"][data-accent="theme"] .nav .nav-item.on svg { color: var(--accent); }
 :root[data-theme="ink"] {
   --frame: #0d1218; --bg: #0d1218; --panel: #151c25; --raised: #212b37; --line: #1b242f; --line-2: #2f3b4a;
   --stage: #080c10; --card: #151c25; --border: #212b37; --border-soft: #1f2833; --track: #334152; --scroll: #334152;
@@ -995,7 +994,7 @@ body.razor-on, body.razor-on * { cursor: url("data:image/svg+xml,%3Csvg xmlns='h
 }
 .nav {
   grid-row: 1; width: auto; border: 0; border-radius: var(--radius); background: var(--bg); padding: 10px 8px;
-  display: flex; flex-direction: column; align-items: center; gap: 4px; position: relative; overflow: visible; z-index: 20;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; position: relative; overflow: visible; z-index: 20;
 }
 .nav .brand { padding: 2px 0 12px; display: grid; place-items: center; }
 .nav .brand img { border-radius: 6px; }
@@ -1007,10 +1006,17 @@ body.razor-on, body.razor-on * { cursor: url("data:image/svg+xml,%3Csvg xmlns='h
 .nav-item:hover:not(.on) { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
 .nav-item.on { color: var(--text); background: var(--raised); box-shadow: none; font-weight: 600; }
 .nav-item::before { display: none; }
-/* "Needs a look": To trim, Cleanup and Damaged. On the icons-only menu it's a thin line. */
-.nav-group { padding: 14px 9px 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
-.shell.side-icons .nav-group { width: 28px; height: 1px; margin: 6px 0; padding: 0; background: var(--line-2); }
-.shell.side-icons .nav-group span { display: none; }
+/* The icons-only menu: bigger icons, a dot for what's waiting, and the numbers with the name on hover. */
+.shell.side-icons :is(.nav-item, .nav .sb-item) { border-radius: 12px; }
+.shell.side-icons :is(.nav-tile, .sb-item) > svg { width: 21px; height: 21px; }
+.nav-counts { margin-left: 8px; font-size: 12px; color: var(--muted); }
+.shell.side-names .nav-counts { display: none; }
+/* The pages behind "Review": their names side by side, as the page's heading. */
+.look-tabs { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 22px; min-width: 0; font-family: var(--display); font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
+.look-tabs > * { padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; white-space: nowrap; }
+.look-tabs > button { color: var(--dim); border-radius: 4px; cursor: pointer; transition: color var(--fast) var(--ease); }
+.look-tabs > button:hover { color: var(--text); }
+.look-tabs small { margin-left: 7px; font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* The name of each icon, on hover or keyboard focus. */
 .nav-label {
   position: absolute; left: calc(100% + 12px); top: 50%; transform: translate(-4px, -50%); white-space: nowrap; pointer-events: none;
@@ -1051,7 +1057,6 @@ button.sb-item:hover { color: var(--text); background: color-mix(in srgb, var(--
   .nav { gap: 2px; padding-block: 6px; }
   .nav .brand { padding-bottom: 4px; }
   .nav-item { height: 35px; }
-  .nav-group { padding-top: 8px; }
   .nav-status { gap: 2px; }
   .sb-item, .shell.side-icons .sb-item { min-height: 32px; padding-block: 2px; }
 }
@@ -1066,10 +1071,10 @@ details.sb-details > * + * { margin-top: 12px; }
   background: var(--float); border: 1px solid var(--float-line); box-shadow: var(--elev-3); display: flex; flex-direction: column; gap: 10px; z-index: 40;
 }
 .shell.side-names .sb-pop { left: 200px; }
-/* Opens like the notifications panel, and the replay arrow turns back once. */
+/* Opens like the notifications panel. */
 .sb-pop { animation: notif-in 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
-.sb-item[aria-expanded="true"] > .lucide-history { animation: replay-back 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
-@keyframes replay-back { to { transform: rotate(-360deg); } }
+/* Solid, like the menu's own icons. */
+.sb-item > :is(.lucide-pause, .lucide-cloud, .lucide-video) { fill: currentColor; }
 .dot.on { box-shadow: none; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2613,13 +2618,14 @@ h2 + .page-row::before { display: none; }
 :is([data-icons="plain"], [data-icons="color"], [data-icons="accent"]) .nav .nav-tile { background: transparent; filter: none; }
 [data-icons="plain"] .nav .nav-tile { color: inherit; }
 [data-icons="color"] .nav .nav-tile { color: var(--tile); }
-[data-icons="accent"] .nav .nav-tile { color: var(--accent); }
+[data-icons="accent"] .nav .nav-tile { color: var(--accent-ink); }
 .shell.side-names .nav-item, .shell.side-hover .nav-item { padding-left: 9px; height: 34px; }
 .shell.side-names .nav { gap: 2px; }
 .shell.side-names .sb-item { min-height: 34px; }
-/* On the icons-only rail a count sits on its tile's corner: solid, with a ring the
+/* On the icons-only rail a count is a dot on its tile's corner, with a ring the
    sidebar's colour, so it reads over any tile. */
-.shell.side-icons .nav .nav-badge, .shell.side-hover:not(.side-open) .nav .nav-badge { box-shadow: 0 0 0 2px var(--bg); background: var(--track); color: var(--text); }
+.shell.side-icons .nav .nav-badge, .shell.side-hover:not(.side-open) .nav .nav-badge { top: 8px; right: 8px; width: 7px; min-width: 0; height: 7px; padding: 0; font-size: 0; border-radius: 50%; box-shadow: 0 0 0 3px var(--bg); background: var(--accent-ink); }
+.shell.side-icons .nav-item.on .nav-badge { box-shadow: 0 0 0 3px var(--raised); }
 .search-clear { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
 .search-clear:hover { color: var(--text); background: var(--raised); }
 .settings-none { margin: 0; font-size: 13px; }
@@ -2793,6 +2799,8 @@ h2 + .page-row::before { display: none; }
 .ready-tip > .tip { position: fixed; position-anchor: --ready; left: calc(anchor(right) + 14px); top: auto; bottom: calc(anchor(center) - 27px); }
 .ready-tip > .tip::after { top: auto; bottom: 22px; }
 .ready-tip > .tip-ring { inset: 0; }
+.look-tip > .tip { position: fixed; position-anchor: --look; left: calc(anchor(right) + 14px); top: calc(anchor(center) - 27px); }
+.look-tip > .tip-ring { position: fixed; position-anchor: --look; inset: anchor(top) anchor(right) anchor(bottom) anchor(left); border-radius: 8px; }
 .continues-tip > .tip { pointer-events: auto; }
 .continues-tip > .tip-ring { border-radius: 8px; }
 .tip-ok:hover { filter: brightness(1.1); }

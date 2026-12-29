@@ -9,6 +9,7 @@ import { bufferWord } from "./barStatus";
 import { MoveStatusItem } from "./MoveStatus";
 import { JobStatusItem } from "./JobStatus";
 import { Icon } from "./icons";
+import { NavIcon } from "./navIcons";
 import { Tip } from "./Tip";
 
 /**
@@ -124,7 +125,7 @@ export function SideStatus({
         )}
         <div className="tip-anchor block ready-tip">
           <button className={`sb-item ${word.look}`} onClick={toggle} aria-expanded={open} title={`${word.text}: replay buffer, recording, camera and details`}>
-            {word.look === "off" ? <Pause size={16} strokeWidth={1.75} aria-hidden="true" /> : <Icon name={word.look === "err" ? "warn" : "replay"} size={16} />}
+            {word.look === "off" ? <Pause size={16} strokeWidth={1.75} aria-hidden="true" /> : <NavIcon name={word.look === "err" ? "warn" : "ready"} />}
             <span className="sb-text">{word.text}</span>
           </button>
           {tip && !open && (

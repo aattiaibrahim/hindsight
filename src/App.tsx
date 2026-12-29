@@ -16,7 +16,9 @@ import { TagMenu } from "./TagMenu";
 import { Intro } from "./Intro";
 import { SideStatus } from "./SideStatus";
 import { LivePage, StreamSetupDialog, useStreamStatus } from "./Live";
-import { Icon, IconName } from "./icons";
+import { Tip } from "./Tip";
+import { NavIcon, NavIconName } from "./navIcons";
+import { LookContext, LookTab, LookView } from "./LookTabs";
 import { AutoClipsPage, Kept, useAutoClips } from "./AutoClips";
 import { canFly, flyToClips } from "./flyToClips";
 import { Cleanup } from "./Cleanup";
@@ -66,6 +68,8 @@ function usePreloadPages() {
   }, []);
 }
 
+/** The side menu's items: "look" stands for the pages behind "Review". */
+type NavId = View | "look";
 type View = "clips" | "collections" | "auto" | "totrim" | "damaged" | "cleanup" | "montage" | "stats" | "live" | "notifications" | "studio" | "performance" | "settings";
 /** The clip lists (Studio goes back to whichever you came from). */
 // Where a clip is (this PC, the NAS) shows on its card, so there's no separate list for each.
@@ -1009,32 +1013,64 @@ export default function App() {
   useEffect(() => {
     if (isList(view)) setListView(view);
   }, [view]);
+  // Behind "Review". Auto clips: only for those who use them (or still have some waiting).
+  const showAuto = !!settings?.autoClips || !!autoList?.length || view === "auto";
+  const look = useMemo(() => {
+    const s = (n: number) => (n === 1 ? "" : "s");
+    const { dupes, overlaps, trimmed } = cleanupCounts;
+    const autos = autoList?.length ?? 0, trims = trimClips?.length ?? 0, damaged = damagedClips?.length ?? 0;
+    const tabs: LookTab[] = [
+      ...(showAuto ? [{ id: "auto" as const, label: "Auto clips", n: autos, title: `${autos} auto clip${s(autos)} to keep or delete` }] : []),
+      { id: "totrim", label: "To trim", n: trims, title: `${trims} clip${s(trims)} not trimmed yet` },
+      {
+        id: "cleanup",
+        label: "Cleanup",
+        n: dupes + overlaps + trimmed + gameSorts.length,
+        title:
+          [
+            dupes && `${dupes} clip${s(dupes)} saved more than once`,
+            overlaps && `${overlaps} pair${s(overlaps)} of clips that overlap`,
+            trimmed && `${trimmed} original${s(trimmed)} already trimmed`,
+            gameSorts.length && `${gameSorts.length} clip${s(gameSorts.length)} to sort into game folders`,
+          ]
+            .filter(Boolean)
+            .join(", ") || "Nothing to clean up",
+      },
+      { id: "damaged", label: "Damaged", n: damaged, title: `${damaged} damaged clip${s(damaged)}` },
+    ];
+    return { tabs, go: (id: LookView) => setView(id) };
+  }, [showAuto, autoList, trimClips, cleanupCounts, gameSorts, damagedClips, setView]);
+  const isLook = (v: View) => look.tabs.some((t) => t.id === v);
+  // It opens the one you were on last, unless that's empty and another isn't.
+  const lastLook = useRef<View>("totrim");
+  useEffect(() => {
+    if (view === "auto" || view === "totrim" || view === "cleanup" || view === "damaged") lastLook.current = view;
+  }, [view]);
+  const lookWaiting = look.tabs.filter((t) => t.n > 0);
+  const openLook = () => setView((lookWaiting.find((t) => t.id === lastLook.current) ?? lookWaiting[0])?.id ?? "totrim");
+  /** The count on an item, and what it counts */
+  const waiting: Partial<Record<NavId, [number, string]>> = {
+    look: [lookWaiting.reduce((n, t) => n + t.n, 0), lookWaiting.map((t) => `${t.label} ${t.n}`).join(", ")],
+    notifications: [noticeState.shown.length, `${noticeState.shown.length} new`],
+  };
   /** [view, label] */
-  const nav: [View, string][] = [
+  const nav: [NavId, string][] = [
     ["clips", "Clips"],
     ["collections", "Collections"],
     ["montage", "Montage"],
     // Its matches come from looking up your clips' lobbies.
-    ...(settings?.streamers ? ([["stats", "Stats"]] as [View, string][]) : []),
-    ...(liveOn ? ([["live", "Live"]] as [View, string][]) : []),
-    ...(settings?.benchmarkMode ? ([["performance", "Performance"]] as [View, string][]) : []),
-    // Under "Needs a look". Auto clips: only for those who use them (or still have some waiting).
-    ...(settings?.autoClips || autoList?.length ? ([["auto", "Auto clips"]] as [View, string][]) : []),
-    ["totrim", "To trim"],
-    ["cleanup", "Cleanup"],
-    ["damaged", "Damaged"],
+    ...(settings?.streamers ? ([["stats", "Stats"]] as [NavId, string][]) : []),
+    ...(liveOn ? ([["live", "Live"]] as [NavId, string][]) : []),
+    ...(settings?.benchmarkMode ? ([["performance", "Performance"]] as [NavId, string][]) : []),
+    ["look", "Review"],
     ["notifications", "Notifications"],
     ["settings", "Settings"],
   ];
-  const firstToLookAt = nav.find(([id]) => id === "auto" || id === "totrim")?.[0];
   // Each section's tile colour in the sidebar (like Settings' own tiles).
-  const navTile: Partial<Record<View, string>> = {
+  const navTile: Partial<Record<NavId, string>> = {
     clips: "#2f86e6",
     collections: "#5b6ee1",
-    auto: "#1f9fb0",
-    totrim: "#e08e1a",
-    damaged: "#d9534f",
-    cleanup: "#2fa77d",
+    look: "#e08e1a",
     montage: "#a356cc",
     stats: "#3f8f5f",
     live: "#f2542d",
@@ -1044,7 +1080,8 @@ export default function App() {
   };
   // Where Studio's Back goes: the page it was opened from (a list goes back to the list you were on).
   const backTo: View = isList(backView) ? listView : backView;
-  const navOn = (id: View) => view === id || (id === backTo && view === "studio");
+  const shown = view === "studio" ? backTo : view;
+  const navOn = (id: NavId) => (id === "look" ? isLook(shown) : id === shown || id === view);
   const backToClips = useCallback(() => setView(backTo), [backTo, setView]);
   // Mouse back / forward (buttons 4 and 5) and Alt+← / Alt+→, like a browser:
   // back = Studio → your clips, and on the clips → the top;
@@ -1103,6 +1140,10 @@ export default function App() {
     else if (view === "studio" && !studioPath) setView(backTo);
   }, [view, settings, studioPath, backTo, setView]);
 
+  const seenTip = (id: string) => void update({ tipsSeen: [...new Set([...(settings?.tipsSeen ?? []), id])] }).catch(() => {});
+  // One tip at a time: Ready's comes first.
+  const lookTip = !!settings && !settings.setupGuide && view !== "studio" && !!settings.tipsSeen?.includes("ready") && !settings.tipsSeen.includes("look");
+
   return (
     // In Studio the clip gets the room: the sidebar shows icons only
     // (App.css, .in-studio). The names come back on the other pages.
@@ -1115,7 +1156,6 @@ export default function App() {
         </div>
         {nav.map(([id, label]) => (
           <Fragment key={id}>
-          {id === firstToLookAt && <div className="nav-group"><span>Needs a look</span></div>}
           {id === "notifications" && (
           <SideStatus
             status={status}
@@ -1129,7 +1169,7 @@ export default function App() {
             onToast={(t, err) => toast(t, !!err)}
             onOpenClip={openInStudio}
             tip={!!settings && !settings.setupGuide && view !== "studio" && !settings.tipsSeen?.includes("ready")}
-            onTipDone={() => update({ tipsSeen: [...new Set([...(settings?.tipsSeen ?? []), "ready"])] }).catch(() => {})}
+            onTipDone={() => seenTip("ready")}
             buffer={settings?.bufferEnabled ?? null}
             onBuffer={(on) => update({ bufferEnabled: on }).catch((e) => toast(errText(e), true))}
             customArea={!!settings?.captureArea}
@@ -1141,58 +1181,38 @@ export default function App() {
             className={`nav-item ${navOn(id) ? "on" : ""}`}
             onClick={() => {
               logUi(`navigation: section clicked: ${id}`);
-              if (id === view && isList(id)) window.dispatchEvent(new Event("rewind-top"));
+              if (id === "look") {
+                if (lookTip) seenTip("look");
+                if (isList(view) && isLook(view)) window.dispatchEvent(new Event("rewind-top"));
+                else if (!isLook(view)) openLook();
+              } else if (id === view && isList(id)) window.dispatchEvent(new Event("rewind-top"));
               else setView(id);
             }}
             data-view={id}
-            aria-label={label}
+            style={id === "look" ? ({ anchorName: "--look" } as React.CSSProperties) : undefined}
+            aria-label={waiting[id]?.[0] ? `${label}, ${waiting[id][1]}` : label}
             aria-current={navOn(id) ? "page" : undefined}
           >
             <span className="nav-tile" style={{ "--tile": navTile[id] ?? "#6b7a90" } as React.CSSProperties} aria-hidden="true">
-              <Icon name={id as IconName} size={16} />
+              <NavIcon name={id as NavIconName} />
             </span>
             <span className="nav-label" role="tooltip">
               {label}
+              {!!waiting[id]?.[0] && <small className="nav-counts">{waiting[id][1]}</small>}
             </span>
-            {id === "auto" && !!autoList?.length && (
-              <span className="nav-badge" title={`${autoList.length} auto clip${autoList.length === 1 ? "" : "s"} to keep or delete`}>
-                {autoList.length}
-              </span>
-            )}
-            {id === "totrim" && !!trimClips?.length && (
-              <span className="nav-badge" title={`${trimClips.length} clip${trimClips.length === 1 ? "" : "s"} not trimmed yet`}>
-                {trimClips.length}
-              </span>
-            )}
-            {id === "cleanup" && cleanupCounts.dupes + cleanupCounts.overlaps + cleanupCounts.trimmed + gameSorts.length > 0 && (
-              <span
-                className="nav-badge"
-                title={[
-                  cleanupCounts.dupes && `${cleanupCounts.dupes} clip${cleanupCounts.dupes === 1 ? "" : "s"} saved more than once`,
-                  cleanupCounts.overlaps && `${cleanupCounts.overlaps} pair${cleanupCounts.overlaps === 1 ? "" : "s"} of clips that overlap`,
-                  cleanupCounts.trimmed && `${cleanupCounts.trimmed} original${cleanupCounts.trimmed === 1 ? "" : "s"} already trimmed`,
-                  gameSorts.length && `${gameSorts.length} clip${gameSorts.length === 1 ? "" : "s"} to sort into game folders`,
-                ]
-                  .filter(Boolean)
-                  .join(", ")}
-              >
-                {cleanupCounts.dupes + cleanupCounts.overlaps + cleanupCounts.trimmed + gameSorts.length}
-              </span>
-            )}
-            {id === "notifications" && noticeState.shown.length > 0 && (
-              <span className="nav-badge" title={`${noticeState.shown.length} notification${noticeState.shown.length === 1 ? "" : "s"}`}>
-                {noticeState.shown.length}
-              </span>
-            )}
-            {id === "damaged" && !!damagedClips?.length && (
-              <span className="nav-badge" title={`${damagedClips.length} damaged clip${damagedClips.length === 1 ? "" : "s"}`}>
-                {damagedClips.length}
-              </span>
-            )}
+            {!!waiting[id]?.[0] && <span className="nav-badge" title={waiting[id][1]}>{waiting[id][0]}</span>}
           </button>
+          {id === "look" && lookTip && (
+            <div className="look-tip">
+              <Tip place="right" title="To trim, Cleanup and Damaged" pulses={6} onDone={() => seenTip("look")}>
+                They're all behind this one icon now. Switch between them at the top of the page.
+              </Tip>
+            </div>
+          )}
           </Fragment>
         ))}
       </nav>
+      <LookContext.Provider value={look}>
       <main className="main">
         {/* Every clip list you've opened stays loaded (hidden) behind the others,
             Studio and Settings, so switching back to it is instant. */}
@@ -1339,6 +1359,7 @@ export default function App() {
         )}
         </Suspense>
       </main>
+      </LookContext.Provider>
       <TagMenu />
       <Intro />
       {streamSetup && settings && (

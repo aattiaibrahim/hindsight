@@ -139,7 +139,7 @@ await js(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", b
 await js(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
 await sleep(300);
 // To trim
-await nav("To trim");
+await nav("Review");
 await shot("totrim");
 // What's new (Notifications)
 await nav("Notifications");

@@ -125,7 +125,7 @@ async function check(FREEZE, CLICK) {
     await wait(400);
   };
   const side = (t) => [...document.querySelectorAll("nav button")].find((b) => b.textContent.trim().startsWith(t));
-  for (let i = 0; i < 2; i++) for (const p of ["Collections", "Clips", "To trim", "Clips", "Settings", "Clips"]) await click(p, side(p));
+  for (let i = 0; i < 2; i++) for (const p of ["Collections", "Clips", "To trim", "Clips", "Settings", "Clips"]) await click(p, side(p === "To trim" ? "Review" : p));
   await click("open a clip", [...(page()?.querySelectorAll(".card") ?? [])].find((c) => c.getBoundingClientRect().top > 100));
 
   // The editor's bar: Save stays inside it at every window size, with the longest NAS status.

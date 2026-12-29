@@ -2,7 +2,8 @@ import { CSSProperties, ReactNode, useEffect, useState } from "react";
 import { Map as MapIcon, MousePointer2, Music } from "lucide-react";
 import { fmtReplayLength, Monitor, monitorLabel, Settings } from "./api";
 import { GameIcon } from "./GameIcon";
-import { Icon, IconName } from "./icons";
+import { Icon } from "./icons";
+import { NavIcon, NavIconName } from "./navIcons";
 
 /**
  * Small pictures of what a setting changes, drawn under it. They follow the setting as it
@@ -185,18 +186,18 @@ export function PlayingPreview({ hover, pause }: { hover: boolean; pause: boolea
   );
 }
 
-const NAV: [IconName, string, string][] = [["clips", "Clips", "#2f86e6"], ["totrim", "To trim", "#e08e1a"], ["montage", "Montage", "#a356cc"], ["live", "Live", "#f2542d"]];
+const NAV: [NavIconName, string, string][] = [["clips", "Clips", "#2f86e6"], ["collections", "Collections", "#5b6ee1"], ["montage", "Montage", "#a356cc"], ["look", "Review", "#e08e1a"]];
 
 export function SidebarPreview({ iconsOnly, icons }: { iconsOnly: boolean; icons: NonNullable<Settings["iconStyle"]> }) {
   const look = (tile: string): CSSProperties =>
-    icons === "tiles" ? { background: tile, color: "#fff" } : { color: icons === "color" ? tile : icons === "accent" ? "var(--accent)" : "inherit" };
+    icons === "tiles" ? { background: tile, color: "#fff" } : { color: icons === "color" ? tile : icons === "accent" ? "var(--accent-ink)" : "inherit" };
   return (
     <Preview>
       <div className="pv-app">
         <div className="pv-nav">
           {NAV.map(([icon, label, tile], i) => (
             <span key={icon} className={i === 0 ? "on" : ""}>
-              <i style={look(tile)}><Icon name={icon} size={13} /></i>
+              <i style={look(tile)}><NavIcon name={icon} size={14} /></i>
               {!iconsOnly && label}
             </span>
           ))}
