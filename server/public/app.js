@@ -740,7 +740,7 @@ dialog.addEventListener("click", (e) => e.target === dialog && dialog.close());
 // ---- settings: colour and storage ----
 
 const SCHEMES = [
-  ["winblue", "Windows blue", "#4cc2ff"],
+  ["winblue", "Royal blue", "#1f57e6"],
   ["cyan", "Cyan", "#38d6ff"],
   ["crimson", "Crimson", "#ff4d6d"],
   ["volt", "Volt", "#b6f23a"],
