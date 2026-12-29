@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.305",
+    title: "A new logo and a cleaner side menu",
+    tag: "new",
+    date: "2026-12-29T09:00:34Z",
+    notes: "Hindsight has a new logo: a white H with one blue rewind arrow, on dark navy. It is in the app, on the taskbar, in the installer and on the Stream Deck plugin, and the start-up animation is a little shorter. The side menu is cleaner too: its icons are solid and match each other, and To trim, Cleanup, Damaged and Auto clips now sit together under one Review item.",
+  },
+  {
     version: "0.1.304",
     title: "A darker blue, and help when Windows blocks recording",
     tag: "new",
