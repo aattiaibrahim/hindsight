@@ -519,7 +519,7 @@ let mockAiEpoch = 0;
     upload_clip: async (a) => {
       const path = a.path as string, host = (a.host as string) ?? settings.uploadHost;
       const send = (stage: string, sent = 0, total = 0, url: string | null = null) =>
-        (listeners.get("upload-progress") ?? []).forEach((id) => callbacks.get(id)?.({ event: "upload-progress", id: 0, payload: { path, host, stage, sent, total, url, error: null } }));
+        (listeners.get("upload-progress") ?? []).forEach((id) => callbacks.get(id)?.({ event: "upload-progress", id: 0, payload: { path, host, stage, sent, total, url, error: null, sound: a.sound } }));
       send("preparing");
       await new Promise((r) => setTimeout(r, 600));
       for (let i = 1; i <= 5; i++) { send("uploading", i * 2e6, 1e7); await new Promise((r) => setTimeout(r, 250)); }
@@ -536,7 +536,7 @@ let mockAiEpoch = 0;
         throw new Error(`${host[0].toUpperCase()}${host.slice(1)} is having trouble right now (error 500).`);
       }
       const up = { host, url: "https://files.catbox.moe/preview.mp4", at: Date.now(), bytes: 1e7, expires: null };
-      (uploads[path] ??= []).push(up);
+      if (!a.sound) (uploads[path] ??= []).push(up);
       send("done", 1e7, 1e7, up.url);
       return up;
     },

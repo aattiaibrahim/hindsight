@@ -335,7 +335,7 @@ fn save_now(app: &AppHandle, seconds: Option<u32>) -> Result<String, String> {
         // In the background; the link is copied and a toast shows when it's done.
         let (a, p) = (app.clone(), path.clone());
         thread::spawn(move || {
-            let _ = upload_now(&a, &p, None);
+            let _ = upload_now(&a, &p, None, false);
         });
     }
     Ok(path)
@@ -2227,10 +2227,13 @@ struct UploadProgress {
     warning: Option<String>,
     /// Sent to Litterbox because Catbox failed: why, e.g. "Catbox came back empty"
     fell_back: Option<String>,
+    /// Only the clip's sound, as an MP3
+    sound: bool,
 }
 
 /// Prepare, upload, copy the link, remember it. Progress goes out as "upload-progress".
-fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload::Upload, String> {
+/// `sound`: only its sound, whose link isn't remembered: it's not the clip's (Studio, your Discord status).
+fn upload_now(app: &AppHandle, path: &str, host: Option<&str>, sound: bool) -> Result<upload::Upload, String> {
     let s = settings_of(app);
     let host = upload::Host::parse(host.unwrap_or(&s.upload_host)).ok_or("Unknown upload service.")?;
     {
@@ -2242,7 +2245,7 @@ fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload:
     }
     let name = serde_json::to_value(host).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
     let emit = |stage, sent, total, url: Option<String>, error: Option<String>, warning: Option<String>| {
-        let _ = app.emit("upload-progress", UploadProgress { path: path.to_string(), host: name.clone(), stage, sent, total, url, error, warning, fell_back: None });
+        let _ = app.emit("upload-progress", UploadProgress { path: path.to_string(), host: name.clone(), stage, sent, total, url, error, warning, fell_back: None, sound });
     };
     // Set when Catbox failed and the clip went to Litterbox instead.
     let mut fell_back: Option<&'static str> = None;
@@ -2255,7 +2258,7 @@ fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload:
         let mut file = None;
         for _ in 0..2 {
             let before = wait_until_settled(path)?;
-            let made = upload::prepare(path, host, &work, settings_of(&app).catbox_shrink)?;
+            let made = if sound { upload::sound(path, host, &work)? } else { upload::prepare(path, host, &work, settings_of(&app).catbox_shrink)? };
             if stamp(path) == Some(before) {
                 file = Some(made);
                 break;
@@ -2272,7 +2275,7 @@ fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload:
             host.label(),
             fs_len(std::path::Path::new(path)) / 1_000_000,
             fs_len(&file) / 1_000_000,
-            if file == std::path::Path::new(path) { "sent as it is" } else { "made an MP4" },
+            if file == std::path::Path::new(path) { "sent as it is" } else if sound { "made an MP3" } else { "made an MP4" },
             started.elapsed().as_secs_f64()
         );
         let secrets_file = data_file(app, "secrets.json")?;
@@ -2291,13 +2294,14 @@ fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload:
         let report = || -> Box<dyn FnMut(u64, u64) + Send> {
             let (a, p, h) = (app.clone(), path.to_string(), name.clone());
             Box::new(move |sent: u64, total: u64| {
-                let _ = a.emit("upload-progress", UploadProgress { path: p.clone(), host: h.clone(), stage: "uploading", sent, total, url: None, error: None, warning: None, fell_back: None });
+                let _ = a.emit("upload-progress", UploadProgress { path: p.clone(), host: h.clone(), stage: "uploading", sent, total, url: None, error: None, warning: None, fell_back: None, sound });
             })
         };
         // Sent, checked, and to Litterbox instead if Catbox fails and the setting says so.
         let (host, mut sent, why) = upload::send_checked(host, &file, &cfg, &upload::Endpoints::default(), s.catbox_fallback, Duration::from_secs(2), report);
         fell_back = why;
-        if let Some(small) = sent.as_ref().err().and_then(|e| upload::smaller_for_discord(e, path, bytes, &work)) {
+        // (That makes a video. The sound is under 10 MB already.)
+        if let Some(small) = sent.as_ref().err().filter(|_| !sound).and_then(|e| upload::smaller_for_discord(e, path, bytes, &work)) {
             if file != std::path::Path::new(path) {
                 let _ = std::fs::remove_file(&file);
             }
@@ -2317,7 +2321,9 @@ fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload:
             _ => None,
         };
         let u = upload::Upload { host, url, at: now, bytes, expires };
-        upload::remember(&data_file(app, "uploads.json")?, path, u.clone());
+        if !sound {
+            upload::remember(&data_file(app, "uploads.json")?, path, u.clone());
+        }
         Ok(u)
     })();
     UPLOADING.lock().unwrap_or_else(|e| e.into_inner()).retain(|p| p != path);
@@ -2328,7 +2334,7 @@ fn upload_now(app: &AppHandle, path: &str, host: Option<&str>) -> Result<upload:
             let host = serde_json::to_value(u.host).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| name.clone());
             let _ = app.emit(
                 "upload-progress",
-                UploadProgress { path: path.to_string(), host, stage: "done", sent: u.bytes, total: u.bytes, url: Some(u.url.clone()), error: None, warning: upload::link_warning(&u.url), fell_back: fell_back.map(str::to_string) },
+                UploadProgress { path: path.to_string(), host, stage: "done", sent: u.bytes, total: u.bytes, url: Some(u.url.clone()), error: None, warning: upload::link_warning(&u.url), fell_back: fell_back.map(str::to_string), sound },
             );
         }
         Err(e) => {
@@ -2344,8 +2350,8 @@ fn fs_len(p: &std::path::Path) -> u64 {
 }
 
 #[tauri::command]
-async fn upload_clip(app: AppHandle, path: String, host: Option<String>) -> Result<upload::Upload, String> {
-    blocking(move || upload_now(&app, &path, host.as_deref())).await
+async fn upload_clip(app: AppHandle, path: String, host: Option<String>, sound: Option<bool>) -> Result<upload::Upload, String> {
+    blocking(move || upload_now(&app, &path, host.as_deref(), sound.unwrap_or(false))).await
 }
 
 /// The clip linked on the Discord status in a game, as chosen in Settings (none until then).

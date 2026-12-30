@@ -25,12 +25,13 @@ import { Cleanup } from "./Cleanup";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { CollectionsPage, CollectPicker } from "./Collections";
 import { ConfirmDialog, ConfirmUpdate, updateInterrupts } from "./ConfirmUpdate";
+import { MakeMp4 } from "./MakeMp4";
 import { MergeDialog, spellings, useSimilarFolders } from "./FolderMerge";
 import { Notice, NotificationsPage, useActivityLog, useNoticeState, useWhatsNew } from "./Notifications";
 import { GameSortDialog, useGameSuggestions } from "./GameSort";
 import { useNasState } from "./NasProgress";
 import type { CfaStatus, MoveOutcome, OldFolder, ReplayMatch, Settings } from "./api";
-import { fmtSize, hostRefuses, UPLOAD_HOSTS } from "./api";
+import { fmtSize, hostRefuses, inNasFolder, UPLOAD_HOSTS } from "./api";
 import { hideAll, setMarked, spoilerKey } from "./spoiler";
 import { OldFolderDialog } from "./OldFolder";
 import { useAppearance, useClips, useMediaReady, useSettings, useStatus, useUpdate } from "./hooks";
@@ -507,6 +508,33 @@ export default function App() {
     [joined, refresh, toast],
   );
 
+  // A clip's menu: "Save as MP3", and "Save as MP4…" once you've said which kind (MakeMp4).
+  const [mp4Of, setMp4Of] = useState<{ clip: ClipFile; codec: string } | null>(null);
+  const convert = useCallback(
+    async (path: string, label: string, make: () => Promise<string>) => {
+      started([path], label);
+      const un = listen<{ path: string; pct: number }>("edit-progress", (e) => e.payload.path === path && progress(path, e.payload.pct));
+      let made = "";
+      try {
+        made = await make();
+        const file = made;
+        toast("Saved", false, file.split("\\").pop(), { label: "Show", run: () => void api.reveal(file).catch(() => {}) });
+      } catch (e) {
+        toast(errText(e), true, path.split("\\").pop());
+      } finally {
+        finished([path], made ? [made] : []);
+        void un.then((f) => f());
+        refresh();
+      }
+    },
+    [refresh, toast],
+  );
+  const convertClip = useCallback(
+    (clip: ClipFile, to: "mp3" | "mp4", codec: string) =>
+      to === "mp4" ? setMp4Of({ clip, codec }) : void convert(clip.path, "Saving MP3", () => api.exportAudio(clip.path, 0, 0, null, "audio")),
+    [convert],
+  );
+
   const cancelDelete = useCallback(() => {
     setPendingDelete((p) => {
       p?.resolve(false);
@@ -567,7 +595,7 @@ export default function App() {
         const lasts = ({ "1h": "1 hour", "12h": "12 hours", "24h": "24 hours", "72h": "72 hours" } as Record<string, string>)[settingsNow.current?.litterboxTime ?? "72h"] ?? "72 hours";
         toast("Link copied · from Litterbox", false, `${p.fellBack}. Link lasts ${lasts}.`, undefined, [
           { label: "Open", run: () => openUrl(url).catch(() => {}) },
-          { label: "Try Catbox again", run: () => api.uploadClip(path, "catbox").catch((err) => toast(errText(err), true, name)) },
+          { label: "Try Catbox again", run: () => api.uploadClip(path, "catbox", p.sound).catch((err) => toast(errText(err), true, name)) },
         ]);
       } else if (p.stage === "done" && p.url) {
         const url = p.url;
@@ -578,9 +606,9 @@ export default function App() {
       } else if (p.stage === "error") {
         // Try another host, or the same one again, from the notice itself.
         const path = p.path;
-        const bytes = clipsNow.current?.find((c) => c.path === path)?.size ?? (p.total || undefined);
+        const bytes = p.sound ? undefined : (clipsNow.current?.find((c) => c.path === path)?.size ?? (p.total || undefined));
         const alt = fallbackHost(p.host, bytes, !!settingsNow.current?.catboxShrink);
-        const send = (h: UploadHost) => api.uploadClip(path, h).catch((err) => toast(errText(err), true, name));
+        const send = (h: UploadHost) => api.uploadClip(path, h, p.sound).catch((err) => toast(errText(err), true, name));
         const label = (h: UploadHost) => UPLOAD_HOSTS.find((x) => x.id === h)?.label ?? h;
         toast(p.error ?? "Upload failed", true, name, undefined, [
           ...(alt ? [{ label: `Try ${label(alt)}`, run: () => send(alt) }] : []),
@@ -1286,6 +1314,7 @@ export default function App() {
             links={uploads.history}
             focusPath={listView === v ? studioPath : null}
             onShare={requestShare}
+            onConvert={convertClip}
             health={health}
             onKeepWhole={v === "totrim" ? askKeepWhole : undefined}
             onSpoiler={markSpoiler}
@@ -1421,6 +1450,22 @@ export default function App() {
       <Intro />
       {streamSetup && settings && (
         <StreamSetupDialog settings={settings} update={update} onClose={() => setStreamSetup(false)} onGoLive={goLive} />
+      )}
+      {mp4Of && (
+        <MakeMp4
+          path={mp4Of.clip.path}
+          codec={mp4Of.codec}
+          start="same"
+          noReplace={(mp4Of.clip.path.startsWith("\\\\") || mp4Of.clip.location === "nas") && !inNasFolder(settings, mp4Of.clip.path)}
+          inNas={inNasFolder(settings, mp4Of.clip.path)}
+          edited={false}
+          onMake={(kind, over) => {
+            const { path } = mp4Of.clip;
+            setMp4Of(null);
+            void convert(path, kind === "same" ? "Converting" : "Exporting", () => (kind === "same" ? api.remuxMp4(path, over) : api.exportH264(path, over)));
+          }}
+          onClose={() => setMp4Of(null)}
+        />
       )}
       {shareReq && settings && (
         <ShareConfirm

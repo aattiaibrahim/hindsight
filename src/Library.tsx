@@ -28,7 +28,7 @@ import { useSmoothPct } from "./smoothPct";
 
 /** A thumbnail fades in once its picture has loaded (not before, which looked like a pop). */
 const fadeIn = (e: React.SyntheticEvent<HTMLImageElement>) => e.currentTarget.classList.add("in");
-import { AudioLines, Check, Combine, Layers, Minus, Pause, Play, Plus, Scissors, Twitch, Eye, EyeOff, FolderOpen, Share2, SlidersHorizontal, Tag as TagIcon, Trash2 } from "lucide-react";
+import { AudioLines, Check, Combine, Layers, Minus, Pause, Play, Plus, Scissors, Twitch, Eye, EyeOff, FileMusic, FileVideo, FolderOpen, Music, Share2, SlidersHorizontal, Tag as TagIcon, Trash2 } from "lucide-react";
 import { menuPoint, openTagMenu, tagIdsOf, useTags } from "./tags";
 import { ClipName } from "./ClipName";
 import { CardMenu } from "./CardMenu";
@@ -212,6 +212,7 @@ function ClipCard({
   upload,
   link,
   onShare,
+  onConvert,
   damage,
   deleteCount = 1,
   nasOn,
@@ -256,7 +257,10 @@ function ClipCard({
   upload?: UploadProgress;
   /** Its newest link that still works */
   link: Upload | null;
-  onShare: () => void;
+  /** With true, only its sound */
+  onShare: (sound?: boolean) => void;
+  /** Save a copy as an MP3 (its sound), or as an MP4 (asks which kind) */
+  onConvert?: (to: "mp3" | "mp4", codec: string) => void;
   damage?: Health;
   clip: ClipFile;
   selected: boolean;
@@ -412,7 +416,6 @@ function ClipCard({
         {live && (
         <CardMenu
           of={title || clip.name}
-          // No one-click MP4 here: it sat next to the checkbox and was easy to hit by mistake. It's in Studio.
           actions={[
             {
               key: "explorer",
@@ -426,8 +429,42 @@ function ClipCard({
               name: "Share",
               label: "Share: upload and copy a link that plays inside Discord",
               icon: <Share2 size={15} strokeWidth={2} aria-hidden="true" />,
-              run: onShare,
+              run: () => onShare(),
             },
+            ...(info?.audioTracks === 0
+              ? []
+              : [
+                  {
+                    key: "sound" as const,
+                    name: "Share sound only",
+                    label: "Share sound only: upload an MP3 without the video, and copy its link",
+                    icon: <Music size={15} strokeWidth={2} aria-hidden="true" />,
+                    run: () => onShare(true),
+                  },
+                ]),
+            ...(onConvert && info?.audioTracks !== 0
+              ? [
+                  {
+                    key: "mp3" as const,
+                    name: "Save as MP3",
+                    label: "Save as MP3: just its sound, as a new file next to it",
+                    icon: <FileMusic size={15} strokeWidth={2} aria-hidden="true" />,
+                    run: () => onConvert("mp3", ""),
+                  },
+                ]
+              : []),
+            // Not for one that's already an MP4 that plays everywhere, or has no picture.
+            ...(onConvert && !soundOnly && !(info?.codec === "h264" && /\.mp4$/i.test(clip.path))
+              ? [
+                  {
+                    key: "mp4" as const,
+                    name: "Save as MP4…",
+                    label: "Save as MP4: asks which kind first",
+                    icon: <FileVideo size={15} strokeWidth={2} aria-hidden="true" />,
+                    run: () => onConvert("mp4", info ? codecLabel(info.codec) : "this video"),
+                  },
+                ]
+              : []),
             ...(onSpoiler
               ? [
                   {
@@ -750,7 +787,7 @@ function gameKey(folder: string) {
  * the window busy.
  */
 type CardProps = Parameters<typeof ClipCard>[0];
-const CARD_FNS = ["onClick", "onToggle", "onDelete", "onToast", "onShare", "onKeepWhole", "onSpoiler", "onTags", "onCombine"] as const;
+const CARD_FNS = ["onClick", "onToggle", "onDelete", "onToast", "onShare", "onConvert", "onKeepWhole", "onSpoiler", "onTags", "onCombine"] as const;
 /** Redraws only when something it shows changed. Its handlers are compared by being there
  *  or not: StableCard hands it ones that never change and call the newest. */
 const MemoCard = memo(ClipCard, (a, b) => {
@@ -790,6 +827,7 @@ function LibraryView({
   links,
   focusPath,
   onShare,
+  onConvert,
   health,
   mode = "clips",
   active = true,
@@ -826,6 +864,8 @@ function LibraryView({
   onCombine?: (paths: string[]) => Promise<boolean>;
   health?: Record<string, Health>;
   onShare?: (r: ShareRequest) => void;
+  /** Save a clip's sound as an MP3, or make an MP4 of it */
+  onConvert?: (clip: ClipFile, to: "mp3" | "mp4", codec: string) => void;
   /** The clip last opened in Studio: scrolled back to and highlighted */
   focusPath?: string | null;
   uploads?: Record<string, UploadProgress>;
@@ -1746,7 +1786,8 @@ clips === null ? null : clips.length === 0 && trimMode ? (
                       upload={uploads?.[c.path]}
                       link={liveLink(links?.[c.path])}
                       damage={health?.[c.path]}
-                      onShare={() => onShare?.({ path: c.path, size: c.size })}
+                      onShare={(sound) => onShare?.(sound ? { path: c.path, sound } : { path: c.path, size: c.size })}
+                      onConvert={onConvert && ((to, codec) => onConvert(c, to, codec))}
                       onKeepWhole={onKeepWhole ? () => { void onKeepWhole([c.path]); } : undefined}
                       onSpoiler={onSpoiler ? (on) => onSpoiler(selected.has(c.path) ? [...selected] : [c.path], on) : undefined}
                       follows={followed.get(c.path)}
@@ -1764,7 +1805,7 @@ clips === null ? null : clips.length === 0 && trimMode ? (
       )
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [clips, trimMode, damagedMode, hotkey, atFolderRoot, gameFolders, groups.length, activeFilters, viewMode, shownGroups, blocks, layout, range, selected, selecting, health, nasOn, nas?.copying, uploads, links, onKeepWhole, onSpoiler, onDelete, onToast, onShare, onOpen, selectRange, toggle, sharp, size.id, streamerBadges, audioPaths, parentOf, followed, onCombine],
+    [clips, trimMode, damagedMode, hotkey, atFolderRoot, gameFolders, groups.length, activeFilters, viewMode, shownGroups, blocks, layout, range, selected, selecting, health, nasOn, nas?.copying, uploads, links, onKeepWhole, onSpoiler, onDelete, onToast, onShare, onConvert, onOpen, selectRange, toggle, sharp, size.id, streamerBadges, audioPaths, parentOf, followed, onCombine],
   );
 
   return (

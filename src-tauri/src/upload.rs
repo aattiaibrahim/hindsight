@@ -166,6 +166,30 @@ pub fn prepare(path: &str, host: Host, work: &Path, shrink: bool) -> Result<Path
     Ok(out)
 }
 
+/// Just the clip's sound, as an MP3 the host takes ("Share sound only").
+pub fn sound(path: &str, host: Host, work: &Path) -> Result<PathBuf, String> {
+    if host == Host::Streamable {
+        return Err("Streamable only takes videos. Pick another host for the sound.".into());
+    }
+    let secs = crate::library::probe(path)?.duration;
+    fs::create_dir_all(work).map_err(|e| e.to_string())?;
+    let stem = Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "clip".into());
+    let out = work.join(format!("{stem}.mp3"));
+    let _ = fs::remove_file(&out);
+    crate::library::audio_into(path, 0.0, 0.0, None, &Default::default(), if host == Host::Discord { discord_kbps(secs) } else { 256 }, out.clone())?;
+    let made = fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
+    if made > host.limit() {
+        let _ = fs::remove_file(&out);
+        return Err(format!("The sound alone is over {} MB, too big for {}. Try Litterbox, or trim it first.", host.limit() / 1_000_000, host.label()));
+    }
+    Ok(out)
+}
+
+/// The best quality that stays under 10 MB, which every Discord channel takes (smaller_for_discord).
+fn discord_kbps(secs: f64) -> u32 {
+    [256, 192, 128, 96].into_iter().find(|k| *k as f64 * 125.0 * secs < 9_500_000.0).unwrap_or(64)
+}
+
 /// Discord said the file is too big (its docs say 20 MB, but not whether webhooks get it):
 /// a copy under the old 10 MB to send instead. None when that's not what went wrong, or
 /// the file was already that small.
@@ -244,7 +268,7 @@ fn file_part(file: &Path, spoiler: bool, report: Box<dyn FnMut(u64, u64) + Send>
     let name = upload_name(file, spoiler);
     reqwest::blocking::multipart::Part::reader_with_length(Progress { inner: f, sent: 0, total, last: Instant::now(), report }, total)
         .file_name(name)
-        .mime_str("video/mp4")
+        .mime_str(if crate::library::ext_of(file) == "mp3" { "audio/mpeg" } else { "video/mp4" })
         .map_err(|e| e.to_string())
 }
 
@@ -792,6 +816,32 @@ Max 200MB");
         assert!(body.contains("name=\"fileToUpload\"; filename=\"clip.mp4\""));
         assert!(body.contains("Content-Type: video/mp4"));
         assert_eq!(*seen.lock().unwrap_or_else(|e| e.into_inner()), 300_000, "progress reached the whole file");
+    }
+
+    #[test]
+    fn the_sound_alone_goes_as_an_mp3() {
+        // 5 minutes is about where the best quality stops fitting; an hour gets the smallest.
+        assert_eq!([30.0, 290.0, 330.0, 700.0, 3600.0].map(discord_kbps), [256, 256, 192, 96, 64]);
+        assert!(sound("x.mkv", Host::Streamable, Path::new("x")).unwrap_err().contains("only takes videos"));
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        let clip = clip_file(1);
+        let (work, src) = (clip.parent().unwrap().join("work"), clip.with_file_name("Ace.mkv"));
+        let mut a = crate::ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=128x72:rate=30", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "2", "-c:v", "mpeg4", "-c:a", "aac"]);
+        a.push(src.clone().into());
+        crate::ffmpeg::run("ffmpeg", &a).unwrap();
+        let mp3 = sound(&src.to_string_lossy(), Host::Discord, &work).unwrap();
+        assert_eq!(mp3, work.join("Ace.mp3"), "not left next to the clip");
+        let p = crate::library::probe(&mp3.to_string_lossy()).unwrap();
+        assert_eq!((p.codec.as_str(), p.audio_tracks), ("", 1));
+        assert!((p.duration - 2.0).abs() < 0.2, "{}", p.duration);
+        let (url, rx) = fake(200, "https://files.catbox.moe/abc.mp3");
+        send(Host::Catbox, &mp3, &Config { spoiler: true, ..Default::default() }, &eps(&url), Box::new(|_, _| {})).unwrap();
+        let body = String::from_utf8_lossy(&rx.recv().unwrap().1).to_string();
+        assert!(body.contains("filename=\"SPOILER_Ace.mp3\"") && body.contains("Content-Type: audio/mpeg"));
+        let _ = fs::remove_dir_all(clip.parent().unwrap());
     }
 
     #[test]

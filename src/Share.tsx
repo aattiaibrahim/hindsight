@@ -50,7 +50,7 @@ export function hostLabel(h: UploadHost) {
 
 /** `pct`: the upload's percentage as shown (useSmoothPct), instead of the raw one. */
 export function progressText(p: UploadProgress, pct?: number | null) {
-  if (p.stage === "preparing") return "Making a shareable MP4…";
+  if (p.stage === "preparing") return p.sound ? "Making the MP3…" : "Making a shareable MP4…";
   if (p.stage === "uploading") return p.total ? `Uploading ${pct ?? Math.floor((p.sent / p.total) * 100)}%` : "Uploading…";
   if (p.stage === "done") return "Link copied";
   return p.error ?? "Upload failed";
@@ -75,7 +75,8 @@ export function liveLink(links: Upload[] | undefined): Upload | null {
   return null;
 }
 
-export type ShareRequest = { path: string; host?: UploadHost; size?: number };
+/** `sound`: only its sound, as an MP3. */
+export type ShareRequest = { path: string; host?: UploadHost; size?: number; sound?: boolean };
 
 /** Asks before uploading (always: nothing uploads from one click), then uploads. Lives once in App. */
 export function ShareConfirm({
@@ -91,9 +92,11 @@ export function ShareConfirm({
   onOpenSettings: () => void;
   onError: (m: string) => void;
 }) {
+  const hosts = req.sound ? UPLOAD_HOSTS.filter((h) => h.id !== "streamable") : UPLOAD_HOSTS; // It only takes videos.
   // A clip too big for the chosen host starts on Litterbox instead.
   const [host, setHost] = useState<UploadHost>(() => {
     const h = req.host ?? settings.uploadHost;
+    if (req.sound && h === "streamable") return "catbox";
     return hostRefuses(h, req.size, settings.catboxShrink) ? "litterbox" : h;
   });
   const refused = hostRefuses(host, req.size, settings.catboxShrink);
@@ -114,7 +117,8 @@ export function ShareConfirm({
     }
     if (refused) return;
     onClose();
-    api.uploadClip(req.path, host).catch((e) => onError(errText(e)));
+    api.uploadClip(req.path, host, req.sound).catch((e) => onError(errText(e)));
+    if (req.sound) return; // Its host is only for this once.
     // The next share starts on this service (Settings shows it too), unless it was only
     // picked because the clip was too big for the usual one.
     const usual = req.host ?? settings.uploadHost;
@@ -123,7 +127,7 @@ export function ShareConfirm({
   };
   return (
     <ConfirmDialog
-      title={`Share “${name}”?`}
+      title={req.sound ? `Share only the sound of “${name}”?` : `Share “${name}”?`}
       confirmLabel={needsSetup ? "Set it up…" : `Upload to ${hostLabel(host)}`}
       onConfirm={go}
       onCancel={onClose}
@@ -131,7 +135,7 @@ export function ShareConfirm({
       <label className="setting" style={{ borderTop: 0, minHeight: 0 }}>
         <span>Upload to</span>
         <Select className="select" value={host} onChange={(e) => setHost(e.target.value as UploadHost)}>
-          {UPLOAD_HOSTS.map((h) => (
+          {hosts.map((h) => (
             <option key={h.id} value={h.id} disabled={!!hostRefuses(h.id, req.size, settings.catboxShrink)}>
               {h.label}
               {hostRefuses(h.id, req.size, settings.catboxShrink) ? " (too big)" : ""}
@@ -142,11 +146,20 @@ export function ShareConfirm({
       <ul className="modal-list wrap">
         {refused && <li className="err-text">{refused}</li>}
         {shrinks(host, req.size, settings.catboxShrink) && <li>{shrinks(host, req.size, settings.catboxShrink)}</li>}
-        <li>{UPLOAD_HOSTS.find((h) => h.id === host)?.hint}</li>
-        <li>Hindsight prepares an MP4 for sharing, uploads it, and copies the link. Discord previews depend on the hosting service and Discord.</li>
+        {req.sound ? (
+          <>
+            <li>Hindsight makes an MP3 with all the clip's sound, uploads it, and copies the link. The video isn't sent.</li>
+            <li>{{ catbox: "Catbox keeps it.", litterbox: "Litterbox deletes it after a while.", discord: "It's posted in your Discord channel.", streamable: "" }[host]} Hindsight doesn't keep this link, so paste it somewhere.</li>
+          </>
+        ) : (
+          <>
+            <li>{UPLOAD_HOSTS.find((h) => h.id === host)?.hint}</li>
+            <li>Hindsight prepares an MP4 for sharing, uploads it, and copies the link. Discord previews depend on the hosting service and Discord.</li>
+          </>
+        )}
         {host === "catbox" && settings.catboxFallback && <li>If Catbox fails, it goes to Litterbox instead (Settings → Connections).</li>}
-        {host === "catbox" && <li>If a Catbox preview fails, try the Discord webhook option to upload the clip directly to your channel. It compresses the clip to fit.</li>}
-        <li>Anyone who has the link can watch the clip.</li>
+        {host === "catbox" && !req.sound && <li>If a Catbox preview fails, try the Discord webhook option to upload the clip directly to your channel. It compresses the clip to fit.</li>}
+        <li>Anyone who has the link can {req.sound ? "listen to it" : "watch the clip"}.</li>
         {needsSetup && (
           <li className="err-text">
             {host === "discord" ? "Add a Discord webhook first (Settings → Connections → Discord)." : "Add your Streamable account first (Settings → Connections → Share links)."}

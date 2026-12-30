@@ -2725,6 +2725,14 @@ fn export_h264_vf(path: &str, out: PathBuf, audio: &AudioEdit, crop: Option<Crop
 /// one track on its own (`track`). Audio edits (mutes, volume) are applied.
 /// `label` names the file, e.g. "Clip (Microphone).mp3".
 pub fn export_audio(path: &str, start: f64, end: f64, track: Option<usize>, label: &str, audio: &AudioEdit) -> Result<String, String> {
+    let label: String = label.chars().filter(|c| c.is_alphanumeric() || " -_&".contains(*c)).collect();
+    let label = label.trim();
+    let suffix = if label.is_empty() { " (audio)".to_string() } else { format!(" ({label})") };
+    audio_into(path, start, end, track, audio, 256, unique(Path::new(path), &suffix, "mp3"))
+}
+
+/// export_audio's MP3 as `out`, at `kbps`.
+pub fn audio_into(path: &str, start: f64, end: f64, track: Option<usize>, audio: &AudioEdit, kbps: u32, out: PathBuf) -> Result<String, String> {
     let info = probe(path)?;
     let n = info.audio_tracks as usize;
     if n == 0 {
@@ -2735,10 +2743,6 @@ pub fn export_audio(path: &str, start: f64, end: f64, track: Option<usize>, labe
     }
     let start = start.max(0.0);
     let end = if end > start + 0.05 { end } else { info.duration };
-    let label: String = label.chars().filter(|c| c.is_alphanumeric() || " -_&".contains(*c)).collect();
-    let label = label.trim();
-    let suffix = if label.is_empty() { " (audio)".to_string() } else { format!(" ({label})") };
-    let out = unique(Path::new(path), &suffix, "mp3");
     let (ss, to) = (format!("{start:.3}"), format!("{end:.3}"));
     let mut args = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-ss", &ss, "-to", &to, "-i"]);
     args.push(path.into());
@@ -2747,7 +2751,7 @@ pub fn export_audio(path: &str, start: f64, end: f64, track: Option<usize>, labe
         Some(i) => format!("{}anull[out]", audio.chain(i, start)),
         None => mix_graph(&tracks_to_mix(path, n), |i| audio.chain(i, start), "out"),
     };
-    args.extend(ffmpeg::args(&["-filter_complex", &graph, "-map", "[out]", "-vn", "-c:a", "libmp3lame", "-b:a", "256k"]));
+    args.extend(ffmpeg::args(&["-filter_complex", &graph, "-map", "[out]", "-vn", "-c:a", "libmp3lame", "-b:a", &format!("{kbps}k")]));
     args.push(out.clone().into());
     finish(args, out)
 }

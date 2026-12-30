@@ -536,6 +536,11 @@ export const UPLOAD_HOSTS: { id: UploadHost; label: string; hint: string }[] = [
   { id: "discord", label: "Discord webhook", hint: "Posts the clip into your channel. Compressed under Discord's 20 MB." },
   { id: "streamable", label: "Streamable", hint: "Clip page with a player. Needs a Streamable account." },
 ];
+/** In your NAS folder: replacing a clip there sets the original aside for 30 days (other network folders have no Recycle Bin). */
+export function inNasFolder(settings: Settings | null, path: string): boolean {
+  const root = (settings?.nasDir ?? "").replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+  return !!root && path.replace(/\//g, "\\").toLowerCase().startsWith(root + "\\");
+}
 /** Catbox takes clips up to this size (bytes); bigger ones go to Litterbox. */
 export const CATBOX_LIMIT = 200 * 1_000_000;
 /** Why a host can't take a clip of this size, or null if it can. */
@@ -556,6 +561,8 @@ export type UploadProgress = {
   warning: string | null;
   /** Sent to Litterbox because Catbox failed: why, e.g. "Catbox came back empty" */
   fellBack?: string | null;
+  /** Only the clip's sound, as an MP3 */
+  sound?: boolean;
 };
 export type RiotRegion = "na" | "eu" | "ap" | "kr" | "br" | "latam";
 /** A streamer in a clip's match (streamers.rs). */
@@ -1105,7 +1112,8 @@ export const api = {
   holdUpdates: (on: boolean) => invoke<void>("hold_updates", { on }),
   getNasState: () => invoke<NasState>("get_nas_state"),
   openLogFolder: () => invoke<void>("open_log_folder"),
-  uploadClip: (path: string, host?: UploadHost) => invoke<Upload>("upload_clip", { path, host: host ?? null }),
+  /** `sound`: only its sound, as an MP3 */
+  uploadClip: (path: string, host?: UploadHost, sound = false) => invoke<Upload>("upload_clip", { path, host: host ?? null, sound }),
   uploadHistory: () => invoke<Record<string, Upload[]>>("upload_history"),
   copyText: (text: string) => invoke<void>("copy_text", { text }),
   setSecret: (name: "discord_webhook" | "streamable_password" | "stream_key" | "henrik_key" | "twitch_tokens", value: string) =>

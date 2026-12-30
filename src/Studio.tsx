@@ -36,7 +36,7 @@ import {
   MoveHorizontal,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, AutoClip, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, Hide, KeySpan, MatchMoment, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc, studioUnsaved } from "./api";
+import { api, AutoClip, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, Hide, inNasFolder, KeySpan, MatchMoment, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc, studioUnsaved } from "./api";
 import { AudioLanes, hasAudioEdits, isMutedAt } from "./AudioLanes";
 import { mediaCors, setLevel } from "./boost";
 import { finished, jobLabel, progress, started, useJob } from "./activity";
@@ -507,8 +507,7 @@ export function Studio({
   // A clip only on the NAS can't be replaced: a network folder has no Recycle Bin.
   const onNetwork = !!path && (path.startsWith("\\\\") || clips?.find((c) => c.path === path)?.location === "nas");
   // A clip in your NAS folder can be replaced: the original is set aside on the NAS for 30 days.
-  const nasRoot = (settings?.nasDir ?? "").replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
-  const inNas = !!path && !!nasRoot && path.replace(/\//g, "\\").toLowerCase().startsWith(nasRoot + "\\");
+  const inNas = !!path && inNasFolder(settings, path);
   const noReplace = onNetwork && !inNas;
   const replace = !!settings?.replaceOriginalOnEdit && !noReplace;
   const [reload, setReload] = useState(0);
