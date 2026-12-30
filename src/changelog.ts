@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.312",
+    title: "Sound choices in Studio",
+    tag: "new",
+    date: "2026-12-30T23:13:18Z",
+    notes: "Studio has the sound choices too. Open a clip and press Share: Share sound only uploads an MP3 of the clip and copies the link, and Save as MP3 keeps the part you trimmed. Save as MP3 is the old Audio only button, moved out of More options. If Show keys on clips is on and a clip has no keys, Studio now shows a No keys button. Click it to see why. Keys are never read in Riot's games, such as VALORANT and League of Legends.",
+  },
+  {
     version: "0.1.311",
     title: "Share just the sound",
     tag: "new",
