@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.311",
+    title: "Share just the sound",
+    tag: "new",
+    date: "2026-12-30T08:07:18Z",
+    notes: "You can share a clip without its video, or save it as an MP3. Both are in a clip's menu, the three dots on its picture. Share sound only makes an MP3, uploads it and copies the link; the video is not sent. Paste that link somewhere, because Hindsight does not keep it. Save as MP3 puts the sound next to the clip. Save as MP4 is in the same menu, and asks which kind you want first. Show keys on clips now shows your keys as soon as you open a clip that has them. Before, you had to press Keys first. Press Keys to leave them out.",
+  },
+  {
     version: "0.1.310",
     title: "Show your keys on a clip",
     tag: "new",
