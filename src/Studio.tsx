@@ -110,6 +110,14 @@ const NARROW_AT = 1180;
 const KILL_LEAD = 3;
 /** Where a track's copy without background noise is kept among the players. */
 const cleanKey = (track: number) => -1 - track;
+/** Why a clip has no keys, from its folder (keys.rs: never while a Riot game is open, only with a game in front). */
+export function noKeysWhy(folder: string): string {
+  if (/valorant|league of legends|teamfight tactics|2xko/i.test(folder))
+    return "Hindsight doesn't read your keys in Riot's games, because Riot doesn't say if its anti-cheat allows it.";
+  if (!folder || /^desktop$/i.test(folder)) return "Keys are only noted while you're playing a game, and none was in front.";
+  return "None were noted. It was saved before Show keys on clips was on, a Riot game was open too, or you didn't press any of the keys it shows.";
+}
+
 type SideTab = "details" | "audio" | "share" | "save";
 const SIDE_TABS: [SideTab, string][] = [
   ["save", "Save as"],
@@ -1058,13 +1066,16 @@ export function Studio({
   const [keysAt, setKeysAt] = useState<{ path: string; at: "left" | "right" | null } | null>(null);
   const clipKeys = keysFor?.path === path ? keysFor.keys : [];
   const keysSide = !clipKeys.length ? null : keysAt?.path === path ? keysAt.at : settings?.showKeys ? "left" : null;
+  // With it on, a clip without any says why ("No keys").
+  const noKeys = !!settings?.showKeys && keysFor?.path === path && !clipKeys.length;
+  const [whyNoKeys, setWhyNoKeys] = useState<string | null>(null);
   useEffect(() => {
     if (!path || /\.mp3$/i.test(path)) return;
     let alive = true;
     api
       .clipKeys(path)
       .then((keys) => alive && setKeysFor({ path, keys }))
-      .catch(() => alive && setKeysFor({ path, keys: [] }));
+      .catch(() => alive && setKeysFor(null));
     return () => {
       alive = false;
     };
@@ -2671,6 +2682,19 @@ export function Studio({
                   <span className="pill-label always">Keys</span>
                 </button>
               )}
+              {noKeys && path && (
+                <span className="tip-anchor">
+                  {whyNoKeys === path && (
+                    <Tip place="above" title="No keys in this clip" pulses={2} onDone={() => setWhyNoKeys(null)}>
+                      {noKeysWhy(openClip?.folder ?? auto?.folder ?? "")}
+                    </Tip>
+                  )}
+                  <button className="btn pill" aria-expanded={whyNoKeys === path} title="Why this clip doesn't show your keys" onClick={() => setWhyNoKeys(whyNoKeys === path ? null : path)}>
+                    <Keyboard size={15} strokeWidth={2} aria-hidden="true" />
+                    <span className="pill-label always">No keys</span>
+                  </button>
+                </span>
+              )}
               {keysSide && path && (
                 <button className="round icon" aria-label="Move the keys to the other corner" title="Move the keys to the other corner" onClick={() => setKeysAt({ path, at: keysSide === "left" ? "right" : "left" })}>
                   <MoveHorizontal size={15} strokeWidth={2} aria-hidden="true" />
@@ -2986,7 +3010,35 @@ export function Studio({
           <div className="label">Share</div>
           {hidden.length > 0 && <span className="file-why hide-why">{saveFirst}</span>}
           <div inert={hidden.length > 0}>
-          <SharePanel path={path} size={(clips ?? []).find((c) => c.path === path)?.size ?? auto?.size} settings={settings} progress={uploads?.[path]} links={links?.[path]} onShare={(r) => (auto ? keepAuto().then((p) => onShare?.({ ...r, path: p })).catch((e) => setResult({ text: errText(e), err: true })) : onShare?.(r))} />
+          <SharePanel path={path} size={(clips ?? []).find((c) => c.path === path)?.size ?? auto?.size} settings={settings} progress={uploads?.[path]} links={links?.[path]} onShare={(r) => (auto ? keepAuto().then((p) => onShare?.({ ...r, path: p })).catch((e) => setResult({ text: errText(e), err: true })) : onShare?.(r))} hasSound={!!info?.audioTracks} />
+          {!!info?.audioTracks && (
+            <div className="stack" style={{ marginTop: 8 }}>
+              <div className="row">
+                <button
+                  className="btn block"
+                  style={{ flex: 1 }}
+                  disabled={busy}
+                  title="Just the sound of your trimmed part as an MP3, with your audio changes"
+                  onClick={() => {
+                    const k = audioOnly === "all" ? null : Number(audioOnly);
+                    const label = k == null ? "audio" : (trackTitles[k] ?? `track ${k + 1}`).replace(/ audio$/i, "");
+                    run("Exporting audio…", (p) => api.exportAudio(p, a, b, k, label, editsForSave));
+                  }}
+                >
+                  Save as MP3
+                </button>
+                <Select className="select" aria-label="Which audio" value={audioOnly} onChange={(e) => setAudioOnly(e.target.value)}>
+                  <option value="all">All tracks</option>
+                  {trackTitles.map((t, k) => (
+                    <option key={k} value={String(k)}>
+                      {t.replace(/ audio$/i, "")}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <span className="file-why">Save as MP3 keeps the part you trimmed. Share sound only sends the whole saved clip's sound.</span>
+            </div>
+          )}
           </div>
           </div>
           <div className={group("save")}>
@@ -3047,30 +3099,6 @@ export function Studio({
                 </Select>
               </div>
               <span className="file-why">Small enough to send on Discord (20 MB without Nitro).</span>
-              <div className="row">
-                <button
-                  className="btn block"
-                  style={{ flex: 1 }}
-                  disabled={busy || !info?.audioTracks}
-                  title="Just the sound of your trimmed part as an MP3, with your audio changes"
-                  onClick={() => {
-                    const k = audioOnly === "all" ? null : Number(audioOnly);
-                    const label = k == null ? "audio" : (trackTitles[k] ?? `track ${k + 1}`).replace(/ audio$/i, "");
-                    run("Exporting audio…", (p) => api.exportAudio(p, a, b, k, label, editsForSave));
-                  }}
-                >
-                  Audio only (MP3)
-                </button>
-                <Select className="select" aria-label="Which audio" value={audioOnly} onChange={(e) => setAudioOnly(e.target.value)}>
-                  <option value="all">All tracks</option>
-                  {trackTitles.map((t, k) => (
-                    <option key={k} value={String(k)}>
-                      {t.replace(/ audio$/i, "")}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <span className="file-why">Keep just the sound, like a voice line or a song.</span>
             </div>
           </details>
           <label className="row" style={{ fontSize: 13, color: "var(--text-2)", cursor: "pointer" }}>

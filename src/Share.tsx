@@ -187,6 +187,7 @@ export function SharePanel({
   progress,
   links,
   onShare,
+  hasSound,
 }: {
   path: string;
   size?: number;
@@ -194,6 +195,7 @@ export function SharePanel({
   progress: UploadProgress | undefined;
   links: Upload[] | undefined;
   onShare: (r: ShareRequest) => void;
+  hasSound: boolean;
 }) {
   const [host, setHost] = useState<UploadHost>(settings?.uploadHost ?? "catbox");
   const [copied, setCopied] = useState(false);
@@ -251,6 +253,11 @@ export function SharePanel({
             <DiscordClipStar path={path} links={links ?? []} settings={settings} />
           </span>
         </div>
+      )}
+      {hasSound && (
+        <button className="btn block" style={{ marginTop: 8 }} disabled={!!busy} title="Upload an MP3 without the video, and copy its link" onClick={() => onShare({ path, sound: true })}>
+          Share sound only…
+        </button>
       )}
       {!last && links?.length ? <small className="muted">The last link has expired. Upload again for a new one.</small> : null}
     </div>
