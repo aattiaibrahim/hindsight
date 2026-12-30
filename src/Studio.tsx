@@ -32,9 +32,11 @@ import {
   Eraser,
   EyeOff,
   Skull,
+  Keyboard,
+  MoveHorizontal,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, AutoClip, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, Hide, MatchMoment, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc, studioUnsaved } from "./api";
+import { api, AutoClip, ClipFile, codecLabel, errText, fmtSize, fmtTime, Health, Hide, KeySpan, MatchMoment, PreviewAudio, Probe, Settings, TrackEdit, Upload, UploadProgress, Waveform, mediaSrc, studioUnsaved } from "./api";
 import { AudioLanes, hasAudioEdits, isMutedAt } from "./AudioLanes";
 import { mediaCors, setLevel } from "./boost";
 import { finished, jobLabel, progress, started, useJob } from "./activity";
@@ -46,6 +48,7 @@ import { canFly, flyToClips, spotOf, stillOf } from "./flyToClips";
 import { SharePanel, ShareRequest } from "./Share";
 import { DiagnosticsButton } from "./About";
 import { ClipTitle } from "./ClipTitle";
+import { KeysOverlay } from "./KeysOverlay";
 import { defaultCam, ShortSheet, ShortTrim } from "./ShortSheet";
 import { HealReview } from "./HealReview";
 import { MakeMp4, Mp4Kind } from "./MakeMp4";
@@ -1051,6 +1054,22 @@ export function Studio({
       alive = false;
     };
   }, [path, autoKills, clipModified]);
+  // The keys noted with it ("Show keys on clips"), and the corner they're drawn in (null: not drawn).
+  const [keysFor, setKeysFor] = useState<{ path: string; keys: KeySpan[] } | null>(null);
+  const [keysAt, setKeysAt] = useState<{ path: string; at: "left" | "right" } | null>(null);
+  const clipKeys = keysFor?.path === path ? keysFor.keys : [];
+  const keysSide = clipKeys.length && keysAt?.path === path ? keysAt.at : null;
+  useEffect(() => {
+    if (!path || /\.mp3$/i.test(path)) return;
+    let alive = true;
+    api
+      .clipKeys(path)
+      .then((keys) => alive && setKeysFor({ path, keys }))
+      .catch(() => alive && setKeysFor({ path, keys: [] }));
+    return () => {
+      alive = false;
+    };
+  }, [path, clipModified]);
   // The clip's ready-made frames, once it has had a moment to start (clipFrames.ts).
   const [framesFor, setFramesFor] = useState<{ path: string; frames: ClipFrames } | null>(null);
   const frames = framesFor && framesFor.path === path ? framesFor.frames : null;
@@ -1721,6 +1740,9 @@ export function Studio({
   const hidden = parts.filter((p) => p.hide);
   const hides: Hide[] = hidden.map((p) => ({ start: p.s, end: p.e, ...p.hide! }));
   const hiding = hidden.some((p) => p.e > a + 0.01 && p.s < b - 0.01);
+  // What Save covers or draws on. A Short is cut to another shape, so it goes without the keys.
+  const onPicture: Hide[] = keysSide ? [...hides, { start: 0, end: 0, text: "", quiet: false, keys: keysSide }] : hides;
+  const drawing = hiding || !!keysSide;
   const saveFirst = "Save first: this file still shows the part you hid.";
   const partIndexAt = (t: number) => Math.max(0, parts.findIndex((p) => t >= p.s && t < p.e) === -1 ? parts.length - 1 : parts.findIndex((p) => t >= p.s && t < p.e));
   const keptParts = parts
@@ -1863,8 +1885,8 @@ export function Studio({
   // A new shape that is the clip's own shape changes nothing.
   const cropped = !isWhole(crop) && !(crop?.fit && Math.abs(crop.fit.ratio - (ar || 16 / 9)) < 0.01);
   const cropForSave = cropped ? crop! : undefined;
-  sigNow.current = JSON.stringify([path, a, b, editsForSave ?? null, cropForSave ?? null, parts]);
-  studioUnsaved.current = (!wholeFile || !!audioEdited || cropped || cutting || joining || hiding) && sigNow.current !== savedSig.current && !(job && job.id === savingJob.current);
+  sigNow.current = JSON.stringify([path, a, b, editsForSave ?? null, cropForSave ?? null, parts, keysSide]);
+  studioUnsaved.current = (!wholeFile || !!audioEdited || cropped || cutting || joining || drawing) && sigNow.current !== savedSig.current && !(job && job.id === savingJob.current);
   const fitMode = crop?.fit ? (crop.fit.blur ? "blur" : "bars") : "crop";
   const pickRatio = (r: number | null) => {
     setCropRatio(r);
@@ -1979,16 +2001,16 @@ export function Studio({
           ref={saveButton}
           className={`btn save-main ${auto && !job ? "" : "primary"} ${job ? "saving" : ""}`}
           style={jobFill != null ? ({ "--pct": `${jobFill}%` } as React.CSSProperties) : undefined}
-          disabled={busy || (wholeFile && !audioEdited && !cropped && !cutting && !joining && !hiding) || (cutting && keptPieces.length === 0)}
+          disabled={busy || (wholeFile && !audioEdited && !cropped && !cutting && !joining && !drawing) || (cutting && keptPieces.length === 0)}
           title={soundFile ? "Saves the parts you kept as an MP3, with your volume changes and muted stretches." : "Cuts exactly at your start and end frames, with your audio changes. Only the moment before the first keyframe is re-encoded (under a second for Hindsight's clips); the rest of the video is copied untouched, so it's quick and keeps full quality."}
           onClick={() => {
             savingJob.current = jobSeq.current + 1;
-            void (cutting || joining || hiding
+            void (cutting || joining || drawing
               ? cutting && saveApart
-                ? run("Saving parts…", (p) => api.cutClip(p, keptPieces, false, false, editsForSave, cropForSave, null, undefined, undefined, hides).then((made) => made[0]))
+                ? run("Saving parts…", (p) => api.cutClip(p, keptPieces, false, false, editsForSave, cropForSave, null, undefined, undefined, onPicture).then((made) => made[0]))
                 : run(
-                    speeding ? "Speeding up parts…" : ramping ? "Making the speed ramps…" : cutting ? "Cutting…" : "Hiding…",
-                    (p) => api.cutClip(p, keptPieces, true, replace, editsForSave, cropForSave, ramping ? joinStyle : null, speeding ? keptFast : undefined, speeding && keptQuiet.some(Boolean) ? keptQuiet : undefined, hides).then((made) => made[0]),
+                    speeding ? "Speeding up parts…" : ramping ? "Making the speed ramps…" : cutting ? "Cutting…" : hiding ? "Hiding…" : "Drawing the keys…",
+                    (p) => api.cutClip(p, keptPieces, true, replace, editsForSave, cropForSave, ramping ? joinStyle : null, speeding ? keptFast : undefined, speeding && keptQuiet.some(Boolean) ? keptQuiet : undefined, onPicture).then((made) => made[0]),
                     replace,
                     cutTime(keptPieces, ramping ? joinStyle : "cut", keptFast),
                   )
@@ -2000,7 +2022,7 @@ export function Studio({
               jobPct != null && jobPct >= 100
               ? "Saved"
               : job.label
-            : cutting || joining || hiding
+            : cutting || joining || drawing
               ? cutting && saveApart
                 ? `Save ${keptPieces.length} part${keptPieces.length === 1 ? "" : "s"}`
                 : cutting
@@ -2009,7 +2031,9 @@ export function Studio({
                     ? "Save sped up"
                     : ramping
                       ? "Save with ramps"
-                      : "Save hidden part"
+                      : hiding
+                        ? "Save hidden part"
+                        : "Save with keys"
               : wholeFile && cropped ? "Save crop" : wholeFile && audioEdited ? "Save audio changes" : "Save trim"}
         </button>
       </div>
@@ -2164,6 +2188,7 @@ export function Studio({
             {(cropping || cropped) && !crop?.fit && !fullscreen && !playError && (
               <CropBox value={crop ?? WHOLE} onChange={setCrop} ratio={cropRatio} videoAr={ar || 16 / 9} editing={cropping} label={cropping ? cropLabel() : undefined} />
             )}
+            {keysSide && !playError && <KeysOverlay keys={clipKeys} right={keysSide === "right"} crop={cropped ? crop : null} video={video} />}
             {hidden.length > 0 && !playError && (
               <div ref={covers}>
                 {hidden.map((p) => (
@@ -2635,6 +2660,22 @@ export function Studio({
                     <span className="pill-label always">Sound{audioEdited && " · edited"}</span>
                   </button>
                 </span>
+              )}
+              {clipKeys.length > 0 && path && (
+                <button
+                  className={`btn pill ${keysSide ? "on" : ""}`}
+                  aria-pressed={!!keysSide}
+                  title="Draw the keys you pressed on the clip. Save puts them in the video; a Short is made without them"
+                  onClick={() => setKeysAt(keysSide ? null : { path, at: "left" })}
+                >
+                  <Keyboard size={15} strokeWidth={2} aria-hidden="true" />
+                  <span className="pill-label always">Keys</span>
+                </button>
+              )}
+              {keysSide && path && (
+                <button className="round icon" aria-label="Move the keys to the other corner" title="Move the keys to the other corner" onClick={() => setKeysAt({ path, at: keysSide === "left" ? "right" : "left" })}>
+                  <MoveHorizontal size={15} strokeWidth={2} aria-hidden="true" />
+                </button>
               )}
               {cutHistory.current.length > 0 && (
                 <button className="round icon" aria-label="Undo cut" title="Undo the last split or cut (Ctrl+Z)" onClick={undoCut}>

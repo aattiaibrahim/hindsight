@@ -1987,6 +1987,9 @@ pub struct Hide {
     pub end: f64,
     pub text: String,
     pub quiet: bool,
+    /// Not a hidden part: the clip's keys drawn on it, in this corner ("left" or "right")
+    #[serde(default)]
+    pub keys: Option<String>,
 }
 
 /// `audio` with the hidden parts' sound silenced, on every track.
@@ -2018,14 +2021,26 @@ pub fn trim_cropped(path: &str, start: f64, end: f64, audio: &AudioEdit, crop: O
     let mut args = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-ss", &ss, "-to", &to, "-i"]);
     args.push(path.into());
     let n = p.audio_tracks as usize;
-    let look = crop.map_or("null".into(), |c| c.filter(p.width, p.height));
-    let mut graph = vec![format!("[0:v:0]{look}[c0]")];
     // The plain screens go on after the crop, so their words stay in the middle.
     let (w, h) = crop.map_or((p.width, p.height), |c| c.size(p.width, p.height));
+    let mut look = crop.map_or("null".into(), |c| c.filter(p.width, p.height));
+    // The keys go under them.
+    let mut keys_file = Covers(Vec::new());
+    if let Some(side) = hides.iter().find_map(|x| x.keys.as_deref()) {
+        let spans = crate::keys::parse(&format_tag(path, crate::keys::TAG), p.duration);
+        if spans.is_empty() {
+            return Err("This clip has no keys to show.".into());
+        }
+        let file = std::env::temp_dir().join(format!("hindsight-keys-{}-{}.ass", std::process::id(), COVER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        keys_file.0.push(file.clone());
+        fs::write(&file, crate::keys::subtitles(&spans, start, end - start, w, h, side == "right")).map_err(|e| format!("Couldn't draw the keys: {e}"))?;
+        look = format!("{look},{}", crate::keys::filter(&file));
+    }
+    let mut graph = vec![format!("[0:v:0]{look}[c0]")];
     // A frame and a half more on both sides: never a glimpse of what's hidden.
     let pad = 1.5 / if p.fps > 1.0 { p.fps } else { 60.0 };
     let mut covers = Covers(Vec::new());
-    for hide in hides.iter().filter(|x| x.end > start && x.start < end) {
+    for hide in hides.iter().filter(|x| x.keys.is_none() && x.end > start && x.start < end) {
         let k = covers.0.len();
         let file = std::env::temp_dir().join(format!("hindsight-cover-{}-{}.bgra", std::process::id(), COVER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         covers.0.push(file.clone());
@@ -2048,11 +2063,28 @@ pub fn trim_cropped(path: &str, start: f64, end: f64, audio: &AudioEdit, crop: O
     args.extend(venc(&p.codec, crate::encoders::Rate::Quality(20), &["-preset", "p5", "-cq", "20", "-b:v", "0", "-pix_fmt", "yuv420p"]));
     args.extend(ffmpeg::args(&["-g", &gop, "-c:a", "aac", "-b:a", "192k"]));
     args.extend(keep_track_names(path));
+    if !keys_file.0.is_empty() {
+        // They're in the picture now: not to be drawn twice.
+        args.extend(ffmpeg::args(&["-metadata", &format!("{}=", crate::keys::TAG)]));
+    }
     if ext == "mp4" {
         args.extend(ffmpeg::args(&["-movflags", "+faststart"]));
     }
     args.push(out.clone().into());
     finish(args, out)
+}
+
+/// The keys noted with `from`, for an edit of it that keeps `pieces`: moved to where they are
+/// now. The edit is fine without them. Nothing is written for a clip that has none.
+pub fn keep_keys(from: &str, made: &str, pieces: &[(f64, f64)]) {
+    let tag = format_tag(from, crate::keys::TAG);
+    if tag.is_empty() {
+        return;
+    }
+    let done = probe(from).and_then(|p| set_format_tag(Path::new(made), crate::keys::TAG, &crate::keys::cut(&tag, p.duration, pieces)));
+    if let Err(e) = done {
+        crate::log!("[rewind] an edit's keys weren't kept: {e}");
+    }
 }
 
 /// The pictures of hidden parts, given to ffmpeg as files: deleted when it's done.
@@ -2493,7 +2525,11 @@ pub fn cut_separately(path: &str, pieces: &[(f64, f64)], audio: &AudioEdit, crop
         let made = cut_piece(path, a, b, audio, crop, hides)?;
         let to = unique(src, &format!(" (part {})", i + 1), &ext_of(Path::new(&made)));
         rename_patiently(Path::new(&made), &to).map_err(|e| format!("Couldn't name piece {}: {e}", i + 1))?;
-        out.push(to.to_string_lossy().into_owned());
+        let to = to.to_string_lossy().into_owned();
+        if hides.iter().all(|h| h.keys.is_none()) {
+            keep_keys(path, &to, &[(a, b)]);
+        }
+        out.push(to);
     }
     Ok(out)
 }
@@ -3595,7 +3631,7 @@ mod tests {
         for (codec, name) in [("av1_nvenc", "a.mkv"), ("h264_nvenc", "x.mp4")] {
             let src = rewind_like(&d, name, codec);
             let len = probe(&src).unwrap().duration;
-            let hides = [Hide { start: 2.0, end: 4.0, text: "Private moment".into(), quiet: true }];
+            let hides = [Hide { start: 2.0, end: 4.0, text: "Private moment".into(), quiet: true, keys: None }];
             let audio = silence_hidden(&src, AudioEdit::default(), &hides).unwrap();
             let split = [(0.0, 2.0), (2.0, 4.0), (4.0, len)];
             // Hidden from 2 to 4 s of what's made, in every way of saving it.
@@ -3631,6 +3667,59 @@ mod tests {
         }
         let left: Vec<_> = fs::read_dir(std::env::temp_dir()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("hindsight-cover-{}-", std::process::id()))).collect();
         assert!(left.is_empty(), "the pictures are cleaned up");
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn keys_are_drawn_when_they_were_pressed_and_kept_when_not() {
+        crate::ffmpeg::init(None);
+        if crate::ffmpeg::skip_media_tests() {
+            return;
+        }
+        let d = tmp("keys");
+        for (codec, name) in [("av1_nvenc", "it's, a [test].mkv"), ("h264_nvenc", "x.mp4")] {
+            let src = rewind_like(&d, name, codec);
+            let p = probe(&src).unwrap();
+            set_format_tag(Path::new(&src), crate::keys::TAG, &format!("{:.2}:2sW5kW", p.duration)).unwrap(); // W from 1 to 3 s
+            let none = AudioEdit::default();
+            let whole = [(0.0, p.duration)];
+            let cut = [(0.0, 0.5), (1.5, p.duration)];
+            // How bright W's box is at `t`, beside its letter.
+            let bright = |out: &str, t: f64, right: bool| -> u8 {
+                let q = probe(out).unwrap();
+                let u = q.width.min(q.height) as f64 / 1080.0;
+                let x = if right { q.width as f64 - 324.0 * u } else { 36.0 * u } + 72.0 * u;
+                let y = q.height as f64 - 270.0 * u;
+                let s = ((8.0 * u) as i64 / 2 * 2).max(2);
+                let raw = ffmpeg::cmd("ffmpeg")
+                    .args(["-v", "error", "-ss", &t.to_string(), "-i", out, "-frames:v", "1", "-vf", &format!("format=gray,crop={s}:{s}:{x:.0}:{y:.0}"), "-f", "rawvideo", "-pix_fmt", "gray", "-"])
+                    .output()
+                    .unwrap()
+                    .stdout;
+                (raw.iter().map(|b| *b as u32).sum::<u32>() / raw.len() as u32) as u8
+            };
+            for right in [false, true] {
+                let draw = [Hide { start: 0.0, end: 0.0, text: String::new(), quiet: false, keys: Some(if right { "right" } else { "left" }.into()) }];
+                let out = cut_joined(&src, &whole, &none, None, &draw).unwrap();
+                let seen: Vec<u8> = [0.7, 1.2, 2.8, 3.3].iter().map(|t| bright(&out, *t, right)).collect();
+                assert!(seen[0] < 110 && seen[1] > 200 && seen[2] > 200 && seen[3] < 110, "{codec} right {right}: {seen:?}");
+                assert_eq!(format_tag(&out, crate::keys::TAG), "", "{codec}: not to be drawn twice");
+                // Joined pieces: W from 0.5 to 2 s of what's made. Cropped: in the crop's own corner.
+                for crop in [None, Some(Crop { x: 0.25, y: 0.0, w: 0.5, h: 1.0, fit: None })] {
+                    let out = cut_joined(&src, &cut, &none, crop, &draw).unwrap();
+                    let seen: Vec<u8> = [0.2, 0.8, 1.8, 2.3].iter().map(|t| bright(&out, *t, right)).collect();
+                    assert!(seen[0] < 110 && seen[1] > 200 && seen[2] > 200 && seen[3] < 110, "{codec} right {right} {crop:?}: {seen:?}");
+                }
+            }
+            // Not drawn: they stay with the edit, at their new places.
+            let out = cut_joined(&src, &cut, &none, None, &[]).unwrap();
+            keep_keys(&src, &out, &cut);
+            let kept = crate::keys::parse(&format_tag(&out, crate::keys::TAG), probe(&out).unwrap().duration);
+            assert!(matches!(kept[..], [('W', a, b)] if (a - 0.5).abs() < 0.02 && (b - 2.0).abs() < 0.02), "{codec}: {kept:?}");
+        }
+        let left: Vec<_> = fs::read_dir(std::env::temp_dir()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("hindsight-keys-{}-", std::process::id()))).collect();
+        assert!(left.is_empty(), "the drawing files are cleaned up");
         let _ = fs::remove_dir_all(d);
     }
 

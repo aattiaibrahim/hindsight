@@ -25,6 +25,8 @@ pub struct Settings {
     /// when Windows renumbers the displays. "" = only the name is known.
     pub fixed_monitor_id: String,
     pub draw_cursor: bool,
+    /// Note W A S D, Space and the mouse buttons while a game is in front, for Studio (keys.rs)
+    pub show_keys: bool,
     /// The game's own window instead of the screen while a game fills it (needs NVIDIA).
     pub record_game_only: bool,
     /// The game's last picture in clips instead of the screen while tabbed out of it (needs NVIDIA).
@@ -357,6 +359,7 @@ impl Default for Settings {
             fixed_monitor: String::new(),
             fixed_monitor_id: String::new(),
             draw_cursor: true,
+            show_keys: false,
             record_game_only: false,
             hide_when_away: false,
             capture_area: None,

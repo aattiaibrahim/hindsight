@@ -219,7 +219,7 @@ const CATCHERS: &[(&str, &str)] = &[
 
 /// Program names running now, in lower case.
 #[cfg(windows)]
-fn running() -> std::collections::HashSet<String> {
+pub fn running() -> std::collections::HashSet<String> {
     use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
     let mut out = std::collections::HashSet::new();
     unsafe {

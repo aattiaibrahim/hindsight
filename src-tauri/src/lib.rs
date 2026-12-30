@@ -70,6 +70,7 @@ mod engine;
 mod ffmpeg;
 mod folder_merge;
 mod games;
+mod keys;
 mod health;
 mod library;
 mod listening;
@@ -417,6 +418,7 @@ fn cut_wait(app: &AppHandle, clip: &Path, secs: f64) -> Result<(), String> {
     let len = duration_of(&path).ok_or("couldn't read its length")?;
     let dates = library::dates_of(clip);
     let made = library::trim(&path, 0.0, len - secs, false, &audio_edit::AudioEdit::default())?;
+    library::keep_keys(&path, &made, &[(0.0, len - secs)]);
     if let Some(d) = dates {
         library::set_dates(Path::new(&made), d);
     }
@@ -1178,6 +1180,7 @@ fn set_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     apply_log(&app, &settings);
     audio::set_mic_gain_db(settings.mic_gain_db);
     audio::set_mic_clean(&settings.mic_clean);
+    keys::set_on(settings.show_keys);
     native::window::set_game_only(settings.record_game_only);
     native::away::set_on(settings.hide_when_away);
     let st = app.state::<AppState>();
@@ -3213,10 +3216,12 @@ async fn trim_clip(
     // Muted stretches or volume changes are in the separate tracks; the All audio
     // track other players use is rebuilt from them so it has the change too.
     let changed = !audio.is_empty();
+    let from = path.clone();
     let remix = move |out: String| -> Result<String, String> {
         if changed {
             library::refresh_mix_track(&out)?;
         }
+        library::keep_keys(&from, &out, &[(start, end)]);
         Ok(out)
     };
     let out = match crop.filter(|c| !c.is_whole()) {
@@ -3398,7 +3403,14 @@ async fn cut_clip(
             remember_end(&app_ends, &out, tail);
             return Ok(vec![out]);
         }
-        let out = edit(app, path, replace, Some(total), move |p| library::cut_joined(p, &pieces, &audio, crop, &hides)).await?;
+        let out = edit(app, path, replace, Some(total), move |p| {
+            let made = library::cut_joined(p, &pieces, &audio, crop, &hides)?;
+            if hides.iter().all(|h| h.keys.is_none()) {
+                library::keep_keys(p, &made, &pieces);
+            }
+            Ok(made)
+        })
+        .await?;
         remember_end(&app_ends, &out, tail);
         return Ok(vec![out]);
     }
@@ -3456,6 +3468,19 @@ async fn make_short(
     edit(app, path, false, len, move |p| {
         let from = library::ShortFrom { pieces: pieces.as_deref(), fast: &fast, quiet: &quiet, shape, hides: &hides };
         library::make_short(p, &from, &audio, &short, title.as_deref())
+    })
+    .await
+}
+
+/// The keys noted with a clip ("Show keys on clips"): each with when it went down and up.
+#[tauri::command]
+async fn clip_keys(path: String) -> Result<Vec<keys::Span>, String> {
+    blocking(move || {
+        let tag = library::format_tag(&path, keys::TAG);
+        if tag.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(keys::parse(&tag, library::probe(&path)?.duration))
     })
     .await
 }
@@ -5068,6 +5093,7 @@ pub fn run() {
             pin_monitor(&mut s, None);
             audio::set_mic_gain_db(s.mic_gain_db);
             audio::set_mic_clean(&s.mic_clean);
+            keys::set_on(s.show_keys);
             native::window::set_game_only(s.record_game_only);
             native::away::set_on(s.hide_when_away);
             if s.clips_dir.is_empty() {
@@ -5405,6 +5431,7 @@ pub fn run() {
             cfa_status,
             clip_moments,
             clip_kills,
+            clip_keys,
             preview_save_sound,
             save_sound_peaks,
             preview_save_sound_part,

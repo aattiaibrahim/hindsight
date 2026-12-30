@@ -954,6 +954,12 @@ export function SettingsView({
             {row("area", `${s.captureArea ? "Part of the screen" : "Whole screen"}${s.cameraEnabled ? ", camera on" : ""}`)}
             <Switch label="Show mouse cursor in clips" name="Capture cursor" checked={s.drawCursor} onChange={(v) => set({ drawCursor: v })} />
             <Switch
+              label="Show keys on clips"
+              help="Notes when you press W, A, S, D, Space and the two mouse buttons while a game is in front. Only those seven, and nothing outside games. Then Studio's Keys button can draw them in a corner of the clip. Nothing is ever drawn in the game. Off in VALORANT, League of Legends and TFT: Riot hasn't said if its anti-cheat minds. Needs an NVIDIA graphics card."
+              checked={s.showKeys ?? false}
+              onChange={(v) => set({ showKeys: v })}
+            />
+            <Switch
               label="Record only the game"
               help="While a game fills your screen, clips show just the game's window, so notifications and windows on top of it stay out, and if you alt-tab, the clip keeps showing the game. Games in a window, and everything outside games, record the whole screen as before. Needs an NVIDIA graphics card."
               checked={s.recordGameOnly ?? false}

@@ -2,3 +2,14 @@
 .key-hint { display: inline-block; margin-left: 6px; padding: 0 5px; min-width: 16px; border-radius: 4px; font: 600 10px/16px var(--mono, ui-monospace, monospace); text-align: center; color: var(--muted); background: color-mix(in srgb, var(--text) 9%, transparent); vertical-align: 1px; }
 .btn.primary .key-hint { color: inherit; background: color-mix(in srgb, currentColor 16%, transparent); opacity: 0.85; }
 .btn.on .key-hint { color: inherit; }
+/* The clip's keys over the player (KeysOverlay.tsx), sized by the picture's short side. */
+.keys-over { position: absolute; container-type: size; pointer-events: none; }
+.keys-over svg { position: absolute; left: 3.333cqmin; bottom: 8.889cqmin; width: 26.667cqmin; overflow: visible; }
+.keys-over svg.right { left: auto; right: 3.333cqmin; }
+.keys-over rect { fill: rgba(13, 16, 23, 0.8); stroke: rgba(255, 255, 255, 0.4); stroke-width: 2; }
+.keys-over text { fill: #fff; font: 600 25px "Segoe UI Semibold", "Segoe UI", sans-serif; text-anchor: middle; dominant-baseline: central; }
+.keys-over .down rect, .keys-over path.down { fill: #fff; stroke: #fff; }
+.keys-over .down text { fill: #0d1017; }
+.keys-over path { fill: none; }
+.keys-over .line { stroke: rgba(255, 255, 255, 0.4); stroke-width: 2; }
+.keys-over .wheel { fill: #0d1017; stroke: rgba(255, 255, 255, 0.53); }

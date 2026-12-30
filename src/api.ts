@@ -100,6 +100,8 @@ export type Settings = {
   fixedMonitor: string;
   fixedMonitorId: string;
   drawCursor: boolean;
+  /** Note the movement keys and mouse buttons in games, for Studio */
+  showKeys?: boolean;
   recordGameOnly?: boolean;
   hideWhenAway?: boolean;
   /** Part of the screen to record (fractions); null = all of it. */
@@ -998,6 +1000,7 @@ export const api = {
   addSaveSound: (path: string, start: number, length: number, volume: number) => invoke<string>("add_save_sound", { path, start, length, volume }),
   ownSaveSounds: () => invoke<[string, string][]>("own_save_sounds"),
   removeSaveSound: (kind: string) => invoke<void>("remove_save_sound", { kind }),
+  clipKeys: (path: string) => invoke<KeySpan[]>("clip_keys", { path }),
   clipKills: (path: string) => invoke<number[]>("clip_kills", { path }),
   clipMoments: (path: string) => invoke<import("./montageMoments").Moment[]>("clip_moments", { path }),
   clipWaveforms: (path: string) => invoke<Waveform[]>("clip_waveforms", { path }),
@@ -1257,7 +1260,9 @@ export type ReplayMatch = { offset: number; from: number; to: number };
 export type Waveform = { step: number; levels: number[] };
 /** Studio's changes to one audio track: volume in dB and muted stretches (seconds of the original). */
 /** A part of a clip hidden behind a plain screen with `text`, `start` to `end` in seconds. `quiet`: its sound too. */
-export type Hide = { start: number; end: number; text: string; quiet: boolean };
+export type Hide = { start: number; end: number; text: string; quiet: boolean; /** not a hidden part: the clip's keys drawn on it, in this corner */ keys?: "left" | "right" };
+/** A key noted with the clip (W A S D, J: Space, L and R: the mouse buttons), down from and to (seconds). */
+export type KeySpan = [string, number, number];
 
 export type TrackEdit = { gainDb: number; mutes: [number, number][]; /** background noise taken out */ clean?: boolean };
 
