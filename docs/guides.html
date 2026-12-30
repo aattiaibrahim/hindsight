@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Setup guides · Hindsight</title>
-  <meta name="description" content="Step by step: the HenrikDev key and Riot ID for Valorant lobbies, Twitch sign-in, a Discord webhook, Streamable, and stream keys for going live.">
+  <meta name="description" content="Step by step: the HenrikDev key for Valorant lobbies, Twitch sign-in, a Discord webhook, Streamable, and stream keys for going live.">
   <meta name="theme-color" content="#000000">
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -70,29 +70,24 @@
 
     <section class="guide" id="valorant">
       <div>
-        <h2>Valorant lobbies: Riot ID and HenrikDev key</h2>
+        <h2>Valorant lobbies: the HenrikDev key</h2>
         <p class="why">Shows who was in your match, their agents and K/D/A, and which of them were streaming. The match data comes from HenrikDev's free Valorant API (unofficial, not made by Riot).</p>
       </div>
       <div>
         <h3>1. Turn it on</h3>
         <ol>
-          <li>In Hindsight, open <span class="where">Settings → Streamers</span>.</li>
-          <li>Turn on <b>Find streamers in your matches</b>.</li>
+          <li>In Hindsight, open <span class="where">Settings → Connections → Match stats</span>.</li>
+          <li>Turn on <b>Show match stats with my clips</b>.</li>
         </ol>
-        <h3>2. Your Riot ID</h3>
+        <h3>2. A HenrikDev API key</h3>
         <ol>
-          <li>Under <b>Valorant</b>, type your Riot ID as it shows in the game, with the tag: <span class="where">Name#TAG</span>.</li>
-          <li>Pick your region next to it.</li>
-        </ol>
-        <h3>3. A HenrikDev API key</h3>
-        <ol>
-          <li>Press <b>Get a key</b> next to the HenrikDev API key box. It opens <a href="https://api.henrikdev.xyz/dashboard/">HenrikDev's dashboard</a>.</li>
+          <li>Under <b>Valorant</b>, press <b>Get a key</b>. It opens <a href="https://api.henrikdev.xyz/dashboard/">HenrikDev's dashboard</a>.</li>
           <li>HenrikDev gives keys to members of its Discord server: join it from the dashboard and sign in with Discord.</li>
           <li>In the dashboard, choose <b>API Keys</b>, then <b>Generate New Key</b>.</li>
           <li>Copy the key. It starts with <span class="where">HDEV-</span>.</li>
-          <li>Back in Hindsight, paste it into the box and press <b>Save</b>. It then shows <b>Key saved</b>.</li>
+          <li>Back in Hindsight, paste it into the box and press <b>Save</b>. It then says the key is saved. Your account and region are found from Valorant by themselves, alts too.</li>
         </ol>
-        <p class="note">Below the boxes, Hindsight lists anything still missing for Valorant, like "Twitch sign-in". When that line is gone, you're set.</p>
+        <p class="note">Rainbow Six Siege and League of Legends need no key. Siege only needs Match Replay turned on in its own options.</p>
       </div>
     </section>
 
@@ -103,7 +98,7 @@
       </div>
       <div>
         <ol>
-          <li>Open <span class="where">Settings → Streamers</span>.</li>
+          <li>Open <span class="where">Settings → Connections → Streamers in my matches</span>.</li>
           <li>Press <b>Sign in with Twitch</b>. Hindsight shows a short code, and your browser opens Twitch.</li>
           <li>Sign in to Twitch if it asks, type the code (Hindsight's <b>Copy</b> button copies it) and allow Hindsight.</li>
           <li>Come back to Hindsight: it notices by itself, and the button turns into <b>Sign out</b>.</li>
@@ -120,7 +115,7 @@
       <div>
         <ol>
           <li>Nothing to set up: there's no key or sign-in.</li>
-          <li>It's on by default. To turn it off, use <b>Check Kick too</b> in <span class="where">Settings → Streamers</span>.</li>
+          <li>It's on by default. To turn it off, switch off <b>Kick</b> in <span class="where">Settings → Connections → Streamers in my matches</span>.</li>
         </ol>
         <p class="note">Kick doesn't officially offer this, so if Kick stops answering, Hindsight skips it and Twitch keeps working.</p>
       </div>
