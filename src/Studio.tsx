@@ -1054,11 +1054,11 @@ export function Studio({
       alive = false;
     };
   }, [path, autoKills, clipModified]);
-  // The keys noted with it ("Show keys on clips"), and the corner they're drawn in (null: not drawn).
+  // The keys noted with it, and the corner they're drawn in (null: not drawn). With "Show keys on clips" on, they show without asking.
   const [keysFor, setKeysFor] = useState<{ path: string; keys: KeySpan[] } | null>(null);
-  const [keysAt, setKeysAt] = useState<{ path: string; at: "left" | "right" } | null>(null);
+  const [keysAt, setKeysAt] = useState<{ path: string; at: "left" | "right" | null } | null>(null);
   const clipKeys = keysFor?.path === path ? keysFor.keys : [];
-  const keysSide = clipKeys.length && keysAt?.path === path ? keysAt.at : null;
+  const keysSide = !clipKeys.length ? null : keysAt?.path === path ? keysAt.at : settings?.showKeys ? "left" : null;
   useEffect(() => {
     if (!path || /\.mp3$/i.test(path)) return;
     let alive = true;
@@ -1886,7 +1886,7 @@ export function Studio({
   const cropped = !isWhole(crop) && !(crop?.fit && Math.abs(crop.fit.ratio - (ar || 16 / 9)) < 0.01);
   const cropForSave = cropped ? crop! : undefined;
   sigNow.current = JSON.stringify([path, a, b, editsForSave ?? null, cropForSave ?? null, parts, keysSide]);
-  studioUnsaved.current = (!wholeFile || !!audioEdited || cropped || cutting || joining || drawing) && sigNow.current !== savedSig.current && !(job && job.id === savingJob.current);
+  studioUnsaved.current = (!wholeFile || !!audioEdited || cropped || cutting || joining || hiding || (!!keysSide && keysAt?.path === path)) && sigNow.current !== savedSig.current && !(job && job.id === savingJob.current);
   const fitMode = crop?.fit ? (crop.fit.blur ? "blur" : "bars") : "crop";
   const pickRatio = (r: number | null) => {
     setCropRatio(r);
@@ -2665,8 +2665,8 @@ export function Studio({
                 <button
                   className={`btn pill ${keysSide ? "on" : ""}`}
                   aria-pressed={!!keysSide}
-                  title="Draw the keys you pressed on the clip. Save puts them in the video; a Short is made without them"
-                  onClick={() => setKeysAt(keysSide ? null : { path, at: "left" })}
+                  title={keysSide ? "Leave the keys out of this clip" : "Draw the keys you pressed on the clip. Save puts them in the video; a Short is made without them"}
+                  onClick={() => setKeysAt({ path, at: keysSide ? null : "left" })}
                 >
                   <Keyboard size={15} strokeWidth={2} aria-hidden="true" />
                   <span className="pill-label always">Keys</span>

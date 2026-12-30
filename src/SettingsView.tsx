@@ -955,7 +955,7 @@ export function SettingsView({
             <Switch label="Show mouse cursor in clips" name="Capture cursor" checked={s.drawCursor} onChange={(v) => set({ drawCursor: v })} />
             <Switch
               label="Show keys on clips"
-              help="Notes when you press W, A, S, D, Space and the two mouse buttons while a game is in front. Only those seven, and nothing outside games. Then Studio's Keys button can draw them in a corner of the clip. Nothing is ever drawn in the game. Off in VALORANT, League of Legends and TFT: Riot hasn't said if its anti-cheat minds. Needs an NVIDIA graphics card."
+              help="Notes when you press W, A, S, D, Space and the two mouse buttons while a game is in front. Only those seven, and nothing outside games. Open the clip in Studio to see them in a corner, and save there to put them in the video (sharing it before that sends it without them). Nothing is ever drawn in the game. Off in VALORANT, League of Legends and TFT: Riot hasn't said if its anti-cheat minds. Needs an NVIDIA graphics card."
               checked={s.showKeys ?? false}
               onChange={(v) => set({ showKeys: v })}
             />
