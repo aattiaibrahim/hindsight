@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.310",
+    title: "Show your keys on a clip",
+    tag: "new",
+    date: "2026-12-30T04:47:11Z",
+    notes: "Hindsight can show your keys on a clip: W, A, S, D, Space and the two mouse buttons, lighting up as you pressed them. Turn on Show keys on clips under Settings, Recording, More options. It is off until you do. Then open a new clip in Studio, press Keys, pick the left or right corner, and choose Save with keys. Nothing is ever drawn in your game, and no other keys are looked at. The keys are kept inside the clip's file, so you can add them later. Clips saved before you turn it on have no keys. Valorant, League of Legends, TFT and 2XKO are left out, because Riot has not said it is allowed. It needs an NVIDIA graphics card, and Shorts are made without the keys.",
+  },
+  {
     version: "0.1.309",
     title: "A cleaner mic, and your League deaths",
     tag: "new",
