@@ -508,6 +508,19 @@ export default function App() {
     [joined, refresh, toast],
   );
 
+  // An MP3 just saved: the Clips page goes to its card, which comes in a moment.
+  const seeInClips = useCallback(
+    (path: string) => {
+      setView("clips");
+      let tries = 40;
+      const look = () => {
+        const page = document.querySelector(".lib-page");
+        if (!(page && flashClip(document, path)) && --tries > 0) window.setTimeout(look, 100);
+      };
+      window.setTimeout(look, 100);
+    },
+    [setView],
+  );
   // A clip's menu: "Save as MP3", and "Save as MP4…" once you've said which kind (MakeMp4).
   const [mp4Of, setMp4Of] = useState<{ clip: ClipFile; codec: string } | null>(null);
   const convert = useCallback(
@@ -518,7 +531,9 @@ export default function App() {
       try {
         made = await make();
         const file = made;
-        toast("Saved", false, file.split("\\").pop(), { label: "Show", run: () => void api.reveal(file).catch(() => {}) });
+        const sound = /\.mp3$/i.test(file);
+        toast("Saved", false, file.split("\\").pop(), sound ? { label: "See it", run: () => seeInClips(file) } : { label: "Show", run: () => void api.reveal(file).catch(() => {}) });
+        if (sound && viewNow.current === "clips") seeInClips(file);
       } catch (e) {
         toast(errText(e), true, path.split("\\").pop());
       } finally {
@@ -527,7 +542,7 @@ export default function App() {
         refresh();
       }
     },
-    [refresh, toast],
+    [refresh, toast, seeInClips],
   );
   const convertClip = useCallback(
     (clip: ClipFile, to: "mp3" | "mp4", codec: string) =>
@@ -1409,6 +1424,7 @@ export default function App() {
             movedFrom={movedFrom && movedFrom.to === studioPath ? movedFrom.from : null}
             clips={clips}
             onOpen={openInStudio}
+            onSeeInClips={seeInClips}
             onDone={refresh}
             onDelete={requestDelete}
             onMoveTo={moveClipsTo}

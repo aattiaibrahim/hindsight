@@ -1528,7 +1528,7 @@ async fn clip_continues(app: AppHandle) -> Result<std::collections::HashMap<Stri
 #[tauri::command]
 async fn list_audio(app: AppHandle) -> Result<Vec<library::ClipFile>, String> {
     let s = settings_of(&app);
-    blocking(move || Ok(library::scan_audio(PathBuf::from(&s.clips_dir).as_path(), &s.external_files))).await
+    blocking(move || Ok(library::scan_audio(PathBuf::from(&s.clips_dir).as_path(), &s.external_files, &nas::audio_listing(&s.nas_dir)))).await
 }
 
 /// Linked folders with a label: the recorder's name if it's that recorder's folder.
@@ -3149,6 +3149,9 @@ async fn edit(
     let cut = cut_something(expected_secs, whole_secs);
     let out = blocking(move || ffmpeg::with_progress(report, || f(&path))).await?;
     if !replace {
+        if is_mp3(&out) {
+            nas::audio_saved(&settings_of(&app).nas_dir, &out);
+        }
         if let Some(d) = dates {
             keep_dates(&out, d).await;
         }
@@ -4633,6 +4636,7 @@ async fn export_audio(
     let _editing = Editing::start()?;
     let audio = audio.unwrap_or_default();
     let out = blocking(move || library::export_audio(&path, start, end, track, &label, &audio)).await?;
+    nas::audio_saved(&settings_of(&app).nas_dir, &out);
     // The Clips page lists MP3s too: it looks again.
     let _ = app.emit("clips-changed", ());
     Ok(out)

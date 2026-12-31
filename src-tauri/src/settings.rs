@@ -25,7 +25,7 @@ pub struct Settings {
     /// when Windows renumbers the displays. "" = only the name is known.
     pub fixed_monitor_id: String,
     pub draw_cursor: bool,
-    /// Note W A S D, Space and the mouse buttons while a game is in front, for Studio (keys.rs)
+    /// Note W A S D, Q, E, Space and the mouse buttons while a game is in front, for Studio (keys.rs)
     pub show_keys: bool,
     /// The game's own window instead of the screen while a game fills it (needs NVIDIA).
     pub record_game_only: bool,

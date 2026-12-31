@@ -1269,7 +1269,7 @@ export type Waveform = { step: number; levels: number[] };
 /** Studio's changes to one audio track: volume in dB and muted stretches (seconds of the original). */
 /** A part of a clip hidden behind a plain screen with `text`, `start` to `end` in seconds. `quiet`: its sound too. */
 export type Hide = { start: number; end: number; text: string; quiet: boolean; /** not a hidden part: the clip's keys drawn on it, in this corner */ keys?: "left" | "right" };
-/** A key noted with the clip (W A S D, J: Space, L and R: the mouse buttons), down from and to (seconds). */
+/** A key noted with the clip (W A S D, Q, E, J: Space, L and R: the mouse buttons), down from and to (seconds). */
 export type KeySpan = [string, number, number];
 
 export type TrackEdit = { gainDb: number; mutes: [number, number][]; /** background noise taken out */ clean?: boolean };

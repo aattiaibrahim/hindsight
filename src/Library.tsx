@@ -1,10 +1,11 @@
 import { Select } from "./Select";
 import { flashClip } from "./flash";
+import { StageWave } from "./StageWave";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useSpoiler } from "./spoiler";
 import { listen } from "@tauri-apps/api/event";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, ClipFile, ClipSize, CLIP_SIZES, clipSizeOf, codecLabel, errText, fmtDuration, fmtSize, forDesktop, GameSuggestion, Health, mediaSrc, Probe, Upload, UploadProgress, NOT_NEEDED, VIDEO_EXTENSIONS, want, logUi } from "./api";
+import { api, ClipFile, ClipSize, CLIP_SIZES, clipSizeOf, codecLabel, errText, fmtDuration, fmtSize, forDesktop, GameSuggestion, Health, mediaSrc, Probe, Upload, UploadProgress, NOT_NEEDED, VIDEO_EXTENSIONS, want, Waveform, logUi } from "./api";
 import { activityOf, ghost, LEAVE_MS, moving, slide, snapshot, useActivity, useJob } from "./activity";
 import { flushSync } from "react-dom";
 import { RETRY_MS, useAudioSaves, useNearView, useOnScreen, useSettings, useSharpThumb, useThumb, useThumbStatus } from "./hooks";
@@ -627,6 +628,7 @@ function AudioCard({ clip, from, onDelete, onEdit, onToast }: { clip: ClipFile; 
   const [cardRef, near] = useNearView<HTMLButtonElement>();
   const act = useActivity(clip.path);
   const [length, setLength] = useState<number | null>(null);
+  const [wave, setWave] = useState<Waveform>();
   const [state, setState] = useState<"idle" | "playing" | "paused">("idle");
   const [pct, setPct] = useState(0);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -636,6 +638,10 @@ function AudioCard({ clip, from, onDelete, onEdit, onToast }: { clip: ClipFile; 
     api
       .probe(clip.path, String(clip.modified))
       .then((p) => alive && p.duration > 0 && setLength(p.duration))
+      .catch(() => {});
+    api
+      .clipWaveforms(clip.path)
+      .then((w) => alive && setWave(w[0]))
       .catch(() => {});
     return () => {
       alive = false;
@@ -705,9 +711,7 @@ function AudioCard({ clip, from, onDelete, onEdit, onToast }: { clip: ClipFile; 
       data-path={clip.path}
     >
       <div className={`thumb sound-only`}>
-        <span className="sound-only-art" aria-hidden="true">
-          <AudioLines size={34} strokeWidth={1.5} />
-        </span>
+        <StageWave wave={wave} time={pct} duration={100} count={56} />
         <span className="badge tl audio-tag">MP3</span>
         <span className="audio-play" aria-hidden="true">
           {state === "playing" ? <Pause size={18} fill="currentColor" strokeWidth={0} /> : <Play size={18} fill="currentColor" strokeWidth={0} />}
@@ -759,11 +763,6 @@ function AudioCard({ clip, from, onDelete, onEdit, onToast }: { clip: ClipFile; 
                 },
           ]}
         />
-        {state !== "idle" && (
-          <span className="audio-progress" aria-hidden="true">
-            <span style={{ width: `${pct}%` }} />
-          </span>
-        )}
       </div>
       <div className="card-under">
         <div className="card-title">{clip.name}</div>

@@ -1,5 +1,5 @@
-//! "Show keys on clips": notes when W A S D, Space and the mouse buttons go down and up while
-//! a game is in front, so Studio can draw them on the clip. Only those seven are ever looked
+//! "Show keys on clips": notes when W A S D, Q, E, Space and the mouse buttons go down and up while
+//! a game is in front, so Studio can draw them on the clip. Only those nine are ever looked
 //! at, nothing is drawn on or put into the game, and nothing is read while one of Riot's games
 //! is open (Riot doesn't say whether its anti-cheat minds).
 
@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 /// Another length means an edit copied it: it's not about that file.
 pub const TAG: &str = "HINDSIGHT_KEYS";
 /// The letter each is noted by, and its Windows key code. J is Space, L and R the mouse buttons.
-const KEYS: [(char, i32); 7] = [('W', 0x57), ('A', 0x41), ('S', 0x53), ('D', 0x44), ('J', 0x20), ('L', 0x01), ('R', 0x02)];
+const KEYS: [(char, i32); 9] = [('W', 0x57), ('A', 0x41), ('S', 0x53), ('D', 0x44), ('J', 0x20), ('L', 0x01), ('R', 0x02), ('Q', 0x51), ('E', 0x45)];
 /// About an hour of busy play.
 const KEEP: usize = 20_000;
 /// It travels to ffmpeg on its command line, which Windows limits to 32,000 letters.
@@ -192,7 +192,7 @@ pub fn subtitles(spans: &[Span], start: f64, len: f64, w: i64, h: i64, right: bo
     const DOWN: &str = r"\1c&HFFFFFF&\1a&H00&\3c&HFFFFFF&\3a&H00&\bord2";
     let shape = |look: &str, path: &str| format!(r"{{\an7\pos({x0:.1},{y0:.1}){look}\p1}}{path}");
     let words = |x: f64, y: f64, ink: &str, t: &str| format!(r"{{\an5\pos({:.1},{:.1})\1c&H{ink}&\bord0}}{t}", x0 + x, y0 + y);
-    let caps = [('W', "W", 64.0, 0.0, 58.0), ('A', "A", 0.0, 64.0, 58.0), ('S', "S", 64.0, 64.0, 58.0), ('D', "D", 128.0, 64.0, 58.0), ('J', "Space", 0.0, 128.0, 186.0)];
+    let caps = [('Q', "Q", 0.0, 0.0, 58.0), ('E', "E", 128.0, 0.0, 58.0), ('W', "W", 64.0, 0.0, 58.0), ('A', "A", 0.0, 64.0, 58.0), ('S', "S", 64.0, 64.0, 58.0), ('D', "D", 128.0, 64.0, 58.0), ('J', "Space", 0.0, 128.0, 186.0)];
     let downs = |key: char| spans.iter().filter(move |s| s.0 == key && s.2 > start && s.1 < start + len).map(move |s| (s.1 - start, (s.2 - start).min(len)));
     for (key, name, x, y, wide) in caps {
         let path = rounded(x, y, wide, 58.0, 8.0);
@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn keys_survive_the_tag_and_a_cut() {
-        let spans = vec![('W', 0.0, 4.25), ('D', 1.5, 2.0), ('L', 1.98, 2.02), ('W', 9.0, 10.0)];
+        let spans = vec![('W', 0.0, 4.25), ('D', 1.5, 2.0), ('L', 1.98, 2.02), ('Q', 6.0, 6.5), ('E', 7.0, 7.1), ('W', 9.0, 10.0)];
         let tag = write(10.0, &spans);
         let mut back = parse(&tag, 10.2);
         back.sort_by(|a, b| a.1.total_cmp(&b.1));

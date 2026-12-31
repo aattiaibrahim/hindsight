@@ -222,6 +222,15 @@ struct Listing {
     root: String,
     files: Vec<NasFile>,
     rels: HashSet<String>,
+    /// The MP3s saved next to them.
+    audio: Vec<NasFile>,
+}
+
+impl Listing {
+    fn of(root: &str, (files, audio): Found) -> Self {
+        let rels = files.iter().map(|f| rel_key(&f.rel)).collect();
+        Listing { root: root.to_string(), files, rels, audio }
+    }
 }
 
 /// Marker file in a confirmed NAS folder: one id per library.
@@ -461,11 +470,10 @@ pub fn refresh_listing(nas_dir: &str) {
     if nas_dir.is_empty() || !listed(&LISTING.lock().unwrap_or_else(|e| e.into_inner())) || !root.is_dir() {
         return;
     }
-    let files = scan_nas(root);
-    let rels: HashSet<String> = files.iter().map(|f| rel_key(&f.rel)).collect();
+    let found = found_in(root);
     let mut l = LISTING.lock().unwrap_or_else(|e| e.into_inner());
     if listed(&l) {
-        *l = Some(Listing { root: nas_dir.to_string(), files, rels });
+        *l = Some(Listing::of(nas_dir, found));
     }
 }
 
@@ -479,6 +487,7 @@ pub fn listing_moved(nas_dir: &str, moves: &[(PathBuf, PathBuf)]) {
     MERGES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     if let Some(l) = LISTING.lock().unwrap_or_else(|e| e.into_inner()).as_mut().filter(|l| !nas_dir.is_empty() && l.root == nas_dir) {
         move_listed(Path::new(nas_dir), &mut l.files, moves);
+        move_listed(Path::new(nas_dir), &mut l.audio, moves);
         l.rels = l.files.iter().map(|f| rel_key(&f.rel)).collect();
     }
 }
@@ -633,6 +642,7 @@ fn forget(nas_dir: &str, rel: &str) {
     let key = rel_key(rel);
     if let Some(l) = LISTING.lock().unwrap_or_else(|e| e.into_inner()).as_mut().filter(|l| l.root == nas_dir) {
         l.files.retain(|f| rel_key(&f.rel) != key);
+        l.audio.retain(|f| rel_key(&f.rel) != key);
         l.rels.remove(&key);
     }
 }
@@ -871,6 +881,23 @@ pub fn listing(nas_dir: &str) -> Vec<NasFile> {
     }
 }
 
+/// The MP3s on the NAS (cached, like `listing`).
+pub fn audio_listing(nas_dir: &str) -> Vec<NasFile> {
+    let l = LISTING.lock().unwrap_or_else(|e| e.into_inner());
+    l.as_ref().filter(|l| !nas_dir.is_empty() && l.root == nas_dir).map(|l| l.audio.clone()).unwrap_or_default()
+}
+
+/// An MP3 just saved: if that's on the NAS, it's listed now, not at the next look.
+pub fn audio_saved(nas_dir: &str, path: &str) {
+    let Some(rel) = rel_on_nas(nas_dir, path) else { return };
+    if let Some(l) = LISTING.lock().unwrap_or_else(|e| e.into_inner()).as_mut().filter(|l| l.root == nas_dir)
+        && !l.audio.iter().any(|f| rel_key(&f.rel) == rel_key(&rel))
+    {
+        let folder = rel.split_once('/').map_or("Other", |(game, _)| game).to_string();
+        l.audio.push(NasFile { path: path.into(), rel, folder });
+    }
+}
+
 pub fn state() -> NasState {
     STATE.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
 }
@@ -903,7 +930,25 @@ fn hidden(name: &str) -> bool {
 /// deep, so a folder of clips inside a game's folder ("Game/nate moaning/clip.mp4")
 /// counts as that game's; before, those clips weren't seen at all.
 fn clips_in(root: &Path) -> Vec<(PathBuf, String, String)> {
-    fn walk(dir: &Path, rel: &str, game: &str, depth: u32, out: &mut Vec<(PathBuf, String, String)>) {
+    found_in(root).0.into_iter().map(|f| (f.path, f.rel, f.folder)).collect()
+}
+
+/// The clips, and the MP3s saved next to them.
+type Found = (Vec<NasFile>, Vec<NasFile>);
+
+/// Both in one look: walking a NAS twice takes twice as long.
+fn found_in(root: &Path) -> Found {
+    fn note(path: PathBuf, rel: String, folder: &str, out: &mut Found) {
+        let list = if is_video(&path) {
+            &mut out.0
+        } else if crate::library::is_saved_audio(&path) {
+            &mut out.1
+        } else {
+            return;
+        };
+        list.push(NasFile { path, rel, folder: folder.to_string() });
+    }
+    fn walk(dir: &Path, rel: &str, game: &str, depth: u32, out: &mut Found) {
         let Ok(entries) = fs::read_dir(dir) else { return };
         for f in entries.flatten() {
             let fname = f.file_name().to_string_lossy().into_owned();
@@ -915,12 +960,12 @@ fn clips_in(root: &Path) -> Vec<(PathBuf, String, String)> {
                 if depth < 3 {
                     walk(&fp, &format!("{rel}/{fname}"), game, depth + 1, out);
                 }
-            } else if is_video(&fp) {
-                out.push((fp, format!("{rel}/{fname}"), game.to_string()));
+            } else {
+                note(fp, format!("{rel}/{fname}"), game, out);
             }
         }
     }
-    let mut out = Vec::new();
+    let mut out = Found::default();
     let Ok(entries) = fs::read_dir(root) else { return out };
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
@@ -930,27 +975,28 @@ fn clips_in(root: &Path) -> Vec<(PathBuf, String, String)> {
         let p = e.path();
         if p.is_dir() {
             walk(&p, &name, &name, 1, &mut out);
-        } else if is_video(&p) {
-            out.push((p, name.clone(), "Other".into()));
+        } else {
+            note(p, name, "Other", &mut out);
         }
     }
     out
 }
 
-/// `scan_nas`, looking again if a merge moved folders while it read them (its list would
+/// `found_in`, looking again if a merge moved folders while it read them (its list would
 /// still have the old ones).
-fn scan_settled(root: &Path) -> Vec<NasFile> {
+fn scan_settled(root: &Path) -> Found {
     loop {
         let before = MERGES.load(std::sync::atomic::Ordering::SeqCst);
-        let files = scan_nas(root);
+        let found = found_in(root);
         if MERGES.load(std::sync::atomic::Ordering::SeqCst) == before {
-            return files;
+            return found;
         }
     }
 }
 
+#[cfg(test)]
 pub(crate) fn scan_nas(root: &Path) -> Vec<NasFile> {
-    clips_in(root).into_iter().map(|(path, rel, folder)| NasFile { path, rel, folder }).collect()
+    found_in(root).0
 }
 
 #[derive(Default, Debug, PartialEq)]
@@ -1448,9 +1494,8 @@ pub fn start(app: AppHandle) {
                 let ours = here && (s.nas_library_id.is_empty() || read_marker(&root).as_deref() == Some(s.nas_library_id.as_str()));
                 let listed = LISTING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|l| l.root == s.nas_dir);
                 if ours && !listed {
-                    let files = scan_nas(&root);
-                    let rels: HashSet<String> = files.iter().map(|f| rel_key(&f.rel)).collect();
-                    *LISTING.lock().unwrap_or_else(|e| e.into_inner()) = Some(Listing { root: s.nas_dir.clone(), files, rels });
+                    let found = found_in(&root);
+                    *LISTING.lock().unwrap_or_else(|e| e.into_inner()) = Some(Listing::of(&s.nas_dir, found));
                     let _ = app.emit("clips-changed", ());
                 }
             }
@@ -1650,12 +1695,11 @@ pub fn start(app: AppHandle) {
             }
             // Refresh the NAS listing (other PCs' clips show up in the library).
             if reachable {
-                let files = scan_settled(&nas);
-                let rels: HashSet<String> = files.iter().map(|f| rel_key(&f.rel)).collect();
+                let now = Listing::of(&s.nas_dir, scan_settled(&nas));
+                let sounds = |l: &Listing| l.audio.iter().map(|f| rel_key(&f.rel)).collect::<HashSet<_>>();
                 let mut l = LISTING.lock().unwrap_or_else(|e| e.into_inner());
-                let before = l.as_ref().filter(|l| l.root == s.nas_dir).map(|l| l.rels.clone());
-                changed |= before.as_ref() != Some(&rels);
-                *l = Some(Listing { root: s.nas_dir.clone(), files, rels });
+                changed |= !l.as_ref().is_some_and(|l| l.root == now.root && l.rels == now.rels && sounds(l) == sounds(&now));
+                *l = Some(now);
             }
             if changed {
                 let _ = app.emit("clips-changed", ());

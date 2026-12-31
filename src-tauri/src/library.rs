@@ -247,7 +247,8 @@ pub(crate) fn is_saved_audio(p: &Path) -> bool {
 /// The MP3s in the clips folder, found the way `scan` finds clips (game folders up to
 /// three deep). Kept apart from the clip list: only the Clips page shows them, so
 /// To trim, Cleanup, the NAS copying and the health check never see them.
-pub fn scan_audio(clips_dir: &Path, external: &[String]) -> Vec<ClipFile> {
+/// `nas`: the ones saved next to a clip that's only on the NAS.
+pub fn scan_audio(clips_dir: &Path, external: &[String], nas: &[crate::nas::NasFile]) -> Vec<ClipFile> {
     fn walk(dir: &Path, folder: &str, depth: u32, out: &mut Vec<ClipFile>) {
         let Ok(inner) = fs::read_dir(dir) else { return };
         for f in inner.flatten() {
@@ -276,6 +277,9 @@ pub fn scan_audio(clips_dir: &Path, external: &[String]) -> Vec<ClipFile> {
         } else if is_saved_audio(&p) {
             out.extend(clip_file(&p, "Other".into(), false));
         }
+    }
+    for f in nas {
+        out.extend(clip_file(&f.path, f.folder.clone(), false).map(|c| ClipFile { location: "nas", source: "NAS".into(), ..c }));
     }
     // MP3s opened from elsewhere ("Open any video…").
     for ext in external {
@@ -4264,7 +4268,7 @@ mod tests {
             fs::write(f, b"x").unwrap();
         }
         let s = |p: &PathBuf| p.to_string_lossy().into_owned();
-        let found = scan_audio(&clips, &[]);
+        let found = scan_audio(&clips, &[], &[]);
         let mut names: Vec<(String, String)> = found.iter().map(|c| (c.folder.clone(), c.name.clone())).collect();
         names.sort();
         assert_eq!(
@@ -4275,7 +4279,10 @@ mod tests {
         // The clip list itself is unchanged: no MP3s in it.
         assert!(scan(&clips, &[]).iter().all(|c| !c.path.to_lowercase().ends_with(".mp3")));
         // An MP3 opened from elsewhere is on the audio list (marked as opened), never the clip list.
-        let opened = scan_audio(&clips, &[s(&outside)]);
+        // Next to a clip on the NAS: listed too, as the NAS's.
+        let there = crate::nas::NasFile { path: outside.clone(), rel: "VALORANT/elsewhere.mp3".into(), folder: "VALORANT".into() };
+        assert!(scan_audio(&clips, &[], &[there]).iter().any(|c| c.path == s(&outside) && c.location == "nas" && c.folder == "VALORANT"));
+        let opened = scan_audio(&clips, &[s(&outside)], &[]);
         assert!(opened.iter().any(|c| c.path == s(&outside) && c.external && c.folder == "Imported"), "the opened MP3 is on the audio list");
         assert!(scan(&clips, &[s(&outside)]).iter().all(|c| c.path != s(&outside)));
         // An MP3 outside the clips folder isn't deleted, even if it was "opened" or in a linked folder.

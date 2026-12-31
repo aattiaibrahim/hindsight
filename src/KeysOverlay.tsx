@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { KeySpan } from "./api";
 import type { Crop } from "./CropBox";
 
-const CAPS = [["W", "W", 64, 0, 58], ["A", "A", 0, 64, 58], ["S", "S", 64, 64, 58], ["D", "D", 128, 64, 58], ["J", "Space", 0, 128, 186]] as const;
+const CAPS = [["Q", "Q", 0, 0, 58], ["E", "E", 128, 0, 58], ["W", "W", 64, 0, 58], ["A", "A", 0, 64, 58], ["S", "S", 64, 64, 58], ["D", "D", 128, 64, 58], ["J", "Space", 0, 128, 186]] as const;
 
 /** The clip's keys over the player, as Save draws them (keys.rs's `subtitles`: same places and sizes). */
 export function KeysOverlay({ keys, right, crop, video }: { keys: KeySpan[]; right: boolean; crop: Crop | null; video: React.RefObject<HTMLVideoElement | null> }) {

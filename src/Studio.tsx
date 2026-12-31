@@ -8,9 +8,8 @@ import { MoveToDialog } from "./MoveTo";
 import { CollectPicker } from "./Collections";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  AudioLines,
   Check,
   ChevronLeft,
   Maximize,
@@ -49,6 +48,7 @@ import { SharePanel, ShareRequest } from "./Share";
 import { DiagnosticsButton } from "./About";
 import { ClipTitle } from "./ClipTitle";
 import { KeysOverlay } from "./KeysOverlay";
+import { StageWave } from "./StageWave";
 import { defaultCam, ShortSheet, ShortTrim } from "./ShortSheet";
 import { HealReview } from "./HealReview";
 import { MakeMp4, Mp4Kind } from "./MakeMp4";
@@ -260,28 +260,6 @@ function everyVideoFrame(video: () => HTMLVideoElement | null, tick: () => void)
   };
 }
 
-/** An MP3 has no picture: its sound drawn big instead, the part played so far brighter. */
-function StageWave({ wave, time, duration }: { wave?: Waveform; time: number; duration: number }) {
-  const BARS = 120;
-  const bars = useMemo(() => {
-    if (!wave || !wave.levels.length) return null;
-    const per = wave.levels.length / BARS;
-    return Array.from({ length: BARS }, (_, i) => {
-      let m = 0;
-      for (let j = Math.floor(i * per); j < Math.max(Math.floor((i + 1) * per), Math.floor(i * per) + 1) && j < wave.levels.length; j++) m = Math.max(m, wave.levels[j]);
-      return Math.max(0.04, m / 255);
-    });
-  }, [wave]);
-  const played = duration > 0 ? (time / duration) * BARS : 0;
-  return (
-    <div className="stage-wave" aria-hidden="true">
-      {bars
-        ? bars.map((h, i) => <i key={i} className={i < played ? "on" : ""} style={{ transform: `scaleY(${h})` }} />)
-        : <AudioLines size={48} strokeWidth={1.4} />}
-    </div>
-  );
-}
-
 /** The mouse has stopped: now the exact frame (ms). */
 const PREVIEW_REST = 140;
 /** A drag that stops for this long (ms) has the player itself go there. */
@@ -463,6 +441,7 @@ export function Studio({
   path,
   clips,
   onOpen,
+  onSeeInClips,
   onDone,
   onDelete,
   settings,
@@ -507,6 +486,8 @@ export function Studio({
   /** The page Back goes to (where the clip was opened from) */
   backLabel?: string;
   onOpen: (path: string) => void;
+  /** An MP3 just saved: to its card on the Clips page. */
+  onSeeInClips: (path: string) => void;
   onDone: () => void;
   onDelete: (paths: string[]) => Promise<boolean>;
   settings: Settings | null;
@@ -3135,7 +3116,11 @@ export function Studio({
               {result.text}
               {result.path && (
                 <div className="row" style={{ marginTop: 8 }}>
-                  {!/\.mp3$/i.test(result.path) && (
+                  {/\.mp3$/i.test(result.path) ? (
+                    <button className="btn small" onClick={() => onSeeInClips(result.path!)}>
+                      See it in Clips
+                    </button>
+                  ) : (
                     <button className="btn small" onClick={() => onOpen(result.path!)}>
                       Open it
                     </button>
