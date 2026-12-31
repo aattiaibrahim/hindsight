@@ -64,6 +64,8 @@ pub struct Settings {
     /// While a game runs: the game alone on the desktop track, and other apps playing
     /// sound on tracks of their own (app_split). Off until turned on.
     pub split_apps: bool,
+    /// Performance mode: the extras that work while you play stay off (see `extra`).
+    pub performance_mode: bool,
     pub mic_enabled: bool,
     pub mic_mono: bool,
     /// "" = Windows default microphone
@@ -378,6 +380,7 @@ impl Default for Settings {
             desktop_audio: true,
             discord_track: true,
             split_apps: false,
+            performance_mode: false,
             mic_enabled: true,
             mic_mono: true,
             mic_device: String::new(),
@@ -494,6 +497,11 @@ fn is_hex_colour(s: &str) -> bool {
 }
 
 impl Settings {
+    /// An extra that works while you play: on, unless performance mode pauses it.
+    pub fn extra(&self, on: bool) -> bool {
+        on && !self.performance_mode
+    }
+
     /// Is this clip marked as a spoiler?
     pub fn is_spoiler(&self, path: &str) -> bool {
         let k = spoiler_key(path);
@@ -772,6 +780,14 @@ mod tests {
         assert_eq!(s.encoder, "auto");
         // A blank hotkey means "no hotkey" now.
         assert_eq!(s.hotkey, "");
+    }
+
+    #[test]
+    fn performance_mode_pauses_extras_and_keeps_your_choices() {
+        let s: Settings = serde_json::from_str(r#"{"autoClips":true}"#).unwrap();
+        assert!(!s.performance_mode && s.extra(s.auto_clips) && !s.extra(s.show_keys), "off by default: your choices count");
+        let s = Settings { performance_mode: true, ..s }.sanitized();
+        assert!(s.auto_clips && !s.extra(s.auto_clips), "paused, still your choice");
     }
 
     #[test]

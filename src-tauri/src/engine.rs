@@ -1148,6 +1148,7 @@ fn supervise(
         // "auto", or a choice this GPU can't encode, becomes what it can (AV1 needs an RTX 40,
         // a Radeon RX 7000 or an Intel Arc).
         s.encoder = crate::encoders::effective(&s.encoder).to_string();
+        s.split_apps = s.extra(s.split_apps);
         // Back on compatibility capture for a while: try native again (never mid-recording).
         {
             let mut n = native.lock().unwrap_or_else(|e| e.into_inner());

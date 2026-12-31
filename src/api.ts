@@ -87,6 +87,9 @@ export interface CameraInfo {
   name: string;
 }
 
+/** Under an extra that's on while Performance mode pauses it. */
+export const PAUSED = "Paused by Performance mode.";
+
 export type Settings = {
   clipsDir: string;
   encoder: Encoder;
@@ -237,6 +240,8 @@ export type Settings = {
   discordTrack: boolean;
   /** While a game runs: the game alone on desktop audio, other apps on tracks of their own */
   splitApps?: boolean;
+  /** The extras that work while you play stay off */
+  performanceMode?: boolean;
   micEnabled: boolean;
   micMono: boolean;
   micDevice: string;

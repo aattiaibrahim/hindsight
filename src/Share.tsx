@@ -5,7 +5,7 @@ import { useSmoothPct } from "./smoothPct";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useState } from "react";
-import { api, CATBOX_LIMIT, errText, fmtSize, hostRefuses, Reach, Settings, Upload, UPLOAD_HOSTS, UploadHost, UploadProgress } from "./api";
+import { api, CATBOX_LIMIT, errText, fmtSize, hostRefuses, Reach, PAUSED, Settings, Upload, UPLOAD_HOSTS, UploadHost, UploadProgress } from "./api";
 import { ConfirmDialog } from "./ConfirmUpdate";
 import { DiscordClipPicker, DiscordClipStar } from "./DiscordClip";
 import { Icon } from "./icons";
@@ -504,6 +504,7 @@ export function SharingSettings({
         <label className="setting sub">
           <span>
             <SettingLabel help="Your status shows the mode, score and map in Valorant, the score, your K/D and the map in Rainbow Six Siege, and the mode, score, your K/D and the map in Counter-Strike 2. The map's picture is in the corner; pointing at it shows the score. A song takes the map's line, and its cover takes the corner; the map is then on the game's picture, when someone points at it. Anyone who can see your status sees them. For Siege, Match Replay has to be on in its settings. For CS2, Hindsight adds a file to CS2's cfg folder so CS2 sends it the match (Valve's Game State Integration); it works from the next time CS2 starts, and turning this off removes the file. Nothing else in any game changes.">Show your match on your status</SettingLabel>
+            {s.discordMatchOn !== false && s.performanceMode && <small>{PAUSED}</small>}
           </span>
           <Toggle label="Show your match on your status" checked={s.discordMatchOn !== false} onChange={(v) => set({ discordMatchOn: v })} />
         </label>

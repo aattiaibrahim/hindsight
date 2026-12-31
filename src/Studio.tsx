@@ -115,7 +115,7 @@ export function noKeysWhy(folder: string): string {
   if (/valorant|league of legends|teamfight tactics|2xko/i.test(folder))
     return "Hindsight doesn't read your keys in Riot's games, because Riot doesn't say if its anti-cheat allows it.";
   if (!folder || /^desktop$/i.test(folder)) return "Keys are only noted while you're playing a game, and none was in front.";
-  return "None were noted. It was saved before Show keys on clips was on, a Riot game was open too, or you didn't press any of the keys it shows.";
+  return "None were noted. It was saved before Show keys on clips was on, Performance mode was on, a Riot game was open too, or you didn't press any of the keys it shows.";
 }
 
 type SideTab = "details" | "audio" | "share" | "save";

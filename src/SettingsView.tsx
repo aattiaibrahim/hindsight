@@ -7,7 +7,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import { StreamerSettings } from "./Streamers";
-import { Accent, api, bufferEstimateMb, ClipFile, CLIP_SIZES, clipSizeOf, DOWNLOAD_PAGE, errText, estimateMbps, fmtDb, fmtReplayLength, GpuEncoders, Monitor, monitorLabel, DEFAULT_SAVE_SOUND, Settings, Theme } from "./api";
+import { Accent, api, bufferEstimateMb, ClipFile, CLIP_SIZES, clipSizeOf, DOWNLOAD_PAGE, errText, estimateMbps, fmtDb, fmtReplayLength, GpuEncoders, Monitor, monitorLabel, DEFAULT_SAVE_SOUND, PAUSED, Settings, Theme } from "./api";
 import { ConfirmDialog } from "./ConfirmUpdate";
 import { BehindTheScenes, LibrarySettings } from "./LibrarySettings";
 import { hostLabel, SharingSettings } from "./Share";
@@ -424,12 +424,14 @@ function Switch({
   label,
   name,
   help,
+  note,
   checked,
   onChange,
 }: {
   label: string;
   name?: string;
   help?: React.ReactNode;
+  note?: React.ReactNode;
   checked: boolean;
   onChange: (v: boolean) => void;
 }) {
@@ -437,6 +439,7 @@ function Switch({
     <label className="setting">
       <span>
         <SettingLabel help={help}>{label}</SettingLabel>
+        {note && <small>{note}</small>}
       </span>
       <Toggle label={name ?? label} checked={checked} onChange={onChange} />
     </label>
@@ -759,6 +762,35 @@ export function SettingsView({
       <div className={`settings-grid${searching ? " searching" : ""}`} key={searching ? "search" : place} ref={gridRef}>
         <section className="group" hidden={!shown("recording")}>
           <h2>Recording</h2>
+          <Switch
+            label="Performance mode"
+            note="Pauses the extras that work while you play. What you picked for each one is kept."
+            help="Turning it on or off starts the replay buffer again if Split apps onto their own tracks is on."
+            checked={!!s.performanceMode}
+            onChange={(performanceMode) => set({ performanceMode })}
+          />
+          {s.performanceMode && !searching && (
+            <div className="perf-lists">
+              {(
+                [
+                  ["Paused", "pause", ["Auto clips", "Keys on clips", "Other apps on their own tracks", "Live score on your Discord status"]],
+                  ["Still works", "check", ["Replay buffer and your save hotkey", "Game sound, mic and Discord", "The same picture quality", "Match details and Stats"]],
+                ] as const
+              ).map(([title, icon, items]) => (
+                <div key={title}>
+                  <small>{title}</small>
+                  <ul>
+                    {items.map((t) => (
+                      <li key={t}>
+                        <Icon name={icon} size={14} />
+                        {t}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
           <Switch label="Replay buffer" name="Replay buffer on" checked={s.bufferEnabled} onChange={(v) => set({ bufferEnabled: v })} />
           {!s.micEnabled && !searching && (
             <div className="mic-off">
@@ -842,7 +874,7 @@ export function SettingsView({
             </div>
           )}
           <MonitorsPreview monitors={monitors} mode={s.monitorMode} fixed={fixedScreen} />
-          {row("auto", s.autoClips ? "On" : "Off")}
+          {row("auto", s.autoClips ? (s.performanceMode ? "Paused" : "On") : "Off")}
           <MoreOptions id="recording" searching={searching}>
             <label className="setting">
               <span>
@@ -956,6 +988,7 @@ export function SettingsView({
             <Switch
               label="Show keys on clips"
               help="Notes when you press W, A, S, D, Q, E, Space and the two mouse buttons while a game is in front. Only those nine, and nothing outside games. Open the clip in Studio to see them in a corner, and save there to put them in the video (sharing it before that sends it without them). Nothing is ever drawn in the game. Off in VALORANT, League of Legends and TFT: Riot hasn't said if its anti-cheat minds. Needs an NVIDIA graphics card."
+              note={s.showKeys && s.performanceMode && PAUSED}
               checked={s.showKeys ?? false}
               onChange={(v) => set({ showKeys: v })}
             />
@@ -1103,6 +1136,7 @@ export function SettingsView({
               <Switch
                 label="Split apps onto their own tracks"
                 help="While you play, desktop audio is just the game, and other apps playing sound (Spotify, your browser…) each get a track, so in the Studio you can turn the music down and keep the game. The 3 apps that play the longest get a track each; any more share Other apps, so nothing is lost. Windows' own sounds (notifications) aren't recorded while this is on, and each app track adds about 1 MB per minute of clip. Needs an NVIDIA graphics card for now."
+                note={s.splitApps && s.performanceMode && PAUSED}
                 checked={!!s.splitApps}
                 onChange={(splitApps) => set({ splitApps })}
               />

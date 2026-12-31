@@ -444,7 +444,7 @@ fn follow_league(app: &AppHandle) {
     let (mut saved, mut silent, mut told) = (0u32, 0u32, false);
     loop {
         let on = |f: fn(&Settings) -> bool| f(&app.state::<AppState>().settings.lock().unwrap_or_else(|e| e.into_inner()));
-        let (auto, streamers) = (on(|s| s.auto_clips), on(|s| s.streamers));
+        let (auto, streamers) = (on(|s| s.extra(s.auto_clips)), on(|s| s.streamers));
         let playing = (auto || streamers) && games::running_game().as_deref() == Some("League of Legends");
         if playing && streamers && noted.is_none_or(|t| t.elapsed() >= league_live::EVERY) {
             noted = Some(Instant::now());
@@ -452,7 +452,8 @@ fn follow_league(app: &AppHandle) {
                 let _ = league_live::note(&dir, &body, chrono::Utc::now().timestamp_millis());
             }
         }
-        if playing && auto {
+        // Without auto clips too: who won would be missed otherwise.
+        if playing {
             match league_live::events(&client) {
                 Some(ev) => {
                     silent = 0;
@@ -460,7 +461,8 @@ fn follow_league(app: &AppHandle) {
                     if ev["Events"].as_array().into_iter().flatten().any(|e| e["EventName"].as_str() == Some("GameEnd")) {
                         noted = None;
                     }
-                    if w.has_news(&ev)
+                    if auto
+                        && w.has_news(&ev)
                         && let Some(clock) = league_live::clock(&client)
                     {
                         let now = chrono::Utc::now().timestamp_millis();
@@ -516,7 +518,7 @@ fn follow_league(app: &AppHandle) {
             (saved, told) = (0, false);
         }
         let busy = w.pending() || (playing && streamers && noted.is_none()) || (playing && auto && silent < 3);
-        thread::sleep(if busy { Duration::from_secs(1) } else if playing && auto { Duration::from_secs(5) } else { league_live::EVERY });
+        thread::sleep(if busy { Duration::from_secs(1) } else if playing { Duration::from_secs(3) } else { league_live::EVERY });
     }
 }
 
@@ -527,14 +529,16 @@ fn follow_cs2(app: &AppHandle) {
     let (mut saved, mut told) = (0u32, false);
     loop {
         let s = settings_of(app);
+        let auto = s.extra(s.auto_clips);
+        // Performance mode leaves this alone: Stats needs it, and CS2 only reads a change when it starts.
         let want = (s.auto_clips || (s.discord_presence && s.discord_match_on), s.auto_clips);
         if asked != Some(want) {
             cs2_live::set(want.0, want.1);
             asked = Some(want);
         }
-        let playing = s.auto_clips && games::running_game().is_some_and(|g| g.eq_ignore_ascii_case(cs2_live::GAME) || g.eq_ignore_ascii_case("cs2"));
+        let playing = auto && games::running_game().is_some_and(|g| g.eq_ignore_ascii_case(cs2_live::GAME) || g.eq_ignore_ascii_case("cs2"));
         if let Some(m) = cs2_live::due(chrono::Utc::now().timestamp_millis())
-            && s.auto_clips
+            && auto
             && m.passes(&s.auto_min)
         {
             match save_moment(app, cs2_live::GAME, cs2_live::title(&m), m.kills[0], &m.kills) {
@@ -568,7 +572,8 @@ fn follow_tft(app: &AppHandle) {
     let mut tft: Option<tft_live::Follower> = None;
     let (mut saved, mut told) = (0u32, false);
     loop {
-        let auto = settings_of(app).auto_clips;
+        let s = settings_of(app);
+        let auto = s.extra(s.auto_clips);
         let playing = games::running_game().as_deref() == Some(tft_live::GAME);
         if playing && tft.is_none() {
             tft = tft_live::Follower::new();
@@ -620,7 +625,7 @@ fn follow_fortnite(app: &AppHandle) {
     let (mut saved, mut told) = (0u32, false);
     loop {
         let s = settings_of(app);
-        let playing = s.auto_clips && games::running_game().as_deref() == Some(fortnite_live::GAME);
+        let playing = s.extra(s.auto_clips) && games::running_game().as_deref() == Some(fortnite_live::GAME);
         if playing && fortnite.is_none() {
             fortnite = fortnite_live::Follower::new();
         }
@@ -665,7 +670,7 @@ fn follow_siege(app: &AppHandle) {
     let (mut saved, mut told) = (0u32, false);
     loop {
         let s = settings_of(app);
-        let game = games::running_game().filter(|g| s.auto_clips && g.to_lowercase().contains("rainbow six"));
+        let game = games::running_game().filter(|g| s.extra(s.auto_clips) && g.to_lowercase().contains("rainbow six"));
         if let Some(game) = &game {
             let f = siege.get_or_insert_with(siege_replay::Follower::new);
             if let Some(mut m) = f.look(chrono::Utc::now().timestamp_millis())
@@ -1180,7 +1185,7 @@ fn set_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     apply_log(&app, &settings);
     audio::set_mic_gain_db(settings.mic_gain_db);
     audio::set_mic_clean(&settings.mic_clean);
-    keys::set_on(settings.show_keys);
+    keys::set_on(settings.extra(settings.show_keys));
     native::window::set_game_only(settings.record_game_only);
     native::away::set_on(settings.hide_when_away);
     let st = app.state::<AppState>();
@@ -5103,7 +5108,7 @@ pub fn run() {
             pin_monitor(&mut s, None);
             audio::set_mic_gain_db(s.mic_gain_db);
             audio::set_mic_clean(&s.mic_clean);
-            keys::set_on(s.show_keys);
+            keys::set_on(s.extra(s.show_keys));
             native::window::set_game_only(s.record_game_only);
             native::away::set_on(s.hide_when_away);
             if s.clips_dir.is_empty() {
@@ -5153,7 +5158,10 @@ pub fn run() {
                 let h3 = h.clone();
                 let h4 = h.clone();
                 let h5 = h.clone();
-                discord_rpc::start(move || settings_of(&h).discord_presence, move || Some(settings_of(&h4)).filter(|s| s.discord_listening).map(|s| discord_rpc::Pictures { online: s.discord_listening_covers, own: s.discord_listening_covers && s.discord_listening_own_covers }), move || settings_of(&h2).online_game_logos, move || discord_clip(&h3), move || settings_of(&h5).discord_match_on);
+                discord_rpc::start(move || settings_of(&h).discord_presence, move || Some(settings_of(&h4)).filter(|s| s.discord_listening).map(|s| discord_rpc::Pictures { online: s.discord_listening_covers, own: s.discord_listening_covers && s.discord_listening_own_covers }), move || settings_of(&h2).online_game_logos, move || discord_clip(&h3), move || {
+                    let s = settings_of(&h5);
+                    s.extra(s.discord_match_on)
+                });
             }
             // Remember the game you're playing, so a clip saved while tabbed out still goes to it.
             thread::spawn(|| loop {

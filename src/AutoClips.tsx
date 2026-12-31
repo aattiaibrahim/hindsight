@@ -4,7 +4,7 @@ import { Skull, Swords } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { slide, snapshot } from "./activity";
-import { api, AutoClip, fmtDuration, fmtSize, Settings } from "./api";
+import { api, AutoClip, fmtDuration, fmtSize, PAUSED, Settings } from "./api";
 import { daysLeft } from "./autoClipDays";
 import { HoverPreview } from "./ClipPreview";
 import { canFly, flyToClips, spotOf, stillOf } from "./flyToClips";
@@ -136,8 +136,8 @@ export function AutoClipsPage({
       </p>
       {list && !list.length && (
         <div className="empty">
-          <strong>{settings.autoClips ? "Nothing waiting" : "Auto clips are off"}</strong>
-          <span>{settings.autoClips ? "Your League of Legends, Counter-Strike 2, Rainbow Six Siege and Fortnite kills and best Teamfight Tactics moments show up here as you play." : "Turn them on in Settings and your League of Legends, Counter-Strike 2, Rainbow Six Siege and Fortnite kills and best Teamfight Tactics moments save by themselves."}</span>
+          <strong>{!settings.autoClips ? "Auto clips are off" : settings.performanceMode ? "Auto clips are paused" : "Nothing waiting"}</strong>
+          <span>{settings.autoClips && settings.performanceMode ? "Performance mode is on. Turn it off in Settings → Recording to save your best moments again." : settings.autoClips ? "Your League of Legends, Counter-Strike 2, Rainbow Six Siege and Fortnite kills and best Teamfight Tactics moments show up here as you play." : "Turn them on in Settings and your League of Legends, Counter-Strike 2, Rainbow Six Siege and Fortnite kills and best Teamfight Tactics moments save by themselves."}</span>
         </div>
       )}
       <div className="grid auto-grid">
@@ -230,6 +230,7 @@ export function AutoClipsSettings({ s, set, hidden }: { s: Settings; set: (p: Pa
         <span>
           <SettingLabel help="The game itself tells Hindsight about them, and they're saved from your replay buffer to look through after the match. If Counter-Strike 2 is open when you turn this on, restart it. Siege's kills are read from its match replay as each round ends, so keep Match Replay on in Siege's options. Fortnite's come from its replay too: keep Record Replays on in its settings. TFT doesn't say who knocked a player out, so some of those may be someone else's.">Save my best moments by themselves</SettingLabel>
           <small>League of Legends, Counter-Strike 2, Rainbow Six Siege and Fortnite: your kills. Teamfight Tactics: wins, 3-star units, and knockouts in fights you win once 3 or fewer players are left.</small>
+          {s.autoClips && s.performanceMode && <small>{PAUSED}</small>}
         </span>
         <input type="checkbox" className="switch" aria-label="Auto clips" checked={!!s.autoClips} onChange={(e) => set({ autoClips: e.target.checked })} />
       </label>
