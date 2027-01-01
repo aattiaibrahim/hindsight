@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.314",
+    title: "Kills and deaths on CS2 clips",
+    tag: "new",
+    date: "2027-01-01T05:55:46Z",
+    notes: "Counter-Strike 2 clips now show your kills above the timeline, and a red skull where you died, like VALORANT and Siege clips do. Click one to play from just before it. This works for clips you save from now on, in any mode. Restart CS2 once after updating so the icons land closer to the exact moment. Kills, deaths and keys now stay in the right place when you trim or cut a clip.",
+  },
+  {
     version: "0.1.313",
     title: "Performance mode and split thumbnails",
     tag: "new",
