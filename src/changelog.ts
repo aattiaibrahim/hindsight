@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.313",
+    title: "Performance mode and split thumbnails",
+    tag: "new",
+    date: "2027-01-01T05:21:49Z",
+    notes: "Performance mode is a new switch at the top of Settings, Recording. It pauses the extras that run while you play: auto clips, keys on clips, separate app sound tracks and the live score on Discord. Your replay buffer, video quality, match details and Stats stay as they are, and your choices come back when you turn it off. Clips you combine now show a picture of each clip with a slanted cut between them, and a label like 2 clips. Pointing at Combine shows that picture before you click. Combine is no longer suggested when trimming left more than 10 seconds missing between two clips. MP3s saved next to clips on your NAS now show on the Clips page with their waveform. Show keys on clips now includes Q and E. True black, Midnight, Graphite and Tinted use Hindsight's own blue again, the side menu's names are easier to read on True black, and File names in Settings no longer takes a second to load.",
+  },
+  {
     version: "0.1.312",
     title: "Sound choices in Studio",
     tag: "new",
