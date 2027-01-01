@@ -1,5 +1,6 @@
 //! The map, mode, round, score and your K/D in Counter-Strike 2, for your Discord status,
-//! your kills in each round, for auto clips, and each finished match, for Stats.
+//! your kills in each round, for auto clips, every kill, for the timeline of any clip with it,
+//! and each finished match, for Stats.
 //! CS2's Game State Integration (Valve's own, documented on its developer wiki): a file of
 //! ours in CS2's cfg folder makes CS2 send the match, as it changes, to 127.0.0.1:PORT.
 //! CS2 reads the file when it starts. Turning the switch off removes the file.
@@ -8,6 +9,7 @@ use crate::autoclip::Moment;
 use crate::discord_rpc::Playing;
 use crate::stats::Row;
 use serde_json::Value;
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -33,6 +35,51 @@ static LAST: Mutex<Option<(Instant, Option<Playing>)>> = Mutex::new(None);
 static YOU: Mutex<Option<(u64, u64, String)>> = Mutex::new(None);
 
 static KILLS: Mutex<Kills> = Mutex::new(Kills { seen: None, round: Vec::new(), run: None, done: false, in_match: false });
+
+static SCORED: Mutex<Scored> = Mutex::new(Scored { count: None, at: VecDeque::new() });
+
+/// When each of your kills happened, in any mode, for the clips they're in.
+#[derive(Default)]
+struct Scored {
+    /// Your kills this match when last heard; None: the next count is the past.
+    count: Option<u64>,
+    at: VecDeque<i64>,
+}
+
+impl Scored {
+    fn feed(&mut self, d: &Value, now: i64) {
+        let p = &d["player"];
+        // Dead: one that comes now (a grenade) is only heard of once you're back, too late to place.
+        if d["provider"]["steamid"].as_str().is_none_or(|me| p["steamid"].as_str() != Some(me)) {
+            self.count = None;
+            return;
+        }
+        let Some(n) = p["match_stats"]["kills"].as_u64() else {
+            self.count = None;
+            return;
+        };
+        let before = self.count.replace(n).unwrap_or(n);
+        // Several at once happen (one bullet, a grenade); more than that is a gap in what was heard.
+        if n > before && n - before <= 5 {
+            self.at.extend((before..n).map(|_| now));
+            while self.at.len() > 2000 {
+                self.at.pop_front();
+            }
+        }
+    }
+
+    /// Those in the `seconds` from `start`, as KILLS_TAG has them. "": none.
+    fn tag(&self, start: i64, seconds: f64) -> String {
+        let own: Vec<f64> = self.at.iter().map(|k| (k - start) as f64 / 1000.0).filter(|t| (0.0..=seconds).contains(t)).collect();
+        if own.is_empty() { String::new() } else { crate::autoclip::kills_tag(seconds, &own) }
+    }
+}
+
+/// The kills in a clip that began at `start`, for the file's own note of them.
+pub fn tag_for(start: Instant, seconds: f64) -> String {
+    let began = chrono::Utc::now().timestamp_millis() - start.elapsed().as_millis() as i64;
+    SCORED.lock().unwrap_or_else(|e| e.into_inner()).tag(began, seconds)
+}
 
 static MATCH: Mutex<Match> = Mutex::new(Match { started: 0, ended: 0, map: String::new(), you: None });
 static ENDED: Mutex<Option<Row>> = Mutex::new(None);
@@ -186,10 +233,11 @@ fn cfg_dirs() -> Vec<PathBuf> {
 }
 
 fn cfg(token: &str, kills: bool) -> String {
-    // No BOM (CS2 skips a file that has one). Only what's needed, at most once a second.
+    // No BOM (CS2 skips a file that has one). Only what's needed, and only when it changes: at most
+    // four times a second, so a kill is placed where it happened.
     let state = if kills { "  \"player_state\" \"1\"\n" } else { "" };
     format!(
-        "\"Hindsight\"\n{{\n \"uri\" \"http://127.0.0.1:{PORT}/\"\n \"timeout\" \"1.1\"\n \"buffer\" \"0.1\"\n \"throttle\" \"1.0\"\n \"heartbeat\" \"30.0\"\n \"auth\"\n {{\n  \"token\" \"{token}\"\n }}\n \"data\"\n {{\n  \"provider\" \"1\"\n  \"map\" \"1\"\n  \"player_id\" \"1\"\n  \"player_match_stats\" \"1\"\n{state} }}\n}}\n"
+        "\"Hindsight\"\n{{\n \"uri\" \"http://127.0.0.1:{PORT}/\"\n \"timeout\" \"1.1\"\n \"buffer\" \"0.1\"\n \"throttle\" \"0.25\"\n \"heartbeat\" \"30.0\"\n \"auth\"\n {{\n  \"token\" \"{token}\"\n }}\n \"data\"\n {{\n  \"provider\" \"1\"\n  \"map\" \"1\"\n  \"player_id\" \"1\"\n  \"player_match_stats\" \"1\"\n{state} }}\n}}\n"
     )
 }
 
@@ -278,6 +326,7 @@ fn take(mut s: TcpStream) -> std::io::Result<()> {
     }
     let now = chrono::Utc::now().timestamp_millis();
     KILLS.lock().unwrap_or_else(|e| e.into_inner()).feed(&d, now);
+    SCORED.lock().unwrap_or_else(|e| e.into_inner()).feed(&d, now);
     if let Some(r) = MATCH.lock().unwrap_or_else(|e| e.into_inner()).feed(&d, now) {
         *ENDED.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
     }
@@ -473,6 +522,28 @@ mod tests {
         assert_eq!(k.run, None);
         k.feed(&state("casual", "live", 6, 100, true), 81_000);
         assert_eq!(title(&k.due(101_000).unwrap()), "6 kills · Mirage");
+    }
+
+    #[test]
+    fn every_kill_goes_into_the_clip_it_is_in() {
+        let mut s = Scored::default();
+        let mut look = |who: &str, mode: &str, kills: u64, at: i64| s.feed(&update("live", mode, who, "CT", kills, 0), at);
+        look("7656", "competitive", 7, 1_000); // from before Hindsight looked
+        look("7656", "competitive", 8, 10_000);
+        look("7656", "competitive", 10, 15_500);
+        // Dead, watching someone; a late grenade kill is heard of a round later: not placed.
+        look("1111", "competitive", 20, 20_000);
+        look("7656", "competitive", 11, 60_000);
+        // Another match, without rounds.
+        look("7656", "deathmatch", 0, 90_000);
+        look("7656", "deathmatch", 1, 95_000);
+        assert_eq!(s.at, [10_000, 15_500, 15_500, 95_000]);
+        assert_eq!(s.tag(5_000, 30.0), "30.00:5.00,10.50,10.50");
+        assert_eq!(s.tag(20_000, 60.0), "");
+        // In the menu, then back.
+        s.feed(&json!({ "provider": { "steamid": "7656" }, "player": { "steamid": "7656" } }), 96_000);
+        s.feed(&update("live", "competitive", "7656", "CT", 4, 0), 97_000);
+        assert_eq!(s.at.len(), 4);
     }
 
     #[test]

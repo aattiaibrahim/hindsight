@@ -775,8 +775,12 @@ fn mux_span(s: &Span, out: &Path, staging: &Path, resumable: bool) -> Result<(),
     let tmp = out.with_file_name(format!(".{stem}{SAVING}.{ext}"));
     let _ = fs::remove_file(&tmp);
     // Only for a clip in one piece: pieces are joined, and it would be about the first.
-    let keys = if resumable { crate::keys::tag_for(start, secs) } else { String::new() };
-    let done = mux(&video_path, format, fps, &tracks, &tmp, Duration::from_secs_f64(60.0 + secs), &keys)
+    let notes = if resumable {
+        vec![(crate::keys::TAG, crate::keys::tag_for(start, secs)), (crate::autoclip::KILLS_TAG, crate::cs2_live::tag_for(start, secs))]
+    } else {
+        Vec::new()
+    };
+    let done = mux(&video_path, format, fps, &tracks, &tmp, Duration::from_secs_f64(60.0 + secs), &notes)
         .and_then(|_| crate::library::flush_to_disk(&tmp))
         .and_then(|_| fs::rename(&tmp, out).map_err(|e| e.to_string()));
     if done.is_err() {
@@ -810,7 +814,7 @@ pub fn recover_saves(clips_dir: &Path) -> Vec<String> {
             let est_secs = fs::metadata(&video).map(|m| m.len() as f64 / 1_000_000.0).unwrap_or(60.0);
             // Write next to the clip first, so a half-written older attempt is only replaced by a good one.
             let tmp = meta.out.with_extension("recovering.mkv");
-            match mux(&video, &meta.format, meta.fps, &tracks, &tmp, Duration::from_secs_f64(120.0 + est_secs), "")
+            match mux(&video, &meta.format, meta.fps, &tracks, &tmp, Duration::from_secs_f64(120.0 + est_secs), &[])
                 .and_then(|_| crate::library::flush_to_disk(&tmp))
                 .and_then(|_| fs::rename(&tmp, &meta.out).map_err(|e| e.to_string()))
             {
@@ -831,19 +835,19 @@ pub fn recover_saves(clips_dir: &Path) -> Vec<String> {
 /// Raw NVENC stream + raw PCM tracks → MKV (video copied, audio to AAC).
 /// If ffmpeg fails or takes longer than `limit`, try once more with
 /// lossless FLAC audio, so a clip is never lost to an audio-encoder problem.
-fn mux(video: &Path, format: &str, fps: u32, tracks: &[(PathBuf, TrackMeta)], out: &Path, limit: Duration, keys: &str) -> Result<(), String> {
-    match mux_with(video, format, fps, tracks, out, limit, "aac", crate::audio::mic_clean(), keys) {
+fn mux(video: &Path, format: &str, fps: u32, tracks: &[(PathBuf, TrackMeta)], out: &Path, limit: Duration, notes: &[(&str, String)]) -> Result<(), String> {
+    match mux_with(video, format, fps, tracks, out, limit, "aac", crate::audio::mic_clean(), notes) {
         Ok(()) => Ok(()),
         Err(e) if !tracks.is_empty() => {
             crate::log!("[rewind] clip audio as AAC failed ({e}); saving with FLAC audio instead");
-            mux_with(video, format, fps, tracks, out, limit, "flac", None, keys)
+            mux_with(video, format, fps, tracks, out, limit, "flac", None, notes)
         }
         Err(e) => Err(e),
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn mux_with(video: &Path, format: &str, fps: u32, tracks: &[(PathBuf, TrackMeta)], out: &Path, limit: Duration, acodec: &str, clean: Option<&str>, keys: &str) -> Result<(), String> {
+fn mux_with(video: &Path, format: &str, fps: u32, tracks: &[(PathBuf, TrackMeta)], out: &Path, limit: Duration, acodec: &str, clean: Option<&str>, notes: &[(&str, String)]) -> Result<(), String> {
     let mut a = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y", "-r", &fps.to_string(), "-f", format, "-i"]);
     a.push(video.into());
     for (p, t) in tracks {
@@ -886,8 +890,8 @@ fn mux_with(video: &Path, format: &str, fps: u32, tracks: &[(PathBuf, TrackMeta)
     if !tracks.is_empty() {
         a.extend(ffmpeg::args(&["-c:a", acodec, "-ar", "48000"]));
     }
-    if !keys.is_empty() {
-        a.extend(ffmpeg::args(&["-metadata", &format!("{}={keys}", crate::keys::TAG)]));
+    for (tag, note) in notes.iter().filter(|n| !n.1.is_empty()) {
+        a.extend(ffmpeg::args(&["-metadata", &format!("{tag}={note}")]));
     }
     a.push(out.into());
     ffmpeg::run_limited("ffmpeg", &a, Some(limit)).map(|_| ())
@@ -913,7 +917,7 @@ pub fn mux_recording_parts(dir: &Path) {
         let out = dir.join(format!("{stem}.mkv"));
         // Generous: about 1 s per MB of video, so only a stuck ffmpeg hits it.
         let limit = Duration::from_secs(300 + fs::metadata(&video).map(|m| m.len() / 1_000_000).unwrap_or(0));
-        if mux(&video, &meta.format, meta.fps, &tracks, &out, limit, "").is_ok() {
+        if mux(&video, &meta.format, meta.fps, &tracks, &out, limit, &[]).is_ok() {
             let _ = fs::remove_file(&meta_path);
             let _ = fs::remove_file(&video);
             for (p, _) in &tracks {
@@ -1016,7 +1020,7 @@ mod tests {
         let t = |title: &str, ch: u16| TrackMeta { title: title.into(), bitrate: "128k".into(), rate: 48000, channels: ch };
         let tracks = vec![(d.join("desktop.raw"), t("Desktop audio", 2)), (d.join("mic.raw"), t("Microphone", 1)), (d.join("discord.raw"), t("Discord audio", 2))];
         let clip = d.join("Desktop clip.mkv");
-        mux(&d.join("video.raw"), "h264", 60, &tracks, &clip, Duration::from_secs(60), "").unwrap();
+        mux(&d.join("video.raw"), "h264", 60, &tracks, &clip, Duration::from_secs(60), &[]).unwrap();
         let c = clip.to_string_lossy().into_owned();
 
         let titles = crate::library::track_titles(&c);
@@ -1069,11 +1073,12 @@ mod tests {
         let alone = vec![(d.join("mic.raw"), t("Microphone"))];
         let save = |name: &str, tracks: &[(PathBuf, TrackMeta)], clean: Option<&str>| {
             let out = d.join(name);
-            mux_with(&d.join("video.raw"), "h264", 60, tracks, &out, Duration::from_secs(60), "aac", clean, "4.00:2sW5kW").unwrap();
+            mux_with(&d.join("video.raw"), "h264", 60, tracks, &out, Duration::from_secs(60), "aac", clean, &[(crate::keys::TAG, "4.00:2sW5kW".into()), (crate::autoclip::KILLS_TAG, "4.00:1.50".into())]).unwrap();
             out
         };
         let was = save("was.mkv", &both, None);
         assert_eq!(crate::library::format_tag(&was.to_string_lossy(), crate::keys::TAG), "4.00:2sW5kW", "the keys go in as it is saved");
+        assert_eq!(crate::library::format_tag(&was.to_string_lossy(), crate::autoclip::KILLS_TAG), "4.00:1.50", "and the kills");
         for (strong, less) in [(false, 8.0), (true, 15.0)] {
             let now = save("now.mkv", &both, Some(crate::audio_edit::clean_filter(strong)));
             assert_eq!(crate::library::track_titles(&now.to_string_lossy()), ["All audio", "Desktop audio", "Microphone"]);

@@ -439,6 +439,17 @@ pub fn parse_kills(tag: &str, duration: f64) -> Vec<f64> {
     }
 }
 
+/// The tag for an edit that keeps `pieces` of the clip (seconds of the original), in order.
+pub fn cut_kills(tag: &str, duration: f64, pieces: &[(f64, f64)]) -> String {
+    let (own, mut out, mut at) = (parse_kills(tag, duration), Vec::new(), 0.0);
+    for &(a, b) in pieces {
+        let b = b.min(duration);
+        out.extend(own.iter().filter(|k| (a..b).contains(*k)).map(|k| k - a + at));
+        at += b - a;
+    }
+    if out.is_empty() { String::new() } else { kills_tag(at, &out) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -551,6 +562,8 @@ mod tests {
         assert_eq!(tag, "29.50:9.90,15.94,19.90");
         assert_eq!(parse_kills(&tag, 29.52), [9.9, 15.94, 19.9]);
         assert!(parse_kills(&tag, 12.0).is_empty(), "a trim of it");
+        assert_eq!(cut_kills(&tag, 29.52, &[(8.0, 12.0), (15.0, 99.0)]), "18.52:1.90,4.94,8.90", "moved along with what's kept");
+        assert_eq!(cut_kills(&tag, 29.52, &[(0.0, 5.0)]), "");
         assert!(parse_kills("", 30.0).is_empty());
         assert!(parse_kills("junk", 30.0).is_empty());
         assert_eq!(parse_kills("10:2,x,40,-1", 10.0), [2.0]);

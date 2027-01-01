@@ -418,7 +418,7 @@ fn cut_wait(app: &AppHandle, clip: &Path, secs: f64) -> Result<(), String> {
     let len = duration_of(&path).ok_or("couldn't read its length")?;
     let dates = library::dates_of(clip);
     let made = library::trim(&path, 0.0, len - secs, false, &audio_edit::AudioEdit::default())?;
-    library::keep_keys(&path, &made, &[(0.0, len - secs)]);
+    library::keep_notes(&path, &made, &[(0.0, len - secs)], false);
     if let Some(d) = dates {
         library::set_dates(Path::new(&made), d);
     }
@@ -3249,7 +3249,7 @@ async fn trim_clip(
         if changed {
             library::refresh_mix_track(&out)?;
         }
-        library::keep_keys(&from, &out, &[(start, end)]);
+        library::keep_notes(&from, &out, &[(start, end)], false);
         Ok(out)
     };
     let out = match crop.filter(|c| !c.is_whole()) {
@@ -3433,9 +3433,7 @@ async fn cut_clip(
         }
         let out = edit(app, path, replace, Some(total), move |p| {
             let made = library::cut_joined(p, &pieces, &audio, crop, &hides)?;
-            if hides.iter().all(|h| h.keys.is_none()) {
-                library::keep_keys(p, &made, &pieces);
-            }
+            library::keep_notes(p, &made, &pieces, hides.iter().any(|h| h.keys.is_some()));
             Ok(made)
         })
         .await?;

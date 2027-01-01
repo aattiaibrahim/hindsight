@@ -2147,16 +2147,27 @@ pub fn trim_cropped(path: &str, start: f64, end: f64, audio: &AudioEdit, crop: O
     finish(args, out)
 }
 
-/// The keys noted with `from`, for an edit of it that keeps `pieces`: moved to where they are
-/// now. The edit is fine without them. Nothing is written for a clip that has none.
-pub fn keep_keys(from: &str, made: &str, pieces: &[(f64, f64)]) {
-    let tag = format_tag(from, crate::keys::TAG);
-    if tag.is_empty() {
+/// The keys and kills noted with `from`, for an edit of it that keeps `pieces`: moved to where
+/// they are now. The edit is fine without them. Nothing is written for a clip that has none.
+/// `drawn`: the keys are in its picture now, so not to be drawn twice.
+pub fn keep_notes(from: &str, made: &str, pieces: &[(f64, f64)], drawn: bool) {
+    use crate::{autoclip::KILLS_TAG, keys::TAG};
+    let (keys, kills) = (if drawn { String::new() } else { format_tag(from, TAG) }, format_tag(from, KILLS_TAG));
+    if keys.is_empty() && kills.is_empty() {
         return;
     }
-    let done = probe(from).and_then(|p| set_format_tag(Path::new(made), crate::keys::TAG, &crate::keys::cut(&tag, p.duration, pieces)));
+    let done = probe(from).and_then(|p| {
+        let mut tags = Vec::new();
+        if !keys.is_empty() {
+            tags.push((TAG, crate::keys::cut(&keys, p.duration, pieces)));
+        }
+        if !kills.is_empty() {
+            tags.push((KILLS_TAG, crate::autoclip::cut_kills(&kills, p.duration, pieces)));
+        }
+        set_format_tags(Path::new(made), &tags.iter().map(|(k, v)| (*k, v.as_str())).collect::<Vec<_>>())
+    });
     if let Err(e) = done {
-        crate::log!("[rewind] an edit's keys weren't kept: {e}");
+        crate::log!("[rewind] an edit's keys and kills weren't kept: {e}");
     }
 }
 
@@ -2607,9 +2618,7 @@ pub fn cut_separately(path: &str, pieces: &[(f64, f64)], audio: &AudioEdit, crop
         let to = unique(src, &format!(" (part {})", i + 1), &ext_of(Path::new(&made)));
         rename_patiently(Path::new(&made), &to).map_err(|e| format!("Couldn't name piece {}: {e}", i + 1))?;
         let to = to.to_string_lossy().into_owned();
-        if hides.iter().all(|h| h.keys.is_none()) {
-            keep_keys(path, &to, &[(a, b)]);
-        }
+        keep_notes(path, &to, &[(a, b)], hides.iter().any(|h| h.keys.is_some()));
         out.push(to);
     }
     Ok(out)
@@ -3822,7 +3831,14 @@ mod tests {
             }
             // Not drawn: they stay with the edit, at their new places.
             let out = cut_joined(&src, &cut, &none, None, &[]).unwrap();
-            keep_keys(&src, &out, &cut);
+            set_format_tag(Path::new(&src), crate::autoclip::KILLS_TAG, &format!("{:.2}:1.50", p.duration)).unwrap();
+            keep_notes(&src, &out, &cut, false);
+            let kills = crate::autoclip::parse_kills(&format_tag(&out, crate::autoclip::KILLS_TAG), probe(&out).unwrap().duration);
+            assert!(matches!(kills[..], [k] if (k - 0.5).abs() < 0.02), "{codec}: {kills:?}");
+            set_format_tag(Path::new(&out), crate::keys::TAG, "").unwrap();
+            keep_notes(&src, &out, &cut, true);
+            assert_eq!(format_tag(&out, crate::keys::TAG), "", "{codec}: drawn already");
+            keep_notes(&src, &out, &cut, false);
             let kept = crate::keys::parse(&format_tag(&out, crate::keys::TAG), probe(&out).unwrap().duration);
             assert!(matches!(kept[..], [('W', a, b)] if (a - 0.5).abs() < 0.02 && (b - 2.0).abs() < 0.02), "{codec}: {kept:?}");
         }
