@@ -12,6 +12,8 @@ const PRESETS: [string, string][] = [
   ["{game} {month}-{day} {time12}", "Game, month-day, 12-hour time"],
 ];
 const CUSTOM = "custom";
+/** The last example: each time Storage opens it's there at once, not a moment later. */
+let lastExample = "";
 const TOKENS = "{game} {date} {time} {date-us} {date-eu} {time12} {year} {month} {day} {hour} {minute} {second} {pc}";
 
 /** Settings → Storage, more options: this PC's name at the end of each file name. */
@@ -42,7 +44,7 @@ export function FileNameSetting({ s, set }: { s: Settings; set: (p: Partial<Sett
   const isPreset = PRESETS.some(([t]) => t === s.fileNameTemplate);
   const [custom, setCustom] = useState(!isPreset);
   const [draft, setDraft] = useState(s.fileNameTemplate);
-  const [example, setExample] = useState("");
+  const [example, setExample] = useState(lastExample);
   const template = custom ? draft : s.fileNameTemplate;
 
   useEffect(() => setDraft(s.fileNameTemplate), [s.fileNameTemplate]);
@@ -51,7 +53,7 @@ export function FileNameSetting({ s, set }: { s: Settings; set: (p: Partial<Sett
     const t = setTimeout(() => {
       api
         .previewFileName(template, s.fileNamePc)
-        .then(setExample)
+        .then((e) => setExample((lastExample = e)))
         .catch(() => {});
     }, 150);
     return () => clearTimeout(t);
@@ -68,11 +70,9 @@ export function FileNameSetting({ s, set }: { s: Settings; set: (p: Partial<Sett
       <div className="setting">
         <span>
           <SettingLabel help="What new clips and recordings are called. Clips already saved keep their names (click a clip's name in Studio to rename it).">File names</SettingLabel>
-          {example && (
-            <small className="file-example" title={example}>
-              Example: <b>{example}</b>
-            </small>
-          )}
+          <small className="file-example" title={example}>
+            Example: <b>{example}</b>
+          </small>
         </span>
         <Select
           className="select"

@@ -165,15 +165,15 @@ export function ReplayLength({ value, onPick }: { value: number; onPick: (sec: n
   );
 }
 
-// Preview colours for each theme card (bg, panel, line), and a theme's own accent.
-const THEMES: { id: Theme; label: string; c: [string, string, string]; accent?: string }[] = [
+// Preview colours for each theme card (bg, panel, line), and the theme's own accent.
+const THEMES: { id: Theme; label: string; c: [string, string, string]; accent: string }[] = [
   { id: "night", label: "Night", c: ["#0d1017", "#151a24", "#2f394c"], accent: "#1f57e6" },
   { id: "ink", label: "Ink", c: ["#0d1218", "#151c25", "#2f3b4a"], accent: "#5fd0c5" },
   { id: "ember", label: "Ember", c: ["#151210", "#1f1b18", "#3f3731"], accent: "#ffac5e" },
-  { id: "tinted", label: "Tinted", c: ["#000000", "#1a1d21", "#2a2e33"] },
-  { id: "midnight", label: "Midnight", c: ["#000000", "#181818", "#2a2a2a"] },
-  { id: "graphite", label: "Graphite", c: ["#0e0e0e", "#1f1f1f", "#313131"] },
-  { id: "oled", label: "True black", c: ["#000000", "#000000", "#2c2c2c"] },
+  { id: "tinted", label: "Tinted", c: ["#000000", "#1a1d21", "#2a2e33"], accent: "#1f57e6" },
+  { id: "midnight", label: "Midnight", c: ["#000000", "#181818", "#2a2a2a"], accent: "#1f57e6" },
+  { id: "graphite", label: "Graphite", c: ["#0e0e0e", "#1f1f1f", "#313131"], accent: "#1f57e6" },
+  { id: "oled", label: "True black", c: ["#000000", "#000000", "#2c2c2c"], accent: "#1f57e6" },
   { id: "darkmodern", label: "Dark Modern", c: ["#181818", "#262626", "#3c3c3c"], accent: "#0078d4" },
   { id: "dracula", label: "Dracula", c: ["#191a21", "#2f3241", "#44475a"], accent: "#bd93f9" },
   { id: "onedark", label: "One Dark Pro", c: ["#21252b", "#2e333c", "#3e4451"], accent: "#61afef" },
@@ -186,8 +186,8 @@ const THEMES: { id: Theme; label: string; c: [string, string, string]; accent?: 
   { id: "gruvbox", label: "Gruvbox Dark", c: ["#1d2021", "#32302f", "#504945"], accent: "#fabd2f" },
 ];
 const MAIN_THEMES = THEMES.slice(0, 3);
-const OLDER_THEMES = THEMES.filter((t) => !t.accent);
-const EDITOR_THEMES = THEMES.slice(3).filter((t) => t.accent);
+const OLDER_THEMES = THEMES.slice(3, 7);
+const EDITOR_THEMES = THEMES.slice(7);
 
 const ACCENTS: { id: Accent; label: string; c: string }[] = [
   { id: "winblue", label: "Windows blue", c: "#4cc2ff" },
@@ -503,9 +503,9 @@ function ThemeCards({ list, label, s, set }: { list: typeof THEMES; label: strin
           role="radio"
           aria-checked={s.theme === t.id}
           className={`theme-card ${s.theme === t.id ? "on" : ""}`}
-          // A theme with its own accent brings it along (changeable after), unless you made one; on one
-          // without, "the theme's own" becomes Windows blue.
-          onClick={() => set(parseHex(s.accent) ? { theme: t.id } : t.accent ? { theme: t.id, accent: "theme" } : { theme: t.id, ...(s.accent === "theme" ? { accent: "winblue" as Accent } : {}) })}
+          // A theme brings its own accent along (changeable after), unless you made one. The older
+          // ones share Hindsight's blue, so an accent you picked stays on them.
+          onClick={() => set(parseHex(s.accent) || OLDER_THEMES.includes(t) ? { theme: t.id } : { theme: t.id, accent: "theme" })}
         >
           <div
             className="theme-preview"

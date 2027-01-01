@@ -59,11 +59,12 @@
   --float: #2a2a2a; --float-line: #3c3c3c; --stripe-a: #282828; --stripe-b: #242424;
 }
 /* True black: every surface is #000 (OLED pixels off); thin lines, not shades, mark
-   where panels end. Hover and the selected pill are the only greys. */
+   where panels end. Hover, the selected pill and what floats over the page (menus, the
+   side menu's names) are the only greys. */
 :root[data-theme="oled"] {
   --frame: #000; --bg: #000; --panel: #000; --raised: #161616; --line: #1c1c1c; --line-2: #2c2c2c;
   --stage: #000; --card: #000; --border: #242424; --border-soft: #1c1c1c; --track: #2a2a2a; --scroll: #2a2a2a;
-  --float: #000; --float-line: #2c2c2c; --stripe-a: #0a0a0a; --stripe-b: #000;
+  --float: #101010; --float-line: #3a3a3a; --stripe-a: #0a0a0a; --stripe-b: #000;
 }
 :root[data-theme="oled"] :is(.nav, .buffer-card, .transport-pill, .timeline, .cut-bar, .lib-filters, .clip-size, .dupe-thumb, .fc-thumb, .moment-thumb) {
   box-shadow: inset 0 0 0 1px var(--line);
@@ -87,7 +88,7 @@
 /* Your own colour (accent.ts), set by applyAppearance. */
 :root[data-accent="own"] { --accent: var(--own-accent, #4cc2ff); --on-accent: var(--on-own-accent, #001a2b); }
 :root[data-accent="system"] { --accent: var(--system-accent, #4cc2ff); --on-accent: #06101a; }
-/* "The theme's own": an editor theme's accent; on Hindsight's themes, Windows blue. */
+/* "The theme's own", for a theme that doesn't say below. */
 :root[data-accent="theme"] { --accent: #4cc2ff; --on-accent: #001a2b; }
 /* Editor themes, after the VS Code themes of the same name: dark only. */
 :root[data-theme="darkmodern"] {
@@ -169,9 +170,9 @@
   --text: #f1f4f9; --text-2: #d2d8e2; --muted: #9ea7b5; --dim: #7a8494; --pill-on: #3a465e;
 }
 /* Hindsight's own look: its blue is also the main button. */
-:root[data-theme="night"][data-accent="theme"] {
+:root:is([data-theme="night"], [data-theme="tinted"], [data-theme="midnight"], [data-theme="graphite"], [data-theme="oled"])[data-accent="theme"] {
   --accent: #1f57e6; --on-accent: #fff; --primary: var(--accent); --on-primary: var(--on-accent); --primary-hover: #3a6df0;
-  --accent-ink: #6a93ff; /* small words: the blue itself is too dark to read on navy */
+  --accent-ink: #6a93ff; /* small words: the blue itself is too dark to read on navy or black */
 }
 :root[data-theme="ink"] {
   --frame: #0d1218; --bg: #0d1218; --panel: #151c25; --raised: #212b37; --line: #1b242f; --line-2: #2f3b4a;
@@ -1019,8 +1020,8 @@ body.razor-on, body.razor-on * { cursor: url("data:image/svg+xml,%3Csvg xmlns='h
 .look-tabs small { margin-left: 7px; font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* The name of each icon, on hover or keyboard focus. */
 .nav-label {
-  position: absolute; left: calc(100% + 12px); top: 50%; transform: translate(-4px, -50%); white-space: nowrap; pointer-events: none;
-  padding: 6px 10px; border-radius: 6px; background: var(--float); border: 1px solid var(--float-line); color: var(--text);
+  position: absolute; left: calc(100% + 6px); top: 50%; transform: translate(-4px, -50%); white-space: nowrap; pointer-events: none;
+  padding: 6px 10px; border-radius: 6px; background: var(--float); border: 1px solid var(--float-line); box-shadow: 0 4px 16px var(--shadow); color: var(--text);
   font-size: 13px; font-weight: 500; opacity: 0; transition: opacity var(--fast) var(--ease), transform var(--fast) var(--ease);
 }
 .nav-item:hover .nav-label, .nav-item:focus-visible .nav-label { opacity: 1; transform: translate(0, -50%); }
@@ -2428,7 +2429,7 @@ button.link:not(.feed-row):hover { text-decoration: underline; }
 .shell.side-hover .nav-item .nav-label,
 .shell.side-hover .nav-item:hover .nav-label,
 .shell.side-hover .nav-item:focus-visible .nav-label {
-  position: static; transform: none; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; pointer-events: none;
+  position: static; transform: none; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: inherit; pointer-events: none;
   font-size: 13px; font-weight: inherit; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 1;
   transition: opacity 0.16s var(--ease);
 }

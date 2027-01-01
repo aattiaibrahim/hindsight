@@ -80,6 +80,8 @@ pub struct Settings {
     /// Night has been the default since 0.1.227. Not in older settings files: there, the
     /// old default look (Tinted in Windows blue) becomes Night, once.
     pub night_default: bool,
+    /// Whether the plain themes' Windows blue was moved to Hindsight's own blue (once, in `load`).
+    pub own_blue: bool,
     /// Highlight colour: "winblue" (default), "system" (follows Windows), "cyan", "rose", "lime", "amber", "violet", "emerald", "gold", "pink", "teal", "mono", "green", or a colour of your own ("#rrggbb")
     pub accent: String,
     /// Settings › Look › Custom theme: your own CSS over Hindsight's look, and whether it's on
@@ -388,6 +390,7 @@ impl Default for Settings {
             mic_clean: "off".into(),
             theme: "night".into(),
             night_default: true,
+            own_blue: true,
             accent: "theme".into(),
             custom_css: String::new(),
             custom_css_on: false,
@@ -665,6 +668,13 @@ pub fn load(path: &Path) -> Settings {
                 }
                 s.night_default = true;
             }
+            // Picking a plain theme used to set the old light blue by itself: once, Hindsight's own instead.
+            if !text.contains("\"ownBlue\"") {
+                if s.accent == "winblue" && ["tinted", "midnight", "graphite", "oled"].contains(&s.theme.as_str()) {
+                    s.accent = "theme".into();
+                }
+                s.own_blue = true;
+            }
             s.sanitized()
         }
         Err(_) => {
@@ -737,7 +747,9 @@ mod tests {
         assert_eq!(look(r#"{"theme":"tinted","accent":"rose"}"#), is("tinted", "rose"), "their own accent");
         assert_eq!(look(r#"{"accent":"rose"}"#), is("tinted", "rose"));
         assert_eq!(look(r#"{"theme":"nord","accent":"theme"}"#), is("nord", "theme"), "their own theme");
-        assert_eq!(look(r#"{"theme":"oled","accent":"winblue"}"#), is("oled", "winblue"));
+        assert_eq!(look(r#"{"theme":"oled","accent":"winblue","nightDefault":true}"#), is("oled", "theme"), "the picker set that blue");
+        assert_eq!(look(r#"{"theme":"oled","accent":"winblue","ownBlue":true}"#), is("oled", "winblue"), "picked since");
+        assert_eq!(look(r#"{"theme":"oled","accent":"rose"}"#), is("oled", "rose"));
         // Going back to Tinted afterwards sticks.
         let mut s = load(&f);
         (s.theme, s.accent) = ("tinted".into(), "winblue".into());
