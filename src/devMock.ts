@@ -994,7 +994,8 @@ let mockAiEpoch = 0;
     },
     // ?kills=3,8.5: at those seconds.
     clip_keys: () => (q.has("keys") && q.get("keys") !== "none" ? [["W", 0, 4.2], ["D", 1.5, 2.6], ["L", 2.2, 2.4], ["J", 3, 3.3], ["W", 5, 30], ["A", 6, 7.5], ["L", 7, 7.6], ["R", 6.8, 8], ["Q", 1, 1.4], ["E", 3.6, 4.6]] : []),
-    clip_kills: () => { const k = new URLSearchParams(location.search).get("kills"); return k?.includes(",") ? k.split(",").map(Number) : k != null ? [6.2, 11.8, 15.4] : []; },
+    // &deaths=1: you died too, as in a CS2 clip.
+    clip_kills: () => { const q = new URLSearchParams(location.search), k = q.get("kills"); return [k?.includes(",") ? k.split(",").map(Number) : k != null ? [6.2, 11.8, 15.4] : [], q.has("deaths") ? [24.6] : []]; },
     clip_moments: async (a: Record<string, unknown>) => { await new Promise((r) => setTimeout(r, 250)); const n = [...String(a.path)].reduce((x, c) => x + c.charCodeAt(0), 0); const kinds = [["gunfire"], ["mic", "gunfire"], ["explosion"], ["friends"]]; const list = [0, 1].slice(0, 1 + (n % 2)).map((i) => { const at = 8 + i * 15 + (n % 7); return { at, start: at - 4, end: at + 3, reasons: kinds[(n + i) % 4], score: 4 + ((n + i) % 9) }; }); return [...list, ...(n % 3 === 0 ? [{ at: 30, start: 26, end: 33, reasons: ["kill"], score: 12 }] : []), { at: 43.5, start: 39.5, end: 45, reasons: ["saved"], score: 4 }]; },
     cfa_status: () => ({ on: q.has("cfa"), protectedFolder: q.has("cfa"), allowed: false, blocked: false, managed: false, needsAllow: q.has("cfa") }),
     allow_cfa: async () => { await new Promise((r) => setTimeout(r, 800)); return { on: true, protectedFolder: true, allowed: true, blocked: false, managed: false, needsAllow: false }; },

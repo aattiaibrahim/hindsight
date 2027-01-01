@@ -1015,7 +1015,7 @@ export const api = {
   ownSaveSounds: () => invoke<[string, string][]>("own_save_sounds"),
   removeSaveSound: (kind: string) => invoke<void>("remove_save_sound", { kind }),
   clipKeys: (path: string) => invoke<KeySpan[]>("clip_keys", { path }),
-  clipKills: (path: string) => invoke<number[]>("clip_kills", { path }),
+  clipKills: (path: string) => invoke<[kills: number[], deaths: number[]]>("clip_kills", { path }),
   clipMoments: (path: string) => invoke<import("./montageMoments").Moment[]>("clip_moments", { path }),
   clipWaveforms: (path: string) => invoke<Waveform[]>("clip_waveforms", { path }),
   /** A song's steady beat (Montage's cuts on the beat). null: no beat found. */

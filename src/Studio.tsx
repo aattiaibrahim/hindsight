@@ -1021,23 +1021,20 @@ export function Studio({
   const pendingSeek = useRef<number | null>(null);
   const scrubbing = useRef(false);
   const resumeAfterScrub = useRef(false);
-  // An auto clip's kills: from Auto clips while it waits there, and from the file once
-  // it's kept (autoclip.rs's KILLS_TAG).
-  const [killsFor, setKillsFor] = useState<{ path: string; kills: number[] } | null>(null);
+  // The clip's own kills and deaths, noted in the file (autoclip.rs's KILLS_TAG). An auto clip's
+  // kills come from Auto clips while it waits there.
+  const [killsFor, setKillsFor] = useState<{ path: string; kills: number[]; deaths: number[] } | null>(null);
   const autoKills = auto?.kills;
   const [matchMoments, setMatchMoments] = useState<{ path: string; list: MatchMoment[] } | null>(null);
   const [matchStrip, setMatchStrip] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!path) return;
-    if (autoKills) {
-      setKillsFor({ path, kills: autoKills });
-      return;
-    }
+    if (autoKills) setKillsFor({ path, kills: autoKills, deaths: [] });
     let alive = true;
     api
       .clipKills(path)
-      .then((kills) => alive && setKillsFor({ path, kills }))
-      .catch(() => alive && setKillsFor({ path, kills: [] }));
+      .then(([kills, deaths]) => alive && setKillsFor({ path, kills: autoKills ?? kills, deaths }))
+      .catch(() => alive && setKillsFor({ path, kills: autoKills ?? [], deaths: [] }));
     return () => {
       alive = false;
     };
@@ -1700,12 +1697,14 @@ export function Studio({
 
   const [a, b] = range;
   const kills = killsFor && killsFor.path === path ? [...killsFor.kills].sort((x, y) => x - y).filter((k) => !duration || k <= duration) : [];
+  const deaths = killsFor?.path === path ? killsFor.deaths.filter((t) => !duration || t <= duration) : [];
   // From the clip's match: your deaths, and your kills when the clip has none of its own.
   const matchPins = matchMoments && matchMoments.path === path ? matchMoments.list.filter((m) => m.at <= duration && !(m.kill && kills.length)) : [];
   // The timeline's icons: the clip's own kills, else its match's, and your deaths. `from` is where a click plays from.
   const marks = duration > 0
     ? [
         ...kills.map((at, i) => ({ at, says: `Kill ${i + 1}`, death: false, from: at - KILL_LEAD })),
+        ...deaths.map((at) => ({ at, says: "Your death", death: true, from: at - KILL_LEAD })),
         ...(auto?.death != null && !matchPins.some((m) => !m.kill) ? [{ at: auto.death, says: "Your death", death: true, from: auto.death - KILL_LEAD }] : []),
         ...matchPins.map((m) => ({ at: m.at, says: m.kill ? `Killed ${m.name || "someone"}` : m.name ? `Killed by ${m.name}` : "Died", death: !m.kill, from: m.at - KILL_LEAD })),
       ].sort((x, y) => x.at - y.at)

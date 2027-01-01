@@ -776,7 +776,8 @@ fn mux_span(s: &Span, out: &Path, staging: &Path, resumable: bool) -> Result<(),
     let _ = fs::remove_file(&tmp);
     // Only for a clip in one piece: pieces are joined, and it would be about the first.
     let notes = if resumable {
-        vec![(crate::keys::TAG, crate::keys::tag_for(start, secs)), (crate::autoclip::KILLS_TAG, crate::cs2_live::tag_for(start, secs))]
+        let [kills, deaths] = crate::cs2_live::tags_for(start, secs);
+        vec![(crate::keys::TAG, crate::keys::tag_for(start, secs)), (crate::autoclip::KILLS_TAG, kills), (crate::autoclip::DEATHS_TAG, deaths)]
     } else {
         Vec::new()
     };

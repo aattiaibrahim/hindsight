@@ -422,6 +422,8 @@ pub fn too_old(roots: &[PathBuf], days: u32, now_ms: i64) -> Vec<PathBuf> {
 /// from the start ("29.5:9.9,15.9,19.9"). The length is there because an edit copies the
 /// tag to its new file, where the kills are no longer in those places.
 pub const KILLS_TAG: &str = "HINDSIGHT_KILLS";
+/// Your deaths in the clip, written the same way (CS2).
+pub const DEATHS_TAG: &str = "HINDSIGHT_DEATHS";
 
 pub fn kills_tag(seconds: f64, kills: &[f64]) -> String {
     format!("{seconds:.2}:{}", kills.iter().map(|k| format!("{k:.2}")).collect::<Vec<_>>().join(","))

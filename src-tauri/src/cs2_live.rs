@@ -1,5 +1,5 @@
 //! The map, mode, round, score and your K/D in Counter-Strike 2, for your Discord status,
-//! your kills in each round, for auto clips, every kill, for the timeline of any clip with it,
+//! your kills in each round, for auto clips, every kill and death, for the timeline of any clip with it,
 //! and each finished match, for Stats.
 //! CS2's Game State Integration (Valve's own, documented on its developer wiki): a file of
 //! ours in CS2's cfg folder makes CS2 send the match, as it changes, to 127.0.0.1:PORT.
@@ -36,14 +36,20 @@ static YOU: Mutex<Option<(u64, u64, String)>> = Mutex::new(None);
 
 static KILLS: Mutex<Kills> = Mutex::new(Kills { seen: None, round: Vec::new(), run: None, done: false, in_match: false });
 
-static SCORED: Mutex<Scored> = Mutex::new(Scored { count: None, at: VecDeque::new() });
+static SCORED: Mutex<Scored> = Mutex::new(Scored { count: None, at: VecDeque::new(), deaths: None, alive: false, died: false, died_at: VecDeque::new() });
 
-/// When each of your kills happened, in any mode, for the clips they're in.
+/// When each of your kills and deaths happened, in any mode, for the clips they're in.
 #[derive(Default)]
 struct Scored {
     /// Your kills this match when last heard; None: the next count is the past.
     count: Option<u64>,
     at: VecDeque<i64>,
+    deaths: Option<u64>,
+    /// You had health left when last heard.
+    alive: bool,
+    /// This death is noted: its zero health and the higher count can come one after the other.
+    died: bool,
+    died_at: VecDeque<i64>,
 }
 
 impl Scored {
@@ -51,9 +57,14 @@ impl Scored {
         let p = &d["player"];
         // Dead: one that comes now (a grenade) is only heard of once you're back, too late to place.
         if d["provider"]["steamid"].as_str().is_none_or(|me| p["steamid"].as_str() != Some(me)) {
-            self.count = None;
+            // Someone else on screen right after you were alive: you died in between.
+            if self.alive && p["steamid"].is_string() && d["map"]["phase"].as_str() == Some("live") {
+                self.died_at.push_back(now);
+            }
+            (self.count, self.deaths, self.alive, self.died) = (None, None, false, false);
             return;
         }
+        self.feed_death(p, now);
         let Some(n) = p["match_stats"]["kills"].as_u64() else {
             self.count = None;
             return;
@@ -68,17 +79,37 @@ impl Scored {
         }
     }
 
-    /// Those in the `seconds` from `start`, as KILLS_TAG has them. "": none.
-    fn tag(&self, start: i64, seconds: f64) -> String {
-        let own: Vec<f64> = self.at.iter().map(|k| (k - start) as f64 / 1000.0).filter(|t| (0.0..=seconds).contains(t)).collect();
+    fn feed_death(&mut self, p: &Value, now: i64) {
+        let health = p["state"]["health"].as_u64();
+        let n = p["match_stats"]["deaths"].as_u64();
+        let more = matches!((self.deaths, n), (Some(was), Some(n)) if n == was + 1);
+        if !self.died && (more || (self.alive && health == Some(0))) {
+            self.died_at.push_back(now);
+            self.died = true;
+            if self.died_at.len() > 2000 {
+                self.died_at.pop_front();
+            }
+        }
+        self.deaths = n;
+        self.alive = health.is_some_and(|h| h > 0);
+        self.died &= health == Some(0);
+    }
+
+    /// Your kills, then your deaths, in the `seconds` from `start`, as KILLS_TAG has them. "": none.
+    fn tags(&self, start: i64, seconds: f64) -> [String; 2] {
+        [Self::tag(&self.at, start, seconds), Self::tag(&self.died_at, start, seconds)]
+    }
+
+    fn tag(at: &VecDeque<i64>, start: i64, seconds: f64) -> String {
+        let own: Vec<f64> = at.iter().map(|k| (k - start) as f64 / 1000.0).filter(|t| (0.0..=seconds).contains(t)).collect();
         if own.is_empty() { String::new() } else { crate::autoclip::kills_tag(seconds, &own) }
     }
 }
 
-/// The kills in a clip that began at `start`, for the file's own note of them.
-pub fn tag_for(start: Instant, seconds: f64) -> String {
+/// Your kills and your deaths in a clip that began at `start`, for the file's own notes of them.
+pub fn tags_for(start: Instant, seconds: f64) -> [String; 2] {
     let began = chrono::Utc::now().timestamp_millis() - start.elapsed().as_millis() as i64;
-    SCORED.lock().unwrap_or_else(|e| e.into_inner()).tag(began, seconds)
+    SCORED.lock().unwrap_or_else(|e| e.into_inner()).tags(began, seconds)
 }
 
 static MATCH: Mutex<Match> = Mutex::new(Match { started: 0, ended: 0, map: String::new(), you: None });
@@ -538,12 +569,47 @@ mod tests {
         look("7656", "deathmatch", 0, 90_000);
         look("7656", "deathmatch", 1, 95_000);
         assert_eq!(s.at, [10_000, 15_500, 15_500, 95_000]);
-        assert_eq!(s.tag(5_000, 30.0), "30.00:5.00,10.50,10.50");
-        assert_eq!(s.tag(20_000, 60.0), "");
+        assert_eq!(s.tags(5_000, 30.0), ["30.00:5.00,10.50,10.50", ""]);
+        assert_eq!(s.tags(20_000, 60.0), ["", ""]);
         // In the menu, then back.
         s.feed(&json!({ "provider": { "steamid": "7656" }, "player": { "steamid": "7656" } }), 96_000);
         s.feed(&update("live", "competitive", "7656", "CT", 4, 0), 97_000);
         assert_eq!(s.at.len(), 4);
+    }
+
+    #[test]
+    fn each_death_is_noted_once() {
+        let mut s = Scored::default();
+        let mut look = |who: &str, phase: &str, health: Option<u64>, deaths: u64, at: i64| {
+            let mut u = update(phase, "competitive", who, "CT", 0, deaths);
+            if let Some(h) = health {
+                u["player"]["state"] = json!({ "health": h });
+            }
+            s.feed(&u, at);
+        };
+        look("7656", "live", Some(0), 3, 1_000); // dead when Hindsight first looked
+        look("7656", "live", Some(100), 3, 2_000);
+        // No health first, its count a moment later, then watching a teammate.
+        look("7656", "live", Some(0), 3, 10_000);
+        look("7656", "live", Some(0), 4, 10_300);
+        look("1111", "live", Some(80), 9, 14_000);
+        look("2222", "live", Some(0), 2, 20_000);
+        // The next round, then straight to a teammate.
+        look("7656", "live", Some(100), 4, 40_000);
+        look("1111", "live", Some(80), 9, 55_000);
+        // Back again with the count it missed: not another one.
+        look("7656", "live", Some(100), 5, 70_000);
+        // Killed and back up between two looks (deathmatch).
+        look("7656", "live", Some(100), 6, 75_000);
+        // The match ends while you're alive, and someone else is shown.
+        look("1111", "gameover", Some(100), 9, 90_000);
+        // Without health (auto clips off), only the count says it.
+        look("7656", "live", None, 0, 100_000);
+        look("7656", "live", None, 1, 110_000);
+        look("7656", "live", None, 1, 111_000);
+        look("1111", "live", None, 9, 113_000);
+        assert_eq!(s.died_at, [10_000, 55_000, 75_000, 110_000]);
+        assert_eq!(s.tags(5_000, 60.0), ["", "60.00:5.00,50.00"]);
     }
 
     #[test]

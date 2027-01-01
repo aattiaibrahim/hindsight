@@ -3529,15 +3529,17 @@ async fn clip_moments(app: AppHandle, path: String) -> Result<Vec<montage_moment
     .await
 }
 
-/// Where the kills are in a kept auto clip (seconds from the start), for Studio's timeline.
+/// Where your kills, and your deaths, are in a clip that has them noted (seconds from the
+/// start), for Studio's timeline.
 #[tauri::command]
-async fn clip_kills(path: String) -> Result<Vec<f64>, String> {
+async fn clip_kills(path: String) -> Result<[Vec<f64>; 2], String> {
     blocking(move || {
-        let tag = library::format_tag(&path, autoclip::KILLS_TAG);
-        if tag.is_empty() {
-            return Ok(Vec::new());
+        let tags = library::format_tags(&path, [autoclip::KILLS_TAG, autoclip::DEATHS_TAG]);
+        if tags.iter().all(String::is_empty) {
+            return Ok(Default::default());
         }
-        Ok(autoclip::parse_kills(&tag, library::probe(&path)?.duration))
+        let len = library::probe(&path)?.duration;
+        Ok(tags.map(|t| autoclip::parse_kills(&t, len)))
     })
     .await
 }

@@ -553,15 +553,23 @@ const JOINS_TAG: &str = "HINDSIGHT_JOINS";
 
 /// A file-level tag ("" when it has none), any case: MKV tags come back upper case.
 pub fn format_tag(path: &str, key: &str) -> String {
+    let [tag] = format_tags(path, [key]);
+    tag
+}
+
+/// Several file-level tags, read at once.
+pub fn format_tags<const N: usize>(path: &str, keys: [&str; N]) -> [String; N] {
     let mut args = ffmpeg::args(&["-v", "error", "-show_entries", "format_tags", "-of", "json"]);
     args.push(path.into());
-    let Some(v) = ffmpeg::run("ffprobe", &args).ok().and_then(|j| serde_json::from_str::<Value>(&j).ok()) else { return String::new() };
-    v["format"]["tags"]
-        .as_object()
-        .and_then(|t| t.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)))
-        .and_then(|(_, v)| v.as_str())
-        .unwrap_or("")
-        .to_string()
+    let Some(v) = ffmpeg::run("ffprobe", &args).ok().and_then(|j| serde_json::from_str::<Value>(&j).ok()) else { return keys.map(|_| String::new()) };
+    keys.map(|key| {
+        v["format"]["tags"]
+            .as_object()
+            .and_then(|t| t.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)))
+            .and_then(|(_, v)| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    })
 }
 
 /// Write a file-level tag into a video, in place: copied (no re-encode) with every
@@ -2147,13 +2155,14 @@ pub fn trim_cropped(path: &str, start: f64, end: f64, audio: &AudioEdit, crop: O
     finish(args, out)
 }
 
-/// The keys and kills noted with `from`, for an edit of it that keeps `pieces`: moved to where
+/// The keys, kills and deaths noted with `from`, for an edit of it that keeps `pieces`: moved to where
 /// they are now. The edit is fine without them. Nothing is written for a clip that has none.
 /// `drawn`: the keys are in its picture now, so not to be drawn twice.
 pub fn keep_notes(from: &str, made: &str, pieces: &[(f64, f64)], drawn: bool) {
-    use crate::{autoclip::KILLS_TAG, keys::TAG};
-    let (keys, kills) = (if drawn { String::new() } else { format_tag(from, TAG) }, format_tag(from, KILLS_TAG));
-    if keys.is_empty() && kills.is_empty() {
+    use crate::{autoclip::{DEATHS_TAG, KILLS_TAG}, keys::TAG};
+    let [keys, kills, deaths] = format_tags(from, [TAG, KILLS_TAG, DEATHS_TAG]);
+    let keys = if drawn { String::new() } else { keys };
+    if keys.is_empty() && kills.is_empty() && deaths.is_empty() {
         return;
     }
     let done = probe(from).and_then(|p| {
@@ -2161,13 +2170,15 @@ pub fn keep_notes(from: &str, made: &str, pieces: &[(f64, f64)], drawn: bool) {
         if !keys.is_empty() {
             tags.push((TAG, crate::keys::cut(&keys, p.duration, pieces)));
         }
-        if !kills.is_empty() {
-            tags.push((KILLS_TAG, crate::autoclip::cut_kills(&kills, p.duration, pieces)));
+        for (tag, own) in [(KILLS_TAG, &kills), (DEATHS_TAG, &deaths)] {
+            if !own.is_empty() {
+                tags.push((tag, crate::autoclip::cut_kills(own, p.duration, pieces)));
+            }
         }
         set_format_tags(Path::new(made), &tags.iter().map(|(k, v)| (*k, v.as_str())).collect::<Vec<_>>())
     });
     if let Err(e) = done {
-        crate::log!("[rewind] an edit's keys and kills weren't kept: {e}");
+        crate::log!("[rewind] an edit's keys, kills and deaths weren't kept: {e}");
     }
 }
 
@@ -2362,10 +2373,10 @@ fn join_pieces(pieces: &[(&str, f64, f64)], named: &str, tags: impl Fn(&[f64]) -
 
 /// Whole clips one after another as one new clip, saved as "… (joined)" next to `named`.
 /// What two of them both show (a clip saved soon after another starts a little before that one
-/// ended) is in it once. It keeps the kills the clips are marked with, when all of them are,
+/// ended) is in it once. It keeps the kills and deaths the clips are marked with, when all of them are,
 /// and where each clip starts.
 pub fn join_clips(paths: &[String], named: &str) -> Result<String, String> {
-    use crate::autoclip::{kills_tag, parse_kills, KILLS_TAG};
+    use crate::autoclip::{kills_tag, parse_kills, DEATHS_TAG, KILLS_TAG};
     if paths.len() < 2 {
         return Err("Pick at least two clips to combine.".into());
     }
@@ -2377,7 +2388,7 @@ pub fn join_clips(paths: &[String], named: &str) -> Result<String, String> {
     let quiet = ffmpeg::stage(0.0, 0.0);
     let frames: Vec<_> = paths.iter().map(|p| stored_frames(p).unwrap_or_default()).collect();
     drop(quiet);
-    let (mut pieces, mut kills, mut joins, mut marked) = (Vec::new(), Vec::new(), Vec::new(), true);
+    let (mut pieces, mut kills, mut deaths, mut joins, mut marked) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), true);
     for (i, p) in paths.iter().enumerate() {
         let info = probe(p)?;
         // The earlier one's end is cut, not the later one's start: that starts on a whole
@@ -2386,9 +2397,10 @@ pub fn join_clips(paths: &[String], named: &str) -> Result<String, String> {
             Some(t) if t > 0.5 => t - 0.5 / info.fps.max(1.0),
             _ => info.duration,
         };
-        let own = parse_kills(&format_tag(p, KILLS_TAG), info.duration);
-        marked &= !own.is_empty();
+        let [own, died] = format_tags(p, [KILLS_TAG, DEATHS_TAG]).map(|t| parse_kills(&t, info.duration));
+        marked &= !own.is_empty() || !died.is_empty();
         kills.push(own.into_iter().filter(|k| *k <= to).collect::<Vec<_>>());
+        deaths.push(died.into_iter().filter(|k| *k <= to).collect::<Vec<_>>());
         // One that was combined itself brings its own.
         joins.push(info.joins.into_iter().filter(|j| *j < to).collect::<Vec<_>>());
         pieces.push((p.as_str(), 0.0, to));
@@ -2401,7 +2413,12 @@ pub fn join_clips(paths: &[String], named: &str) -> Result<String, String> {
         all.sort_by(f64::total_cmp);
         let mut tags = vec![(JOINS_TAG, kills_tag(total, &all))];
         if marked {
-            tags.push((KILLS_TAG, kills_tag(total, &moved(&kills))));
+            for (tag, lists) in [(KILLS_TAG, &kills), (DEATHS_TAG, &deaths)] {
+                let all = moved(lists);
+                if !all.is_empty() {
+                    tags.push((tag, kills_tag(total, &all)));
+                }
+            }
         }
         tags
     })
@@ -3632,6 +3649,7 @@ mod tests {
             let l = probe(p).unwrap().duration;
             set_format_tags(Path::new(p), &[(crate::autoclip::KILLS_TAG, &crate::autoclip::kills_tag(l, &[k]))]).unwrap();
         }
+        set_format_tag(Path::new(&two), crate::autoclip::DEATHS_TAG, &crate::autoclip::kills_tag(probe(&two).unwrap().duration, &[1.2])).unwrap();
         let list = [one.clone(), two.clone(), one.clone()];
         let made = join_clips(&list, &two).unwrap();
         let p = probe(&made).unwrap();
@@ -3642,6 +3660,8 @@ mod tests {
         let kills = crate::autoclip::parse_kills(&format_tag(&made, crate::autoclip::KILLS_TAG), p.duration);
         let want = [0.5, len / 2.0 + 1.0, len + 0.5];
         assert!(kills.len() == 3 && kills.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.15), "{kills:?} {want:?}");
+        let died = crate::autoclip::parse_kills(&format_tag(&made, crate::autoclip::DEATHS_TAG), p.duration);
+        assert!(matches!(died[..], [t] if (t - (len / 2.0 + 1.2)).abs() < 0.15), "{died:?}");
         // Where each clip starts, also when a combined one is combined again or trimmed.
         let near = |a: &[f64], b: &[f64]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.15);
         assert!(near(&p.joins, &[len / 2.0, len]), "{:?}", p.joins);
