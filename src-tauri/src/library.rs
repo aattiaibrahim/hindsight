@@ -48,6 +48,9 @@ pub struct Probe {
     pub fps: f64,
     pub audio_tracks: u32,
     pub container: String,
+    /// Combined from several clips: where each one after the first starts (seconds)
+    #[serde(default)]
+    pub joins: Vec<f64>,
 }
 
 /// Medal can save each clip's sound as extra files next to it:
@@ -353,14 +356,16 @@ pub fn probe(path: &str) -> Result<Probe, String> {
         "-v",
         "error",
         "-show_entries",
-        "format=duration,format_name:stream=codec_type,codec_name,width,height,avg_frame_rate",
+        "format=duration,format_name:format_tags=HINDSIGHT_JOINS:stream=codec_type,codec_name,width,height,avg_frame_rate",
         "-of",
         "json",
     ]);
     args.push(path.into());
     let json: Value = serde_json::from_str(&ffmpeg::run_limited("ffprobe", &args, Some(std::time::Duration::from_secs(45)))?).map_err(|e| e.to_string())?;
+    let duration = json["format"]["duration"].as_str().and_then(|d| d.parse().ok()).unwrap_or(0.0);
     let mut p = Probe {
-        duration: json["format"]["duration"].as_str().and_then(|d| d.parse().ok()).unwrap_or(0.0),
+        duration,
+        joins: crate::autoclip::parse_kills(json["format"]["tags"][JOINS_TAG].as_str().unwrap_or(""), duration),
         container: json["format"]["format_name"].as_str().unwrap_or("").to_string(),
         ..Default::default()
     };
@@ -541,6 +546,10 @@ fn write_with_mix(path: &str, titles: &[String], others: &[usize]) -> Result<(),
     })
 }
 const PART_EXT_SUFFIX: &str = ".part";
+
+/// Where the clips a combined clip is made of meet: written like KILLS_TAG, so it stops
+/// counting once an edit changes the length.
+const JOINS_TAG: &str = "HINDSIGHT_JOINS";
 
 /// A file-level tag ("" when it has none), any case: MKV tags come back upper case.
 pub fn format_tag(path: &str, key: &str) -> String {
@@ -857,10 +866,13 @@ fn thumbnail_with_bars(path: &str, cache: &Path) -> Result<String, String> {
         return Ok(old.to_string_lossy().into_owned());
     }
     fs::create_dir_all(cache).map_err(|e| e.to_string())?;
-    if nas_app_thumbnail(path, &out) {
-        return Ok(out.to_string_lossy().into_owned());
+    // The NAS app's picture shows only the first of a combined clip's clips.
+    if !grab_split(path, &out, "scale=480:-2", "4") {
+        if nas_app_thumbnail(path, &out) {
+            return Ok(out.to_string_lossy().into_owned());
+        }
+        grab_frame(path, &out, "scale=480:-2", "4")?;
     }
-    grab_frame(path, &out, "scale=480:-2", "4")?;
     Ok(out.to_string_lossy().into_owned())
 }
 
@@ -878,6 +890,61 @@ fn grab_frame(path: &str, out: &Path, scale: &str, quality: &str) -> Result<(), 
         }
     }
     Err("Couldn't make a thumbnail".into())
+}
+
+/// A combined clip's picture: one of each clip in it, side by side with a slanted cut
+/// between them. False when it isn't a combined clip (or it can't be made).
+fn grab_split(path: &str, out: &Path, scale: &str, quality: &str) -> bool {
+    // Remembered, and the clip's card needs these details anyway.
+    let Ok(info) = crate::prepare::probe(path) else { return false };
+    if info.joins.is_empty() {
+        return false;
+    }
+    let mut ends = info.joins.clone();
+    ends.push(info.duration);
+    // shortcut: the first four clips only, thinner slices show nothing at a card's size
+    let n = ends.len().min(4);
+    let mut args = ffmpeg::args(&["-hide_banner", "-loglevel", "error", "-y"]);
+    for i in 0..n {
+        let from = if i == 0 { 0.0 } else { ends[i - 1] };
+        let at = from + 1.0f64.min((ends[i] - from) / 2.0);
+        args.extend(ffmpeg::args(&["-threads", "2", "-ss", &format!("{at:.3}"), "-i"]));
+        args.push(path.into());
+    }
+    args.extend(ffmpeg::args(&["-filter_complex", &split_graph(n, scale), "-map", "[out]", "-frames:v", "1", "-q:v", quality]));
+    args.push(out.into());
+    let made = ffmpeg::run_limited("ffmpeg", &args, Some(std::time::Duration::from_secs(20)));
+    if let Err(e) = &made {
+        let _ = fs::remove_file(out);
+        crate::log!("[rewind] a combined clip's split picture wasn't made: {e}");
+    }
+    made.is_ok() && out.exists()
+}
+
+/// `n` pictures as equal slices of one: each is moved so its middle is in its slice, and
+/// cut along a line leaning 5% of the width, with a thin black gap between two.
+fn split_graph(n: usize, scale: &str) -> String {
+    let mut g: Vec<String> = (0..n).map(|i| format!("[{i}:v:0]trim=end_frame=1,setpts=0,{scale},format=rgba[p{i}]")).collect();
+    g.push("[p0]split[q0][b];[b]drawbox=t=fill:color=black[bg]".into());
+    let mut under = "bg".to_string();
+    for i in 0..n {
+        let src = if i == 0 { "q0".to_string() } else { format!("p{i}") };
+        let shift = (2 * i + 1) as f64 / (2 * n) as f64 - 0.5;
+        // How far a pixel is inside the cut, in pixels: under 0 is outside, and the one on it is half.
+        let edge = |k: usize| format!("W*({:.5}+0.05*(1-2*Y/H))", k as f64 / n as f64 - shift);
+        let mut alpha = "255".to_string();
+        if i > 0 {
+            alpha += &format!("*clip(X-{}-0.0035*W+0.5,0,1)", edge(i));
+        }
+        if i + 1 < n {
+            alpha += &format!("*clip({}-0.0035*W-X+0.5,0,1)", edge(i + 1));
+        }
+        g.push(format!("[{src}]geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='{alpha}'[c{i}]"));
+        let to = if i + 1 == n { "out".to_string() } else { format!("u{i}") };
+        g.push(format!("[{under}][c{i}]overlay=x='W*{shift:.5}':y=0[{to}]"));
+        under = to;
+    }
+    g.join(";")
 }
 
 /// The sharp thumbnail's file: the small one's name with "-l".
@@ -900,7 +967,9 @@ pub fn thumbnail_sharp(path: &str, cache: &Path) -> Result<String, String> {
         fs::create_dir_all(cache).map_err(|e| e.to_string())?;
         // Written under another name first: a half-made one is never served.
         let part = out.with_extension("part.jpg");
-        let made = grab_frame(path, &part, "scale='min(960,iw)':-2", "3").and_then(|_| fs::rename(&part, &out).map_err(|e| e.to_string()));
+        const SCALE: &str = "scale='min(960,iw)':-2";
+        let grabbed = if grab_split(path, &part, SCALE, "3") { Ok(()) } else { grab_frame(path, &part, SCALE, "3") };
+        let made = grabbed.and_then(|_| fs::rename(&part, &out).map_err(|e| e.to_string()));
         if made.is_err() {
             let _ = fs::remove_file(&part);
         }
@@ -2142,7 +2211,7 @@ pub fn cut_joined(path: &str, pieces: &[(f64, f64)], audio: &AudioEdit, crop: Op
         let ext = ext_of(Path::new(&parts[0]));
         let out = unique(src, " (cut)", &ext);
         let total: f64 = pieces.iter().map(|(a, b)| b - a).sum();
-        join_files(&parts, &out, total)
+        join_files(&parts, &out, total, &[])
     })();
     for p in &parts {
         let _ = fs::remove_file(p);
@@ -2244,11 +2313,12 @@ pub fn join_overlap(first: &str, second: &str, lead: f64) -> Result<String, Stri
     if lead < 0.0 || from <= 0.0 || b - from < 0.5 {
         return Err("These two clips don't follow each other.".into());
     }
-    join_pieces(&[(first, 0.0, a), (second, from, b)], first)
+    join_pieces(&[(first, 0.0, a), (second, from, b)], first, |_| Vec::new())
 }
 
 /// Pieces of different clips (path, from, to) as one, saved as "… (joined)" next to `named`.
-fn join_pieces(pieces: &[(&str, f64, f64)], named: &str) -> Result<String, String> {
+/// `tags`: what to write in it, from how long each piece came out.
+fn join_pieces(pieces: &[(&str, f64, f64)], named: &str, tags: impl Fn(&[f64]) -> Vec<(&'static str, String)>) -> Result<String, String> {
     let mut parts: Vec<String> = Vec::new();
     let joined = (|| {
         for &(path, from, to) in pieces {
@@ -2270,7 +2340,8 @@ fn join_pieces(pieces: &[(&str, f64, f64)], named: &str) -> Result<String, Strin
             return Err("The parts came out different, so they can't be joined.".into());
         }
         let out = unique(Path::new(named), " (joined)", &ext_of(Path::new(&parts[0])));
-        join_files(&parts, &out, pieces.iter().map(|(_, a, b)| b - a).sum())
+        let lens = parts.iter().map(|p| probe(p).map(|i| i.duration)).collect::<Result<Vec<_>, _>>()?;
+        join_files(&parts, &out, pieces.iter().map(|(_, a, b)| b - a).sum(), &tags(&lens))
     })();
     for p in &parts {
         let _ = fs::remove_file(p);
@@ -2280,7 +2351,8 @@ fn join_pieces(pieces: &[(&str, f64, f64)], named: &str) -> Result<String, Strin
 
 /// Whole clips one after another as one new clip, saved as "… (joined)" next to `named`.
 /// What two of them both show (a clip saved soon after another starts a little before that one
-/// ended) is in it once. It keeps the kills the clips are marked with, when all of them are.
+/// ended) is in it once. It keeps the kills the clips are marked with, when all of them are,
+/// and where each clip starts.
 pub fn join_clips(paths: &[String], named: &str) -> Result<String, String> {
     use crate::autoclip::{kills_tag, parse_kills, KILLS_TAG};
     if paths.len() < 2 {
@@ -2294,7 +2366,7 @@ pub fn join_clips(paths: &[String], named: &str) -> Result<String, String> {
     let quiet = ffmpeg::stage(0.0, 0.0);
     let frames: Vec<_> = paths.iter().map(|p| stored_frames(p).unwrap_or_default()).collect();
     drop(quiet);
-    let (mut pieces, mut kills, mut at, mut marked) = (Vec::new(), Vec::new(), 0.0, true);
+    let (mut pieces, mut kills, mut joins, mut marked) = (Vec::new(), Vec::new(), Vec::new(), true);
     for (i, p) in paths.iter().enumerate() {
         let info = probe(p)?;
         // The earlier one's end is cut, not the later one's start: that starts on a whole
@@ -2305,18 +2377,23 @@ pub fn join_clips(paths: &[String], named: &str) -> Result<String, String> {
         };
         let own = parse_kills(&format_tag(p, KILLS_TAG), info.duration);
         marked &= !own.is_empty();
-        kills.extend(own.iter().filter(|k| **k <= to).map(|k| k + at));
+        kills.push(own.into_iter().filter(|k| *k <= to).collect::<Vec<_>>());
+        // One that was combined itself brings its own.
+        joins.push(info.joins.into_iter().filter(|j| *j < to).collect::<Vec<_>>());
         pieces.push((p.as_str(), 0.0, to));
-        at += to;
     }
-    let made = join_pieces(&pieces, named)?;
-    if marked {
-        let tag = kills_tag(probe(&made)?.duration, &kills);
-        if let Err(e) = set_format_tags(Path::new(&made), &[(KILLS_TAG, &tag)]) {
-            crate::log!("[rewind] the combined clip's kills weren't kept: {e}");
+    join_pieces(&pieces, named, |lens| {
+        let starts: Vec<f64> = lens.iter().scan(0.0, |at, l| Some(std::mem::replace(at, *at + l))).collect();
+        let moved = |lists: &[Vec<f64>]| -> Vec<f64> { lists.iter().zip(&starts).flat_map(|(l, at)| l.iter().map(move |t| t + at)).collect() };
+        let total = lens.iter().sum();
+        let mut all = [moved(&joins), starts[1..].to_vec()].concat();
+        all.sort_by(f64::total_cmp);
+        let mut tags = vec![(JOINS_TAG, kills_tag(total, &all))];
+        if marked {
+            tags.push((KILLS_TAG, kills_tag(total, &moved(&kills))));
         }
-    }
-    Ok(made)
+        tags
+    })
 }
 
 /// Like `cut_joined`, but each join is a speed ramp (ramp.rs) instead of a hard cut:
@@ -2553,8 +2630,8 @@ fn check_pieces(path: &str, pieces: &[(f64, f64)]) -> Result<Vec<(f64, f64)>, St
 }
 
 /// Join video files one after another into `out`: copied when they line up, else
-/// re-encoded. Checked to be about `total` seconds long before it's kept.
-fn join_files(parts: &[String], out: &Path, total: f64) -> Result<String, String> {
+/// re-encoded. Checked to be about `total` seconds long before it's kept. `tags` are written in it.
+fn join_files(parts: &[String], out: &Path, total: f64, tags: &[(&str, String)]) -> Result<String, String> {
     let list = std::env::temp_dir().join(format!("hindsight-join-{}-{}.txt", std::process::id(), parts.len()));
     let text: String = parts.iter().map(|p| format!("file '{}'\n", p.replace('\'', r"'\''"))).collect();
     fs::write(&list, text).map_err(|e| e.to_string())?;
@@ -2570,6 +2647,12 @@ fn join_files(parts: &[String], out: &Path, total: f64) -> Result<String, String
             args.extend(ffmpeg::args(&["-map", "0:v:0", "-map", "0:a?"]));
             args.extend(venc(&codec, crate::encoders::Rate::Quality(21), &["-preset", "p5", "-cq", "21", "-b:v", "0"]));
             args.extend(ffmpeg::args(&["-c:a", "aac", "-b:a", "192k"]));
+        }
+        if !tags.is_empty() && ext_of(out) == "mp4" {
+            args.extend(ffmpeg::args(&["-movflags", "+faststart+use_metadata_tags"]));
+        }
+        for (key, value) in tags {
+            args.extend(ffmpeg::args(&["-metadata", &format!("{key}={value}")]));
         }
         args.push(part.clone().into());
         ffmpeg::run("ffmpeg", &args).map(|_| ())?;
@@ -3520,6 +3603,8 @@ mod tests {
         let made = join_clips(&list, &list[list.len() - 1]).unwrap();
         let sum: f64 = list.iter().map(|p| probe(p).unwrap().duration).sum();
         println!("{made}: {:.2} s of {sum:.2}, took {:.1} s", probe(&made).unwrap().duration, at.elapsed().as_secs_f64());
+        let (at, thumbs) = (std::time::Instant::now(), PathBuf::from(std::env::var("HINDSIGHT_JOIN").unwrap() + "-thumbs"));
+        println!("{} and {}, took {:.2} s", thumbnail(&made, &thumbs).unwrap(), thumbnail_sharp(&made, &thumbs).unwrap(), at.elapsed().as_secs_f64());
     }
 
     #[test]
@@ -3548,6 +3633,21 @@ mod tests {
         let kills = crate::autoclip::parse_kills(&format_tag(&made, crate::autoclip::KILLS_TAG), p.duration);
         let want = [0.5, len / 2.0 + 1.0, len + 0.5];
         assert!(kills.len() == 3 && kills.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.15), "{kills:?} {want:?}");
+        // Where each clip starts, also when a combined one is combined again or trimmed.
+        let near = |a: &[f64], b: &[f64]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.15);
+        assert!(near(&p.joins, &[len / 2.0, len]), "{:?}", p.joins);
+        let again = join_clips(&[made.clone(), one.clone()], &one).unwrap();
+        assert!(near(&probe(&again).unwrap().joins, &[len / 2.0, len, len * 1.5]), "{:?}", probe(&again).unwrap().joins);
+        let cut = trim(&again, 0.0, len, true, &none).unwrap();
+        assert!(probe(&cut).unwrap().joins.is_empty(), "a trimmed one isn't called combined");
+        // Its picture is made from each clip, at both sizes; a plain clip's isn't.
+        let thumbs = d.join("thumbs");
+        for t in [thumbnail(&made, &thumbs).unwrap(), thumbnail_sharp(&made, &thumbs).unwrap()] {
+            assert!(probe(&t).unwrap().width > 0);
+        }
+        assert!(grab_split(&made, &d.join("thumbs/s.jpg"), "scale=480:-2", "4") && !grab_split(&one, &d.join("thumbs/p.jpg"), "scale=480:-2", "4"));
+        let _ = fs::remove_dir_all(&thumbs);
+        let _ = (fs::remove_file(&again), fs::remove_file(&cut));
         let mut a = ffmpeg::args(&["-v", "error", "-i"]);
         a.push(made.into());
         a.extend(ffmpeg::args(&["-f", "null", "-"]));

@@ -1041,7 +1041,7 @@ let mockAiEpoch = 0;
     probe_file: (a) =>
       String(a.path).includes("21-14-09")
         ? { duration: 67, codec: "", width: 0, height: 0, fps: 0, audioTracks: 1, container: "mov,mp4" }
-        : { duration: new URLSearchParams(location.search).has("trimmed") && a.path === clips[0].path ? 90 : 45, codec: new URLSearchParams(location.search).has("hevc") ? "hevc" : "av1", ...(new URLSearchParams(location.search).has("remux") && a.path === clips[8]?.path ? { width: 1280, height: 720 } : { width: 1920, height: 1080 }), fps: 60, audioTracks: medal ? 3 : 2, container: "matroska" },
+        : { duration: new URLSearchParams(location.search).has("trimmed") && a.path === clips[0].path ? 90 : 45, codec: new URLSearchParams(location.search).has("hevc") ? "hevc" : "av1", ...(new URLSearchParams(location.search).has("remux") && a.path === clips[8]?.path ? { width: 1280, height: 720 } : { width: 1920, height: 1080 }), fps: 60, audioTracks: medal ? 3 : 2, container: "matroska", joins: String(a.path).includes("(joined)") ? [22] : [] },
     // Thumbnails matched to each game (frames picked from real clips for the README screenshots).
     thumbnail: (a) => {
       const p = a.path as string;

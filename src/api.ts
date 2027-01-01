@@ -684,6 +684,8 @@ export type Probe = {
   fps: number;
   audioTracks: number;
   container: string;
+  /** Combined from several clips: where each one after the first starts (seconds) */
+  joins?: number[];
 };
 
 /** A screen as people know it: its model name ("ROG PG248QP"), else "Display 7". */

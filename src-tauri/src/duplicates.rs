@@ -210,7 +210,7 @@ mod tests {
 
     #[test]
     fn a_remux_has_the_same_streams_but_a_re_encode_does_not() {
-        let p = |duration: f64, codec: &str| crate::library::Probe { duration, codec: codec.into(), width: 1920, height: 1080, fps: 60.0, audio_tracks: 2, container: String::new() };
+        let p = |duration: f64, codec: &str| crate::library::Probe { duration, codec: codec.into(), width: 1920, height: 1080, fps: 60.0, audio_tracks: 2, ..Default::default() };
         let mkv = p(772.9, "h264");
         // OBS's remux: a little smaller (MP4's container), same everything else.
         assert!(same_streams((&mkv, 2_386 << 20), (&p(772.9, "h264"), 2_370 << 20)));

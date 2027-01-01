@@ -388,6 +388,11 @@ function ClipCard({
           {selected && <Icon name="check" size={15} strokeWidth={2.5} />}
         </span>
         {info && <span className="badge br">{fmtDuration(info.duration)}</span>}
+        {!!info?.joins?.length && !spoiler.hidden && !spoiler.marked && (
+          <span className="badge tl clips-tag" title="Combined from several clips">
+            {info.joins.length + 1} clips
+          </span>
+        )}
         {!!streamers?.length && !spoiler.hidden && !spoiler.marked && (
           <span className="badge streamer-at streamer-badge" title={`Streamer${streamers.length === 1 ? "" : "s"} in this match: ${streamers.join(", ")}. Open the clip to see their view.`}>
             <Twitch size={11} aria-hidden="true" />

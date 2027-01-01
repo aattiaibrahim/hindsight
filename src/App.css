@@ -592,7 +592,9 @@ input.slider::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-ra
 }
 .spoiler-cover b { font-size: 13px; }
 .spoiler-cover span { opacity: 0.85; font-size: 11px; }
-.card:hover .spoiler-tag { opacity: 0; }
+.card:hover .spoiler-tag, .card:hover .clips-tag, .card.selected .clips-tag { opacity: 0; }
+.clips-tag { color: #fff; transition: opacity var(--fast); }
+.clips-tag ~ .streamer-badge { left: 62px; max-width: calc(100% - 94px); }
 /* A covered spoiler: on small cards just the icon and Spoiler. */
 .lib .grid.size-small .spoiler-cover span { display: none; }
 /* Over Studio's player: the whole picture, blurred poster underneath. */
@@ -3472,9 +3474,14 @@ button.file-chip:focus-visible, .file-chip-x:focus-visible { outline: 2px solid 
 .combine-btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .card[data-partner] .thumb { box-shadow: 0 0 0 2px var(--accent); }
 .combine-tip {
-  position: fixed; z-index: 70; max-width: 324px; display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; pointer-events: none;
+  position: fixed; z-index: 70; width: 324px; display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; pointer-events: none;
   background: var(--float); border: 1px solid var(--float-line); border-radius: 8px; box-shadow: var(--elev-3); font-size: 13px; animation: fade-in 0.12s ease-out;
 }
+/* What the combined clip's picture will be (library.rs split_graph draws the real one the same). */
+.combine-split { position: relative; aspect-ratio: 16 / 9; margin: 0 -4px 6px; border-radius: 6px; overflow: hidden; background: #000; }
+.combine-split img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.combine-split img:first-child { transform: translateX(-25%); clip-path: polygon(25% 0, 79.65% 0, 69.65% 100%, 25% 100%); }
+.combine-split img:last-child { transform: translateX(25%); clip-path: polygon(30.35% 0, 75% 0, 75% 100%, 20.35% 100%); }
 .combine-tip b { font-weight: 600; overflow-wrap: anywhere; }
 .combine-tip span { color: var(--muted); font-size: 12px; }
 .modal:has(.combine-strip) { max-width: 560px; }

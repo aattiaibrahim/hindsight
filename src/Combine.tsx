@@ -16,14 +16,16 @@ export function CombineButton({ clip, prev, onCombine }: { clip: ClipFile; prev:
   const ref = useRef<HTMLSpanElement>(null);
   const [over, setOver] = useState(false);
   const [lens, setLens] = useState<number[] | null>(null);
-  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  const [at, setAt] = useState<React.CSSProperties | null>(null);
+  const before = useThumb(prev.path, prev.modified, over);
+  const after = useThumb(clip.path, clip.modified, over);
   useLayoutEffect(() => {
     if (!over) return;
     const cards = [...document.querySelectorAll<HTMLElement>(".card")].filter((el) => el.dataset.path === prev.path);
     cards.forEach((el) => (el.dataset.partner = ""));
     const r = ref.current!.getBoundingClientRect();
-    // Under the button, or over it at the bottom of the window.
-    setAt({ left: Math.min(r.left, innerWidth - 340), top: r.bottom + 90 > innerHeight ? r.top - 76 : r.bottom + 8 });
+    // Under the button, or over it in the lower half of the window.
+    setAt({ left: Math.min(r.left, innerWidth - 340), ...(r.top > innerHeight / 2 ? { bottom: innerHeight - r.top + 8 } : { top: r.bottom + 8 }) });
     let alive = true;
     Promise.all([lengthOf(prev), lengthOf(clip)]).then((l) => alive && setLens(l)).catch(() => {});
     const off = () => setOver(false);
@@ -65,6 +67,10 @@ export function CombineButton({ clip, prev, onCombine }: { clip: ClipFile; prev:
         at &&
         createPortal(
           <div className="combine-tip" role="tooltip" style={at}>
+            <div className="combine-split">
+              {before && <img src={before} alt="" />}
+              {after && <img src={after} alt="" />}
+            </div>
             <b>Combine with “{nameOf(prev)}”</b>
             <span>
               This clip was saved right after it
