@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.317",
+    title: "Sensitivity for twelve more games",
+    tag: "new",
+    date: "2027-01-01T18:36:10Z",
+    notes: "The Sensitivity page has twelve more games: Battlefield 6, Destiny 2, Marathon, Escape from Tarkov, Hunt: Showdown, Rust, Warhammer 40,000: Space Marine 2, The Finals, ARC Raiders, Delta Force, Halo Infinite and Team Fortress 2. They are hip-fire only for now. Rust and Space Marine 2 have a box for your field of view, because it changes your aim there. Games you have clips of are listed first.",
+  },
+  {
     version: "0.1.316",
     title: "Siege sensitivity fixed, with every scope",
     tag: "new",
