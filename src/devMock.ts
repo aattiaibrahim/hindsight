@@ -227,7 +227,7 @@ export function installDevMock() {
       if (demo === "studio") send("open-in-studio", (clips.find((c) => c.folder.includes(new URLSearchParams(location.search).get("game") ?? "") && !c.path.endsWith(".mp3")) ?? clips[0]).path);
       if (demo.startsWith("settings-")) send("show-view", "settings");
       if (demo === "performance") send("show-view", "performance");
-      if (demo === "montage" || demo === "stats" || demo === "collections") send("show-view", demo);
+      if (demo === "montage" || demo === "stats" || demo === "sensitivity" || demo === "collections") send("show-view", demo);
       if (demo === "live") send("show-view", "live");
     }, 900);
   }  const emit = (event: string, payload: unknown = null) =>

@@ -3526,3 +3526,25 @@ button.file-chip:focus-visible, .file-chip-x:focus-visible { outline: 2px solid 
 .perf-lists li { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; color: var(--text-2); }
 .perf-lists svg { flex: none; color: var(--dim); }
 .perf-lists div + div svg { color: var(--accent-ink); }
+
+/* Sensitivity: your numbers, then the same aim in every other game. */
+.sens-mine { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 10px; }
+.sens-mine > * { display: grid; gap: 6px; }
+.sens-mine > * > span:first-child, .sens-head { font-size: 12px; color: var(--muted); }
+.sens-mine .select { width: 230px; height: 36px; font-size: 13px; }
+.sens-mine .text-input { width: 120px; height: 36px; font-size: 13px; }
+.sens-mine [aria-invalid="true"] { border-color: var(--danger); }
+.sens-page p { margin: 0; font-size: 13px; }
+.sens-page p b { color: var(--text); }
+.sens-list > div { display: grid; grid-template-columns: minmax(170px, 1fr) minmax(150px, 190px) minmax(0, 360px); align-items: center; gap: 12px; }
+.sens-list > div:not(.sens-head) { min-height: 50px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.sens-head { padding-bottom: 8px; }
+.sens-game { display: flex; align-items: center; gap: 12px; font-size: 15px; }
+.sens-scopes { display: flex; flex-wrap: wrap; column-gap: 18px; }
+.sens-scopes > span { display: inline-flex; align-items: center; gap: 4px; }
+.sens-page small { display: block; padding-left: 8px; font-size: 11px; color: var(--muted); }
+.sens-copy { display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px; border: 0; border-radius: 6px; background: none; color: var(--text); cursor: pointer; }
+.sens-main .sens-copy, .sens-main small { margin-left: -8px; }
+.sens-main .sens-copy b { font-size: 18px; }
+.sens-copy svg { color: var(--muted); }
+.sens-copy:hover { background: var(--raised); }
