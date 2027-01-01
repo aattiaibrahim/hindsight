@@ -1,15 +1,31 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SENS_GAMES, fit, fullTurn, scopeIn, sensIn, typed, withMultiplier } from "../src/aimMath.ts";
+import { SENS_GAMES, fit, fullTurn, scopeIn, sensIn, typed, withFov, withMultiplier } from "../src/aimMath.ts";
 
 const g = (n) => SENS_GAMES.find((x) => x.folder === n);
 const val = g("valorant"), cs = g("counter-strike"), siege = g("siege"), ow = g("overwatch");
 
 test("the same aim in other games", () => {
-  const all = Object.fromEntries(SENS_GAMES.map((x) => [x.folder, sensIn(x, val, 0.35).value]));
+  const all = Object.fromEntries(SENS_GAMES.slice(0, 9).map((x) => [x.folder, sensIn(x, val, 0.35).value]));
   assert.deepEqual(all, { valorant: "0.350", "counter-strike": "1.11", overwatch: "3.71", siege: "4", apex: "1.11", "call of duty": "3.71", fortnite: "4.4", deadlock: "0.56", "marvel rivals": "1.40" });
   assert.equal(sensIn(val, cs, 1).value, "0.314");
   assert.equal(fullTurn(val, 0.35, 800).toFixed(1), "46.7");
+});
+
+// What the converters these came from show.
+test("games whose slider isn't even, or that go by field of view", () => {
+  const sm = withFov(g("space marine")), bf = g("battlefield 6"), rust = g("rust");
+  assert.deepEqual([10, 20].map((s) => sensIn(cs, sm, s).value), ["3.80", "15.19"]);
+  assert.equal(sensIn(val, sm, 20).value, "4.773");
+  assert.equal(sensIn(sm, cs, 3.797).value, "10.0");
+  assert.equal(sensIn(cs, withFov(g("space marine"), 1.2), 20).value, "18.22");
+  assert.equal(sensIn(bf, cs, 1).exact, "11.3");
+  assert.equal(fullTurn(bf, 15, 800).toFixed(1), "40.3");
+  assert.equal(sensIn(bf, cs, 0.05).exact, "0");
+  assert.equal(sensIn(cs, withFov(rust), 1).value, "6.14");
+  assert.equal(sensIn(cs, withFov(rust, 75), 1).value, "5.11");
+  assert.equal(sensIn(cs, g("hunt"), 1).value, "1.95");
+  assert.equal(sensIn(cs, g("marathon"), 20).value, "3.00");
 });
 
 test("says when a game can't go that exact", () => {
