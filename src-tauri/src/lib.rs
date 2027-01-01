@@ -1522,11 +1522,25 @@ async fn export_theme(path: String, css: String) -> Result<(), String> {
 }
 
 /// Which clip each clip continues (file name → file name, lower case keys), for the
-/// "Continues …" tag on its card.
+/// "Continues …" tag on its card and its Combine button. Not once trims took them apart.
 #[tauri::command]
 async fn clip_continues(app: AppHandle) -> Result<std::collections::HashMap<String, String>, String> {
     let dir = data_file(&app, "")?;
-    blocking(move || Ok(no_repeat::load(&dir))).await
+    blocking(move || {
+        let (mut all, ends) = (no_repeat::load(&dir), clip_ends(&app));
+        all.retain(|clip, prev| still_close(ends.get(&end_key(prev)), ends.get(&end_key(clip))));
+        Ok(all)
+    })
+    .await
+}
+
+/// A clip started where `prev` ended when it was saved: is no more than 10 s missing between
+/// them now? Yes if it can't be told (older clips, or cut inside).
+fn still_close(prev: Option<&ClipEnd>, next: Option<&ClipEnd>) -> bool {
+    let Some(cut) = prev.map_or(Some(0.0), |p| p.cut) else { return true };
+    // Trimmed itself (a length is only noted then): from where it starts now.
+    let trimmed = next.filter(|n| n.len > 0.0).and_then(|n| Some((n.end_ms? - prev?.end_ms?) as f64 / 1000.0 - n.cut? - n.len));
+    cut + trimmed.unwrap_or(0.0).max(0.0) <= 10.0
 }
 
 /// MP3s saved from Studio ("Audio only") in the clips folder, for the Clips page.
@@ -4969,6 +4983,19 @@ mod tests {
         for k in ["Home", "End", "Insert", "PageUp", "PageDown", "Pause", "ScrollLock", "PrintScreen", "F8", "F13", "Ctrl+Home", "Alt+Shift+PageDown"] {
             assert!(tauri_plugin_global_shortcut::Shortcut::from_str(k).is_ok(), "{k}");
         }
+    }
+
+    #[test]
+    fn clips_trimmed_apart_are_not_suggested_together() {
+        let end = |cut, len, at: i64| super::ClipEnd { cut, len, end_ms: Some(at * 1000) };
+        let close = |a: &super::ClipEnd, b: &super::ClipEnd| super::still_close(Some(a), Some(b));
+        let whole = end(Some(0.0), 0.0, 100);
+        assert!(close(&whole, &end(Some(0.0), 0.0, 220)), "both as saved, however long the second is");
+        assert!(close(&end(Some(5.0), 60.0, 100), &end(Some(0.0), 0.0, 220)));
+        assert!(!close(&end(Some(40.0), 60.0, 100), &end(Some(0.0), 0.0, 220)), "the first one's end was cut");
+        assert!(!close(&whole, &end(Some(0.0), 30.0, 220)), "the second one's start was cut");
+        assert!(close(&whole, &end(Some(70.0), 45.0, 220)), "only its end was cut");
+        assert!(super::still_close(None, None) && close(&end(None, 30.0, 100), &whole), "can't tell");
     }
 
     #[test]
