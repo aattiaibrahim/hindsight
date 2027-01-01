@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.316",
+    title: "Siege sensitivity fixed, with every scope",
+    tag: "new",
+    date: "2027-01-01T11:29:33Z",
+    notes: "The Sensitivity page's Rainbow Six Siege numbers were wrong if your Siege multiplier isn't 0.02. Siege's multiplier is now counted in: Hindsight reads it from Siege's settings file, and you can change it on the page. Every Siege scope from 1x to 12x has its own number. With Siege as your game, Use my Siege settings fills in your sensitivity and scopes. Siege's file is only read, never changed.",
+  },
+  {
     version: "0.1.315",
     title: "Sensitivity converter",
     tag: "new",
