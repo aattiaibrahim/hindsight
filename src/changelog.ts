@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.315",
+    title: "Sensitivity converter",
+    tag: "new",
+    date: "2027-01-01T10:09:17Z",
+    notes: "New Sensitivity page in the side menu: pick your game, type your sensitivity and mouse DPI, and see the numbers that give you the same aim in eight other games. Click a number to copy it. It covers VALORANT, Counter-Strike 2, Overwatch 2, Rainbow Six Siege, Apex Legends, Call of Duty, Fortnite, Deadlock and Marvel Rivals. Scopes are included for VALORANT, Counter-Strike 2, Overwatch 2 and Siege; the others are hip-fire only for now. Hindsight never changes your games' settings.",
+  },
+  {
     version: "0.1.314",
     title: "Kills and deaths on CS2 clips",
     tag: "new",
