@@ -100,6 +100,7 @@ mod secrets;
 mod naming;
 mod settings;
 mod streamers;
+mod siege_aim;
 mod siege_replay;
 mod league_live;
 mod valorant_live;
@@ -3544,6 +3545,13 @@ async fn clip_kills(path: String) -> Result<[Vec<f64>; 2], String> {
     .await
 }
 
+/// Your Siege sensitivity, multiplier and scopes, for the Sensitivity page. None: no settings file.
+#[tauri::command]
+async fn siege_aim(app: AppHandle) -> Result<Option<siege_aim::SiegeAim>, String> {
+    let documents = app.path().document_dir().map_err(|e| e.to_string())?;
+    blocking(move || Ok(siege_aim::read(&documents))).await
+}
+
 /// Plays a saved sound, to hear it before picking it in Settings.
 #[tauri::command]
 fn preview_save_sound(kind: String) {
@@ -5476,6 +5484,7 @@ pub fn run() {
             cfa_status,
             clip_moments,
             clip_kills,
+            siege_aim,
             clip_keys,
             preview_save_sound,
             save_sound_peaks,

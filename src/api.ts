@@ -1015,6 +1015,8 @@ export const api = {
   ownSaveSounds: () => invoke<[string, string][]>("own_save_sounds"),
   removeSaveSound: (kind: string) => invoke<void>("remove_save_sound", { kind }),
   clipKeys: (path: string) => invoke<KeySpan[]>("clip_keys", { path }),
+  /** From Siege's settings file; its nine scopes from 1x to 12x. */
+  siegeAim: () => invoke<{ sens: number; multiplier: number; scopes: number[] } | null>("siege_aim"),
   clipKills: (path: string) => invoke<[kills: number[], deaths: number[]]>("clip_kills", { path }),
   clipMoments: (path: string) => invoke<import("./montageMoments").Moment[]>("clip_moments", { path }),
   clipWaveforms: (path: string) => invoke<Waveform[]>("clip_waveforms", { path }),

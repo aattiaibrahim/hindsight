@@ -5,6 +5,8 @@ type Scope = {
   label: string;
   /** The setting where small movements at the crosshair feel as they do unscoped. */
   same: number;
+  /** About how far it zooms in: a scope takes after the nearest one in your game. */
+  zoom: number;
   digits: number;
   max?: number;
 };
@@ -22,13 +24,19 @@ export type SensGame = {
   scopes?: Scope[];
 };
 
+/** Siege's settings file scales its sliders; its sensitivities here are at this. */
+export const SIEGE_MULTIPLIER = 0.02;
+export const isSiege = (g: SensGame) => g.folder === "siege";
+/** `g`, with Siege's own multiplier counted in. */
+export const withMultiplier = (g: SensGame, multiplier: number): SensGame => (isSiege(g) ? { ...g, yaw: (g.yaw * multiplier) / SIEGE_MULTIPLIER } : g);
+
 // Checked 2027-01-01 against several converters that agree; Siege's scopes are Ubisoft's own, CS2's
 // is for the AWP's first zoom ((tan 20° / tan 45°) / (40 / 90)), Overwatch's are at 103 FOV.
 export const SENS_GAMES: SensGame[] = [
-  { name: "VALORANT", folder: "valorant", yaw: 0.07, digits: 3, scopes: [{ label: "Scoped and ADS", same: 1, digits: 2 }] },
-  { name: "Counter-Strike 2", folder: "counter-strike", yaw: 0.022, digits: 2, scopes: [{ label: "Zoom multiplier", same: 0.8189, digits: 2 }] },
-  { name: "Overwatch 2", folder: "overwatch", yaw: 0.0066, digits: 2, max: 100, scopes: [{ label: "Widowmaker, Ana", same: 37.89, digits: 2, max: 100 }, { label: "Ashe", same: 51.47, digits: 2, max: 100 }] },
-  { name: "Rainbow Six Siege", folder: "siege", yaw: 0.00572958, digits: 0, max: 100, scopes: [{ label: "Every scope", same: 50, digits: 0, max: 100 }] },
+  { name: "VALORANT", folder: "valorant", yaw: 0.07, digits: 3, scopes: [{ label: "Scoped and ADS", same: 1, zoom: 2.5, digits: 2 }] },
+  { name: "Counter-Strike 2", folder: "counter-strike", yaw: 0.022, digits: 2, scopes: [{ label: "Zoom multiplier", same: 0.8189, zoom: 2.7, digits: 2 }] },
+  { name: "Overwatch 2", folder: "overwatch", yaw: 0.0066, digits: 2, max: 100, scopes: [{ label: "Widowmaker, Ana", same: 37.89, zoom: 2.6, digits: 2, max: 100 }, { label: "Ashe", same: 51.47, zoom: 1.9, digits: 2, max: 100 }] },
+  { name: "Rainbow Six Siege", folder: "siege", yaw: 0.00572958, digits: 0, max: 100, scopes: [1, 1.5, 2, 2.5, 3, 4, 5, 8, 12].map((zoom) => ({ label: `${zoom}x`, same: 50, zoom, digits: 0 })) },
   { name: "Apex Legends", folder: "apex", yaw: 0.022, digits: 2 },
   { name: "Call of Duty", folder: "call of duty", yaw: 0.0066, digits: 2 },
   { name: "Fortnite", folder: "fortnite", yaw: 0.005555, digits: 1, max: 100, unit: "%" },
@@ -51,8 +59,13 @@ export function fit(n: number, to: { digits: number; max?: number }): { value: s
 
 export const sensIn = (to: SensGame, from: SensGame, sens: number) => fit((sens * from.yaw) / to.yaw, to);
 
-/** `scoped`: your setting in `from`; as far from its neutral there as here. */
-export const scopeIn = (to: Scope, from: SensGame, scoped: number | null) => fit(to.same * (from.scopes && scoped ? scoped / from.scopes[0].same : 1), to);
+/** `scoped`: your settings in `from`, one per scope; as far from neutral there as here. */
+export function scopeIn(to: Scope, from: SensGame, scoped: (number | null)[]) {
+  const off = (s: Scope) => Math.abs(Math.log(s.zoom / to.zoom));
+  const near = [...(from.scopes ?? [])].sort((a, b) => off(a) - off(b))[0];
+  const mine = near && scoped[from.scopes!.indexOf(near)];
+  return fit(to.same * (mine ? mine / near.same : 1), to);
+}
 
 /** How far the mouse goes for a full turn, in cm. */
 export const fullTurn = (from: SensGame, sens: number, dpi: number) => (360 / (from.yaw * sens * dpi)) * 2.54;

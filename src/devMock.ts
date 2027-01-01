@@ -854,6 +854,7 @@ let mockAiEpoch = 0;
         ? { ok: true, server: "live.twitch.tv", ms: 23, keyChecked: true, uploadKbps: kbps, message: `Connected in 23 ms. Your key works and your upload kept up with ${(kbps / 1000).toFixed(1)} Mbps.` }
         : { ok: true, server: "a.rtmps.youtube.com", ms: 31, keyChecked: false, uploadKbps: null, message: "a.rtmps.youtube.com answered in 31 ms (secure connection). The key is checked when you go live." };
     },
+    siege_aim: () => ({ sens: 26, multiplier: 0.00223, scopes: [48, 98, 100, 83, 103, 87, 94, 94, 94] }),
     clipboard_text: () => "live_123456789_aBcDeFgHiJkLmNoPqRsTuV",
     plan_move_into_rewind: () => ({
       label: "Medal", count: 42, bytes: 3.2e9, otherDrive: false,

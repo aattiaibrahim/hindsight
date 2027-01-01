@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import type { ClipFile } from "./api";
+import { api, type ClipFile } from "./api";
 import { GameIcon } from "./GameIcon";
 import { Icon } from "./icons";
 import { Select } from "./Select";
-import { SENS_GAMES, fullTurn, scopeIn, sensIn, typed } from "./aimMath";
+import { SENS_GAMES, SIEGE_MULTIPLIER, type SensGame, fullTurn, isSiege, scopeIn, sensIn, typed, withMultiplier } from "./aimMath";
 
 const KEY = "rewind.sensitivity";
-type Saved = { game: string; sens: string; scoped: string; dpi: string };
-const EMPTY: Saved = { game: SENS_GAMES[0].name, sens: "", scoped: "1", dpi: "800" };
+/** `scoped`: one per scope of the game. `multiplier`: Siege's; "" is its settings file's. */
+type Saved = { game: string; sens: string; scoped: string[]; dpi: string; multiplier: string };
+const neutral = (g: SensGame) => g.scopes?.map((c) => String(c.same)) ?? [];
+const EMPTY: Saved = { game: SENS_GAMES[0].name, sens: "", scoped: neutral(SENS_GAMES[0]), dpi: "800", multiplier: "" };
 function load(): Saved {
   try {
-    return { ...EMPTY, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
+    const s = { ...EMPTY, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
+    // 0.1.315 kept one scope setting for every game.
+    return Array.isArray(s.scoped) ? s : { ...s, scoped: [String(s.scoped)] };
   } catch {
     return EMPTY;
   }
@@ -50,23 +54,33 @@ export function SensitivityPage({ clips }: { clips: ClipFile[] | null }) {
       // Only remembered for next time.
     }
   };
-  const from = SENS_GAMES.find((g) => g.name === s.game) ?? SENS_GAMES[0];
-  const [sens, scoped, dpi] = [s.sens, s.scoped, s.dpi].map(typed);
+  const [siege, setSiege] = useState<Awaited<ReturnType<typeof api.siegeAim>>>(null);
+  useEffect(() => {
+    api.siegeAim().then(setSiege, () => {});
+  }, []);
+  const multiplier = s.multiplier || String(siege?.multiplier ?? SIEGE_MULTIPLIER);
+  const games = SENS_GAMES.map((g) => withMultiplier(g, typed(multiplier) ?? SIEGE_MULTIPLIER));
+  const from = games.find((g) => g.name === s.game) ?? games[0];
+  const [sens, dpi] = [s.sens, s.dpi].map(typed);
+  const scoped = s.scoped.map(typed);
   const logo = (name: string, size: number) => {
     const key = SENS_GAMES.find((g) => g.name === name)!.folder;
     return <GameIcon name={clips?.find((c) => c.folder.toLowerCase().includes(key))?.folder ?? name} size={size} />;
   };
   // Another game: the same aim in it, not the same number.
   const pick = (name: string) => {
-    const to = SENS_GAMES.find((g) => g.name === name)!;
-    save({ game: name, sens: sens ? sensIn(to, from, sens).value : "", ...(to.scopes && { scoped: scopeIn(to.scopes[0], from, scoped).value }) });
+    const to = games.find((g) => g.name === name)!;
+    save({ game: name, sens: sens ? sensIn(to, from, sens).value : "", scoped: to.scopes?.map((c) => scopeIn(c, from, scoped).value) ?? [] });
   };
-  const box = (k: "sens" | "scoped" | "dpi", label: string, hint: string) => (
-    <label>
+  const box = (label: string, hint: string, value: string, change: (v: string) => void) => (
+    <label key={label}>
       <span>{label}</span>
-      <input className="text-input" inputMode="decimal" spellCheck={false} maxLength={8} placeholder={hint} value={s[k]} aria-invalid={s[k].trim() !== "" && !typed(s[k])} onChange={(e) => save({ [k]: e.target.value })} />
+      <input className="text-input" inputMode="decimal" spellCheck={false} maxLength={8} placeholder={hint} value={value} aria-invalid={value.trim() !== "" && !typed(value)} onChange={(e) => change(e.target.value)} />
     </label>
   );
+  const multiplierBox = box("Multiplier", String(siege?.multiplier ?? SIEGE_MULTIPLIER), multiplier, (v) => save({ multiplier: v }));
+  const scopeBoxes = from.scopes?.map((c, i) => box(c.label, String(c.same), s.scoped[i] ?? "", (v) => save({ scoped: from.scopes!.map((_, j) => (j === i ? v : s.scoped[j] ?? "")) })));
+  const manyScopes = (from.scopes?.length ?? 0) > 2;
   return (
     <div className="page sens-page">
       <h1>Sensitivity</h1>
@@ -78,10 +92,17 @@ export function SensitivityPage({ clips }: { clips: ClipFile[] | null }) {
               {SENS_GAMES.map((g) => <option key={g.name} value={g.name}>{g.name}</option>)}
             </Select>
           </div>
-          {box("sens", "Sensitivity", "0.35")}
-          {from.scopes && box("scoped", from.scopes[0].label, String(from.scopes[0].same))}
-          {box("dpi", "Mouse DPI", "800")}
+          {box("Sensitivity", isSiege(from) ? "50" : "0.35", s.sens, (v) => save({ sens: v }))}
+          {isSiege(from) && multiplierBox}
+          {!manyScopes && scopeBoxes}
+          {box("Mouse DPI", "800", s.dpi, (v) => save({ dpi: v }))}
+          {isSiege(from) && siege && (
+            <button type="button" className="btn" title="Read from Siege's settings file, which isn't changed" onClick={() => save({ sens: String(siege.sens), multiplier: "", scoped: siege.scopes.map(String) })}>
+              Use my Siege settings
+            </button>
+          )}
         </div>
+        {manyScopes && <div className="sens-mine sens-each">{scopeBoxes}</div>}
         <p className="muted">
           {!sens ? "Type your sensitivity to see it in every other game." : dpi ? <>A full turn takes <b>{fullTurn(from, sens, dpi).toFixed(1)} cm</b> of mouse movement. Use the same DPI in every game.</> : "Use the same DPI in every game."}
         </p>
@@ -92,11 +113,11 @@ export function SensitivityPage({ clips }: { clips: ClipFile[] | null }) {
           <span role="columnheader">Sensitivity</span>
           <span role="columnheader">Scopes</span>
         </div>
-        {SENS_GAMES.filter((g) => g !== from).map((g) => (
+        {games.filter((g) => g !== from).map((g) => (
           <div role="row" key={g.name}>
-            <span role="cell" className="sens-game">{logo(g.name, 24)}{g.name}</span>
+            <span role="cell" className="sens-game">{logo(g.name, 24)}{g.name}{isSiege(g) && <span className="sens-mult">{multiplierBox}</span>}</span>
             <span role="cell" className="sens-main">{sens ? <Copy {...sensIn(g, from, sens)} unit={g.unit} label={`${g.name} sensitivity`} /> : <span className="muted">–</span>}</span>
-            <span role="cell" className="sens-scopes">
+            <span role="cell" className={(g.scopes?.length ?? 0) > 2 ? "sens-scopes many" : "sens-scopes"}>
               {g.scopes?.map((c) => <span key={c.label}><span className="muted">{c.label}</span><Copy {...scopeIn(c, from, scoped)} label={`${g.name}, ${c.label}`} /></span>) ?? <span className="muted">Hip-fire only for now</span>}
             </span>
           </div>

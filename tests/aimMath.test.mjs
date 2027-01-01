@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SENS_GAMES, fit, fullTurn, scopeIn, sensIn, typed } from "../src/aimMath.ts";
+import { SENS_GAMES, fit, fullTurn, scopeIn, sensIn, typed, withMultiplier } from "../src/aimMath.ts";
 
 const g = (n) => SENS_GAMES.find((x) => x.folder === n);
 const val = g("valorant"), cs = g("counter-strike"), siege = g("siege"), ow = g("overwatch");
@@ -18,11 +18,22 @@ test("says when a game can't go that exact", () => {
   assert.deepEqual(fit(140, { digits: 0, max: 100 }), { value: "100", exact: "140" });
 });
 
+test("Siege's multiplier and its nine scopes", () => {
+  const mine = withMultiplier(siege, 0.00223);
+  assert.equal(sensIn(val, mine, 26).value, "0.237");
+  assert.deepEqual(sensIn(mine, val, 0.35), { value: "38" });
+  assert.equal(withMultiplier(val, 0.00223), val);
+  const scoped = [48, 98, 100, 83, 103, 87, 94, 94, 94];
+  // Widowmaker takes after the 2.5x, Ashe after the 2x.
+  assert.deepEqual(ow.scopes.map((s) => scopeIn(s, mine, scoped).value), ["62.90", "100.00"]);
+  assert.deepEqual(siege.scopes.map((s) => scopeIn(s, ow, [37.89, 25.735]).value), ["25", "25", "25", "50", "50", "50", "50", "50", "50"]);
+});
+
 test("scopes keep how much slower or faster you like them", () => {
-  assert.equal(scopeIn(cs.scopes[0], val, 1).value, "0.82");
-  assert.equal(scopeIn(siege.scopes[0], val, 0.9).value, "45");
-  assert.equal(scopeIn(val.scopes[0], ow, 37.89).value, "1.00");
+  assert.equal(scopeIn(cs.scopes[0], val, [1]).value, "0.82");
+  assert.equal(scopeIn(siege.scopes[0], val, [0.9]).value, "45");
+  assert.equal(scopeIn(val.scopes[0], ow, [37.89, 60]).value, "1.00");
   // From a game without confirmed scopes: matched to unscoped aim.
-  assert.equal(scopeIn(ow.scopes[1], g("apex"), 0.5).value, "51.47");
+  assert.equal(scopeIn(ow.scopes[1], g("apex"), [0.5]).value, "51.47");
   assert.deepEqual(["0,35", " 800 ", "", "0", "-1", "abc", "Infinity"].map(typed), [0.35, 800, null, null, null, null, null]);
 });
