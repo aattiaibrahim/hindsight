@@ -55,8 +55,9 @@
 - **Sorted for you**: clips go into a folder per game, with the game's official logo. Setup finds your clips from Medal, OBS, NVIDIA and other recorders too.
 - **Studio**: frame-exact trims in seconds, crop, split, cut, speed up, hide a private moment, audio lanes for game, mic and Discord, vertical Shorts, and shortcut keys.
 - **Fix a frozen clip**: if the picture froze but the sound saved, record the match's replay and Hindsight puts your sound on it, lined up for you.
-- **Your match**: Valorant, Rainbow Six Siege and League clips open with the match beside the video: your stats, your kills and deaths above the timeline, the rounds or gold lead, the whole lobby and who was streaming. Deadlock clips can show the result, heroes and souls. Your Discord status shows the mode, score and song while you play.
-- **Share**: one click uploads and copies a link that plays in Discord (Catbox, Litterbox, a Discord webhook or Streamable).
+- **Your match**: Valorant, Rainbow Six Siege and League clips open with the match beside the video: your stats, your kills and deaths above the timeline, the rounds or gold lead, the whole lobby and who was streaming. Counter-Strike 2 clips show your kills and deaths too, and Deadlock clips can show the result, heroes and souls. Your Discord status shows the mode, score and song while you play.
+- **Share**: one click uploads and copies a link that plays in Discord (Catbox, Litterbox, a Discord webhook or Streamable). You can share or save just the sound, too.
+- **Same aim in every game**: type your sensitivity once and get the matching numbers for eight other games.
 - **Live streaming**: Twitch, YouTube, Kick or any RTMP server, with a connection test and automatic reconnects. Turn it on in Settings → Connections.
 - **Your NAS**: clips copy to a network folder in the background, checked byte for byte, and never while you're playing.
 - **Stream Deck plugin**, a local API, themes, accent colours and icon styles.
@@ -112,6 +113,10 @@
 - **Medal uploads**: sign in on Medal's own page to bring in clips you uploaded to medal.tv, unlisted and private ones too, without the watermark.
 - **Clips from other recorders**: Medal, OBS, NVIDIA, Ascent, AMD ReLive, Xbox Game Bar, Outplayed, Insights Capture, SteelSeries Moments and Streamlabs folders are found (from their own settings where they keep them) and shown in the library in place, grouped by game. Nothing is moved or copied. Any other folder can be added too.
 - **Duplicates** (Cleanup): the same clip saved in two places (a copy instead of a move, Medal's Clips and Imported, Ascent's Clips and Downloads) is found by size and a fingerprint of its start and end, confirmed by reading it whole. OBS remuxes (the MKV next to the MP4 made from it, even named a few seconds apart) and smaller re-encodes are found too. One button removes every extra copy (the better one is kept), or review them one by one side by side. The search is remembered until your clips change and never runs while you play.
+- **Sensitivity** (its own page): your sensitivity and mouse DPI from one game, turned into the same aim in VALORANT, Counter-Strike 2, Overwatch 2, Rainbow Six Siege, Apex Legends, Call of Duty, Fortnite, Deadlock and Marvel Rivals. Scopes are included for the first four. Siege's multiplier and scopes can be filled in from its settings file, which is only read, never changed.
+- **Counter-Strike 2 kills and deaths**: new clips show them above the timeline; click one to play from just before it.
+- **Show keys on clips** (Settings → Recording → More options, NVIDIA, off by default): W, A, S, D, Q, E, Space and the two mouse buttons, drawn on the clip in Studio, never in your game. Only those nine are noted, they're kept inside the clip's file, and never in Riot's games.
+- **Performance mode** (top of Settings → Recording): pauses auto clips, keys on clips, separate app sound tracks and the live score on Discord, and puts them back when you turn it off. Video quality stays the same.
 - **Combine clips**: a clip that carries on from the one before has a Combine button, or select several and set the order. Nothing is re-encoded, and footage saved twice is kept once. Undo brings the originals back.
 - **Overlapping clips** (Cleanup): a short clip inside a longer one, or two that share footage, found by their sound and picture and never during a game. Remove the shorter one, join the two, or cut the repeat; nothing is removed without asking.
 - **Move into Hindsight**: tidies a linked folder into Hindsight's layout (`<Game>\<Game> <date time>`), merging game names across spellings.
@@ -127,7 +132,7 @@
   - The webhook address and Streamable password are stored encrypted with Windows DPAPI, never in settings.json.
 - **Save sound**: a short chime when a clip or recording is saved, a low tone if it fails (can be turned off).
 - **Open file**: any video or MP3, from any folder; it shows up under "Imported".
-- **Audio tracks in the editor**: each track (desktop sound, microphone, Discord) gets its own lane under the timeline with its waveform, so you can see where the action is. Drag across a lane to mute that part, mute a whole track, or make a track louder or quieter (±20 dB). The changes go into the saved trim, export or compress. **Audio only** saves the trimmed part as an MP3, all tracks mixed or one on its own.
+- **Audio tracks in the editor**: each track (desktop sound, microphone, Discord) gets its own lane under the timeline with its waveform, so you can see where the action is. Drag across a lane to mute that part, mute a whole track, or make a track louder or quieter (±20 dB). The changes go into the saved trim, export or compress. **Save as MP3** (in Share) saves the trimmed part as an MP3, all tracks mixed or one on its own.
 - **Mic volume** (Settings → Sound): makes the microphone louder or quieter for everything you record, ±20 dB, applied straight away without restarting the buffer.
 - **Damaged section**: every clip the health check finds broken, in one place, with the same date timeline as the library. A badge on the sidebar shows how many there are.
 - **Studio**: preview, drag in/out handles, one frame-exact **Save trim** that re-encodes only the moment before the first keyframe (under a second) and copies the rest untouched, so it takes a few seconds and keeps full quality.
