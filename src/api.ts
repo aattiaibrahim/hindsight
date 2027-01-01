@@ -276,6 +276,8 @@ export type Settings = {
   discordPresence?: boolean;
   /** On that status, the match being played: Siege's score and K/D, Valorant's mode, score and map, CS2's all of them (on unless turned off) */
   discordMatchOn?: boolean;
+  /** On that status, the name of the project open in an Adobe program (off until turned on) */
+  discordProject?: boolean;
   /** Show the song playing in a music app on your Discord status (on for new installs) */
   discordListening?: boolean;
   /** Look up the song's album cover online by its name and artist (off until turned on) */

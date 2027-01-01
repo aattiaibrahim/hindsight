@@ -37,7 +37,7 @@ const NOT_GAMES: &[&str] = &[
     "eadesktop", "origin", "upc", "ubisoftconnect", "galaxyclient", "gamingservices", "xboxpcapp",
     "obs64", "medal", "nvidia app", "nvcontainer", "code", "devenv", "notepad", "notepad++",
     "windowsterminal", "powershell", "pwsh", "cmd", "winword", "excel", "powerpnt", "outlook",
-    "photoshop", "premiere pro", "afterfx", "resolve", "claude",
+    "photoshop", "adobe premiere pro", "afterfx", "resolve", "claude",
 ];
 
 const KNOWN: &[(&str, &str)] = &[
@@ -392,6 +392,50 @@ pub fn running_or_opening() -> Option<String> {
     running_game().or_else(|| open_game().filter(|g| is_known(g)))
 }
 
+/// Adobe's programs that show on your Discord status, by program name.
+const ADOBE: &[(&str, &str)] = &[("afterfx", "After Effects"), ("adobe premiere pro", "Premiere Pro"), ("photoshop", "Photoshop")];
+
+/// The Adobe program you're in, or left a moment ago.
+pub struct Editing {
+    pub program: &'static str,
+    /// The open project's name, if it has one.
+    pub project: Option<String>,
+    /// When you started (ms).
+    pub since: i64,
+    pid: u32,
+    at: std::time::Instant,
+}
+
+/// The project a window title names: Some(None) is none, or one never saved; None: the
+/// title doesn't say (a dialog). Only the file's name, never the folders it's in.
+/// "Adobe After Effects 2027 - C:\Work\Trip.aep *", "Trip.psd @ 50% (Layer 1, RGB/8)"
+fn project_in(program: &str, title: &str) -> Option<Option<String>> {
+    let file = if program == "Photoshop" { title.split_once(" @ ").map(|(f, _)| f) } else { title.split_once(" - ").filter(|_| title.starts_with("Adobe ")).map(|(_, f)| f) };
+    let Some(file) = file else { return title.starts_with("Adobe ").then_some(None) };
+    let name = file.rsplit(['\\', '/']).next().unwrap_or("").trim_end_matches([' ', '*']).trim();
+    // Without its ending (".aep"), but "Trip v1.2" stays whole.
+    let name = match name.rsplit_once('.') {
+        Some((n, end)) if end.len() <= 6 && end.chars().any(|c| c.is_ascii_alphabetic()) && end.chars().all(|c| c.is_ascii_alphanumeric()) => n,
+        _ => name,
+    };
+    Some((!name.is_empty() && !name.to_lowercase().starts_with("untitled")).then(|| name.to_string()))
+}
+
+/// The Adobe program in front, or the one in `last` if you left it less than 10 minutes
+/// ago and it's still open. Never counts as a game.
+pub fn editing(last: Option<Editing>, now_ms: i64) -> Option<Editing> {
+    if let Some((path, title, _, pid)) = foreground_info()
+        && let Some(stem) = Path::new(&path).file_stem().map(|s| s.to_string_lossy().to_lowercase())
+        && let Some((_, program)) = ADOBE.iter().find(|(exe, _)| *exe == stem)
+    {
+        let last = last.filter(|l| l.program == *program);
+        let since = last.as_ref().map_or(now_ms, |l| l.since);
+        let project = project_in(program, &title).unwrap_or_else(|| last.and_then(|l| l.project));
+        return Some(Editing { program, project, since, pid, at: std::time::Instant::now() });
+    }
+    last.filter(|l| l.at.elapsed() < STICKY && still_running(l.pid))
+}
+
 /// Full paths of the running programs (those Hindsight may look at).
 #[cfg(windows)]
 fn running_programs() -> Vec<String> {
@@ -546,7 +590,7 @@ unsafe fn exe_path(hwnd: HWND) -> Option<String> {
 
 #[cfg(windows)]
 unsafe fn window_title(hwnd: HWND) -> String {
-    let mut buf = [0u16; 256];
+    let mut buf = [0u16; 1024];
     let n = unsafe { GetWindowTextW(hwnd, &mut buf) };
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
@@ -645,6 +689,20 @@ mod tests {
     }
 
     #[test]
+    fn an_adobe_title_names_its_project_and_nothing_else() {
+        let named = |p: &str, t: &str| project_in(p, t).flatten();
+        assert_eq!(named("After Effects", r"Adobe After Effects 2027 - C:\Work\Client - Secret\Summer montage.aep *").as_deref(), Some("Summer montage"), "no folders");
+        assert_eq!(named("Premiere Pro", r"Adobe Premiere Pro 2022 - C:\me @ home\Trip - day 1.prproj").as_deref(), Some("Trip - day 1"));
+        assert_eq!(named("Premiere Pro", "Adobe Premiere Pro 2027 - Trip v1.2").as_deref(), Some("Trip v1.2"));
+        assert_eq!(named("Photoshop", "Stream thumbnail.psd @ 66.7% (Layer 1, RGB/8) *").as_deref(), Some("Stream thumbnail"));
+        for (p, t) in [("After Effects", "Adobe After Effects 2027 - Untitled Project.aep"), ("Photoshop", "Untitled-3 @ 100% (RGB/8) *"), ("Photoshop", "Adobe Photoshop 2027"), ("Premiere Pro", "Adobe Premiere Pro 2027")] {
+            assert_eq!(project_in(p, t), Some(None), "{t}");
+        }
+        assert_eq!(project_in("After Effects", "Composition Settings"), None, "a dialog keeps the last one");
+        assert_eq!(project_in("Photoshop", "Save As"), None);
+    }
+
+    #[test]
     fn known_exe() {
         let p = r"C:\Riot Games\VALORANT\live\ShooterGame\Binaries\Win64\VALORANT-Win64-Shipping.exe";
         assert_eq!(classify(p, "VALORANT  ", true).as_deref(), Some("VALORANT"));
@@ -671,6 +729,7 @@ mod tests {
         assert_eq!(classify(r"C:\Windows\SystemApps\MicrosoftWindows.Client.Core_cw5n1h2txyewy\ScreenClippingHost.exe", "Screen Snipping", true), None);
         assert_eq!(classify(r"C:\Users\x\AppData\Local\Discord\app-1.0\Discord.exe", "Discord", false), None);
         assert_eq!(classify(r"C:\Program Files (x86)\Steam\steam.exe", "Steam", true), None);
+        assert_eq!(classify(r"C:\Program Files\Adobe\Adobe Premiere Pro 2027\Adobe Premiere Pro.exe", "Adobe Premiere Pro 2027", true), None);
         assert_eq!(classify(r"C:\Riot Games\Riot Client\RiotClientElectron\Riot Client.exe", "Riot Client", true), None);
         assert_eq!(classify(r"C:\Riot Games\Riot Client\RiotClientUxRender.exe", "Riot Client", true), None);
     }

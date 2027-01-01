@@ -493,7 +493,7 @@ export function SharingSettings({
       {presence && (
         <label className="setting">
           <span>
-            <SettingLabel help={<>Your Discord profile shows "Clipping Valorant · 3 clips saved this session" while you play, and "Browsing clips" or
+            <SettingLabel help={<>Your Discord profile shows "Clipping Valorant · 3 clips saved this session" while you play, the program in After Effects, Premiere Pro or Photoshop, and "Browsing clips" or
               "Editing clips" while Hindsight is open, with a Get Hindsight button. It goes through the Discord app on this PC;
               nothing is uploaded.</>}>Show what you're clipping on Discord</SettingLabel>
           </span>
@@ -507,6 +507,14 @@ export function SharingSettings({
             {s.discordMatchOn !== false && s.performanceMode && <small>{PAUSED}</small>}
           </span>
           <Toggle label="Show your match on your status" checked={s.discordMatchOn !== false} onChange={(v) => set({ discordMatchOn: v })} />
+        </label>
+      )}
+      {presence && s.discordPresence && (
+        <label className="setting sub">
+          <span>
+            <SettingLabel help="In After Effects, Premiere Pro or Photoshop, your status says the name of the project you have open. Anyone who can see your status sees it, so leave this off if a name is private. Only the file's name, never its folder. Off, or for a project you haven't saved, it says Editing a project.">Show your project's name on your status</SettingLabel>
+          </span>
+          <Toggle label="Show your project's name on your status" checked={!!s.discordProject} onChange={(v) => set({ discordProject: v })} />
         </label>
       )}
       {presence && s.discordPresence && (

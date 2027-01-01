@@ -5193,10 +5193,11 @@ pub fn run() {
                 let h3 = h.clone();
                 let h4 = h.clone();
                 let h5 = h.clone();
+                let h6 = h.clone();
                 discord_rpc::start(move || settings_of(&h).discord_presence, move || Some(settings_of(&h4)).filter(|s| s.discord_listening).map(|s| discord_rpc::Pictures { online: s.discord_listening_covers, own: s.discord_listening_covers && s.discord_listening_own_covers }), move || settings_of(&h2).online_game_logos, move || discord_clip(&h3), move || {
                     let s = settings_of(&h5);
                     s.extra(s.discord_match_on)
-                });
+                }, move || settings_of(&h6).discord_project);
             }
             // Remember the game you're playing, so a clip saved while tabbed out still goes to it.
             thread::spawn(|| loop {

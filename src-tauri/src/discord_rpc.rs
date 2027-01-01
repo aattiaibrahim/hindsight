@@ -1,7 +1,7 @@
 //! Your Discord status (Settings → Sharing): "Valorant with Hindsight", with the game's
 //! logo, "Clipping Valorant · 3 clips saved this session" and, if you chose one, a clip button
 //! while you play; "Editing clips" in the Studio, "Browsing clips" with Hindsight open; and
-//! a "Get Hindsight" button. With its own switch on, the song playing in a music app: its
+//! a "Get Hindsight" button; "After Effects", "Editing Summer montage" in an Adobe program. With its own switch on, the song playing in a music app: its
 //! own card when you're not in a game (see `listening`), a line on the game's when you are.
 //!
 //! It talks to the Discord app on this PC over its local pipe (\\.\pipe\discord-ipc-N),
@@ -117,6 +117,8 @@ pub enum Shown {
     /// the clip to link with a button; `song`: the song playing too, with its cover if found
     /// (only with the songs switch on); `live`: the match being played.
     Game { game: String, since: i64, clips: u32, icon: Option<String>, clip: Option<Clip>, song: Option<(Song, Option<Cover>)>, live: Option<Playing> },
+    /// In an Adobe program since `since` (ms), on `project` (only with its switch on), with the song playing too.
+    Editing { program: &'static str, project: Option<String>, since: i64, song: Option<(Song, Option<Cover>)> },
     /// A song in a music app.
     Listening { song: Song, cover: Option<Cover> },
     /// In the Studio since `since` (ms).
@@ -136,17 +138,24 @@ fn fit(s: &str) -> String {
     s
 }
 
+/// The same song (its place wobbling isn't news) and cover, or none in both.
+fn same_song(a: &Option<(Song, Option<Cover>)>, b: &Option<(Song, Option<Cover>)>) -> bool {
+    match (a, b) {
+        (Some((x, p)), Some((y, q))) => p == q && x.same(y),
+        (a, b) => a.is_none() && b.is_none(),
+    }
+}
+
 impl Shown {
     /// Nothing worth telling Discord again.
     fn same(&self, other: &Shown) -> bool {
         match (self, other) {
             (Shown::Listening { song: a, cover: p }, Shown::Listening { song: b, cover: q }) => p == q && a.same(b),
             (Shown::Game { game, since, clips, icon, clip, song: a, live }, Shown::Game { game: g2, since: s2, clips: c2, icon: i2, clip: k2, song: b, live: l2 }) => {
-                (game, since, clips, icon, clip, live) == (g2, s2, c2, i2, k2, l2)
-                    && match (a, b) {
-                        (Some((x, p)), Some((y, q))) => p == q && x.same(y),
-                        (a, b) => a.is_none() && b.is_none(),
-                    }
+                (game, since, clips, icon, clip, live) == (g2, s2, c2, i2, k2, l2) && same_song(a, b)
+            }
+            (Shown::Editing { program, project, since, song: a }, Shown::Editing { program: p2, project: j2, since: s2, song: b }) => {
+                (program, project, since) == (p2, j2, s2) && same_song(a, b)
             }
             _ => self == other,
         }
@@ -197,10 +206,33 @@ fn song_line(song: &Song) -> String {
     if song.artist.trim().is_empty() { song.title.clone() } else { format!("{} · {}", song.title, song.artist) }
 }
 
+/// "After Effects", "Editing Summer montage", with its logo big and Hindsight's in the corner.
+/// A song takes the second line, the corner (its cover) and the timer, as in a game.
+fn editing_activity(program: &str, project: Option<&str>, since: i64, song: Option<&(Song, Option<Cover>)>) -> Value {
+    let logo = format!("{SITE}discord-{}.png", program.to_lowercase().replace(' ', ""));
+    let mut assets = json!({ "large_image": logo, "large_text": program, "small_image": BADGE, "small_text": "Hindsight" });
+    if let Some((song, Some(cover))) = song {
+        assets["small_image"] = json!(cover.url);
+        assets["small_text"] = json!(fit(&song_line(song)));
+    }
+    json!({
+        "name": program,
+        "details": fit(&format!("Editing {}", project.unwrap_or("a project"))),
+        "details_url": SITE,
+        "state": fit(&song.map_or("With Hindsight".into(), |(s, _)| format!("♪ {}", song_line(s)))),
+        "timestamps": { "start": song.and_then(|(s, _)| s.times).map_or(since, |(start, _)| start) },
+        "assets": assets,
+        "buttons": [{ "label": "Get Hindsight", "url": SITE }],
+    })
+}
+
 /// The activity for SET_ACTIVITY (None clears it).
 pub fn activity(shown: &Shown) -> Option<Value> {
     if let Shown::Listening { song, cover } = shown {
         return Some(song_activity(song, cover.as_ref()));
+    }
+    if let Shown::Editing { program, project, since, song } = shown {
+        return Some(editing_activity(program, project.as_deref(), *since, song.as_ref()));
     }
     let logo = match shown {
         Shown::Game { game, icon: Some(url), live, .. } => Some((url.clone(), fit(&match live.as_ref().and_then(|l| l.map.as_ref()) {
@@ -233,7 +265,7 @@ pub fn activity(shown: &Shown) -> Option<Value> {
         ),
         Shown::Studio { since } => ("Editing clips".to_string(), "In the Studio".to_string(), *since),
         Shown::Browsing { since } => ("Browsing clips".to_string(), "In the library".to_string(), *since),
-        Shown::Nothing | Shown::Listening { .. } => return None,
+        Shown::Nothing | Shown::Listening { .. } | Shown::Editing { .. } => return None,
     };
     // The match takes the first line: the game is in the card's title. Its map takes the
     // second, unless a song has it.
@@ -395,7 +427,8 @@ impl Pace {
 /// `online_logos`: Settings' Online game logos, which lets a game's logo be looked up for the badge.
 /// `linked_clip`: the clip to link in a game, if there's one to show.
 /// `matches`: the setting to show the match being played (the score, the mode and map where the game says, your K/D in Siege and CS2).
-pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -> Option<Pictures> + Send + 'static, online_logos: impl Fn() -> bool + Send + 'static, linked_clip: impl Fn() -> Option<Clip> + Send + 'static, matches: impl Fn() -> bool + Send + 'static) {
+/// `projects`: the setting to name the project open in an Adobe program.
+pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -> Option<Pictures> + Send + 'static, online_logos: impl Fn() -> bool + Send + 'static, linked_clip: impl Fn() -> Option<Clip> + Send + 'static, matches: impl Fn() -> bool + Send + 'static, projects: impl Fn() -> bool + Send + 'static) {
     if DISCORD_APP_ID.is_empty() {
         return;
     }
@@ -406,6 +439,7 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
         // The game being played: its name, when it started, the clip count then, its logo's address.
         let mut session: Option<(String, i64, u32, Option<String>)> = None;
         let mut tried: Option<Instant> = None;
+        let mut editing: Option<crate::games::Editing> = None;
         let mut siege = crate::siege_replay::Live::default();
         let mut valorant = crate::valorant_live::Live::default();
         // A game with no logo yet (never clipped, so never shown in the library): its logo
@@ -477,12 +511,19 @@ pub fn start(enabled: impl Fn() -> bool + Send + 'static, listening: impl Fn() -
                     let song = look.and_then(|pictures| {
                         let song = crate::listening::now_playing()?;
                         let cover = cover_of(&song, pictures, Duration::from_millis(2500));
-                        let song = song.ending(cover.as_ref().and_then(|c| c.length), now_ms());
-                        Some(Shown::Listening { song, cover })
+                        Some((song, cover))
                     });
+                    editing = if clipping { crate::games::editing(editing.take(), now_ms()) } else { None };
                     let window = *WINDOW.lock().unwrap_or_else(|e| e.into_inner());
                     match window {
-                        _ if song.is_some() => song.unwrap(),
+                        _ if editing.is_some() => {
+                            let e = editing.as_ref().unwrap();
+                            Shown::Editing { program: e.program, project: e.project.clone().filter(|_| projects()), since: e.since, song }
+                        }
+                        _ if song.is_some() => {
+                            let (song, cover) = song.unwrap();
+                            Shown::Listening { song: song.ending(cover.as_ref().and_then(|c| c.length), now_ms()), cover }
+                        }
                         _ if !clipping => Shown::Nothing,
                         Some((true, since)) => Shown::Studio { since },
                         Some((false, since)) => Shown::Browsing { since },
@@ -699,6 +740,27 @@ mod tests {
         assert!(!game(3, Some((song.clone(), None))).same(&game(3, Some((Song { title: "Next".into(), ..song.clone() }, None)))));
         assert!(!game(3, Some((song.clone(), None))).same(&game(3, None)));
         assert!(!game(3, None).same(&game(4, None)));
+    }
+
+    #[test]
+    fn an_adobe_program_shows_like_a_game() {
+        let song = Song { app: "Apple Music", title: "A Song".into(), artist: "Someone".into(), album: String::new(), times: Some((1000, None)) };
+        let cover = Cover { url: "https://cdn-images.dzcdn.net/images/cover/1/500x500.jpg".into(), album: String::new(), length: None, link: None, artist: false };
+        let on = |project: Option<&str>, song| Shown::Editing { program: "After Effects", project: project.map(Into::into), since: 7, song };
+        let a = activity(&on(Some("Summer montage"), None)).unwrap();
+        assert_eq!((a["name"].as_str(), a["details"].as_str(), a["state"].as_str()), (Some("After Effects"), Some("Editing Summer montage"), Some("With Hindsight")));
+        assert_eq!((a["assets"]["large_image"].as_str(), a["assets"]["small_image"].as_str()), (Some("https://aattiaibrahim.github.io/hindsight/discord-aftereffects.png"), Some(BADGE)));
+        assert_eq!(a["timestamps"]["start"], 7);
+        assert_eq!(activity(&on(None, None)).unwrap()["details"], "Editing a project", "no name unless it's allowed and saved");
+        let b = activity(&on(None, Some((song.clone(), Some(cover.clone()))))).unwrap();
+        assert_eq!((b["state"].as_str(), b["assets"]["small_image"].as_str(), b["timestamps"]["start"].as_i64()), (Some("♪ A Song · Someone"), Some(cover.url.as_str()), Some(1000)));
+        let wobble = Song { times: Some((1900, None)), ..song.clone() };
+        assert!(on(None, Some((song.clone(), None))).same(&on(None, Some((wobble, None)))));
+        assert!(!on(None, None).same(&on(Some("Summer montage"), None)));
+        // Each program's logo is on the website.
+        for n in ["aftereffects", "premierepro", "photoshop"] {
+            assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../docs/discord-{n}.png")).exists());
+        }
     }
 
     #[test]

@@ -127,6 +127,9 @@ pub struct Settings {
     /// and map, CS2's mode, score, K/D and map (see `siege_replay::Live`, `valorant_live`,
     /// `cs2_live`): on unless turned off. A new name, so the off that 0.1.273 saved for everyone doesn't stick.
     pub discord_match_on: bool,
+    /// On that status, the name of the project open in After Effects, Premiere Pro or Photoshop: off
+    /// until turned on, as it could be a client's.
+    pub discord_project: bool,
     /// Show the song playing in a music app on your Discord status, in a game and out of one: on for a new
     /// install. Settings saved before that keep their off: it could be a choice, and songs show to others.
     pub discord_listening: bool,
@@ -410,6 +413,7 @@ impl Default for Settings {
             deadlock_matches: false,
             discord_presence: true,
             discord_match_on: true,
+            discord_project: false,
             discord_listening: true,
             discord_listening_covers: false,
             discord_listening_own_covers: false,

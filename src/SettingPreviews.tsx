@@ -1,6 +1,7 @@
 import { CSSProperties, ReactNode, useEffect, useState } from "react";
 import { Map as MapIcon, MousePointer2, Music } from "lucide-react";
 import { fmtReplayLength, Monitor, monitorLabel, Settings } from "./api";
+import afterEffects from "../docs/discord-aftereffects.png";
 import { GameIcon } from "./GameIcon";
 import { Icon } from "./icons";
 import { NavIcon, NavIconName } from "./navIcons";
@@ -266,7 +267,8 @@ const plain = (game: string) => game.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** Your Discord status as others see it. Follows `activity` in discord_rpc.rs. */
 export function DiscordCard({ s, lastGame }: { s: Settings; lastGame?: string }) {
-  const [playing, setPlaying] = useState(true);
+  const [when, setWhen] = useState<"game" | "adobe" | "no">("game");
+  const playing = when === "game";
   const game = lastGame && MATCH[plain(lastGame)] ? lastGame : "VALORANT";
   const status = !!s.discordPresence, songs = !!s.discordListening;
   const cover = songs && !!s.discordListeningCovers;
@@ -287,6 +289,16 @@ export function DiscordCard({ s, lastGame }: { s: Settings; lastGame?: string })
       corner: cover ? art : match?.map ? <MapIcon size={11} /> : badge,
       buttons: [s.discordClip === "favorite" ? "Watch my favorite clip" : s.discordClip === "newest" ? "Watch my last clip" : "", "Get Hindsight"].filter(Boolean),
     };
+  } else if (when === "adobe" && status) {
+    card = {
+      head: "Playing",
+      title: "After Effects",
+      lines: [s.discordProject ? "Editing Summer montage" : "Editing a project", songs ? "♪ Song title · Artist" : "With Hindsight"],
+      time: songs ? "1:24" : "42:10",
+      picture: <img src={afterEffects} alt="" width={64} height={64} />,
+      corner: cover ? art : badge,
+      buttons: ["Get Hindsight"],
+    };
   } else if (!playing && songs) {
     card = {
       head: "Listening to Spotify",
@@ -303,8 +315,8 @@ export function DiscordCard({ s, lastGame }: { s: Settings; lastGame?: string })
   return (
     <div className="set-preview">
       <div className="seg pv-when" role="radiogroup" aria-label="Preview your status">
-        {([[true, "In a game"], [false, "Not in a game"]] as const).map(([v, label]) => (
-          <button key={label} type="button" role="radio" aria-checked={playing === v} className={playing === v ? "on" : ""} onClick={() => setPlaying(v)}>
+        {([["game", "In a game"], ["adobe", "In After Effects"], ["no", "Neither"]] as const).map(([v, label]) => (
+          <button key={label} type="button" role="radio" aria-checked={when === v} className={when === v ? "on" : ""} onClick={() => setWhen(v)}>
             {label}
           </button>
         ))}
