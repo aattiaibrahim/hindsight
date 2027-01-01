@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.318",
+    title: "Your Adobe programs on Discord",
+    tag: "new",
+    date: "2027-01-01T22:23:16Z",
+    notes: "Your Discord status now shows After Effects, Premiere Pro and Photoshop while you work in them: the program's logo, a timer and, if music is playing, the song with its cover in the corner. It stays for 10 minutes after you switch to something else, as long as the program is open, and a game always comes first. To show the name of the project you have open, turn on Show your project's name on your status in Settings, Connections, Discord. It's off until you do, because anyone who can see your status would see it, and only the file's name is ever used, never its folder. Premiere Pro in full screen no longer counts as a game.",
+  },
+  {
     version: "0.1.317",
     title: "Sensitivity for twelve more games",
     tag: "new",
