@@ -35,6 +35,13 @@ export const ON_THE_LIST: string[] = ["Apps on their own tracks for AMD and Inte
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.320",
+    title: "Open a collection as a folder, and a smoother gold graph",
+    tag: "new",
+    date: "2027-01-02T11:10:45Z",
+    notes: "Collections: open one and press Open folder to get a folder with only its clips, ready to bring into After Effects, Premiere Pro or any other editor: press Ctrl+A there and drag them in. The files are links to your clips, so they take no extra space; a clip on another drive than the rest is copied, and Hindsight says so. Press Open folder again after adding or taking out clips and the folder is brought up to date. Anything you save in it yourself stays. Renaming or deleting the collection changes the folder too, so name it before you start editing. League of Legends and Deadlock clips: the gold and soul lead under the video is now a smooth line with a soft fill. Point at it to see the lead at any moment. For League, a dot follows the video as it plays.",
+  },
+  {
     version: "0.1.319",
     title: "Previous and next clip, and kill markers in the right place",
     tag: "new",
