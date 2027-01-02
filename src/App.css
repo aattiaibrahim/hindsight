@@ -2641,7 +2641,12 @@ h2 + .page-row::before { display: none; }
 .studio-focus .studio-top { gap: 4px; padding: 12px 18px; border-bottom: 0; }
 .studio-top .btn:not(.primary, .save-main) { background: none; color: var(--text-2); }
 .studio-top .btn:not(.primary, .save-main):hover:not(:disabled), .studio-top .studio-more.on { background: var(--raised); color: var(--text); }
-.studio-top .btn.back { padding: 0 8px; }
+/* Easy to hit: 40px high, and its left and top edges reach the page's corner. */
+.studio-top .btn.back { position: relative; overflow: visible; height: 40px; padding: 0 14px 0 10px; font-size: 13px; }
+.studio-top .btn.back::before { content: ""; position: absolute; inset: -12px 0 -4px -18px; }
+.studio-top .btn.back svg, .studio-step svg { width: 20px; height: 20px; }
+.studio-step { display: flex; flex-shrink: 0; margin-right: 8px; }
+.studio-step .btn { width: 40px; height: 40px; padding: 0; justify-content: center; }
 .studio-top .save-main { margin-left: 8px; }
 /* Nothing to save yet: as quiet as the words beside it. */
 .studio-top .save-main:disabled:not(.saving) { background: var(--panel); color: var(--muted); opacity: 1; }

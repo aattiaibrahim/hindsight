@@ -875,7 +875,7 @@ function LibraryView({
   uploads?: Record<string, UploadProgress>;
   links?: Record<string, Upload[]>;
   clips: ClipFile[] | null;
-  onOpen: (path: string) => void;
+  onOpen: (path: string, list?: string[]) => void;
   onToast: (t: string, err?: boolean) => void;
   onChanged: () => void;
   /** Asks for confirmation, then deletes. Resolves true if deleted. */
@@ -1562,7 +1562,7 @@ function LibraryView({
   const clickCard = (path: string) => (e: React.MouseEvent) => {
     if (e.shiftKey) selectRange(path);
     else if (e.ctrlKey || e.metaKey || selecting) toggle(path);
-    else onOpen(path);
+    else onOpen(path, visible);
   };
 
   const deleteSelected = useCallback(async () => {

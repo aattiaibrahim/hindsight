@@ -11,7 +11,9 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Check,
+  ArrowLeft,
   ChevronLeft,
+  ChevronRight,
   Maximize,
   Minimize,
   PanelRight,
@@ -447,6 +449,8 @@ export function Studio({
   settings,
   update,
   onBack,
+  beside,
+  onStep,
   backLabel = "Clips",
   uploads,
   links,
@@ -483,6 +487,9 @@ export function Studio({
   path: string | null;
   clips: ClipFile[] | null;
   onBack: () => void;
+  /** The clips before and after this one in the list it was opened from */
+  beside: [string | null, string | null];
+  onStep: (path: string) => void;
   /** The page Back goes to (where the clip was opened from) */
   backLabel?: string;
   onOpen: (path: string) => void;
@@ -1381,7 +1388,11 @@ export function Studio({
         setRazor(false);
         return;
       }
-      if (e.code === "Space") {
+      if (e.key === "PageUp" || e.key === "PageDown") {
+        e.preventDefault();
+        const to = beside[e.key === "PageUp" ? 0 : 1];
+        if (to && !fullscreen && !document.querySelector(".modal-backdrop")) onStep(to);
+      } else if (e.code === "Space") {
         e.preventDefault();
         tapToggle();
       } else if (e.key === "i" || e.key === "I") setRange(([, b]) => [Math.min(v.currentTime, b - 0.1), b]);
@@ -1416,7 +1427,7 @@ export function Studio({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [path, tapToggle, seek, nudgeVolume, toggleMute, toggleFullscreen, toggleTheater, fullscreen, onBack, cropping, stepSpeed, soundFile]);
+  }, [path, tapToggle, seek, nudgeVolume, toggleMute, toggleFullscreen, toggleTheater, fullscreen, onBack, beside, onStep, cropping, stepSpeed, soundFile]);
 
   // Dragging on the timeline: handles move in/out, anywhere else scrubs.
   const drag = (kind: "in" | "out" | "seek") => (e: React.PointerEvent) => {
@@ -1918,8 +1929,18 @@ export function Studio({
     <div className="studio studio-focus" ref={studioRef}>
       <div className={`studio-top ${auto ? "has-auto" : ""}`}>
         <button className="btn back" onClick={onBack} aria-label={`Back to ${backLabel}`} title={job ? `Back to ${backLabel} (Esc). It carries on without you.` : `Back to ${backLabel} (Esc)`}>
-          <ChevronLeft size={18} strokeWidth={2} aria-hidden="true" />
+          <ArrowLeft strokeWidth={2} aria-hidden="true" /> Back
         </button>
+        {(beside[0] || beside[1]) && (
+          <div className="studio-step">
+            <button className="btn" disabled={!beside[0]} onClick={() => beside[0] && onStep(beside[0])} aria-label="Previous clip" title="Previous clip (Page Up)">
+              <ChevronLeft strokeWidth={2} aria-hidden="true" />
+            </button>
+            <button className="btn" disabled={!beside[1]} onClick={() => beside[1] && onStep(beside[1])} aria-label="Next clip" title="Next clip (Page Down)">
+              <ChevronRight strokeWidth={2} aria-hidden="true" />
+            </button>
+          </div>
+        )}
         <div className="studio-title" style={{ flex: 1 }}>
           {/* The first clip you open: the name here is Hindsight's, not the file's. */}
           <span className="tip-anchor title-tip">

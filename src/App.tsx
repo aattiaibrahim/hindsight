@@ -41,6 +41,7 @@ import { ReplayFix, watchForReplays } from "./ReplayFix";
 import { clipWhen } from "./miniClip";
 import logo from "./logo.svg";
 import { flashClip } from "./flash";
+import { besideClip } from "./besideClip";
 import { asked, driveChecks, unfinished } from "./checks";
 import { overlapPairs } from "./overlapPairs";
 import { dupeKey, lastDupes, liveSets, lookForDupes, useDupesVersion, keptTogether } from "./dupes";
@@ -110,9 +111,9 @@ export default function App() {
   const viewNow = useRef(view);
   viewNow.current = view;
   // Leaving Studio with edits that aren't saved asks first.
-  const [askLeave, setAskLeave] = useState<View | null>(null);
+  const [askLeave, setAskLeave] = useState<{ go: () => void } | null>(null);
   const setView = useCallback((v: View) => {
-    if (viewNow.current === "studio" && v !== "studio" && studioUnsaved.current) setAskLeave(v);
+    if (viewNow.current === "studio" && v !== "studio" && studioUnsaved.current) setAskLeave({ go: () => setViewNow(v) });
     else setViewNow(v);
   }, []);
   useEffect(() => {
@@ -259,8 +260,15 @@ export default function App() {
   // Studio's Back goes to the page the clip was opened from (a list, Cleanup, Montage…),
   // where that clip flickers for a moment (Library does its own, with its scroll spot).
   const [backView, setBackView] = useState<View>("clips");
-  const openInStudio = useCallback((path: string) => {
-    if (viewNow.current !== "studio") setBackView(viewNow.current);
+  // The list it was opened from, in the order it shows there: Studio's previous and next clip.
+  const [openedFrom, setOpenedFrom] = useState<string[]>([]);
+  const openInStudio = useCallback((path: string, list?: string[]) => {
+    if (viewNow.current !== "studio") {
+      setBackView(viewNow.current);
+      // Clips draws only the cards in sight, so it says its list itself; the other pages draw them all.
+      const drawn = () => [...document.querySelectorAll<HTMLElement>(".main > .page:not([hidden]) [data-path]")].map((el) => el.dataset.path!);
+      setOpenedFrom(list ?? (isList(viewNow.current) ? [] : [...new Set(drawn())]));
+    }
     setStudioPath(path);
     setView("studio");
   }, [setView]);
@@ -272,6 +280,15 @@ export default function App() {
     document.addEventListener("visibilitychange", tell);
     return () => document.removeEventListener("visibilitychange", tell);
   }, [view]);
+  const beside = useMemo(
+    () => besideClip(studioPath, openedFrom, [...(clips ?? []), ...(autoList ?? [])].map((c) => c.path)),
+    [studioPath, openedFrom, clips, autoList],
+  );
+  const stepClip = useCallback((to: string) => {
+    const go = () => setStudioPath(to);
+    if (studioUnsaved.current) setAskLeave({ go });
+    else go();
+  }, []);
   const cameFromStudio = useRef(false);
   useEffect(() => {
     const was = cameFromStudio.current;
@@ -1412,7 +1429,7 @@ export default function App() {
             danger
             onConfirm={() => {
               studioUnsaved.current = false;
-              setViewNow(askLeave);
+              askLeave.go();
               setAskLeave(null);
             }}
             onCancel={() => setAskLeave(null)}
@@ -1435,6 +1452,8 @@ export default function App() {
             onMoveTo={moveClipsTo}
             settings={settings}
             update={update}
+            beside={beside}
+            onStep={stepClip}
             onBack={backToClips}
             backLabel={nav.find(([id]) => id === backTo)?.[1] ?? "Clips"}
             onSpoiler={markSpoiler}
