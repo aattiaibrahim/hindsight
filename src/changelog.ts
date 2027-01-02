@@ -39,7 +39,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "Previous and next clip, and kill markers in the right place",
     tag: "new",
     date: "2027-01-02T10:05:32Z",
-    notes: "Go to the previous or next clip with the two arrows at the top of a clip's page, or with Page Up and Page Down. They follow the list you opened the clip from, and ask first if you have unsaved changes. The Back button is bigger and easier to hit. Kill and death markers now stay in the right place when you combine clips or cut out a part in the middle. Clips trimmed before Hindsight noted where they were cut no longer guess: if it doesn't know, it shows no Valorant, Siege or League markers.",
+    notes: "Go to the previous or next clip with the two arrows at the top of a clip's page, or with Page Up and Page Down. They follow the list you opened the clip from, and ask first if you have unsaved changes. The Back button is bigger and easier to hit. Kill and death markers now stay in the right place when you combine clips or cut out a part in the middle. Clips trimmed before Hindsight noted where they were cut no longer guess: if it doesn't know, it shows no Valorant, Siege or League markers. Kills in a Valorant match you just played no longer go missing when Valorant's log is late: Hindsight looks again.",
   },
   {
     version: "0.1.318",
