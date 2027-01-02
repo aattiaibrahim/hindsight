@@ -609,6 +609,8 @@ export type StreamersFound = {
   /** Your team's item gold lead over the game: [seconds from the clip's start, gold] (League, an estimate);
    *  or its soul lead: [seconds into the match, souls] (Deadlock) */
   gold?: [number, number][];
+  /** When the game began, in `gold`'s seconds */
+  began?: number;
   /** Whether you won, and how long the match was (Deadlock) */
   won?: boolean;
   lengthS?: number;

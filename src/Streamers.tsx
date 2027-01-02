@@ -2,10 +2,11 @@
  *  the "In this match" panel in the editor, and the badge on clip cards. */
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { SettingLabel } from "./SettingLabel";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, ClipFile, errText, LobbyPlayer, MatchMoment, Settings, StreamerHit, StreamersFound } from "./api";
 import { clipSpan, joinFound } from "./clipTime";
+import { goldCurve } from "./goldCurve";
 import { Icon } from "./icons";
 import { Select } from "./Select";
 
@@ -139,31 +140,116 @@ export function matchStats(me: LobbyPlayer, lobby: LobbyPlayer[]): [string, stri
   return all.filter((s) => s[1] != null).map(([l, v, t]) => [l, String(v), t]);
 }
 
-/** Your team's item gold lead over the whole game, with the clip's part marked (League), or its
- *  soul lead (Deadlock: where the clip was in the match isn't known, so it isn't marked). */
-function GoldGraph({ gold, duration, souls }: { gold: [number, number][]; duration: number; souls: boolean }) {
+/** A lead in words: to the nearest 10 (it's an estimate), or in thousands once it's big. */
+const leadBy = (g: number) => `${g >= 0 ? "ahead" : "behind"} by ${Math.abs(g) < 9995 ? (Math.round(Math.abs(g) / 10) * 10).toLocaleString("en-US") : thousands(Math.abs(g))}`;
+
+/** Your team's item gold lead over the whole game, with the clip's part bright and a dot where the
+ *  video is (League), or its soul lead (Deadlock: where the clip was in the match isn't known). */
+function GoldGraph({ gold, began, duration, souls, video }: { gold: [number, number][]; began: number; duration: number; souls: boolean; video: React.RefObject<HTMLVideoElement | null> }) {
   const [t0, t1] = [gold[0][0], gold[gold.length - 1][0]];
   const top = Math.max(500, ...gold.map(([, g]) => Math.abs(g)));
-  const x = (t: number) => Math.min(1000, Math.max(0, ((t - t0) / (t1 - t0)) * 1000));
-  const y = (g: number) => 30 - (g / top) * 27;
-  const line = gold.map(([t, g]) => `${x(t).toFixed(1)},${y(g).toFixed(1)}`).join(" ");
-  const now = souls ? gold[gold.length - 1][1] : gold.reduce((was, p) => (p[0] <= duration ? p : was), gold[0])[1];
-  const by = `${now >= 0 ? "ahead" : "behind"} by ${thousands(Math.abs(now))}`;
-  const says = souls ? `Finished ${by}` : `${by[0].toUpperCase()}${by.slice(1)} at this clip`;
+  const pct = (t: number) => Math.min(100, Math.max(0, ((t - t0) / (t1 - t0)) * 100));
+  const y = (g: number) => 38 - (g / top) * 33;
+  const curve = useMemo(() => goldCurve(gold), [gold]);
+  const line = curve.path((t) => pct(t) * 10, y);
+  const [now, setNow] = useState(() => leadBy(curve.at(souls ? t1 : 0)));
+  const [hover, setHover] = useState<number | null>(null);
+  const dot = useRef<HTMLElement>(null);
+  // The dot follows the video: every frame while it plays, else when you move in it.
+  useEffect(() => {
+    if (souls) return setNow(leadBy(curve.at(t1)));
+    let frame = 0;
+    const place = () => {
+      const t = video.current?.currentTime ?? 0;
+      const g = curve.at(t);
+      if (dot.current) {
+        dot.current.style.left = `${pct(t)}%`;
+        dot.current.style.top = `${y(g)}px`;
+      }
+      setNow(leadBy(g));
+    };
+    const follow = () => {
+      place();
+      const v = video.current;
+      frame = v && !v.paused && !v.ended ? requestAnimationFrame(follow) : 0;
+    };
+    const on = (e: Event) => {
+      if (e.target !== video.current) return;
+      cancelAnimationFrame(frame);
+      follow();
+    };
+    const events = ["play", "playing", "pause", "seeking", "seeked", "loadedmetadata"];
+    // Caught on their way down: the player can be replaced by a new one while this stays.
+    events.forEach((n) => document.addEventListener(n, on, true));
+    follow();
+    return () => {
+      cancelAnimationFrame(frame);
+      events.forEach((n) => document.removeEventListener(n, on, true));
+    };
+  }, [curve, souls, video]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ahead = now.startsWith("ahead");
+  const says = `${souls ? `Finished ${now}` : `${now[0].toUpperCase()}${now.slice(1)}`}`;
+  const mark = (pct(0) + pct(duration)) / 2;
+  const every = [60, 120, 300, 600].find((s) => (t1 - t0) / s <= 8) ?? 900;
+  const minutes: number[] = [];
+  for (let m = Math.ceil((t0 - began) / every - 0.01) * every; m + began <= t1; m += every) {
+    // Not under "This clip", nor cut off at the end.
+    const at = pct(m + began);
+    if (at < 96 && (souls || Math.abs(at - mark) > 7)) minutes.push(m);
+  }
+  const shape = (
+    <>
+      <path className="up" clipPath="url(#gold-up)" d={`${line}L1000,38L0,38Z`} fill="url(#gold-blue)" />
+      <path className="down" clipPath="url(#gold-down)" d={`${line}L1000,38L0,38Z`} fill="url(#gold-red)" />
+      <path className="line up" clipPath="url(#gold-up)" d={line} />
+      <path className="line down" clipPath="url(#gold-down)" d={line} />
+    </>
+  );
+  const over = hover === null ? 0 : curve.at(hover);
   return (
     <div className="match-gold">
       <div className="match-strip-head">
         {souls ? <span>Soul lead</span> : <span title="Added up from what everyone's items cost, so gold not spent yet isn't in it">Item gold lead <span className="muted">· estimate</span></span>}
-        <span className={now >= 0 ? "ally" : "enemy"}>{says}</span>
+        <span className={ahead ? "ally" : "enemy"}>{says}</span>
       </div>
-      <svg viewBox="0 0 1000 60" preserveAspectRatio="none" role="img" aria-label={`Your team's ${souls ? "soul lead over the match" : "item gold lead over the game, an estimate"}. ${says}.`}>
-        <clipPath id="gold-up"><rect x="0" y="0" width="1000" height="30" /></clipPath>
-        <clipPath id="gold-down"><rect x="0" y="30" width="1000" height="30" /></clipPath>
-        {!souls && <rect className="clip" x={x(0)} y="0" width={Math.max(6, x(duration) - x(0))} height="60" />}
-        <polygon className="up" clipPath="url(#gold-up)" points={`0,30 ${line} 1000,30`} />
-        <polygon className="down" clipPath="url(#gold-down)" points={`0,30 ${line} 1000,30`} />
-        <line x1="0" x2="1000" y1="30" y2="30" />
-      </svg>
+      <div
+        className="gold-plot"
+        onPointerMove={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setHover(t0 + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * (t1 - t0));
+        }}
+        onPointerLeave={() => setHover(null)}
+      >
+        <svg viewBox="0 0 1000 76" preserveAspectRatio="none" role="img" aria-label={`Your team's ${souls ? "soul lead over the match" : "item gold lead over the game, an estimate"}. ${says}.`}>
+          <clipPath id="gold-up"><rect width="1000" height="38" /></clipPath>
+          <clipPath id="gold-down"><rect y="38" width="1000" height="38" /></clipPath>
+          <clipPath id="gold-clip"><rect x={pct(0) * 10} width={Math.max(4, (pct(duration) - pct(0)) * 10)} height="76" /></clipPath>
+          <linearGradient id="gold-blue" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2="38"><stop className="up" stopOpacity=".5" /><stop className="up" offset="1" stopOpacity=".04" /></linearGradient>
+          <linearGradient id="gold-red" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="38" y2="76"><stop className="down" stopOpacity=".04" /><stop className="down" offset="1" stopOpacity=".5" /></linearGradient>
+          <line x1="0" x2="1000" y1="38" y2="38" />
+          {souls ? shape : (
+            <>
+              {[0, duration].map((t) => <line key={t} className="edge" x1={pct(t) * 10} x2={pct(t) * 10} y1="2" y2="74" />)}
+              <g opacity=".6">{shape}</g>
+              <g clipPath="url(#gold-clip)">{shape}</g>
+            </>
+          )}
+        </svg>
+        {!souls && <i ref={dot} className="gold-dot" />}
+        {hover !== null && (
+          <>
+            <i className="gold-rule" style={{ left: `${pct(hover)}%` }} />
+            <i className={`gold-dot ${over >= 0 ? "up" : "down"}`} style={{ left: `${pct(hover)}%`, top: y(over) }} />
+            <span className={`gold-says${pct(hover) > 75 ? " before" : ""}`} style={{ left: `${pct(hover)}%`, top: over >= 0 ? 44 : 4 }}>
+              {fmt(Math.max(0, hover - began))} · {leadBy(over)}
+            </span>
+          </>
+        )}
+      </div>
+      <div className="gold-times">
+        {minutes.map((m) => <span key={m} style={{ left: `${pct(m + began)}%` }}>{fmt(m)}</span>)}
+        {!souls && <span className="here" style={{ left: `${Math.min(96, Math.max(4, mark))}%` }}>This clip</span>}
+      </div>
     </div>
   );
 }
@@ -483,11 +569,14 @@ export function StreamersPanel({
   clip,
   duration,
   settings,
+  video,
   strip,
   onMoments,
   onSeek,
 }: {
   clip: ClipFile | undefined;
+  /** The player: the gold graph's dot follows it */
+  video: React.RefObject<HTMLVideoElement | null>;
   duration: number;
   settings: Settings | null;
   /** Under the timeline: where the rounds or the gold graph go */
@@ -683,7 +772,7 @@ export function StreamersPanel({
     <>
       {strip && room}
       {rounds}
-      {f?.gold && f.gold.length > 1 && <GoldGraph gold={f.gold} duration={duration} souls={deadlock} />}
+      {f?.gold && f.gold.length > 1 && <GoldGraph gold={f.gold} began={f.began ?? f.gold[0][0]} duration={duration} souls={deadlock} video={video} />}
     </>
   );
   return (

@@ -198,6 +198,9 @@ pub struct Found {
     /// or its soul lead, as (seconds into the match, souls) (Deadlock)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub gold: Vec<(f64, i64)>,
+    /// When the game began, in `gold`'s seconds: its first point can be later (Hindsight opened mid-game)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub began: Option<f64>,
     /// Whether you won, and how long the match was (Deadlock, which has no rounds to say)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub won: Option<bool>,
@@ -806,6 +809,7 @@ pub fn found(m: &Match, me: &str, start_ms: i64, end_ms: i64, kn: &Known) -> Fou
         out.rounds = m.round_wins.iter().map(|t| RoundResult { won: (!t.is_empty()).then(|| *t == my_team), overtime: false }).collect();
         let side = if my_team == "ORDER" { 1 } else { -1 };
         out.gold = m.gold.iter().map(|(t, g)| ((m.started_ms + t - start_ms) as f64 / 1000.0, g * side)).collect();
+        out.began = (!out.gold.is_empty()).then(|| (m.started_ms - start_ms) as f64 / 1000.0);
     }
     // The round of the last kill before the clip ended (a clip is saved after its moment).
     out.round = m.kills.iter().filter(|k| k.at_ms <= to).max_by_key(|k| k.at_ms).and_then(|k| k.round).map(|r| r as usize).filter(|r| *r < out.rounds.len());

@@ -143,6 +143,7 @@ fn as_found(g: &Game) -> Found {
         won: g.won,
         length_s: Some(g.length_s),
         gold: g.lead.iter().map(|(t, n)| (*t as f64, *n)).collect(),
+        began: Some(0.0),
         lobby: g
             .players
             .iter()

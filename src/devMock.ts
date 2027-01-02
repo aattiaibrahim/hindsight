@@ -624,7 +624,7 @@ let mockAiEpoch = 0;
       const rows: [string, number[], number][] = [["Haze", [10, 1, 5], 23885], ["Seven", [6, 3, 8], 20310], ["Lash", [5, 3, 9], 18120], ["Abrams", [4, 5, 7], 17240], ["Kelvin", [3, 4, 11], 15020], ["Dynamo", [2, 4, 14], 14090],
         ["Infernus", [6, 5, 4], 19010], ["Wraith", [4, 4, 5], 17480], ["Vindicta", [5, 6, 3], 16790], ["Bebop", [3, 5, 6], 13930], ["Mo & Krill", [1, 5, 5], 12600], ["Paradox", [1, 5, 6], 12280]];
       return {
-        matchId: "deadlock:1", map: "", streamers: [], others: 0, twitchNeeded: false, unfound: [], score: null, moments: [], won: true, lengthS: 1680,
+        matchId: "deadlock:1", map: "", streamers: [], others: 0, twitchNeeded: false, unfound: [], score: null, moments: [], won: true, lengthS: 1680, began: 0,
         gold: [[0, 0], [180, -400], [360, -1900], [540, 800], [720, 3100], [900, 4000], [1200, 8200], [1500, 13900], [1680, 16575]],
         lobby: rows.map(([agent, kda, souls], i) => ({ player: `deadlock:${i + 1}`, name: agent, tag: "", agent, ally: i < 6, me: i === 0, kda, souls, level: 24 - (i % 6), denies: 9 - (i % 6) })),
       };
@@ -648,7 +648,7 @@ let mockAiEpoch = 0;
         const hit = (l: (typeof lobby)[number], login: string, killAt: number | null, youKilled: boolean) => ({ name: l.name, agent: l.agent, ally: l.ally, login, display: login === "caedrel" ? "Caedrel" : "ThebausffsTV", vod: "https://www.twitch.tv/videos/3?t=1h12m40s", killAt, youKilled, how: login === "caedrel" ? "same" : "likely", player: l.player });
         const streamers = [hit(lobby[5], "caedrel", 12, true), hit(lobby[1], "thebausffs", null, false), { ...hit(lobby[3], "sneakylol", 31, false), display: "Sneaky", how: "same", vod: "https://kick.com/sneakylol/videos/01a2?t=4352", platform: "kick" }].filter((s) => !mockDismissed.has(`${s.player}|${s.login}`));
         const unfound = lobby.filter((l) => !l.me && !streamers.some((s) => s.player === l.player)).map((l) => ({ player: l.player, name: l.name, agent: l.agent, ally: l.ally }));
-        return { matchId: "league:1", map: "Summoner's Rift", others: unfound.length, twitchNeeded: !secrets.twitch_tokens, streamers: secrets.twitch_tokens ? streamers : [], unfound, lobby, score: null, moments: [{ at: 12, kill: true, name: "Caedrel", agent: "Ahri" }, { at: 21.5, kill: true, name: "Kai'Sa main", agent: "Kai'Sa" }, { at: 33, kill: false, name: "xX gank Xx", agent: "Lee Sin" }], gold: Array.from({ length: 60 }, (_, i) => [i * 30 - 1200, Math.round(Math.sin(i / 7) * 1800 + i * 45 - 900)]) };
+        return { matchId: "league:1", map: "Summoner's Rift", others: unfound.length, twitchNeeded: !secrets.twitch_tokens, streamers: secrets.twitch_tokens ? streamers : [], unfound, lobby, score: null, moments: [{ at: 12, kill: true, name: "Caedrel", agent: "Ahri" }, { at: 21.5, kill: true, name: "Kai'Sa main", agent: "Kai'Sa" }, { at: 33, kill: false, name: "xX gank Xx", agent: "Lee Sin" }], gold: Array.from({ length: 60 }, (_, i) => [i * 30 - 1200, Math.round(Math.sin(i / 7) * 1800 + i * 45 - 900)]), began: -1230 };
       }
       if (!secrets.twitch_tokens && !a.siege)
         return {

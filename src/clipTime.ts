@@ -40,5 +40,5 @@ export function joinFound(parts: ClipPart[], found: (StreamersFound | null)[], s
   const gone = (last[0] - first[0]) / 1000 + last[1] - at;
   const shift = (parts[best][0] - first[0]) / 1000;
   const gold = souls ? main.gold : Math.abs(gone) <= 5 ? main.gold?.map(([t, g]): [number, number] => [t + shift, g]) : [];
-  return { ...main, moments, gold };
+  return { ...main, moments, gold, ...(!souls && main.began != null && { began: main.began + shift }) };
 }

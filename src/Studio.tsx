@@ -2762,7 +2762,7 @@ export function Studio({
             </div>
           )}
           <div className={group("details")}>
-          <StreamersPanel clip={clips?.find((c) => c.path === path)} duration={duration} settings={settings} strip={matchStrip} onMoments={setMatchMoments} onSeek={(t) => seek(Math.max(0, t - KILL_LEAD))} />
+          <StreamersPanel clip={clips?.find((c) => c.path === path)} duration={duration} settings={settings} video={video} strip={matchStrip} onMoments={setMatchMoments} onSeek={(t) => seek(Math.max(0, t - KILL_LEAD))} />
           <div className="label">File</div>
           <div className="facts">
             <span>Video</span>

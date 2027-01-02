@@ -22,6 +22,7 @@ test("a combined clip's kills are where each clip plays, whatever was missing be
   assert.deepEqual([f.moments.map((m) => m.at), f.gold], [[5, 27.5], []]);
   // Straight on from each other: the gold lead still fits, counted from the clip's start.
   assert.deepEqual(joinFound([[1_000_000, 20], [1_021_000, 30]], [found([[0, 1]]), found([[0, 2]])], false).gold, [[21, 2]]);
+  assert.equal(joinFound([[1_000_000, 20], [1_021_000, 30]], [found([]), { ...found([[0, 2]]), began: -600 }], false).began, -579, "and so does when the game began");
   // One part in no known match; none of them in any.
   assert.deepEqual(joinFound(apart, [null, found([], 1)], false).moments.map((m) => m.at), [21]);
   assert.equal(joinFound(apart, [null, null], false), null);

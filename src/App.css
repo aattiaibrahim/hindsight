@@ -3324,17 +3324,27 @@ button.file-chip:focus-visible, .file-chip-x:focus-visible { outline: 2px solid 
 .match-strip:empty { display: none; }
 /* Room for the rounds or the gold graph while they're looked up, so the video doesn't shrink when they come. */
 .match-room { height: 32px; }
-.match-room.gold { height: 70px; }
+.match-room.gold { height: 112px; }
 .match-strip .siege-rounds { flex-wrap: nowrap; margin: 6px 0 0; }
 .match-strip .siege-round { flex: 1; min-width: 0; height: 26px; }
 .match-strip-head { display: flex; justify-content: space-between; font-size: 12px; margin: 6px 0 4px; }
 .match-strip-head .ally { color: #6cb6ff; }
 .match-strip-head .enemy { color: #ff8a80; }
-.match-gold svg { display: block; width: 100%; height: 44px; border-radius: 6px; background: var(--panel); }
-.match-gold .up { fill: #4ea3ff; }
-.match-gold .down { fill: #ff6b5a; }
-.match-gold .clip { fill: color-mix(in srgb, var(--text) 22%, transparent); }
-.match-gold line { stroke: color-mix(in srgb, var(--text) 35%, transparent); vector-effect: non-scaling-stroke; }
+.gold-plot { position: relative; height: 76px; }
+.match-gold svg { display: block; width: 100%; height: 100%; }
+.match-gold .up { stop-color: #4ea3ff; --gold: #4ea3ff; }
+.match-gold .down { stop-color: #ff6b5a; --gold: #ff6b5a; }
+.match-gold .line { fill: none; stroke: var(--gold); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.match-gold line { stroke: color-mix(in srgb, var(--text) 16%, transparent); vector-effect: non-scaling-stroke; }
+.match-gold line.edge { stroke: color-mix(in srgb, var(--text) 30%, transparent); }
+/* Where the video is; the colored one is where you point. */
+.gold-dot { position: absolute; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; background: var(--gold, var(--text)); box-shadow: 0 0 0 2px var(--bg); pointer-events: none; }
+.gold-rule { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--text) 50%, transparent); pointer-events: none; }
+.gold-says { position: absolute; margin-left: 10px; padding: 3px 8px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--raised); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
+.gold-says.before { margin-left: -10px; transform: translateX(-100%); }
+.gold-times { position: relative; height: 16px; font-size: 11px; line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.gold-times span { position: absolute; white-space: nowrap; }
+.gold-times .here { color: var(--text); transform: translateX(-50%); }
 .lobby-ag { position: relative; }
 .lobby-ag.icon:has(.lobby-level) { overflow: visible; }
 .lobby-ag.icon:has(.lobby-level) img { border-radius: 6px; }
