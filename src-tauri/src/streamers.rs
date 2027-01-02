@@ -110,7 +110,7 @@ pub struct Match {
     pub gold: Vec<(i64, i64)>,
     /// Valorant: from `started_ms` (the queue popping) to the match itself, which its kills'
     /// times count from; agent select is between them. Only Valorant's logs know, so it's kept
-    /// from then on. None: not looked for yet. Negative: the logs didn't say.
+    /// from then on. None: not looked for yet. Negative: the logs didn't say (`looked`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offset_ms: Option<i64>,
 }
@@ -1132,11 +1132,18 @@ pub fn valorant_account_at(at_ms: i64) -> Option<(String, String)> {
     Some((account_in_log(&log, at_ms)?, region_in_log(&log).unwrap_or_default()))
 }
 
-/// Find where each Valorant match really began (`Match::offset_ms`), once each.
+/// A match's `offset_ms` once its log was read: the log can lag behind the match, so one that
+/// isn't there yet (-1) is looked for again, until the match is a day old (-2).
+fn looked(found: Option<i64>, over: i64, now: i64) -> i64 {
+    found.filter(|o| (0..300_000).contains(o)).unwrap_or(if now - over < 86_400_000 { -1 } else { -2 })
+}
+
+/// Find where each Valorant match really began (`Match::offset_ms`).
 fn place(matches: &mut [Match]) {
     // The logs can be tens of MB: each is read once, for all its matches.
     let mut read: Option<(PathBuf, String)> = None;
-    for m in matches.iter_mut().filter(|m| m.offset_ms.is_none() && game_of(m) == "valorant") {
+    let now = chrono::Utc::now().timestamp_millis();
+    for m in matches.iter_mut().filter(|m| matches!(m.offset_ms, None | Some(-1)) && game_of(m) == "valorant") {
         // Later than this, the match was surely over: its log is the one still written then.
         let over = m.started_ms + m.length_ms;
         let file = valorant_log_at(over);
@@ -1144,7 +1151,7 @@ fn place(matches: &mut [Match]) {
             read = file.and_then(|f| read_log(&f).map(|l| (f, l)));
         }
         let end = read.as_ref().and_then(|(_, log)| ended_in_log(log, &m.id));
-        m.offset_ms = Some(end.map(|e| e - over).filter(|o| (0..300_000).contains(o)).unwrap_or(-1));
+        m.offset_ms = Some(looked(end.map(|e| e - over), over, now));
     }
 }
 
@@ -2055,6 +2062,8 @@ mod tests {
         .concat();
         assert_eq!(ended_in_log(&log, "m1"), Some(t + m.length_ms + 70_000));
         assert_eq!(ended_in_log(&log, "m2"), None);
+        // Found; not in the log yet: again later; still not a day after: never.
+        assert_eq!([looked(Some(70_000), t, t), looked(None, t, t + 60_000), looked(None, t, t + 90_000_000)], [70_000, -1, -2]);
         let none = BTreeMap::new();
         let k = &Known { users: &none, vods: &BTreeMap::new(), searched: &BTreeMap::new(), links: &Links::default(), region: "" };
         // Your kill at 600 s of the match was 670 s after the queue popped.
