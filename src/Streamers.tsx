@@ -5,7 +5,7 @@ import { SettingLabel } from "./SettingLabel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, ClipFile, errText, LobbyPlayer, MatchMoment, Settings, StreamerHit, StreamersFound } from "./api";
-import { clipSpan } from "./clipTime";
+import { clipSpan, joinFound } from "./clipTime";
 import { Icon } from "./icons";
 import { Select } from "./Select";
 
@@ -607,10 +607,17 @@ export function StreamersPanel({
     setState({ busy: true });
     (async () => {
       // A trim keeps the clip's date, so what it cut off the end is taken away here.
-      const [cut, ended] = await api.clipEnd(clip.path).catch(() => [0, null]);
+      const [cut, ended, parts] = await api.clipEnd(clip.path).catch(() => [0, null, []] as [number, null, []]);
       const [a, b] = clipSpan(clip, duration, ended).map((t) => t - Math.round((cut ?? 0) * 1000));
-      const placed = (f: StreamersFound | null) => (f && cut === null ? { ...f, moments: [], gold: deadlock ? f.gold : [] } : f);
-      const look = (network: boolean) => (deadlock ? api.deadlockForClip(a, b, network) : api.streamersForClip(a, b, network, siege, league));
+      const placed = (f: StreamersFound | null) => (f && cut === null && !parts.length ? { ...f, moments: [], gold: deadlock ? f.gold : [] } : f);
+      const at = (a: number, b: number, network: boolean) => (deadlock ? api.deadlockForClip(a, b, network) : api.streamersForClip(a, b, network, siege, league));
+      const look = async (network: boolean) => {
+        if (!parts.length) return at(a, b, network);
+        // Cut inside, or combined: each part by its own time.
+        const found: (StreamersFound | null)[] = [];
+        for (const [from, len] of parts) found.push(await at(from, from + Math.round(len * 1000), network));
+        return joinFound(parts, found, deadlock);
+      };
       const known = await look(false).catch(() => null);
       if (!alive) return;
       setChecked(clip.path);

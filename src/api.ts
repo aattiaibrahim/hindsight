@@ -591,6 +591,9 @@ export type ValorantStat = { id: string; owner: string; startedMs: number; ended
 /** A match on the Stats page, any game. Empty `kda` / null `won`: not known. */
 export type MatchStat = { id: string; startedMs: number; endedMs: number; map: string; mode: string; agent: string; agents?: string[]; kda: number[]; hs: number | null; score?: number; cs?: number | null; /** TFT: 1 to 8 */ place?: number | null; won: number | null; lost: number | null; unfinished?: boolean };
 
+/** A stretch of a clip: when it was recorded (Unix ms) and its seconds */
+export type ClipPart = [began: number, seconds: number];
+
 export type StreamersFound = {
   matchId: string;
   map: string;
@@ -1152,7 +1155,7 @@ export const api = {
   deadlockForClip: (startMs: number, endMs: number, network: boolean) => invoke<StreamersFound | null>("deadlock_for_clip", { startMs, endMs, network }),
   /** Seconds trims cut off a clip's end (null: it was cut inside, so when things happened is
    *  unknown), and exactly when it ended before them (ms; null: unknown). */
-  clipEnd: (path: string) => invoke<[number | null, number | null]>("clip_end", { path }),
+  clipEnd: (path: string) => invoke<[cut: number | null, ended: number | null, parts: ClipPart[]]>("clip_end", { path }),
   /** Your Valorant matches, newest first: no network. */
   valorantStats: () => invoke<ValorantStat[]>("valorant_stats"),
   matchStats: (game: "siege" | "league" | "cs2" | "tft") => invoke<MatchStat[]>("match_stats", { game }),

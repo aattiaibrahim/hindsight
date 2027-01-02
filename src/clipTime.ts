@@ -1,4 +1,4 @@
-import type { ClipFile } from "./api";
+import type { ClipFile, ClipPart, StreamersFound } from "./api";
 
 /** A name has whole seconds only, and a save goes on 0.37 s after the hotkey: on average, a clip
  *  ends this long after the second in its name. */
@@ -22,3 +22,23 @@ export const clipSpan = (c: Pick<ClipFile, "name" | "modified">, duration?: numb
   const end = ended ?? savedAt(c);
   return [end - Math.round((duration && duration > 0 ? duration : 120) * 1000), end];
 };
+
+/** What's known about a clip made of several parts (cut inside, or combined), from what was found
+ *  for each: the longest part's match, and every part's kills and deaths where that part plays. */
+export function joinFound(parts: ClipPart[], found: (StreamersFound | null)[], souls: boolean): StreamersFound | null {
+  const best = parts.reduce((b, p, i) => (found[i] && (b < 0 || p[1] > parts[b][1]) ? i : b), -1);
+  const main = found[best];
+  if (!main) return null;
+  let at = 0;
+  const moments = parts.flatMap(([, len], i) => {
+    const from = at;
+    at += len;
+    return (found[i]?.moments ?? []).filter((m) => m.at <= len).map((m) => ({ ...m, at: m.at + from }));
+  });
+  // The gold graph marks the clip as one stretch of the game: only when its parts are one, near enough.
+  const [first, last] = [parts[0], parts[parts.length - 1]];
+  const gone = (last[0] - first[0]) / 1000 + last[1] - at;
+  const shift = (parts[best][0] - first[0]) / 1000;
+  const gold = souls ? main.gold : Math.abs(gone) <= 5 ? main.gold?.map(([t, g]): [number, number] => [t + shift, g]) : [];
+  return { ...main, moments, gold };
+}

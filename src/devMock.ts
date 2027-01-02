@@ -617,7 +617,8 @@ let mockAiEpoch = 0;
           }),
         ),
       ),
-    clip_end: () => [0, null],
+    // ?parts: combined from 20 s and 25 s recorded four minutes apart.
+    clip_end: () => (new URLSearchParams(location.search).has("parts") ? [null, null, [[Date.now() - 300_000, 20], [Date.now() - 40_000, 25]]] : [0, null, []]),
     deadlock_for_clip: async (a) => {
       await new Promise((r) => setTimeout(r, a.network ? 700 : 50));
       const rows: [string, number[], number][] = [["Haze", [10, 1, 5], 23885], ["Seven", [6, 3, 8], 20310], ["Lash", [5, 3, 9], 18120], ["Abrams", [4, 5, 7], 17240], ["Kelvin", [3, 4, 11], 15020], ["Dynamo", [2, 4, 14], 14090],

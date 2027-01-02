@@ -2374,8 +2374,8 @@ fn join_pieces(pieces: &[(&str, f64, f64)], named: &str, tags: impl Fn(&[f64]) -
 /// Whole clips one after another as one new clip, saved as "… (joined)" next to `named`.
 /// What two of them both show (a clip saved soon after another starts a little before that one
 /// ended) is in it once. It keeps the kills and deaths the clips are marked with, when all of them are,
-/// and where each clip starts.
-pub fn join_clips(paths: &[String], named: &str) -> Result<String, String> {
+/// and where each clip starts. Also returns how many seconds of each are in it.
+pub fn join_clips(paths: &[String], named: &str) -> Result<(String, Vec<f64>), String> {
     use crate::autoclip::{kills_tag, parse_kills, DEATHS_TAG, KILLS_TAG};
     if paths.len() < 2 {
         return Err("Pick at least two clips to combine.".into());
@@ -2405,7 +2405,9 @@ pub fn join_clips(paths: &[String], named: &str) -> Result<String, String> {
         joins.push(info.joins.into_iter().filter(|j| *j < to).collect::<Vec<_>>());
         pieces.push((p.as_str(), 0.0, to));
     }
-    join_pieces(&pieces, named, |lens| {
+    // A Counter-Strike 2 clip without marks has no kills; any other may just not say.
+    marked |= Path::new(named).parent().and_then(Path::file_name).is_some_and(|f| f.eq_ignore_ascii_case("Counter-strike 2"));
+    let made = join_pieces(&pieces, named, |lens| {
         let starts: Vec<f64> = lens.iter().scan(0.0, |at, l| Some(std::mem::replace(at, *at + l))).collect();
         let moved = |lists: &[Vec<f64>]| -> Vec<f64> { lists.iter().zip(&starts).flat_map(|(l, at)| l.iter().map(move |t| t + at)).collect() };
         let total = lens.iter().sum();
@@ -2421,7 +2423,8 @@ pub fn join_clips(paths: &[String], named: &str) -> Result<String, String> {
             }
         }
         tags
-    })
+    })?;
+    Ok((made, pieces.iter().map(|p| p.2).collect()))
 }
 
 /// Like `cut_joined`, but each join is a speed ramp (ramp.rs) instead of a hard cut:
@@ -3626,7 +3629,7 @@ mod tests {
         let mut list: Vec<String> = fs::read_dir(std::env::var("HINDSIGHT_JOIN").unwrap()).unwrap().map(|f| f.unwrap().path().to_string_lossy().into_owned()).collect();
         list.sort();
         let at = std::time::Instant::now();
-        let made = join_clips(&list, &list[list.len() - 1]).unwrap();
+        let (made, _) = join_clips(&list, &list[list.len() - 1]).unwrap();
         let sum: f64 = list.iter().map(|p| probe(p).unwrap().duration).sum();
         println!("{made}: {:.2} s of {sum:.2}, took {:.1} s", probe(&made).unwrap().duration, at.elapsed().as_secs_f64());
         let (at, thumbs) = (std::time::Instant::now(), PathBuf::from(std::env::var("HINDSIGHT_JOIN").unwrap() + "-thumbs"));
@@ -3651,7 +3654,7 @@ mod tests {
         }
         set_format_tag(Path::new(&two), crate::autoclip::DEATHS_TAG, &crate::autoclip::kills_tag(probe(&two).unwrap().duration, &[1.2])).unwrap();
         let list = [one.clone(), two.clone(), one.clone()];
-        let made = join_clips(&list, &two).unwrap();
+        let (made, _) = join_clips(&list, &two).unwrap();
         let p = probe(&made).unwrap();
         assert!((p.duration - len * 1.5).abs() < 0.2, "{} of {}", p.duration, len * 1.5);
         assert_eq!((p.audio_tracks, track_titles(&made)), (2, track_titles(&src)));
@@ -3665,7 +3668,7 @@ mod tests {
         // Where each clip starts, also when a combined one is combined again or trimmed.
         let near = |a: &[f64], b: &[f64]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.15);
         assert!(near(&p.joins, &[len / 2.0, len]), "{:?}", p.joins);
-        let again = join_clips(&[made.clone(), one.clone()], &one).unwrap();
+        let (again, _) = join_clips(&[made.clone(), one.clone()], &one).unwrap();
         assert!(near(&probe(&again).unwrap().joins, &[len / 2.0, len, len * 1.5]), "{:?}", probe(&again).unwrap().joins);
         let cut = trim(&again, 0.0, len, true, &none).unwrap();
         assert!(probe(&cut).unwrap().joins.is_empty(), "a trimmed one isn't called combined");
@@ -3689,7 +3692,8 @@ mod tests {
         let second = trim(&src, 3.017, len, true, &none).unwrap();
         fill_tracks(&second, &[("Desktop audio".into(), 1), ("Microphone".into(), 1), ("Brave".into(), 2)]).unwrap();
         assert!(!can_join(&first, &second) && can_combine(&first, &second));
-        let made = join_clips(&[first, second], &one).unwrap();
+        let (made, kept) = join_clips(&[first, second], &one).unwrap();
+        assert!((kept[0] - 3.017).abs() < 0.05, "{kept:?}: what both show counts once");
         assert_eq!(track_titles(&made), ["Desktop audio", "Microphone", "Brave"]);
         assert_eq!(stored_frames(&made).unwrap().len(), stored_frames(&src).unwrap().len());
         assert!(frame_hashes(&made, 0, 400) == frame_hashes(&src, 0, 400), "every picture, once, untouched");

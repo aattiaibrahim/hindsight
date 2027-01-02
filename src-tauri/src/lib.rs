@@ -429,7 +429,7 @@ fn cut_wait(app: &AppHandle, clip: &Path, secs: f64) -> Result<(), String> {
     })?;
     // So the match panel still knows when it was.
     let end_ms = clip_ends(app).get(&end_key(&path)).and_then(|e| e.end_ms);
-    remember_end(app, &path, Some(Tail { cut: secs, end_ms }));
+    remember_end(app, &path, Some(Tail { cut: Some(secs), end_ms, parts: Vec::new() }));
     Ok(())
 }
 
@@ -3015,7 +3015,9 @@ async fn heal_clip(app: AppHandle, path: String) -> Result<String, String> {
     let out = blocking(move || {
         let h = health::results(&cache, std::slice::from_ref(&path)).remove(&path).ok_or("Check the clip first.")?;
         let best = h.best.ok_or("There's no undamaged part long enough to keep.")?;
+        let tail = tail_of(&app2, &path, &[best]);
         let healed = ffmpeg::with_progress(report, || health::heal(&path, best))?;
+        remember_end(&app2, &healed, tail);
         nas::edited(&settings_of(&app2), std::path::Path::new(&path), std::path::Path::new(&healed));
         // The healed file gets checked again in the background like any new clip.
         health::forget(&cache, &path);
@@ -3167,6 +3169,8 @@ async fn edit(
     // Only an edit that cut something takes the clip off To trim: a shrink, a convert,
     // or a change to the sound alone leaves it as long as the save it was.
     let cut = cut_something(expected_secs, whole_secs);
+    let timed = if cut { None } else { clip_ends(&app).remove(&end_key(&path)) };
+    let unknown = !cut && timed.is_none() && is_edited(&app, &path);
     let out = blocking(move || ffmpeg::with_progress(report, || f(&path))).await?;
     if !replace {
         if is_mp3(&out) {
@@ -3177,6 +3181,13 @@ async fn edit(
         }
         if cut {
             remember_edited(&app, &out);
+        } else if let Some(e) = timed {
+            // As long as the clip it's made from: the same time.
+            change_ends(&app, |ends| {
+                ends.insert(end_key(&out), e);
+            });
+        } else if unknown {
+            remember_end(&app, &out, None);
         }
         // A copy of a spoiler is one too.
         let mut s = settings_of(&app);
@@ -3240,7 +3251,7 @@ async fn trim_clip(
     if is_mp3(&path) {
         return edit(app, path, replace, Some(end - start), move |p| library::edit_mp3(p, &[(start, end)], &audio, " (trim)")).await;
     }
-    let tail = end_after(&app, &path, end);
+    let tail = tail_of(&app, &path, &[(start, end)]);
     let saved_by = app.clone();
     // Muted stretches or volume changes are in the separate tracks; the All audio
     // track other players use is rebuilt from them so it has the change too.
@@ -3263,7 +3274,7 @@ async fn trim_clip(
 
 /// How a saved edit's end relates to when its clip was saved: an edit keeps the clip's date,
 /// so without this a match's kills would show in the wrong place.
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 struct ClipEnd {
     /// Seconds cut off the end in all (None: cut inside too, so no one time fits)
     cut: Option<f64>,
@@ -3273,13 +3284,19 @@ struct ClipEnd {
     /// whole seconds, and the save goes on a moment after the hotkey.
     #[serde(default)]
     end_ms: Option<i64>,
+    /// Cut inside, or combined: when each part of it was recorded, in the order they play.
+    #[serde(default)]
+    parts: Vec<Part>,
 }
 
+/// A stretch of a clip: when it began (Unix ms) and its seconds.
+type Part = (i64, f64);
+
 /// An edit's `ClipEnd`, before its length is known.
-#[derive(Clone, Copy)]
 struct Tail {
-    cut: f64,
+    cut: Option<f64>,
     end_ms: Option<i64>,
+    parts: Vec<Part>,
 }
 
 /// One change to clip-ends.json at a time.
@@ -3297,7 +3314,7 @@ fn change_ends(app: &AppHandle, change: impl FnOnce(&mut std::collections::HashM
 fn note_end(app: &AppHandle, clip: &Path, end_ms: Option<i64>) {
     if end_ms.is_some() {
         change_ends(app, |ends| {
-            ends.insert(end_key(&clip.to_string_lossy()), ClipEnd { cut: Some(0.0), len: 0.0, end_ms });
+            ends.insert(end_key(&clip.to_string_lossy()), ClipEnd { cut: Some(0.0), len: 0.0, end_ms, parts: Vec::new() });
         });
     }
 }
@@ -3337,31 +3354,95 @@ fn end_key(path: &str) -> String {
     Path::new(path).file_stem().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
-fn end_in(ends: &std::collections::HashMap<String, ClipEnd>, path: &str, len: f64) -> Option<f64> {
-    match ends.get(&end_key(path)) {
+/// `edited`: it was cut in the app at some time. None: where isn't known, so neither are its times.
+fn end_in(ends: &std::collections::HashMap<String, ClipEnd>, edited: bool, path: &str, len: f64) -> Option<f64> {
+    match ends.get(&end_key(path)).filter(|e| e.len > 0.0) {
         Some(e) if (e.len - len).abs() < 0.5 => e.cut,
-        _ => Some(0.0),
+        // Longer than the edit: the original, put back. Shorter: cut again since.
+        Some(e) => (len > e.len).then_some(0.0),
+        None => (!edited).then_some(0.0),
     }
 }
 
-/// Seconds an edit ending at `end` leaves cut off the end, with what was cut before.
-fn end_after(app: &AppHandle, path: &str, end: f64) -> Option<Tail> {
-    let len = duration_of(path)?;
-    Some(Tail { cut: end_in(&clip_ends(app), path, len)? + (len - end).max(0.0), end_ms: ended(app, path) })
+fn parts_in(ends: &std::collections::HashMap<String, ClipEnd>, path: &str, len: f64) -> Vec<Part> {
+    ends.get(&end_key(path)).filter(|e| (e.len - len).abs() < 0.5).map(|e| e.parts.clone()).unwrap_or_default()
+}
+
+fn is_edited(app: &AppHandle, path: &str) -> bool {
+    let key = end_key(path);
+    edited_clips(app.clone()).iter().any(|p| end_key(p) == key)
+}
+
+/// About when a clip ended, as `savedAt` in clipTime.ts: by its name, else the file's date.
+fn saved_at(path: &str) -> Option<i64> {
+    let file = chrono::DateTime::<chrono::Utc>::from(library::dates_of(Path::new(path))?.0).timestamp_millis();
+    let stem = Path::new(path).file_stem()?.to_string_lossy().into_owned();
+    let words: Vec<&str> = stem.split_whitespace().collect();
+    let named = words.windows(3).find_map(|w| chrono::NaiveDateTime::parse_from_str(&w.join(" "), "%m-%d-%Y %I-%M-%S %p").ok());
+    let at = named.and_then(|t| t.and_local_timezone(chrono::Local).earliest()).map(|t| t.timestamp_millis());
+    Some(at.filter(|at| (0..30_000).contains(&(file - at))).map_or(file, |at| at + 870))
+}
+
+/// When each part of a clip was recorded. None: not known.
+fn parts_of(app: &AppHandle, path: &str) -> Option<Vec<Part>> {
+    let (len, ends) = (duration_of(path)?, clip_ends(app));
+    let parts = parts_in(&ends, path, len);
+    if !parts.is_empty() {
+        return Some(parts);
+    }
+    let cut = end_in(&ends, is_edited(app, path), path, len)?;
+    let end = ended(app, path).or_else(|| saved_at(path))? - (cut * 1000.0) as i64;
+    Some(vec![(end - (len * 1000.0) as i64, len)])
+}
+
+/// `parts` of a clip once only `pieces` of it (seconds of the clip) are kept, in that order.
+fn cut_parts(parts: &[Part], pieces: &[(f64, f64)]) -> Vec<Part> {
+    let mut out = Vec::new();
+    for &(a, b) in pieces {
+        let mut at = 0.0;
+        for &(began, len) in parts {
+            let (from, to) = ((a - at).max(0.0), (b - at).min(len));
+            if to - from > 0.001 {
+                out.push((began + (from * 1000.0).round() as i64, to - from));
+            }
+            at += len;
+        }
+    }
+    out
+}
+
+/// The times of an edit that keeps `pieces` of a clip.
+fn tail_of(app: &AppHandle, path: &str, pieces: &[(f64, f64)]) -> Option<Tail> {
+    let (len, ends) = (duration_of(path)?, clip_ends(app));
+    let end_ms = ended(app, path);
+    if let [(_, end)] = pieces
+        && parts_in(&ends, path, len).is_empty()
+    {
+        let cut = end_in(&ends, is_edited(app, path), path, len)? + (len - end).max(0.0);
+        return Some(Tail { cut: Some(cut), end_ms, parts: Vec::new() });
+    }
+    Some(Tail { cut: None, end_ms, parts: cut_parts(&parts_of(app, path)?, pieces) })
 }
 
 fn remember_end(app: &AppHandle, out: &str, tail: Option<Tail>) {
     let Some(len) = duration_of(out) else { return };
     change_ends(app, |ends| {
-        ends.insert(end_key(out), ClipEnd { cut: tail.map(|t| t.cut), len, end_ms: tail.and_then(|t| t.end_ms) });
+        let Tail { cut, end_ms, parts } = tail.unwrap_or(Tail { cut: None, end_ms: None, parts: Vec::new() });
+        ends.insert(end_key(out), ClipEnd { cut, len, end_ms, parts });
     });
 }
 
-/// Seconds cut off a clip's end by trims (0: none; null: it was cut inside, so its times are
-/// unknown), and when it ended before them (Unix ms; null: not known exactly).
+/// Seconds cut off a clip's end by trims (0: none; null: no one time fits it, or it's unknown),
+/// when it ended before them (Unix ms; null: not known exactly), and when each of its parts was
+/// recorded, if it was cut inside or combined.
 #[tauri::command]
-async fn clip_end(app: AppHandle, path: String) -> Result<(Option<f64>, Option<i64>), String> {
-    blocking(move || Ok((duration_of(&path).and_then(|len| end_in(&clip_ends(&app), &path, len)), ended(&app, &path)))).await
+async fn clip_end(app: AppHandle, path: String) -> Result<(Option<f64>, Option<i64>, Vec<Part>), String> {
+    blocking(move || {
+        let (len, ends) = (duration_of(&path), clip_ends(&app));
+        let cut = len.and_then(|len| end_in(&ends, is_edited(&app, &path), &path, len));
+        Ok((cut, ended(&app, &path), len.map(|len| parts_in(&ends, &path, len)).unwrap_or_default()))
+    })
+    .await
 }
 
 fn is_mp3(path: &str) -> bool {
@@ -3404,12 +3485,9 @@ async fn cut_clip(
         }
         return Ok(made);
     }
-    // One piece, played normally, still has one end; anything else has no single time.
+    // Sped through, its times aren't known.
     let app_ends = app.clone();
-    let tail = match pieces.as_slice() {
-        [(_, end)] if fast.as_ref().is_none_or(|f| f.iter().all(|f| *f <= 1.0)) => end_after(&app, &path, *end),
-        _ => None,
-    };
+    let tail = if fast.as_ref().is_none_or(|f| f.iter().all(|f| *f <= 1.0)) { tail_of(&app, &path, &pieces) } else { None };
     // Some parts sped through instead of played normally (with or without ramps at the
     // cuts): each piece's top speed, 0 for normal.
     let fast = fast.unwrap_or_default();
@@ -3429,7 +3507,7 @@ async fn cut_clip(
         {
             let lens: Vec<f64> = pieces.iter().map(|(a, b)| (b - a).max(0.0)).collect();
             let out = edit(app, path, replace, Some(ramp::joined_len(&lens, shape)), move |p| library::cut_ramped(p, &pieces, &audio, crop, shape, &hides)).await?;
-            remember_end(&app_ends, &out, tail);
+            remember_end(&app_ends, &out, None);
             return Ok(vec![out]);
         }
         let out = edit(app, path, replace, Some(total), move |p| {
@@ -3444,17 +3522,16 @@ async fn cut_clip(
     // Several new clips: made in one go (progress covers them all), each keeping the clip's date.
     let dates = library::dates_of(std::path::Path::new(&path));
     let report = progress_to(&app, &path, Some(total));
-    let tails: Vec<Option<Tail>> = pieces.iter().map(|(_, end)| end_after(&app, &path, *end)).collect();
+    let tails: Vec<Option<Tail>> = pieces.iter().map(|piece| tail_of(&app, &path, &[*piece])).collect();
     let p = path.clone();
     let made = blocking(move || ffmpeg::with_progress(report, || library::cut_separately(&p, &pieces, &audio, crop, &hides))).await?;
-    for (i, m) in made.iter().enumerate() {
+    let mut tails = if made.len() == tails.len() { tails } else { Vec::new() }.into_iter();
+    for m in &made {
         if let Some(d) = dates {
             keep_dates(m, d).await;
         }
         remember_edited(&app, m);
-        if made.len() == tails.len() {
-            remember_end(&app, m, tails[i]);
-        }
+        remember_end(&app, m, tails.next().flatten());
     }
     Ok(made)
 }
@@ -3774,8 +3851,15 @@ async fn replay_combine(app: AppHandle, clip: String, replay: String, at: replay
 /// `lead` seconds into `first`. Both originals stay.
 #[tauri::command]
 async fn join_overlap(app: AppHandle, first: String, second: String, lead: f64) -> Result<String, String> {
-    let total = duration_of(&second).map(|d| lead + d);
+    let (a, f, s) = (app.clone(), first.clone(), second.clone());
+    let (total, parts) = blocking(move || {
+        let (one, two) = (duration_of(&f), duration_of(&s));
+        let parts = (|| Some([parts_of(&a, &f)?, cut_parts(&parts_of(&a, &s)?, &[(one? - lead, two?)])].concat()))();
+        Ok((two.map(|d| lead + d), parts))
+    })
+    .await?;
     let made = edit(app.clone(), second, false, total, move |p| library::join_overlap(&first, p, lead)).await?;
+    remember_end(&app, &made, parts.map(|parts| Tail { cut: None, end_ms: None, parts }));
     let _ = app.emit("clips-changed", ());
     Ok(made)
 }
@@ -3785,21 +3869,27 @@ async fn join_overlap(app: AppHandle, first: String, second: String, lead: f64) 
 #[tauri::command]
 async fn combine_clips(app: AppHandle, paths: Vec<String>, dated: String) -> Result<String, String> {
     let (a, p) = (app.clone(), paths.clone());
-    // When each was recorded, by when it ended and its length.
+    // When each was recorded: the match's kills are placed by it.
     let (total, times) = blocking(move || {
-        let times: Vec<Option<(i64, i64)>> = p.iter().map(|p| recorded(&a, p)).collect();
-        Ok((p.iter().map(|p| duration_of(p)).sum::<Option<f64>>(), times.into_iter().collect::<Option<Vec<_>>>()))
+        let times: Option<Vec<Vec<Part>>> = p.iter().map(|p| parts_of(&a, p)).collect();
+        Ok((p.iter().map(|p| duration_of(p)).sum::<Option<f64>>(), times))
     })
     .await?;
     let from = paths.clone();
-    let named = dated.clone();
-    let made = edit(app.clone(), dated.clone(), false, total, move |_| library::join_clips(&paths, &named)).await?;
-    // Straight on from each other: the match's kills fit. Else no one time does.
-    let on = times.is_some_and(|t| back_to_back(&t)) && from.last() == Some(&dated);
+    // How much of each is in it (what two of them both show is in it once).
+    let kept = Arc::new(Mutex::new(Vec::new()));
+    let keep = kept.clone();
+    let made = edit(app.clone(), dated.clone(), false, total, move |_| {
+        let (made, kept) = library::join_clips(&paths, &dated)?;
+        *keep.lock().unwrap_or_else(|e| e.into_inner()) = kept;
+        Ok(made)
+    })
+    .await?;
     let (a, m) = (app.clone(), made.clone());
     blocking(move || {
-        let tail = if on { duration_of(&dated).and_then(|len| end_after(&a, &dated, len)) } else { None };
-        remember_end(&a, &m, tail);
+        let kept = kept.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let parts = times.map(|t| t.iter().zip(kept).flat_map(|(t, to)| cut_parts(t, &[(0.0, to)])).collect());
+        remember_end(&a, &m, parts.map(|parts| Tail { cut: None, end_ms: None, parts }));
         if let Err(e) = data_file(&a, "").and_then(|dir| no_repeat::joined(&dir, &from.iter().map(PathBuf::from).collect::<Vec<_>>(), Path::new(&m))) {
             log!("[rewind] couldn't note which clip the combined one continues: {e}");
         }
@@ -3808,20 +3898,6 @@ async fn combine_clips(app: AppHandle, paths: Vec<String>, dated: String) -> Res
     .await?;
     let _ = app.emit("clips-changed", ());
     Ok(made)
-}
-
-/// From when to when a clip was recorded (Unix ms). None: it was cut inside, or can't be read.
-fn recorded(app: &AppHandle, path: &str) -> Option<(i64, i64)> {
-    let len = duration_of(path)?;
-    let cut = end_in(&clip_ends(app), path, len)?;
-    let saved = ended(app, path).or_else(|| Some(chrono::DateTime::<chrono::Utc>::from(library::dates_of(Path::new(path))?.0).timestamp_millis()))?;
-    let end = saved - (cut * 1000.0) as i64;
-    Some((end - (len * 1000.0) as i64, end))
-}
-
-/// Each starts where the one before it ended (a file's own date is a second or two off).
-fn back_to_back(times: &[(i64, i64)]) -> bool {
-    times.windows(2).all(|w| (w[1].0 - w[0].1).abs() <= 2500)
 }
 
 /// Which of these weren't recorded with the first one's settings, so can't be combined with it.
@@ -4261,6 +4337,13 @@ fn follow_rename(app: &AppHandle, renamed: &[(String, String)]) {
             }
         }
         // The old name stays: harmless, and an undo needs it.
+        if end_key(from) != end_key(to) {
+            change_ends(app, |ends| {
+                if let Some(e) = ends.get(&end_key(from)).cloned() {
+                    ends.insert(end_key(to), e);
+                }
+            });
+        }
         if Path::new(from).file_name().is_some_and(|n| whole_saves(app.clone()).contains(&n.to_string_lossy().to_lowercase())) {
             remember_save(app, Path::new(to));
         }
@@ -4995,7 +5078,7 @@ mod tests {
 
     #[test]
     fn clips_trimmed_apart_are_not_suggested_together() {
-        let end = |cut, len, at: i64| super::ClipEnd { cut, len, end_ms: Some(at * 1000) };
+        let end = |cut, len, at: i64| super::ClipEnd { cut, len, end_ms: Some(at * 1000), parts: Vec::new() };
         let close = |a: &super::ClipEnd, b: &super::ClipEnd| super::still_close(Some(a), Some(b));
         let whole = end(Some(0.0), 0.0, 100);
         assert!(close(&whole, &end(Some(0.0), 0.0, 220)), "both as saved, however long the second is");
@@ -5007,10 +5090,12 @@ mod tests {
     }
 
     #[test]
-    fn clips_that_carry_straight_on_are_back_to_back() {
-        assert!(super::back_to_back(&[(0, 130_000), (131_200, 168_000), (167_200, 200_000)]));
-        assert!(!super::back_to_back(&[(0, 130_000), (140_000, 168_000)]), "a gap");
-        assert!(!super::back_to_back(&[(131_000, 168_000), (0, 130_000)]), "the wrong way round");
+    fn every_part_of_an_edit_keeps_its_time() {
+        // A minute, then 20 s recorded five minutes later: combined, then cut across the join.
+        let joined = [(1_000_000, 60.0), (1_360_000, 20.0)];
+        assert_eq!(super::cut_parts(&joined, &[(50.0, 65.0)]), [(1_050_000, 10.0), (1_360_000, 5.0)]);
+        assert_eq!(super::cut_parts(&joined, &[(70.0, 90.0), (0.0, 5.0)]), [(1_370_000, 10.0), (1_000_000, 5.0)], "in the order they're kept");
+        assert_eq!(super::cut_parts(&joined, &[(60.0, 80.0)]), [(1_360_000, 20.0)]);
     }
 
     #[test]
@@ -5720,14 +5805,16 @@ mod update_waits_for_trims_tests {
     #[test]
     fn a_trims_end_is_known_only_for_that_trim() {
         let ends = std::collections::HashMap::from([
-            ("a 12-24-2026 (trim)".to_string(), ClipEnd { cut: Some(12.0), len: 30.0, end_ms: None }),
-            ("b".to_string(), ClipEnd { cut: None, len: 20.0, end_ms: None }),
+            ("a 12-24-2026 (trim)".to_string(), ClipEnd { cut: Some(12.0), len: 30.0, end_ms: None, parts: Vec::new() }),
+            ("b".to_string(), ClipEnd { cut: None, len: 20.0, end_ms: None, parts: Vec::new() }),
         ]);
-        assert_eq!(end_in(&ends, r"C:\x\A 12-24-2026 (trim).mkv", 30.1), Some(12.0));
-        assert_eq!(end_in(&ends, "//nas/clips/a 12-24-2026 (trim).mp4", 30.0), Some(12.0), "moved or converted");
-        assert_eq!(end_in(&ends, "a 12-24-2026 (trim).mkv", 120.0), Some(0.0), "the original put back");
-        assert_eq!(end_in(&ends, "b.mkv", 20.0), None, "cut inside");
-        assert_eq!(end_in(&ends, "never edited.mkv", 20.0), Some(0.0));
+        assert_eq!(end_in(&ends, true, r"C:\x\A 12-24-2026 (trim).mkv", 30.1), Some(12.0));
+        assert_eq!(end_in(&ends, true, "//nas/clips/a 12-24-2026 (trim).mp4", 30.0), Some(12.0), "moved or converted");
+        assert_eq!(end_in(&ends, true, "a 12-24-2026 (trim).mkv", 120.0), Some(0.0), "the original put back");
+        assert_eq!(end_in(&ends, true, "b.mkv", 20.0), None, "cut inside");
+        assert_eq!(end_in(&ends, false, "never edited.mkv", 20.0), Some(0.0));
+        assert_eq!(end_in(&ends, true, "edited before ends were noted.mkv", 20.0), None, "not guessed");
+        assert_eq!(end_in(&ends, true, "a 12-24-2026 (trim).mkv", 10.0), None, "cut again, where isn't known");
     }
 
     #[test]
