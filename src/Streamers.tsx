@@ -141,7 +141,7 @@ export function matchStats(me: LobbyPlayer, lobby: LobbyPlayer[]): [string, stri
 }
 
 /** A lead in words: to the nearest 10 (it's an estimate), or in thousands once it's big. */
-const leadBy = (g: number) => `${g >= 0 ? "ahead" : "behind"} by ${Math.abs(g) < 9995 ? (Math.round(Math.abs(g) / 10) * 10).toLocaleString("en-US") : thousands(Math.abs(g))}`;
+const leadBy = (g: number) => Math.abs(g) < 5 ? "even" : `${g >= 0 ? "ahead" : "behind"} by ${Math.abs(g) < 9995 ? (Math.round(Math.abs(g) / 10) * 10).toLocaleString("en-US") : thousands(Math.abs(g))}`;
 
 /** Your team's item gold lead over the whole game, with the clip's part bright and a dot where the
  *  video is (League), or its soul lead (Deadlock: where the clip was in the match isn't known). */
@@ -187,7 +187,6 @@ function GoldGraph({ gold, began, duration, souls, video }: { gold: [number, num
       events.forEach((n) => document.removeEventListener(n, on, true));
     };
   }, [curve, souls, video]); // eslint-disable-line react-hooks/exhaustive-deps
-  const ahead = now.startsWith("ahead");
   const says = `${souls ? `Finished ${now}` : `${now[0].toUpperCase()}${now.slice(1)}`}`;
   const mark = (pct(0) + pct(duration)) / 2;
   const every = [60, 120, 300, 600].find((s) => (t1 - t0) / s <= 8) ?? 900;
@@ -210,7 +209,7 @@ function GoldGraph({ gold, began, duration, souls, video }: { gold: [number, num
     <div className="match-gold">
       <div className="match-strip-head">
         {souls ? <span>Soul lead</span> : <span title="Added up from what everyone's items cost, so gold not spent yet isn't in it">Item gold lead <span className="muted">· estimate</span></span>}
-        <span className={ahead ? "ally" : "enemy"}>{says}</span>
+        <span className={now === "even" ? undefined : now.startsWith("ahead") ? "ally" : "enemy"}>{says}</span>
       </div>
       <div
         className="gold-plot"
