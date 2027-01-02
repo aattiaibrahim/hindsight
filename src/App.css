@@ -3220,7 +3220,9 @@ h2 + .page-row::before { display: none; }
 .warn-text { color: #f0a35a; }
 .coll-intro { margin: 6px 0 0; font-size: 13px; line-height: 1.5; }
 .coll-intro b { color: var(--text-2); font-weight: 600; }
-.coll-delete { margin-left: auto; background: none; }
+.coll-folder { margin-left: auto; }
+.coll-delete { background: none; }
+.coll-page .toolbar > :not(.coll-folder) + .coll-delete { margin-left: auto; }
 /* Taking a clip out shows on the clip you're pointing at. */
 .coll-clip:not(:hover, :focus-within) .notif-x { opacity: 0; }
 

@@ -1088,6 +1088,10 @@ let mockAiEpoch = 0;
             firstTitle: "Desktop audio",
             extra: [{ index: 1, title: "Microphone", path: "C:\\Users\\you\\preview\\mic.m4a" }],
           },
+    collection_folder: async (a) => {
+      await new Promise((r) => setTimeout(r, 600));
+      return { path: `C:\\Clips\\${a.name}`, copied: new URLSearchParams(location.search).has("copied") ? 2 : 0, failed: 0 };
+    },
     delete_clips: (a) => {
       const paths = a.paths as string[];
       audios = audios.filter((x) => !paths.includes(x.path));

@@ -1105,6 +1105,9 @@ export const api = {
   },
   listAudioInputs: () => invoke<string[]>("list_audio_inputs"),
   reveal: (path: string) => invoke<void>("reveal_file", { path }),
+  /** A collection as a folder with only its clips (links, so no extra space), made or brought up to date.
+   *  `keep`: all its clips' names. None: the collection was deleted, and so is what was made for it. */
+  collectionFolder: (id: string, name: string, keep: string[], paths: string[]) => invoke<{ path: string; copied: number; failed: number }>("collection_folder", { id, name, keep, paths }),
   deleteClips: (paths: string[]) => invoke<DeleteResult>("delete_clips", { paths }),
   restoreClips: (paths: string[]) => invoke<number>("restore_clips", { paths }),
   addExternal: (paths: string[]) => invoke<void>("add_external_files", { paths }),

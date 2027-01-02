@@ -26,6 +26,7 @@ mod autoclip;
 mod tft_live;
 mod fortnite_live;
 mod deadlock;
+mod collection_folder;
 mod background;
 mod prepare;
 mod game_icons;
@@ -4800,6 +4801,13 @@ fn reveal_file(path: String) -> Result<(), String> {
     open_folder(if p.is_dir() { p } else { p.parent().unwrap_or(p) })
 }
 
+/// A collection as a folder with only its clips, made or brought up to date.
+#[tauri::command]
+async fn collection_folder(app: AppHandle, id: String, name: String, keep: Vec<String>, paths: Vec<String>) -> Result<collection_folder::Opened, String> {
+    let s = settings_of(&app);
+    blocking(move || collection_folder::open(&s.clips_dir, &s.nas_dir, &id, &name, &keep, &paths)).await
+}
+
 /// Move clips to the Recycle Bin. Imported files stay listed so Undo brings them back.
 #[tauri::command]
 async fn delete_clips(app: AppHandle, paths: Vec<String>) -> Result<library::DeleteResult, String> {
@@ -4840,6 +4848,9 @@ async fn delete_clips(app: AppHandle, paths: Vec<String>) -> Result<library::Del
             }
             done += 1;
             progress(done);
+        }
+        for root in [&s.clips_dir, &s.nas_dir].into_iter().filter(|r| !r.is_empty() && !res.deleted.is_empty()) {
+            collection_folder::forget(Path::new(root), &res.deleted);
         }
         // A game folder in the clips folder left with nothing in it goes too (the
         // dialog said so when every clip in it was picked).
@@ -5695,6 +5706,7 @@ get_settings,
             system_accent,
             compress_clip,
             reveal_file,
+            collection_folder,
             delete_clips,
             restore_clips,
             add_external_files,

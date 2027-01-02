@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, Layers, Plus, X } from "lucide-react";
-import { ClipFile, Collection, Settings } from "./api";
+import { api, ClipFile, Collection, errText, Settings } from "./api";
 import { HoverPreview } from "./ClipPreview";
 import { before, dealOut, stackUp } from "./collectionDeal";
 import { useThumb } from "./hooks";
@@ -59,6 +59,7 @@ export function CollectionsPage({
   const byKey = useMemo(() => new Map((clips ?? []).map((c) => [spoilerKey(c.path), c])), [clips]);
   const [openId, setOpenId] = useState<string | null>(memory.open);
   const [naming, setNaming] = useState(false);
+  const [opening, setOpening] = useState(false);
   const open = list.find((c) => c.id === openId) ?? null;
 
   // Opening deals the clips out of the cover's stack; going back stacks them up again.
@@ -98,6 +99,19 @@ export function CollectionsPage({
   if (open) {
     const inIt = clipsOf(open, byKey);
     const gone = open.clips.length - inIt.length;
+    const openFolder = async () => {
+      setOpening(true);
+      try {
+        const f = await api.collectionFolder(open.id, open.name, open.clips, inIt.map((c) => c.path));
+        await api.reveal(f.path);
+        if (f.failed) onToast(`${f.failed} clip${f.failed === 1 ? " isn't" : "s aren't"} in the folder`, true, "Another program may be using the file, or it can't be read.");
+        else if (f.copied) onToast(`Copied ${f.copied} clip${f.copied === 1 ? "" : "s"} into the folder`, false, "They're on another drive than the rest, so they take extra space.");
+      } catch (e) {
+        onToast(errText(e), true);
+      } finally {
+        setOpening(false);
+      }
+    };
     return (
       <div className="page coll-page" ref={page} onScroll={keepTop}>
         <div className="toolbar">
@@ -123,12 +137,18 @@ export function CollectionsPage({
           <span className="muted">
             {inIt.length} clip{inIt.length === 1 ? "" : "s"}
           </span>
+          {inIt.length > 0 && (
+            <button className="btn small coll-folder" disabled={opening} onClick={() => void openFolder()} title="Opens a folder with only these clips, to bring into After Effects or any editor: press Ctrl+A there, then drag them in">
+              {opening ? "Opening…" : "Open folder"}
+            </button>
+          )}
           <button
             className="btn small danger-text coll-delete"
             onClick={() => {
               const before = list;
               save(list.filter((c) => c.id !== open.id));
               setOpenId(null);
+              void api.collectionFolder(open.id, "", [], []).catch(() => {});
               onToast(`Deleted the collection ${open.name}`, false, "Its clips are still in Clips.", { label: "Undo", run: () => save(before) });
             }}
             title="Delete this collection. Its clips stay where they are."
